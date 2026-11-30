@@ -61,9 +61,11 @@ function elementsAfterClose(source: string): Array<{ line: number; element: stri
 test('every dialog title follows the close button, so the theme rule keeps it clear', async () => {
   const problems: string[] = []
   const usedShapes = new Set<string>()
+  const scannedFiles = new Set<string>()
   for (const file of await readSourceTree()) {
     // Forward slashes on every platform, as the shapes above are written.
     const relativePath = file.relativePath.split(path.sep).join('/')
+    scannedFiles.add(relativePath)
     if (!relativePath.endsWith('.tsx') || /\.test(kit)?\.tsx$/.test(relativePath)) continue
     const closeCount = [...file.source.matchAll(/<ModalClose\b/g)].length
     const scanned = elementsAfterClose(file.source)
@@ -86,5 +88,11 @@ test('every dialog title follows the close button, so the theme rule keeps it cl
     [],
     'put the title directly after <ModalClose /> (a form dialog makes the dialog itself the form), or give a header row MODAL_CLOSE_CLEARANCE end padding'
   )
-  assert.deepEqual(Object.keys(OTHER_SHAPES).filter((shape) => !usedShapes.has(shape)), [], 'remove listed shapes that no longer exist')
+  // A listed shape is stale only when its file is here and no longer has it. The public snapshot
+  // leaves out the private files, so their entries are not checked there.
+  const staleShapes = Object.keys(OTHER_SHAPES).filter((shape) => {
+    const file = shape.slice(0, shape.indexOf(' '))
+    return scannedFiles.has(file) && !usedShapes.has(shape)
+  })
+  assert.deepEqual(staleShapes, [], 'remove listed shapes that no longer exist')
 })

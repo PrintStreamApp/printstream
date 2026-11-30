@@ -5,6 +5,7 @@
  * matters most (a custom printer preset with no recognised model), so it is checked on its own.
  */
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -13,7 +14,11 @@ import { readPlateIndex } from './three-mf-reader.js'
 
 const DEMO_LIBRARY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../data/demo-library')
 
-test('a file sliced for an X1C/P1S reads one extruder, an H2D file two, and the DTO carries both', async () => {
+// The demo library ships only in the private repository; the public snapshot leaves it out, so
+// the check runs wherever the sliced files exist and is skipped where they do not.
+const demoLibraryMissing = existsSync(DEMO_LIBRARY) ? false : 'the demo library is not in this checkout'
+
+test('a file sliced for an X1C/P1S reads one extruder, an H2D file two, and the DTO carries both', { skip: demoLibraryMissing }, async () => {
   const single = await readPlateIndex(path.join(DEMO_LIBRARY, 'Card Holder (3 rows).gcode.3mf'))
   const dual = await readPlateIndex(path.join(DEMO_LIBRARY, 'Rail Mount.gcode.3mf'))
   assert.equal(single.projectExtruderCount, 1)
