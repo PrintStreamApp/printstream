@@ -49,7 +49,7 @@ const plateClearingSettingsSchema = z.object({
 export const plateClearingPlugin: ApiPlugin = {
   name: 'plate-clearing',
   version: '0.1.0',
-  description: 'Block new prints until the build plate has been confirmed cleared.',
+  description: 'Hold new prints until someone confirms the build plate is clear.',
   async register(context) {
     // All plugin state is per-workspace: configuration (`clearLastJobOnClear`) and
     // per-printer clear state live in `context.settings.forWorkspace(workspaceId)`, never

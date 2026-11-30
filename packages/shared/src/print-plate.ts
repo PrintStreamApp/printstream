@@ -79,22 +79,40 @@ export function inferObservedPrintPlateIndex(input: {
   return delimitedJobPlate ?? delimitedFilePlate
 }
 
-export function normalizeFallbackPlateLabel(value: string): string {
+/**
+ * The plate number in a generic plate label: Bambu Studio's name for an unnamed plate (`plate_4`),
+ * or the same written as "Plate 4". Null for a name the user gave the plate ("Front Nine"), which is
+ * shown as written. A caller shows the number through its own numbered label, so the web says
+ * "Platte 4" in German instead of passing an English "Plate 4" through.
+ *
+ * The English spelling counts as generic too: it is what an English reader's sliced file carries
+ * and what older builds showed, so a job named "Model - Plate 4" is treated like "Model - plate_4".
+ * A translated spelling ("Platte 4") is not recognized and stays a custom name.
+ */
+export function fallbackPlateNumber(value: string): number | null {
   const match = value.match(/^plate[_ -]?(\d+)$/i)
-  if (!match) return value
+  if (!match) return null
 
-  const plate = parsePositiveInteger(match[1])
-  return plate != null ? `Plate ${plate}` : value
+  return parsePositiveInteger(match[1])
 }
+
+/** The English numbered plate label, for a caller with no catalog: the Home Assistant card. */
+function englishPlateLabel(plate: number): string {
+  return `Plate ${plate}`
+}
+
 /**
  * Show a printer job's friendly plate suffix while preserving custom plate names.
  * The raw job name remains available for printer-file lookups; this is display only.
+ *
+ * @param plateLabel words a generic plate suffix (`plate_4`) by its number. The web passes its
+ *   translated label; the default is English, for the Home Assistant card, which stays English.
  */
 export function formatPrinterJobDisplayName(input: {
   jobName: string | null | undefined
   gcodeFile?: string | null | undefined
   plate?: number | null | undefined
-}): string {
+}, plateLabel: (plate: number) => string = englishPlateLabel): string {
   const normalizedJobName = input.jobName?.trim()
   if (!normalizedJobName) return ''
 
@@ -106,10 +124,12 @@ export function formatPrinterJobDisplayName(input: {
   if (!title || !rawPlateLabel) return normalizedJobName
 
   const inferredPlate = input.plate ?? inferObservedPrintPlateIndex({ gcodeFile: input.gcodeFile })
-  const normalizedPlateLabel = normalizeFallbackPlateLabel(rawPlateLabel)
-  if (normalizedPlateLabel === rawPlateLabel && inferredPlate == null) {
+  const genericPlate = fallbackPlateNumber(rawPlateLabel)
+  if (genericPlate == null && inferredPlate == null) {
     return normalizedJobName
   }
 
-  return `${title} - ${normalizedPlateLabel}`
+  // A custom plate name is kept as written; only a generic one is reworded.
+  const shownPlateLabel = genericPlate == null ? rawPlateLabel : plateLabel(genericPlate)
+  return `${title} - ${shownPlateLabel}`
 }

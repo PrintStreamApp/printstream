@@ -20,7 +20,7 @@ import { OrdersAddToQueueAction } from './OrdersAddToQueueAction'
 export const printQueuePlugin: WebPlugin = {
   name: 'print-queue',
   version: '0.1.0',
-  description: 'A shared, reorderable print backlog on the Jobs page that matches queued jobs to printers by loaded AMS material.',
+  description: 'Keep a shared list of prints to run. PrintStream matches each one to a printer with the right material loaded.',
   routes: [
     {
       path: '/queue/*',

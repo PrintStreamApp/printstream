@@ -30,7 +30,7 @@ function RemoteImportsRoute() {
 export const remoteImportsPlugin: WebPlugin = {
   name: 'remote-imports',
   version: '0.1.0',
-  description: 'Import printable files from remote URLs and supported model providers.',
+  description: 'Import printable files from a download link, or from a model page with help from your browser.',
   routes: [
     {
       path: '/library/import',

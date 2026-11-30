@@ -4,7 +4,7 @@
  * reports the created post via `onCreated`.
  */
 import { useState } from 'react'
-import { Box, Button, FormControl, FormHelperText, FormLabel, Input, ModalClose, ModalDialog, Stack, Textarea, Typography } from '@mui/joy'
+import { Button, FormControl, FormHelperText, FormLabel, Input, ModalClose, ModalDialog, Stack, Textarea, Typography } from '@mui/joy'
 import type { SuggestionResponse } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
 import { BackAwareModal as Modal } from '../BackAwareModal'
@@ -49,36 +49,34 @@ export function NewSuggestionDialog({
 
   return (
     <Modal open onClose={onClose}>
-      <ModalDialog sx={{ maxWidth: 520, width: '100%' }}>
+      <ModalDialog component="form" onSubmit={handleSubmit} sx={{ maxWidth: 520, width: '100%', gap: 1.5 }}>
         <ModalClose />
-        <Box component="form" onSubmit={handleSubmit} sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-          <Typography level="h4">{tr('suggestions.new-title')}</Typography>
-          <FormControl>
-            <FormLabel>{tr('suggestions.title-label')}</FormLabel>
-            <Input
-              value={title}
-              autoFocus
-              placeholder={tr('suggestions.title-placeholder')}
-              onChange={(event) => setTitle(event.target.value)}
-            />
-          </FormControl>
-          <FormControl>
-            <FormLabel>{tr('suggestions.details-label')}</FormLabel>
-            <Textarea
-              value={body}
-              minRows={3}
-              maxRows={10}
-              placeholder={tr('suggestions.details-placeholder')}
-              onChange={(event) => setBody(event.target.value)}
-            />
-            <FormHelperText>{tr('suggestions.markdown-supported')}</FormHelperText>
-          </FormControl>
-          {error && <Typography color="danger" level="body-sm">{error}</Typography>}
-          <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 0.5 }}>
-            <Button type="button" variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
-            <Button type="submit" loading={submitting} disabled={!canSubmit}>{tr('suggestions.post')}</Button>
-          </Stack>
-        </Box>
+        <Typography level="h4">{tr('suggestions.new-title')}</Typography>
+        <FormControl>
+          <FormLabel>{tr('suggestions.title-label')}</FormLabel>
+          <Input
+            value={title}
+            autoFocus
+            placeholder={tr('suggestions.title-placeholder')}
+            onChange={(event) => setTitle(event.target.value)}
+          />
+        </FormControl>
+        <FormControl>
+          <FormLabel>{tr('suggestions.details-label')}</FormLabel>
+          <Textarea
+            value={body}
+            minRows={3}
+            maxRows={10}
+            placeholder={tr('suggestions.details-placeholder')}
+            onChange={(event) => setBody(event.target.value)}
+          />
+          <FormHelperText>{tr('suggestions.markdown-supported')}</FormHelperText>
+        </FormControl>
+        {error && <Typography color="danger" level="body-sm">{error}</Typography>}
+        <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 0.5 }}>
+          <Button type="button" variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
+          <Button type="submit" loading={submitting} disabled={!canSubmit}>{tr('suggestions.post')}</Button>
+        </Stack>
       </ModalDialog>
     </Modal>
   )

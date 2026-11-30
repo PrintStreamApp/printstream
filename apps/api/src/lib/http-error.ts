@@ -17,13 +17,24 @@ import { installTextRenderer, renderText, type LocalizedText } from '@printstrea
 // English, so this module, which every route's error path loads, installs it.
 installTextRenderer((value) => renderText('en-US', value))
 
+/** Options for an {@link HttpError}. */
+export interface HttpErrorOptions {
+  /**
+   * The English `error` to send instead of the catalog text's English, for a refusal that released
+   * clients still recognize by its older English wording (the plugin route guard's "Plugin disabled:
+   * <id>"). The web shows the catalog text from `code` either way; only clients that read `error`
+   * see this.
+   */
+  readonly legacyEnglish?: string
+}
+
 export class HttpError extends Error {
   /** The catalog message this error was built from, when it is translatable. */
   public readonly text: LocalizedText | null
 
-  constructor(public readonly statusCode: number, messageOrText: string | LocalizedText) {
+  constructor(public readonly statusCode: number, messageOrText: string | LocalizedText, options: HttpErrorOptions = {}) {
     const text = typeof messageOrText === 'string' ? null : messageOrText
-    super(text ? renderText('en-US', text) : (messageOrText as string))
+    super(options.legacyEnglish ?? (text ? renderText('en-US', text) : (messageOrText as string)))
     this.name = 'HttpError'
     this.text = text
   }

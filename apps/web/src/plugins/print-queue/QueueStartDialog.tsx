@@ -13,7 +13,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Checkbox, DialogActions, DialogContent, DialogTitle, FormControl, FormLabel, ModalClose, ModalDialog, Stack, Typography } from '@mui/joy'
 import {
   evaluateQueueMatch,
+  fileNozzleLayout,
   mergeAmsMapping,
+  printsOnRightNozzleOnly,
+  singleNozzleFileRightNozzleMessage,
+  withPrintNozzleIds,
   type Printer,
   type PrinterStatus,
   type QueueItem,
@@ -29,7 +33,7 @@ import { findPrinterLowFilamentSlots, printerSlotLabeller } from '../../lib/lowF
 import { FilamentBlacklistAlert } from '../../components/FilamentBlacklistAlert'
 import { LowFilamentAlert } from '../../components/LowFilamentAlert'
 import { useSlotFilamentIdentityLookup } from '../../lib/slotFilamentIdentity'
-import { formatList, useTr } from '../../localization/i18n'
+import { formatList, trText, useTr } from '../../localization/i18n'
 import { matchPrinterAspects, type PrinterAspectMatch } from './printerAspectMatch'
 import { MatchChip } from './MatchChip'
 import { plateTypeDisplayLabel } from '../../lib/slicingPresetMatching'
@@ -98,6 +102,10 @@ export function QueueStartDialog({
 }) {
   const { tr } = useTr()
   const filaments = useMemo(() => toMappingFilaments(item), [item])
+  // A stored row has no extruder count, so a single-nozzle file is recognised by its model list.
+  // Such a file prints on the right nozzle only of a dual-nozzle printer (`filament-print-nozzle.ts`),
+  // which this dialog can reach through its printer-model override.
+  const nozzleLayout = fileNozzleLayout({ compatiblePrinterModels: item.compatibleModels })
 
   // Grams each required filament needs (from the slice), keyed by project filament id, so the slot picker
   // can show "how much is needed" and grade each slot's remaining quantity against it.
@@ -131,8 +139,10 @@ export function QueueStartDialog({
       const cached = cache.get(printerId)
       if (cached) return cached
       const status = statuses[printerId]
+      const printerModel = printers.find((printer) => printer.id === printerId)?.model
+      const required = withPrintNozzleIds(item.requiredFilaments, nozzleLayout, printerModel)
       const mapping = status
-        ? evaluateQueueMatch(item.requiredFilaments, buildAutoMatchSlots(printerId, status, resolveSlotFilament), {
+        ? evaluateQueueMatch(required, buildAutoMatchSlots(printerId, status, resolveSlotFilament), {
           allowTypeOnlyMatch,
           autoRefillEnabled: status.amsSettings.autoRefill === true
         }).amsMapping
@@ -140,7 +150,7 @@ export function QueueStartDialog({
       cache.set(printerId, mapping)
       return mapping
     }
-  }, [statuses, item, allowTypeOnlyMatch, resolveSlotFilament])
+  }, [statuses, item, allowTypeOnlyMatch, resolveSlotFilament, printers, nozzleLayout])
 
   const defaultPrinterId = ranked[0]?.printer.id ?? null
   const [picked, setPicked] = useState<string | null>(null)
@@ -157,6 +167,8 @@ export function QueueStartDialog({
   const mapping = mergeAmsMapping(explicitMapping, autoMapping) ?? baseMapping(item)
   const autoSelectedIds = autoSelectedFilamentIds(filaments, autoMapping, explicitMapping)
   const selectedPrinter = printers.find((printer) => printer.id === selectedPrinterId) ?? null
+  const rightNozzleOnly = printsOnRightNozzleOnly(nozzleLayout, selectedPrinter?.model)
+  const printerFilaments = withPrintNozzleIds(filaments, nozzleLayout, selectedPrinter?.model)
   const selectedEntry = ranked.find((entry) => entry.printer.id === selectedPrinterId) ?? null
   const hasPrinterModelMismatch = selectedEntry?.match.model === 'mismatch'
   const allMapped = item.requiredFilaments.every((filament) => (mapping[filament.id - 1] ?? -1) >= 0)
@@ -173,7 +185,7 @@ export function QueueStartDialog({
     ? findPrinterLowFilamentSlots(
       selectedPrinterId,
       statuses[selectedPrinterId],
-      filaments,
+      printerFilaments,
       usedGramsById,
       mapping,
       resolveSlotFilament
@@ -303,7 +315,8 @@ export function QueueStartDialog({
                     <PrinterMapping
                       printer={selectedPrinter}
                       status={selectedPrinterId ? statuses[selectedPrinterId] : undefined}
-                      filaments={filaments}
+                      filaments={printerFilaments}
+                      notice={rightNozzleOnly ? trText(singleNozzleFileRightNozzleMessage()) : null}
                       usedGramsById={usedGramsById}
                       mapping={mapping}
                       issues={EMPTY_ISSUES}

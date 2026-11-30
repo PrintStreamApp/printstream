@@ -11,6 +11,6 @@ import { SmtpSettingsPanel } from './SmtpSettingsPanel'
 export const emailSmtpWebPlugin: WebPlugin = {
   name: 'email-smtp',
   version: '0.1.0',
-  description: 'Send email through your own SMTP server (self-hosted).',
+  description: 'Send email through your own SMTP server.',
   settingsPanel: SmtpSettingsPanel
 }

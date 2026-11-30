@@ -663,7 +663,7 @@ function FirmwareUpdateDialogLauncher({ printerId, printerName }: { printerId: s
 export const firmwareUpdatesPlugin: WebPlugin = {
   name: 'firmware-updates',
   version: '0.1.0',
-  description: 'Notify when Bambu Lab firmware updates are available and upload them to the printer\'s SD card.',
+  description: 'Check for Bambu Lab firmware updates and copy firmware to a printer\'s SD card.',
   slots: [
     {
       name: 'printer.card.headerChips',

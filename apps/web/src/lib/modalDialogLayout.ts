@@ -26,22 +26,32 @@ export const modalDialogStructuredLayoutStyles = {
   minHeight: 0,
   overflowY: 'hidden'
 } as const
+
+/**
+ * End padding that keeps content clear of a dialog's close button: the part of the button that
+ * reaches into the content box, its inset plus its width (2rem, the `md` size every dialog uses),
+ * minus the dialog's own padding, plus a small gap. Both variables are set on the dialog and
+ * inherited. The theme applies it to a title that follows the close button
+ * ({@link modalDialogCloseClearanceStyles}); a header laid out as a row, or a title that has to stay
+ * inside a live region, sets it as its own `paddingInlineEnd`.
+ */
+export const MODAL_CLOSE_CLEARANCE = 'max(0px, calc(var(--ModalClose-inset, 0.625rem) + 2rem + 0.25rem - var(--Card-padding, 1rem)))'
+
 /**
  * Keeps a dialog's title clear of its close button.
  *
  * Joy positions `ModalClose` absolutely in the dialog's top-right corner, so a title that runs
  * long (a printer name, a German or Spanish heading) would otherwise run underneath it. This pads
- * the title that directly follows the close button, the shape almost every dialog uses
- * (`<ModalClose />` then a `Typography` or `DialogTitle`), by the part of the button that reaches
- * into the content box: its inset plus its width (2rem, the `md` size every dialog uses), minus
- * the dialog's own padding, plus a small gap. Both variables are set on the dialog and inherited.
- * Applied to every `ModalDialog` from the theme (`buildTheme.ts`). The `:where()` keeps the rule
- * at the dialog's own specificity, so a title that sets its own end padding (`ImageLightbox`,
- * whose dialog padding differs) still wins. Headers laid out differently (a row with its own
- * actions, `DialogFileTitle`, a close button placed after the title) reserve their own room.
+ * the title that directly follows the close button, the shape every dialog uses
+ * (`<ModalClose />` then a `Typography` or `DialogTitle`; a form dialog makes the dialog itself the
+ * form), by {@link MODAL_CLOSE_CLEARANCE}. Applied to every `ModalDialog` from the theme
+ * (`buildTheme.ts`). The `:where()` keeps the rule at the dialog's own specificity, so a title that
+ * sets its own end padding (`ImageLightbox`, whose dialog padding differs) still wins. Headers laid
+ * out differently (a row with its own actions, `DialogFileTitle`) reserve their own room.
+ * `modalDialogLayout.test.ts` fails on a dialog that has neither shape.
  */
 export const modalDialogCloseClearanceStyles = {
   '& > :where(.MuiModalClose-root) + :where(.MuiTypography-root, .MuiDialogTitle-root)': {
-    paddingInlineEnd: 'max(0px, calc(var(--ModalClose-inset, 0.625rem) + 2rem + 0.25rem - var(--Card-padding, 1rem)))'
+    paddingInlineEnd: MODAL_CLOSE_CLEARANCE
   }
 } as const

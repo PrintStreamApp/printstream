@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { createSlicingJobSchema, type ThreeMfProjectFilament } from '@printstream/shared'
 import { buildCreateSlicingJobBody, buildPrinterTrayGroups, mappedTrayLabel, buildSlicedOutputFileName, buildSlicedPlateLabel, filamentsForMapping, mappingUsesExternalSpool, plateMappingNeedsExternalSpoolChangeAssist, visibleMappingFilaments, type SliceFileSubmitInput } from './libraryViewHelpers'
 import { filterTrayGroupsForFilament } from './printerTrayMapping'
+import { applyLocale } from '../localization/i18n'
 
 const filament = (id: number, color: string): ThreeMfProjectFilament => ({
 	id,
@@ -181,6 +182,22 @@ test('a single-plate project does not get a "Plate 1" suffix it cannot be distin
   assert.equal(buildSlicedOutputFileName('Test.3mf', { plateNumber: 2, plateCount: 4 }), 'Test - Plate 2.gcode.3mf')
   assert.equal(buildSlicedPlateLabel(null, 1), 'Plate 1')
   assert.equal(buildSlicedPlateLabel(null, 1, null), 'Plate 1')
+})
+
+test('a stored generic plate name gets the numbered label in the shown language', async () => {
+  assert.equal(buildSlicedPlateLabel('plate_2', 2, 3), 'Plate 2')
+  // The number comes from the name when the plate number is unknown.
+  assert.equal(buildSlicedPlateLabel('plate_4', null, 5), 'Plate 4')
+  // A generic name says nothing a single plate needs, so it follows the numbered rule.
+  assert.equal(buildSlicedPlateLabel('plate_1', 1, 1), null)
+  await applyLocale('de-DE')
+  try {
+    assert.equal(buildSlicedPlateLabel('plate_2', 2, 3), 'Platte 2')
+    assert.equal(buildSlicedPlateLabel('Plate 2', 2, 3), 'Platte 2')
+    assert.equal(buildSlicedPlateLabel('Left half', 1, 3), 'Left half')
+  } finally {
+    await applyLocale('en-US')
+  }
 })
 
 test('an AMS behind a Filament Track Switch stays available to both nozzles', () => {

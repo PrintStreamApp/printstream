@@ -132,7 +132,7 @@ const resolveDeleteRequestSchema = z.object({
 export const bambuCloudSyncPlugin: ApiPlugin = {
   name: PLUGIN_NAME,
   version: '1.0.0',
-  description: 'Use a Bambu Lab account for MakerWorld imports and two-way slicing preset sync.',
+  description: 'Use a Bambu Lab account to import from MakerWorld and keep slicing presets in sync both ways.',
   runtimeSurfaces: ['workspace'],
   managerSurfaces: ['platform', 'workspace'],
 

@@ -22,7 +22,7 @@ export function useNotificationChannelEntries() {
   // in the CURRENT surface's catalog. Web-only merged entries default to
   // installed/enabled/available, which would mount the other surface's
   // panels here (workspace channels on the platform view and vice versa) and
-  // toast "Plugin unavailable in this workspace" from their status queries.
+  // toast "The ... plugin is not available in this workspace." from their status queries.
   const present = mergePlugins(pluginCatalogQuery.data?.plugins ?? [], webPluginRegistry.list())
     .filter((entry): entry is MergedPluginEntry => isNotificationPlugin(entry.name))
     .filter((entry) => entry.api != null)

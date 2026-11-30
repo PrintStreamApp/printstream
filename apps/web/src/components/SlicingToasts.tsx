@@ -34,6 +34,7 @@ import { jobBelongsInToastStack, useWatchedRunningJobIds } from '../lib/toastJob
 import { StatusToastIconAction } from './StatusToast'
 import { StatusToastGroup, type StatusToastGroupItem } from './StatusToastGroup'
 import { tr, useTr } from '../localization/i18n'
+import { useWorkspaceCurrency } from '../lib/workspaceCurrency'
 import type { StatusToastGroupWording } from '../lib/statusToastGroup'
 
 const MAX_ITEMS = 8
@@ -48,6 +49,7 @@ const SLICING_WORDING: StatusToastGroupWording = {
 
 export function SlicingToasts() {
   const { tr } = useTr()
+  const currency = useWorkspaceCurrency()
   const queryClient = useQueryClient()
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set())
   const jobsQuery = useSlicingJobs({ suppressGlobalErrorToast: true })
@@ -156,7 +158,7 @@ export function SlicingToasts() {
   const items = visibleJobs.map((job): StatusToastGroupItem => {
     const active = isActiveSlicingJob(job)
     const progressFrame = getLatestSlicingProgressFrame(job)
-    const metadata = formatSlicingMetadataDisplay(job.metadata)
+    const metadata = formatSlicingMetadataDisplay(job.metadata, currency)
     const name = formatLibraryFileName(job.outputFileName ?? job.sourceFileName)
     return {
       id: job.id,

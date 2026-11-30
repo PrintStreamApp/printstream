@@ -41,17 +41,18 @@ import {
   amsTrayIndex,
   effectiveAmsNozzleId,
   expandMixedFilamentIds,
+  fallbackPlateNumber,
   formatNozzleDiameterLabel,
   getPrinterControlCapabilities,
+  isAmsHtUnitId,
   isDualReachableAmsUnit,
   mappingNeedsExternalSpoolChangeAssist,
-  normalizeFallbackPlateLabel,
   supportsPrinterDoorSensor
 } from '@printstream/shared'
 import { hasLoadedFilament } from './filamentColor'
 import { readTabSessionId } from './tabSession'
 import { LIBRARY_GROUP_VALUES, type LibraryGroupBy } from './libraryDirectory'
-import { amsUnitLetter, type PrinterTrayGroup as PrinterTrayGroupBase } from './printerTrayMapping'
+import { amsSlotBadge, amsUnitName, type PrinterTrayGroup as PrinterTrayGroupBase } from './printerTrayMapping'
 import { type LibrarySort, type LibraryViewMode } from '../components/LibraryBrowser'
 import { joinClauses, tr, trText } from '../localization/i18n'
 import { localizedNozzleLabel } from './nozzleLabel'
@@ -155,7 +156,9 @@ export function humanizeProjectName(value: string): string {
  *
  * `plateCount` suppresses the NUMBERED fallback on a single-plate project: "Plate 1" is noise
  * there, since it distinguishes nothing. An explicitly NAMED plate still shows even when it is the
- * only one: the user named it on purpose, so it carries information a number does not.
+ * only one: the user named it on purpose, so it carries information a number does not. A stored
+ * generic name (`plate_4`) is not a name the user gave, so it gets the numbered label too, in the
+ * shown language, with the number the name carries.
  */
 export function buildSlicedPlateLabel(
   plateName: string | null | undefined,
@@ -163,9 +166,13 @@ export function buildSlicedPlateLabel(
   plateCount?: number | null
 ): string | null {
   const normalized = plateName?.trim().replace(/\s+/g, ' ')
-  if (normalized) return normalizeFallbackPlateLabel(normalized)
+  const genericPlate = normalized ? fallbackPlateNumber(normalized) : null
+  if (normalized && genericPlate == null) return normalized
   if (plateCount === 1) return null
-  if (plateNumber != null && plateNumber > 0) return tr('library.plate.number', { number: plateNumber })
+
+  // A generic name keeps its own number, as the printer job name shows it (`formatPrinterJobDisplayName`).
+  const number = genericPlate ?? (plateNumber != null && plateNumber > 0 ? plateNumber : null)
+  if (number != null) return tr('library.plate.number', { number })
   return null
 }
 
@@ -350,7 +357,9 @@ export function buildPrinterTrayGroups(status: PrinterStatus | undefined): Print
     })
   }
   for (const unit of status.ams) {
-    const groupLabel = `AMS ${amsUnitLetter(unit.unitId)}`
+    // "AMS A", or "HT-A" for an AMS HT, whose single slot is named by the unit alone.
+    const groupLabel = amsUnitName(unit.unitId)
+    const singleSlotUnit = isAmsHtUnitId(unit.unitId)
     // A unit behind a Filament Track Switch feeds EITHER nozzle, so it must not
     // carry a nozzle binding into the pickers: `filterTrayGroupsForFilament`
     // would otherwise hide it from the nozzle it can also reach.
@@ -367,8 +376,8 @@ export function buildPrinterTrayGroups(status: PrinterStatus | undefined): Print
         mappingValue: amsTrayIndex(unit.type, unit.unitId, slot.slot),
         key: `ams-${unit.unitId}-${slot.slot}`,
         kind: 'ams',
-        label: tr('library.print.slot-numbered', { number: slot.slot + 1 }),
-        badgeLabel: `${amsUnitLetter(unit.unitId)}${slot.slot + 1}`,
+        label: singleSlotUnit ? groupLabel : tr('library.print.slot-numbered', { number: slot.slot + 1 }),
+        badgeLabel: amsSlotBadge(unit.unitId, slot.slot),
         groupLabel,
         color: slot.color,
         colors: slot.colors,
@@ -393,7 +402,8 @@ export function buildPrinterTrayGroups(status: PrinterStatus | undefined): Print
  * the shown language writes them.
  */
 export function mappedTrayLabel(tray: PrinterTrayOption): string {
-  if (tray.kind === 'external') return tray.label
+  // An external spool, and an AMS HT's single slot, are already named in full ("Ext-R", "HT-A").
+  if (tray.kind === 'external' || tray.label === tray.groupLabel) return tray.label
   return tr('library.print.slot-label', { group: tray.groupLabel ?? 'AMS', slot: tray.label })
 }
 

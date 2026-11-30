@@ -8,8 +8,14 @@ import {
   mappingNeedsExternalSpoolChangeAssist,
   trayIndexToAmsSlot,
   AMS_HT_TRAY_INDEX_MIN,
-  AMS_TRAY_UNMAPPED
+  AMS_TRAY_UNMAPPED,
+  amsSlotBadge,
+  amsUnitCode,
+  isAmsHtUnitId
 } from './ams-tray-index.js'
+import { amsSlotLabelText, amsUnitNameText } from './print-compatibility.js'
+import { formatAmsDryingRiskLabel } from './ams-drying.js'
+import { renderText } from './messages/catalogs.js'
 import { amsMappingEntrySchema, printerTrayMappingSchema } from './printer-contracts.js'
 
 test('amsUnitTypeFromCode maps DevAmsType codes', () => {
@@ -123,4 +129,20 @@ test('amsUnitLetter folds the AMS HT band (128+) back to A-Y', () => {
   // AMS HT units are numbered from 128; Bambu labels them A-Y by (id - 128).
   assert.equal(amsUnitLetter(128), 'A')
   assert.equal(amsUnitLetter(130), 'C')
+})
+
+test('an AMS HT is named HT-A, as BambuStudio labels it, never AMS A', () => {
+  assert.equal(isAmsHtUnitId(128), true)
+  assert.equal(isAmsHtUnitId(0), false)
+  assert.equal(amsUnitCode(0), 'A')
+  assert.equal(amsUnitCode(128), 'HT-A')
+  assert.equal(amsUnitCode(129), 'HT-B')
+  assert.equal(amsSlotBadge(0, 1), 'A2')
+  assert.equal(amsSlotBadge(128, 0), 'HT-A')
+  // The API's refusals and the dialogs' slot names, through the catalog.
+  assert.equal(renderText('en-US', amsSlotLabelText(0, 1)), 'AMS A slot 2')
+  assert.equal(renderText('en-US', amsSlotLabelText(129, 0)), 'HT-B')
+  assert.equal(renderText('en-US', amsUnitNameText(128)), amsUnitCode(128))
+  // The drying warning names the slot the same way.
+  assert.match(renderText('en-US', formatAmsDryingRiskLabel(128, { slot: 0, filamentType: 'PLA', maxSafeTemperature: 45 } as never)), /^HT-A /)
 })

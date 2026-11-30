@@ -8,7 +8,8 @@
  * verbatim from `PrintModal.tsx` so the print-queue dialog can reuse the exact mapping UI.
  */
 import { useMemo, useState, type ReactNode } from 'react'
-import { Box, Button, Option, Select, Stack, Tooltip, Typography } from '@mui/joy'
+import { Alert, Box, Button, Option, Select, Stack, Tooltip, Typography } from '@mui/joy'
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import {
   findFilamentCompatibilityIssues,
   type FilamentCompatibilityIssue,
@@ -76,6 +77,7 @@ export function PrinterMapping({
   mapping,
   issues,
   autoSelectedFilamentIds,
+  notice,
   onChange
 }: {
   printer: Printer
@@ -87,6 +89,11 @@ export function PrinterMapping({
   issues: FilamentCompatibilityIssue[]
   /** Filament ids whose current selection came from the auto match (marked in the row). */
   autoSelectedFilamentIds?: ReadonlySet<number>
+  /**
+   * A rule that narrows which trays every row offers, shown above the rows so the shorter list
+   * is explained where it is seen (e.g. a single-nozzle file on a dual-nozzle printer).
+   */
+  notice?: string | null
   onChange: (filamentId: number, tray: number) => void
 }) {
   const { tr } = useTr()
@@ -123,6 +130,7 @@ export function PrinterMapping({
 
   return (
     <Stack spacing={0.5} sx={{ mt: 1 }}>
+      {notice ? <PrinterMappingNotice text={notice} /> : null}
       {filaments.map((filament) => {
         const allowedTrayGroups = filterTrayGroupsForFilament(trayGroups, filament.nozzleId ?? null)
         const slotIndex = filament.id - 1
@@ -308,6 +316,19 @@ export function PrinterMapping({
         <AmsSpoolSetupDialog target={spoolSetupTarget} onClose={() => setSpoolSetupTarget(null)} />
       )}
     </Stack>
+  )
+}
+
+/**
+ * The note above a tray mapping that explains a rule narrowing every row's trays. Exported so a
+ * caller that renders one `PrinterMapping` per row (the queue's per-filament editor) can show it
+ * once, in the same shape.
+ */
+export function PrinterMappingNotice({ text }: { text: string }) {
+  return (
+    <Alert size="sm" color="neutral" variant="soft" startDecorator={<InfoOutlinedIcon fontSize="small" />}>
+      {text}
+    </Alert>
   )
 }
 

@@ -31,6 +31,10 @@ import {
   platePrintUnits,
   queuePrintOptionsSchema,
   queueRequiredFilamentFromPlate,
+  fileNozzleLayout,
+  printsOnRightNozzleOnly,
+  singleNozzleFileRightNozzleMessage,
+  withPrintNozzleIds,
   type PlatePrintSkipSelection,
   type PrinterModel,
   type PrinterPrintStartOptions,
@@ -65,7 +69,7 @@ import {
 } from '../../lib/printStartOptions'
 import { readCurrentWorkspaceScopeKey, workspaceQueryKeys } from '../../lib/workspaceScope'
 import { toast } from '../../lib/toast'
-import { useTr } from '../../localization/i18n'
+import { trText, useTr } from '../../localization/i18n'
 import { useAddQueueItem, useUpdateQueueItem } from './api'
 import { QueueMaterialEditor } from './QueueMaterialEditor'
 import { QueueSpecificMaterials } from './QueueSpecificMaterials'
@@ -247,6 +251,13 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
     setSkipSelection(platePrintSkipSelection(plateUnits, next))
   }
 
+  // A single-nozzle file prints on the right nozzle only of a dual-nozzle printer
+  // (`filament-print-nozzle.ts`), so the target printer's auto match and slot picker resolve it.
+  const nozzleLayout = useMemo(
+    () => fileNozzleLayout({ projectExtruderCount: platesQuery.data?.projectExtruderCount, compatiblePrinterModels: compatibleModels }),
+    [compatibleModels, platesQuery.data?.projectExtruderCount]
+  )
+
   // Default AMS mapping for a specific-printer target (overridden once the user edits a slot).
   // Exact matches only, nozzle/refill/remaining-aware, the same suggestion the print dialogs show.
   const resolveSlotFilament = useSlotFilamentIdentityLookup()
@@ -258,11 +269,12 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
       ...filament,
       usedGrams: usedGramsById.get(filament.id) ?? null
     }))
-    return evaluateQueueMatch(required, buildAutoMatchSlots(target.printerId, status, resolveSlotFilament), {
+    const printerModel = printers.find((printer) => printer.id === target.printerId)?.model
+    return evaluateQueueMatch(withPrintNozzleIds(required, nozzleLayout, printerModel), buildAutoMatchSlots(target.printerId, status, resolveSlotFilament), {
       allowTypeOnlyMatch: false,
       autoRefillEnabled: status.amsSettings.autoRefill === true
     }).amsMapping
-  }, [target.kind, target.printerId, statuses, usedGramsById, visibleFilaments, resolveSlotFilament])
+  }, [target.kind, target.printerId, statuses, usedGramsById, visibleFilaments, resolveSlotFilament, nozzleLayout, printers])
   const effectiveMapping = mappingOverride ?? computedMapping
   const needsExternalSpoolChangeAssist = useMemo(
     () => plateMappingNeedsExternalSpoolChangeAssist(effectiveMapping, visibleFilaments),
@@ -466,7 +478,8 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
                       <QueueSpecificMaterials
                         printer={targetPrinter}
                         status={statuses[targetPrinter.id]}
-                        filaments={visibleFilaments}
+                        filaments={withPrintNozzleIds(visibleFilaments, nozzleLayout, targetPrinter.model)}
+                        notice={printsOnRightNozzleOnly(nozzleLayout, targetPrinter.model) ? trText(singleNozzleFileRightNozzleMessage()) : null}
                         fileFilaments={fileFilaments}
                         usedGramsById={usedGramsById}
                         mapping={effectiveMapping}

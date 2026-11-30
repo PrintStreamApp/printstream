@@ -62,7 +62,7 @@ const deps: CalibrationRunManagerDeps = {
 export const calibrationPlugin: ApiPlugin = {
   name: 'calibration',
   version: '0.1.0',
-  description: 'Print filament and motion calibration tests, then save the result for reuse on matching filament.',
+  description: 'Print filament and motion calibration tests, and save the results for matching filament.',
   async register(context) {
     const automatic = new AutomaticPaRuns(rootPrisma, deps, printerManager, (message, detail) => context.logger.warn(message, detail))
     await automatic.recover()

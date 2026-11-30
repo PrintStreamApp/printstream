@@ -9,6 +9,7 @@ const dom = installJsdomGlobals()
 // test only after the jsdom globals exist.
 const React = (await import('react')).default
 const { CssVarsProvider } = await import('@mui/joy/styles')
+const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
 const { cleanup, fireEvent, render } = await import('@testing-library/react')
 const { SliceEstimates } = await import('./SliceEstimates')
 
@@ -26,15 +27,20 @@ function renderEstimates(
   onPreviewPlate?: (plateIndex: number) => void,
   onPrintPlate?: (plateIndex: number) => void
 ) {
+  // The cost follows the workspace currency from the general-settings cache; seed it as USD.
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } } })
+  queryClient.setQueryData(['general-settings'], { currency: 'USD' })
   return render(
-    <CssVarsProvider>
-      <SliceEstimates
-        metadata={metadata}
-        filamentMappings={filamentMappings}
-        onPreviewPlate={onPreviewPlate}
-        onPrintPlate={onPrintPlate}
-      />
-    </CssVarsProvider>
+    <QueryClientProvider client={queryClient}>
+      <CssVarsProvider>
+        <SliceEstimates
+          metadata={metadata}
+          filamentMappings={filamentMappings}
+          onPreviewPlate={onPreviewPlate}
+          onPrintPlate={onPrintPlate}
+        />
+      </CssVarsProvider>
+    </QueryClientProvider>
   )
 }
 

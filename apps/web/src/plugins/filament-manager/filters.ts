@@ -3,7 +3,8 @@
  * library. Kept out of the view so it stays testable and the components stay
  * focused on rendering.
  */
-import { printerModelHasDualNozzles, type FilamentSpool, type FilamentSpoolStatus } from '@printstream/shared'
+import { amsUnitLetter, isAmsHtUnitId, printerModelHasDualNozzles, type FilamentSpool, type FilamentSpoolStatus } from '@printstream/shared'
+import { amsSlotName } from '../../lib/printerTrayMapping'
 import { filamentColorDisplayName, resolveProjectFilamentColorName } from '../../lib/filamentColor'
 import { tr } from '../../localization/i18n'
 
@@ -131,8 +132,11 @@ export function loadedLocationParts(spool: FilamentSpool): LoadedLocationParts |
     // single-nozzle (or unknown-model) printer would be noise.
     if (!printerModelHasDualNozzles(spool.loadedPrinterModel ?? '')) slot = tr('spools.location.external')
     else slot = spool.loadedAmsId === 255 ? tr('spools.location.external-right') : tr('spools.location.external-left')
+  } else if (spool.loadedAmsId != null && isAmsHtUnitId(spool.loadedAmsId)) {
+    // An AMS HT (unit 128+) has one slot and is named "HT-A", never "AMS A".
+    slot = amsSlotName(spool.loadedAmsId, spool.loadedSlotId ?? 0)
   } else if (spool.loadedAmsId != null) {
-    const unit = String.fromCharCode(65 + spool.loadedAmsId)
+    const unit = amsUnitLetter(spool.loadedAmsId)
     slot = spool.loadedSlotId != null
       ? tr('spools.location.ams-slot', { unit, slot: spool.loadedSlotId + 1 })
       : tr('spools.location.ams', { unit })

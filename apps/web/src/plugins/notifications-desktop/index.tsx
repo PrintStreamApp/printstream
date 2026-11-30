@@ -5,7 +5,7 @@ import { DesktopNotificationSettings } from './DesktopNotificationSettings'
 
 export const notificationsDesktopPlugin: WebPlugin = {
   name: 'notifications-desktop', version: '1.0.0',
-  description: 'Personal notifications for the desktop app.',
+  description: 'Personal notifications in the desktop app.',
   runtimeSurfaces: ['platform', 'workspace'],
   slots: [
     { name: 'account.notifications', component: DesktopNotificationAccountSection, order: 9 },

@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { permissionSchema } from './permissions.js'
 import { DEFAULT_LOCALE, localeSchema, type Locale } from './locales.js'
 import { validationMessage } from './messages/validation.js'
+import { DEFAULT_CURRENCY, currencyCodeSchema } from './currency.js'
 
 const uniquePermissionArraySchema = z.array(permissionSchema).refine(
   (permissions) => new Set(permissions).size === permissions.length,
@@ -74,8 +75,10 @@ export type EditorSidebarSideSetting = z.infer<typeof editorSidebarSideSchema>
  * notifications (audit entries stay in English, as recorded). `null` is "Use system language": each viewer's
  * browser picks the interface language, and outgoing messages use `messageLanguage`.
  * `messageLanguage` is the language those messages use while `language` is null: the
- * browser language captured when a hosted workspace signed up, else null (English).
- * It is set by sign-up, never by the settings form.
+ * creator's browser language, recorded when a hosted workspace is created from the account
+ * page, else null (English). It is never set by the settings form.
+ * `currency` is the workspace's ISO 4217 currency for spool prices and cost estimates
+ * (`currency.ts`); absent reads as USD. Changing it relabels every priced spool, amounts unchanged.
  */
 export const generalSettingsSchema = z.object({
   appTheme: appThemeSettingSchema.default('default'),
@@ -90,7 +93,10 @@ export const generalSettingsSchema = z.object({
   editorShowBedModel: z.boolean().default(true),
   editorSidebarSide: editorSidebarSideSchema.default('right'),
   language: localeSchema.nullable().default(null),
-  messageLanguage: localeSchema.nullable().default(null)
+  messageLanguage: localeSchema.nullable().default(null),
+  // Validated where it is stored (`parseCurrencySetting`); not re-checked here, because the
+  // browser's currency list can lack a code the server accepted.
+  currency: z.string().default(DEFAULT_CURRENCY)
 })
 
 export type GeneralSettings = z.infer<typeof generalSettingsSchema>
@@ -107,9 +113,10 @@ export const updateGeneralSettingsSchema = z.object({
   supportAccessPermissions: uniquePermissionArraySchema.optional(),
   editorShowBedModel: z.boolean().optional(),
   editorSidebarSide: editorSidebarSideSchema.optional(),
-  language: localeSchema.nullable().optional()
+  language: localeSchema.nullable().optional(),
+  currency: currencyCodeSchema.optional()
 }).refine(
-  (value) => value.language !== undefined || value.appTheme !== undefined || value.unconstrainedWidth !== undefined || value.slicerDeveloperMode !== undefined || value.landingPage !== undefined || value.printersDefaultViewId !== undefined || value.navTabOrder !== undefined || value.quickStartDismissed !== undefined || value.supportAccessEnabled !== undefined || value.supportAccessPermissions !== undefined || value.editorShowBedModel !== undefined || value.editorSidebarSide !== undefined,
+  (value) => value.language !== undefined || value.currency !== undefined || value.appTheme !== undefined || value.unconstrainedWidth !== undefined || value.slicerDeveloperMode !== undefined || value.landingPage !== undefined || value.printersDefaultViewId !== undefined || value.navTabOrder !== undefined || value.quickStartDismissed !== undefined || value.supportAccessEnabled !== undefined || value.supportAccessPermissions !== undefined || value.editorShowBedModel !== undefined || value.editorSidebarSide !== undefined,
   validationMessage('validation.settings.general-update-empty')
 )
 

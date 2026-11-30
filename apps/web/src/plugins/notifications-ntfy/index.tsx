@@ -26,6 +26,6 @@ function NtfyPanel() {
 export const notificationsNtfyPlugin: WebPlugin = {
   name: 'notifications-ntfy',
   version: '0.3.0',
-  description: 'Forward printer notifications to ntfy topics (shared and personal).',
+  description: 'Send printer notifications to ntfy topics, shared or personal.',
   settingsPanel: NtfyPanel
 }

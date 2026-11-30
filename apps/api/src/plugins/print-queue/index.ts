@@ -18,7 +18,7 @@ export function createPrintQueuePlugin(): ApiPlugin {
   return {
     name: 'print-queue',
     version: '0.1.0',
-    description: 'A shared, reorderable print backlog that matches queued jobs to printers by loaded AMS material and dispatches them on demand.',
+    description: 'Keep a shared list of prints to run. PrintStream matches each one to a printer with the right material loaded.',
     register(context) {
       registerQueueRoutes(context)
 

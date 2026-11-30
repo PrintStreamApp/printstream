@@ -27,7 +27,7 @@ import { CalibrationIdentitySuggestions, CalibrationSpoolPicker, CalibrationSpoo
 export const filamentManagerPlugin: WebPlugin = {
   name: 'filament-manager',
   version: '0.1.0',
-  description: 'Scan and track filament spools, what is loaded where, and how much is left.',
+  description: 'Track your spools: Bambu spools are added automatically, and you can see what is loaded where and how much is left.',
   // Core print/slice dialogs resolve the loaded spool's identity through the
   // slotFilamentIdentity registry (pull-based, like the API's slot resolver) so
   // a tracked custom spool labels as itself ("Michael's PLA") without core

@@ -5,7 +5,7 @@
  * that the web app can combine with device-local overrides.
  */
 import { Router } from 'express'
-import { AUTH_MANAGE_SUPPORT_ACCESS_PERMISSION, SETTINGS_MANAGE_PERMISSION, filterPermissionsForWorkspaceContext, updateGeneralSettingsSchema, text } from '@printstream/shared'
+import { AUTH_MANAGE_SUPPORT_ACCESS_PERMISSION, SETTINGS_MANAGE_PERMISSION, currencyUsageSchema, filterPermissionsForWorkspaceContext, updateGeneralSettingsSchema, text, type GeneralSettings, type UpdateGeneralSettingsInput } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
 import { authProviderRegistry } from '../lib/auth-registry.js'
 import { broadcastAuthChangedForWorkspace } from '../lib/auth-change-events.js'
@@ -17,6 +17,7 @@ import { badRequest, conflict, unauthorized } from '../lib/http-error.js'
 import { getGeneralSettings, updateGeneralSettings } from '../lib/general-settings.js'
 import { bridgeSessionManager } from '../lib/bridge-session-manager.js'
 import { prisma } from '../lib/prisma.js'
+import { pricedRecordSources } from '../lib/priced-record-registry.js'
 import { invalidRequest } from '../lib/validation-error.js'
 
 export const settingsRouter = Router()
@@ -25,13 +26,47 @@ settingsRouter.get('/', async (_request, response) => {
   response.json(await getGeneralSettings())
 })
 
+/**
+ * How many recorded prices a currency change would relabel, so the Currency card asks before
+ * saving a change that affects any (and does not ask when none would change). Read-only, but
+ * gated like the change itself: only someone who can make it needs the answer.
+ */
+settingsRouter.get('/currency-usage', async (request, response) => {
+  assertRequestPermission(request, SETTINGS_MANAGE_PERMISSION)
+  const workspaceId = request.workspace?.id ?? null
+  const pricedRecordCount = workspaceId
+    ? await pricedRecordSources.countPriced(prisma, workspaceId)
+    : 0
+  response.json(currencyUsageSchema.parse({ pricedRecordCount }))
+})
+
+/**
+ * Write a settings update. A currency change also relabels every recorded price in the workspace
+ * as the new currency (amounts unchanged), in the same transaction, so the setting and the prices
+ * can never disagree. Returns how many prices were relabelled, or null when currency was not part
+ * of the update (or there is no workspace, which has no prices).
+ */
+async function saveGeneralSettings(
+  input: UpdateGeneralSettingsInput,
+  workspaceId: string | null
+): Promise<{ settings: GeneralSettings; relabelledPriceCount: number | null }> {
+  if (input.currency === undefined || !workspaceId) {
+    return { settings: await updateGeneralSettings(input), relabelledPriceCount: null }
+  }
+  return await prisma.$transaction(async (tx) => {
+    const settings = await updateGeneralSettings(input, tx.setting)
+    const relabelledPriceCount = await pricedRecordSources.relabel(tx, workspaceId, settings.currency)
+    return { settings, relabelledPriceCount }
+  })
+}
+
 settingsRouter.put('/', async (request, response) => {
   assertSettingsMutationsAllowed(request)
 
   const parsed = updateGeneralSettingsSchema.safeParse(request.body)
   if (!parsed.success) throw invalidRequest(parsed.error)
 
-  if (parsed.data.appTheme !== undefined || parsed.data.unconstrainedWidth !== undefined || parsed.data.landingPage !== undefined || parsed.data.printersDefaultViewId !== undefined || parsed.data.navTabOrder !== undefined || parsed.data.quickStartDismissed !== undefined || parsed.data.language !== undefined) {
+  if (parsed.data.appTheme !== undefined || parsed.data.unconstrainedWidth !== undefined || parsed.data.landingPage !== undefined || parsed.data.printersDefaultViewId !== undefined || parsed.data.navTabOrder !== undefined || parsed.data.quickStartDismissed !== undefined || parsed.data.language !== undefined || parsed.data.currency !== undefined) {
     assertRequestPermission(request, SETTINGS_MANAGE_PERMISSION)
   }
 
@@ -93,7 +128,7 @@ settingsRouter.put('/', async (request, response) => {
     }
   }
 
-  if (parsed.data.appTheme === undefined && parsed.data.unconstrainedWidth === undefined && parsed.data.landingPage === undefined && parsed.data.printersDefaultViewId === undefined && parsed.data.navTabOrder === undefined && parsed.data.quickStartDismissed === undefined && parsed.data.supportAccessEnabled === undefined && parsed.data.supportAccessPermissions === undefined && parsed.data.language === undefined) {
+  if (parsed.data.appTheme === undefined && parsed.data.unconstrainedWidth === undefined && parsed.data.landingPage === undefined && parsed.data.printersDefaultViewId === undefined && parsed.data.navTabOrder === undefined && parsed.data.quickStartDismissed === undefined && parsed.data.supportAccessEnabled === undefined && parsed.data.supportAccessPermissions === undefined && parsed.data.language === undefined && parsed.data.currency === undefined) {
     if (!request.auth.authEnabled) {
       throw badRequest(text('error.settings.at-least-one-general-setting'))
     }
@@ -103,7 +138,7 @@ settingsRouter.put('/', async (request, response) => {
     }
   }
 
-  const updated = await updateGeneralSettings(parsed.data)
+  const { settings: updated, relabelledPriceCount } = await saveGeneralSettings(parsed.data, request.workspace?.id ?? null)
   if (parsed.data.language !== undefined && request.workspace) {
     // Connected bridges show their own text (tray, `status`) in the workspace's language.
     bridgeSessionManager.sendToWorkspace(request.workspace.id, {
@@ -138,7 +173,9 @@ settingsRouter.put('/', async (request, response) => {
         : {}),
       ...(parsed.data.editorShowBedModel !== undefined ? { editorShowBedModel: parsed.data.editorShowBedModel } : {}),
       ...(parsed.data.editorSidebarSide !== undefined ? { editorSidebarSide: parsed.data.editorSidebarSide } : {}),
-      ...(parsed.data.language !== undefined ? { language: parsed.data.language } : {})
+      ...(parsed.data.language !== undefined ? { language: parsed.data.language } : {}),
+      ...(parsed.data.currency !== undefined ? { currency: parsed.data.currency } : {}),
+      ...(relabelledPriceCount !== null ? { relabelledPriceCount } : {})
     }
   })
   response.json(updated)

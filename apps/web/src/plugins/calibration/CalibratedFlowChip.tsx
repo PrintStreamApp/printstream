@@ -44,6 +44,17 @@ const LABELS: Record<CalibrationResult['kind'], (value: number) => string> = {
   retraction: (value) => tr('calibration.chip.retraction', { value: value.toFixed(1) })
 }
 
+/**
+ * A result's value as its menu row shows it. A pressure advance value also names its mode,
+ * "0.0200 (Linear)", through a catalog template so each language writes its own brackets.
+ */
+function resultValueLabel(result: CalibrationResult): string {
+  const value = LABELS[result.kind](result.value)
+  if (result.kind !== 'pressureAdvance') return value
+  const mode = result.pressureAdvanceMode === 'linear' ? tr('calibration.chip.mode-linear') : tr('calibration.chip.mode-native')
+  return tr('calibration.chip.value-with-mode', { value, mode })
+}
+
 /** Render and apply saved calibrations matching one selected slice material. */
 export function CalibratedFlowChip(props: Record<string, unknown>) {
   const { tr } = useTr()
@@ -156,7 +167,7 @@ export function CalibratedFlowChip(props: Record<string, unknown>) {
                   setDisabledKinds((current) => current.filter((value) => value !== kind))
                 }}>
                   <ListItemDecorator>{supported && !disabledKinds.includes(kind) && selected?.id === result.id ? <CheckRoundedIcon fontSize="small" /> : null}</ListItemDecorator>
-                  {LABELS[kind](result.value)}{kind === 'pressureAdvance' ? ` (${result.pressureAdvanceMode === 'linear' ? tr('calibration.chip.mode-linear') : tr('calibration.chip.mode-native')})` : ''} · {result.scope === 'spool' ? tr('calibration.chip.this-spool') : [result.brand, result.filamentType, result.materialSubtype, filamentColorDisplayName(result.colorName)].filter(Boolean).join(' · ')}
+                  {resultValueLabel(result)} · {result.scope === 'spool' ? tr('calibration.chip.this-spool') : [result.brand, result.filamentType, result.materialSubtype, filamentColorDisplayName(result.colorName)].filter(Boolean).join(' · ')}
                   {' · '}{result.printerTarget?.scope === 'printers' ? tr('calibration.chip.printer-specific') : result.printerTarget?.models.join(', ') ?? result.printerModel}
                 </MenuItem>
               ))}

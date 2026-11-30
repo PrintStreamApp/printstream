@@ -142,15 +142,16 @@ function LazyDialogFailureNotice({ title, onClose }: { title: string; onClose: (
   return (
     <BackAwareModal open onClose={onClose}>
       <ModalDialog variant="outlined" sx={{ maxWidth: 440 }}>
+        {/* No onClick: Joy wires ModalClose to the modal's own onClose, and adding one runs it twice. */}
+        <ModalClose />
         {/* No `sx` on the icon: @mui/icons-material crashes on one here, and it inherits
             `currentColor` anyway, so the title's own colour carries it. */}
         <DialogTitle sx={{ color: 'danger.plainColor' }}>
           <ErrorOutlineRoundedIcon />
           {title}
         </DialogTitle>
-        {/* No onClick: Joy wires ModalClose to the modal's own onClose, and adding one runs it twice. */}
-        <ModalClose />
-        <DialogContent>
+        {/* Joy pulls content up after a DialogTitle it directly follows; this dialog never had that. */}
+        <DialogContent sx={{ mt: 0 }}>
           <Typography level="body-sm">
             {tr('dialogs.lazy.failed-description')}
           </Typography>

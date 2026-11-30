@@ -99,6 +99,7 @@ import { SliceThenPrintFlow } from '../components/library/SliceThenPrintFlow'
 import { SplitButton } from '../components/SplitButton'
 import { ListSkeleton } from '../components/ListSkeleton'
 import { tr, useTr } from '../localization/i18n'
+import { useWorkspaceCurrency } from '../lib/workspaceCurrency'
 import { jobHistoryKindFilterKey, jobHistoryPageSizeKey, jobHistoryPrinterFilterKey, jobHistoryResultFilterKey, jobHistorySortDirKey, jobHistorySortKey, jobHistoryViewModeKey } from '../lib/storageKeys'
 
 interface LiveJob {
@@ -1086,11 +1087,12 @@ function ActiveSlicingJobCard({
   onCancel: (job: SlicingJob) => Promise<void>
 }) {
   const { tr } = useTr()
+  const currency = useWorkspaceCurrency()
   const [pending, setPending] = useState(false)
   const progressFrame = getLatestSlicingProgressFrame(job)
   const progressPercent = getSlicingProgressPercent(job, progressFrame)
   const displayName = formatLibraryFileName(job.outputFileName ?? job.sourceFileName)
-  const metadataLabel = formatSlicingMetadataDisplay(job.metadata)
+  const metadataLabel = formatSlicingMetadataDisplay(job.metadata, currency)
 
   return (
     <Card variant="outlined">
@@ -1179,6 +1181,7 @@ function ActiveSlicingJobCard({
 
 function SlicingJobHistoryCard({ job, printerName, action }: { job: SlicingJob; printerName: string | null; action?: ReactNode }) {
   const { tr } = useTr()
+  const currency = useWorkspaceCurrency()
   const displayName = formatLibraryFileName(job.outputFileName ?? job.sourceFileName)
   const detail = [
     job.slicerName ?? tr('jobs.slicing.server-slicer'),
@@ -1188,7 +1191,7 @@ function SlicingJobHistoryCard({ job, printerName, action }: { job: SlicingJob; 
   ].join(' - ')
   const startedAt = job.startedAt ?? job.createdAt
   const finishedAt = job.finishedAt ?? job.updatedAt
-  const metadataLabel = formatSlicingMetadataDisplay(job.metadata)
+  const metadataLabel = formatSlicingMetadataDisplay(job.metadata, currency)
   const activityLine = formatSlicingJobError(job) ?? formatSlicingProgress(job, getLatestSlicingProgressFrame(job))
 
   return (

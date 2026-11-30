@@ -7,7 +7,7 @@ import {
 } from '@printstream/shared'
 import { formatLibraryFileName } from './libraryDisplay'
 import { formatElapsedSeconds, formatDurationSeconds } from './time'
-import { formatFilamentCost } from './filamentCost'
+import { formatMoney } from './money'
 import { currentDisplayLocale, tr, trTextOr } from '../localization/i18n'
 import { formatGrams } from './units'
 
@@ -102,7 +102,11 @@ export function formatSlicingJobError(job: Pick<SlicingJob, 'error' | 'errorText
   return trTextOr(job.errorText, job.error)
 }
 
-export function formatSlicingMetadataDisplay(metadata: SlicingMetadata | undefined): string {
+/**
+ * A finished slice's estimates as one line (time, weight, cost). `currency` is the workspace
+ * currency the unit-less cost estimate is labelled with (`useWorkspaceCurrency`).
+ */
+export function formatSlicingMetadataDisplay(metadata: SlicingMetadata | undefined, currency: string): string {
   if (!metadata) return ''
 
   const parts: string[] = []
@@ -116,7 +120,7 @@ export function formatSlicingMetadataDisplay(metadata: SlicingMetadata | undefin
   }
 
   if (metadata.estimatedFilamentCost != null) {
-    parts.push(formatFilamentCost(metadata.estimatedFilamentCost))
+    parts.push(formatMoney(metadata.estimatedFilamentCost, currency))
   }
 
   return parts.length > 0 ? parts.join(' • ') : ''

@@ -30,6 +30,8 @@ import { buildApiUrl } from '../lib/apiUrl'
 import { invalidatePluginRelatedQueries } from '../lib/pluginQueryInvalidation'
 import { usePluginCatalogQuery } from '../lib/pluginCatalogQuery'
 import {
+  comparePluginEntriesByDisplayName,
+  getPluginDescription,
   getPluginDisplayName,
   isAuthPlugin,
   isNotificationPlugin,
@@ -190,6 +192,8 @@ export function PluginManagerSection({ surface }: PluginManagerSectionProps) {
     .filter((entry) => isPluginInstalled(entry))
     .length
   const activeQuery = isPlatformManager ? platformQuery : workspaceQuery
+  const confirmUninstallSource = apiPlugins.find((plugin) => plugin.name === confirmUninstall)?.source
+  const confirmUninstallName = confirmUninstall ? getPluginDisplayName(confirmUninstall, confirmUninstallSource) : ''
 
   return (
     <Stack spacing={1.5}>
@@ -325,7 +329,7 @@ export function PluginManagerSection({ surface }: PluginManagerSectionProps) {
             <Typography level="body-sm">
               <RichText
                 i18nKey="plugins.uninstall.confirm-body"
-                values={{ name: confirmUninstall ?? '' }}
+                values={{ name: confirmUninstallName }}
                 tags={{ strong: (children) => <strong>{children}</strong> }}
               />
             </Typography>
@@ -432,7 +436,9 @@ function PluginSectionCard({
       )}
 
       <Stack spacing={1.25}>
-        {entries.map((entry) => {
+        {[...entries].sort(comparePluginEntriesByDisplayName).map((entry) => {
+          const displayName = getPluginDisplayName(entry.name, entry.api?.source)
+          const description = getPluginDescription(entry)
           const installed = isPluginInstalled(entry)
           const enabled = isPluginEnabled(entry)
           const available = isPluginAvailableInCurrentContext(entry)
@@ -505,10 +511,10 @@ function PluginSectionCard({
                     alignItems={{ xs: 'flex-start', md: 'flex-start' }}
                   >
                     <Stack spacing={0.5} sx={{ flex: 1, minWidth: 0 }}>
-                      <Typography level="title-sm">{entry.name}</Typography>
-                      {entry.description && (
+                      <Typography level="title-sm">{displayName}</Typography>
+                      {description && (
                         <Typography level="body-sm" textColor="text.tertiary">
-                          {entry.description}
+                          {description}
                         </Typography>
                       )}
                     </Stack>
@@ -559,7 +565,7 @@ function PluginSectionCard({
                       variant="plain"
                       color="neutral"
                       aria-expanded={detailsExpanded}
-                      aria-label={detailsExpanded ? tr('plugins.details.hide-label', { name: entry.name }) : tr('plugins.details.show-label', { name: entry.name })}
+                      aria-label={detailsExpanded ? tr('plugins.details.hide-label', { name: displayName }) : tr('plugins.details.show-label', { name: displayName })}
                       startDecorator={detailsExpanded ? <KeyboardArrowDownRoundedIcon /> : <KeyboardArrowRightRoundedIcon />}
                       onClick={() => setExpandedDetails((current) => toggleExpandedDetails(current, detailKey))}
                       sx={{ alignSelf: 'flex-start', px: 0 }}

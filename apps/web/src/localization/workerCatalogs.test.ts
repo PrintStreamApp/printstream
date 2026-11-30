@@ -17,14 +17,11 @@
  * @validate-cache-never
  */
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import { build, type Plugin } from 'esbuild'
-import { readSourceTree, WEB_SRC_ROOT } from '../test-utils/sourceTree'
-
-const repoRoot = path.resolve(WEB_SRC_ROOT, '../../..')
-const sharedSourceRoot = path.join(repoRoot, 'packages/shared/src')
+import { build } from 'esbuild'
+import { firstPartySourceOnly, repoRoot } from '../test-utils/firstPartyBundle'
+import { readSourceTree } from '../test-utils/sourceTree'
 
 /** A worker entry as Vite finds it: `new Worker(new URL('<relative path>', import.meta.url)`. */
 const WORKER_ENTRY = /new\s+(?:Shared)?Worker\(\s*new\s+URL\(\s*['"]([^'"]+)['"]\s*,\s*import\.meta\.url\s*\)/g
@@ -38,23 +35,6 @@ const WORKER_QUERY_IMPORT = /['"][^'"]+\?(?:shared)?worker(?:&[^'"]*)?['"]/
 /** Any wording catalog, public or private: `messages/<catalog>.json`. */
 const CATALOG_JSON = /(^|\/)messages\/[^/]+\.json$/
 
-/**
- * The shared package's entry points, resolved to source as the Vite dev server does, so the check
- * needs no build of `packages/shared`. The private entry exists only on private checkouts (the
- * public export deletes it), and it carries the cloud catalogs, so it is checked whenever present.
- */
-function sharedEntryPoints(): Record<string, string> {
-  const entries: Record<string, string> = {
-    '@printstream/shared': 'index.ts',
-    '@printstream/shared/three-mf': 'three-mf/index.ts',
-    '@printstream/shared/localized-text': 'messages/localized-text.ts'
-  }
-  if (existsSync(path.join(sharedSourceRoot, 'private/index.ts'))) {
-    entries['@printstream/shared/private'] = 'private/index.ts'
-  }
-  return entries
-}
-
 /** Worker entries the web app constructs, and any construction the entry pattern cannot read. */
 async function workerEntries(): Promise<{ entries: string[]; unreadable: string[] }> {
   const entries = new Set<string>()
@@ -67,28 +47,6 @@ async function workerEntries(): Promise<{ entries: string[]; unreadable: string[
     if (constructions !== found.length || WORKER_QUERY_IMPORT.test(file.source)) unreadable.push(file.relativePath)
   }
   return { entries: [...entries].sort(), unreadable }
-}
-
-/**
- * Resolves the shared package to source and leaves third-party packages external, since only
- * first-party code can reach the catalogs. Any other `@printstream/*` import is refused, so a
- * workspace package this check does not map cannot carry catalogs past it unseen.
- */
-function firstPartySourceOnly(): Plugin {
-  const entries = sharedEntryPoints()
-  return {
-    name: 'first-party-source-only',
-    setup(builder) {
-      builder.onResolve({ filter: /^[^./]/ }, (args) => {
-        const entry = entries[args.path]
-        if (entry) return { path: path.join(sharedSourceRoot, entry) }
-        if (args.path.startsWith('@printstream/')) {
-          return { errors: [{ text: `${args.path} is not mapped by workerCatalogs.test.ts; add it so its catalogs are checked` }] }
-        }
-        return { path: args.path, external: true }
-      })
-    }
-  }
 }
 
 test('every worker the web app constructs is one this check can find', async () => {

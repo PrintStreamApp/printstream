@@ -26,6 +26,7 @@ import { annotateRequestAuditLog, skipRequestAuditLog } from '../../lib/audit-lo
 import { requireRequestPermission } from '../../lib/authorization.js'
 import { HttpError, notFound } from '../../lib/http-error.js'
 import { requireRequestWorkspaceId, requireRouteParam } from '../../lib/request-helpers.js'
+import { getWorkspaceCurrency } from '../../lib/general-settings.js'
 import { broadcastPluginSettingsChanged } from '../../lib/ws-resource-events.js'
 import { toSpoolDto } from './dto.js'
 import { broadcastSpoolsChanged } from './events.js'
@@ -121,7 +122,7 @@ export function registerFilamentManagerRoutes(context: ApiPluginContext, barcode
     const workspaceId = requireRequestWorkspaceId(request)
     const parsed = spoolCreateSchema.safeParse(request.body)
     if (!parsed.success) throw invalidRequest(parsed.error)
-    const row = await createSpoolRow(db, workspaceId, parsed.data)
+    const row = await createSpoolRow(db, workspaceId, parsed.data, await getWorkspaceCurrency(workspaceId))
     annotateRequestAuditLog(request, {
       action: 'create-filament-spool',
       resource: 'filament spool',
@@ -145,7 +146,7 @@ export function registerFilamentManagerRoutes(context: ApiPluginContext, barcode
     const id = requireRouteParam(request.params.id, 'id')
     const parsed = spoolUpdateSchema.safeParse(request.body)
     if (!parsed.success) throw invalidRequest(parsed.error)
-    const row = await updateSpoolRow(db, workspaceId, id, parsed.data)
+    const row = await updateSpoolRow(db, workspaceId, id, parsed.data, await getWorkspaceCurrency(workspaceId))
     if (!row) throw notFound(text('error.filament-manager.filament-spool-not-found'))
     annotateRequestAuditLog(request, {
       action: 'update-filament-spool',

@@ -58,7 +58,7 @@ export function createAuthPasswordPlugin(deps: Partial<AuthPasswordPluginDeps> =
   return {
     name: 'auth-password',
     version: '0.1.0',
-    description: 'Email and password authentication for self-hosted operators.',
+    description: 'Sign in with an email address and password.',
     async register(context) {
       const readStatus = async () => await services.buildStatus(context.prisma, {
         setupComplete: await readScopedAuthProviderSetupCompleteState(context.settings)

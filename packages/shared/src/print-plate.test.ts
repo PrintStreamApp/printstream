@@ -3,8 +3,9 @@ import { test } from 'node:test'
 import {
   buildPlateGcodeFileHint,
   extractObservedPrintPlateIndex,
-  inferObservedPrintPlateIndex,
-  normalizeFallbackPlateLabel
+  fallbackPlateNumber,
+  formatPrinterJobDisplayName,
+  inferObservedPrintPlateIndex
 } from './print-plate.js'
 
 test('buildPlateGcodeFileHint derives a Metadata plate path', () => {
@@ -36,8 +37,17 @@ test('inferObservedPrintPlateIndex keeps the more explicit file hint and rejects
   }), null)
 })
 
-test('normalizeFallbackPlateLabel only rewrites generic plate labels', () => {
-  assert.equal(normalizeFallbackPlateLabel('plate_4'), 'Plate 4')
-  assert.equal(normalizeFallbackPlateLabel('Plate 4'), 'Plate 4')
-  assert.equal(normalizeFallbackPlateLabel('Front Nine'), 'Front Nine')
+test('fallbackPlateNumber reads only generic plate labels', () => {
+  assert.equal(fallbackPlateNumber('plate_4'), 4)
+  assert.equal(fallbackPlateNumber('Plate 4'), 4)
+  assert.equal(fallbackPlateNumber('plate-12'), 12)
+  assert.equal(fallbackPlateNumber('Front Nine'), null)
+  assert.equal(fallbackPlateNumber('plate_0'), null)
+})
+
+test('formatPrinterJobDisplayName words a generic plate suffix with the caller\'s label', () => {
+  // English by default, for the Home Assistant card.
+  assert.equal(formatPrinterJobDisplayName({ jobName: 'Model - plate_4', plate: 4 }), 'Model - Plate 4')
+  assert.equal(formatPrinterJobDisplayName({ jobName: 'Model - plate_4', plate: 4 }, (plate) => `Platte ${plate}`), 'Model - Platte 4')
+  assert.equal(formatPrinterJobDisplayName({ jobName: 'Model - Front Nine', plate: 4 }, (plate) => `Platte ${plate}`), 'Model - Front Nine')
 })

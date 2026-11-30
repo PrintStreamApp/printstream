@@ -200,7 +200,7 @@ export function createRemoteImportsPlugin(input: {
   return {
     name: 'remote-imports',
     version: '0.1.0',
-    description: 'Import printable files from direct URLs and prepare provider page URLs for browser-assisted handoff.',
+    description: 'Import printable files from a download link, or from a model page with help from your browser.',
     async register(context) {
       const prepared = new PreparedImports<RemoteImportUploadResponse>(uploadDir, (message, error) => context.logger.warn(message, error))
       context.onShutdown(() => prepared.close())

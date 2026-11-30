@@ -10,6 +10,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   extractErrorMessage,
   isPrinterIdleCompatibleStage,
+  pluginRouteRefusal,
   wsEventSchema,
   type PrinterStatus
 } from '@printstream/shared'
@@ -94,7 +95,9 @@ export async function fetchPlateClearingStateFromUrl(requestUrl: string): Promis
   const contentType = response.headers.get('content-type') ?? ''
   const payload = contentType.includes('application/json') ? await response.json() : await response.text()
 
-  if (response.status === 503 && extractErrorMessage(payload) === 'Plugin disabled: plate-clearing') {
+  // Identified by the refusal's code and plugin id (or an older server's English), not its message.
+  const refusal = pluginRouteRefusal(payload)
+  if (response.status === 503 && refusal?.reason === 'disabled' && refusal.plugin === 'plate-clearing') {
     return { printers: [] }
   }
 

@@ -34,10 +34,13 @@ import { SpoolResults } from './SpoolResults'
 import { useSpoolDirectory } from './useSpoolDirectory'
 import { useSpoolSelection } from './useSpoolSelection'
 import { useTr } from '../../localization/i18n'
+import { formatMoney } from '../../lib/money'
+import { useWorkspaceCurrency } from '../../lib/workspaceCurrency'
 import { FittedPageHeader } from '../../components/FittedPageHeader'
 
 export function FilamentView() {
   const { tr } = useTr()
+  const currency = useWorkspaceCurrency()
   const { openTags, tagDialog } = useTagAssignment('spool')
   const spoolsQuery = useSpoolsQuery()
   const { recycle, unassign } = useSpoolMutations()
@@ -200,7 +203,7 @@ export function FilamentView() {
           <Stack direction="row" spacing={0.75} sx={{ mt: 0.75, flexWrap: 'wrap' }}>
             <Chip size="sm" variant="soft">{tr('spools.view.summary-count', { count: summary.count })}</Chip>
             <Chip size="sm" variant="soft">{tr('spools.view.summary-remaining', { kilograms: summary.remainingKg.toFixed(2) })}</Chip>
-            {summary.valueCents > 0 && <Chip size="sm" variant="soft">{tr('spools.view.summary-value', { amount: (summary.valueCents / 100).toFixed(0) })}</Chip>}
+            {summary.valueCents > 0 && <Chip size="sm" variant="soft">{tr('spools.view.summary-value', { amount: formatMoney(summary.valueCents / 100, currency, { wholeUnits: true }) })}</Chip>}
           </Stack>
         )}
       </Box>

@@ -33,6 +33,7 @@ import {
   buildProjectSlicingPresetId,
   effectiveAmsNozzleId,
   getPrinterControlCapabilities,
+  isAmsHtUnitId,
   isProjectSlicingPresetId,
   normalizeFilamentVendorLabel,
   parseProjectSlicingPresetId,
@@ -91,7 +92,7 @@ import type { SettingFilamentChoice } from '../components/settings/SettingValueF
 import type { SlotFilamentIdentityLookup } from './slotFilamentIdentity'
 import { resolveFilamentPreset, resolveProjectFilamentPreset } from './filamentPresetResolver'
 import { formatSlicingPresetBrandedName, formatSlicingPresetDisplayName, slicingPresetAlias } from './slicingPresetSelection'
-import { amsUnitLetter } from './printerTrayMapping'
+import { amsSlotBadge, amsSlotName, amsUnitName } from './printerTrayMapping'
 import { localizedNozzleLabel } from './nozzleLabel'
 
 /**
@@ -1229,11 +1230,13 @@ export function buildLoadedPrinterMaterialOptions(
     // one toolhead here, that assignment becomes the sliced `filament_map`, which would undo the
     // routing freedom the switch exists to provide.
     const unitNozzleId = effectiveAmsNozzleId(unit)
-    const group = formatPrinterMaterialSourceGroup(`AMS ${amsUnitLetter(unit.unitId)}`, unitNozzleId, nozzleCount)
+    const group = formatPrinterMaterialSourceGroup(amsUnitName(unit.unitId), unitNozzleId, nozzleCount)
     for (const slot of unit.slots) {
       if (slot.occupied === false || !hasLoadedMaterialDetails(slot.trayName, slot.filamentType, slot.color)) continue
       const loadedName = slot.trayName?.trim() || slot.filamentType?.trim() || null
-      const fallbackLabel = loadedName || tr('library.materials.ams-slot-number', { unit: unit.unitId + 1, slot: slot.slot + 1 })
+      const fallbackLabel = loadedName || (isAmsHtUnitId(unit.unitId)
+        ? amsSlotName(unit.unitId, slot.slot)
+        : tr('library.materials.ams-slot-number', { unit: unit.unitId + 1, slot: slot.slot + 1 }))
       // The option id must not change with the shown language, so it keeps the loaded name or the
       // fixed English token it has always had, never the translated label.
       const fallbackId = loadedName ?? `AMS ${unit.unitId + 1} slot ${slot.slot + 1}`
@@ -1283,7 +1286,7 @@ export function buildLoadedPrinterMaterialOptions(
           filamentColorDisplayName(identity.colorName),
           spool && preset.profile ? formatSlicingPresetDisplayName(preset.profile) : null
         ].filter(Boolean).join(' - '),
-        slotLabel: `${amsUnitLetter(unit.unitId)}${slot.slot + 1}`,
+        slotLabel: amsSlotBadge(unit.unitId, slot.slot),
         presetLabel: preset.profile ? formatSlicingPresetBrandedName(preset.profile) : null,
         colorName: identity.colorName,
         remainingGrams: spool?.remainingGrams ?? null,

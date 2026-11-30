@@ -10,7 +10,7 @@ import type { Multer } from 'multer'
 import { MulterError } from 'multer'
 import path from 'node:path'
 import { badRequest } from './http-error.js'
-import { text } from '@printstream/shared'
+import { parseAcceptLanguage, resolveLocale, text, type Locale } from '@printstream/shared'
 
 const gzipAsync = promisify(gzip)
 
@@ -139,6 +139,19 @@ export function readRequestLocale(request: Request): string | null {
   const value = Array.isArray(header) ? header[0] : header
   const locale = value?.split(',')[0]?.trim()
   return locale || null
+}
+
+/**
+ * The app locale a request's browser would be shown, resolved from its whole Accept-Language
+ * header the way the web resolves `navigator.languages` (`resolveLocale`), so `fr-CH` gets `fr-FR`
+ * and an unsupported language gets English. Null when the header names no language at all, so a
+ * caller can tell "no browser language" from "resolved to English".
+ */
+export function resolveRequestLocale(request: Request): Locale | null {
+  const header = request.headers['accept-language']
+  const preferences = parseAcceptLanguage(Array.isArray(header) ? header.join(',') : header)
+  if (preferences.length === 0) return null
+  return resolveLocale(preferences)
 }
 
 /**

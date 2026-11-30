@@ -118,6 +118,28 @@ export default tseslint.config(
     }
   },
   {
+    // Every app picker goes through DeferredKeyboardAutocomplete, which owns the touch keyboard
+    // deferral, grouped listbox styling and the translated built-in text (Joy's defaults are English).
+    files: ['apps/web/src/**/*.{ts,tsx}'],
+    ignores: ['apps/web/src/components/DeferredKeyboardAutocomplete.tsx', 'apps/web/src/**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        paths: [
+          {
+            name: '@mui/joy',
+            importNames: ['Autocomplete'],
+            message: 'Use DeferredKeyboardAutocomplete from components/DeferredKeyboardAutocomplete.'
+          },
+          {
+            name: '@mui/joy/Autocomplete',
+            importNames: ['default'],
+            message: 'Use DeferredKeyboardAutocomplete from components/DeferredKeyboardAutocomplete.'
+          }
+        ]
+      }]
+    }
+  },
+  {
     // These editor coordinators encode save, slice, and recovery decisions. Their existing
     // nested branches are now explicit, so guard them without rewriting unrelated display copy.
     files: [

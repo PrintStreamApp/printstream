@@ -6,8 +6,8 @@ import { cloudConnectionWebPlugin } from '../plugins/cloud-connection/index.js'
 import {
   activePluginSlots,
   compareNotificationPluginEntries,
-  extractDisabledPluginNameFromErrorMessage,
-  extractUnavailablePluginNameFromErrorMessage,
+  comparePluginEntriesByDisplayName,
+  getPluginDescription,
   getPluginDisplayName,
   getNewlyDisabledPluginNames,
   getNewlyDisabledPluginNamesForSnapshot,
@@ -218,13 +218,36 @@ test('mergePlugins combines api and web metadata and keeps notification channels
   assert.equal(merged.find((entry) => entry.name === 'notifications-browser')?.description, 'Browser push')
 })
 
-test('getPluginDisplayName returns nicer user-facing titles for built-in plugins', () => {
-  assert.equal(getPluginDisplayName('notifications-browser'), 'Browser Push Notifications')
-  assert.equal(getPluginDisplayName('notifications-discord'), 'Discord Notifications')
-  assert.equal(getPluginDisplayName('notifications-ntfy'), 'ntfy Notifications')
-  assert.equal(getPluginDisplayName('firmware-updates'), 'Firmware Updates')
+test('getPluginDisplayName reads built-in names from the catalog and title-cases other plugin ids', () => {
+  assert.equal(getPluginDisplayName('notifications-browser'), 'Browser notifications')
+  assert.equal(getPluginDisplayName('notifications-discord'), 'Discord')
+  assert.equal(getPluginDisplayName('notifications-ntfy'), 'ntfy')
+  assert.equal(getPluginDisplayName('firmware-updates'), 'Firmware updates')
   assert.equal(getPluginDisplayName('home-assistant'), 'Home Assistant')
-  assert.equal(getPluginDisplayName('plate-clearing'), 'Plate Clearing')
+  assert.equal(getPluginDisplayName('filament-manager', 'builtin'), 'Filament')
+  assert.equal(getPluginDisplayName('model-studio'), '3MF editor')
+  // An uploaded plugin has no catalog name and never borrows a built-in's: it is titled from its id.
+  assert.equal(getPluginDisplayName('my-printer-tool', 'upload'), 'My Printer Tool')
+  assert.equal(getPluginDisplayName('orders', 'upload'), 'Orders')
+  assert.equal(getPluginDisplayName('suggestions'), 'Suggestions')
+})
+
+test('getPluginDescription prefers the catalog for built-ins and keeps an uploaded plugin\'s own text', () => {
+  assert.equal(
+    getPluginDescription({ name: 'orders', description: 'Old manifest text.', api: createApiPlugin({ name: 'orders' }) }),
+    'Build orders from library files and track them against finished prints.'
+  )
+  assert.equal(
+    getPluginDescription({ name: 'my-printer-tool', description: 'Does a thing.', api: createApiPlugin({ name: 'my-printer-tool', source: 'upload' }) }),
+    'Does a thing.'
+  )
+  assert.equal(getPluginDescription({ name: 'my-printer-tool', api: null }), undefined)
+})
+
+test('comparePluginEntriesByDisplayName orders cards by their shown title', () => {
+  const entry = (name: string): MergedPluginEntry => ({ name, api: createApiPlugin({ name }), web: null })
+  const sorted = ['plate-clearing', 'filament-manager', 'model-studio', 'calibration'].map(entry).sort(comparePluginEntriesByDisplayName)
+  assert.deepEqual(sorted.map((item) => item.name), ['model-studio', 'calibration', 'filament-manager', 'plate-clearing'])
 })
 
 test('isPluginActiveByName waits for plugin state and leaves unknown web-only plugins active once loaded', () => {
@@ -304,15 +327,4 @@ test('getNewlyDisabledPluginNamesForSnapshot ignores workspace-scope changes', (
     ),
     ['firmware-updates']
   )
-})
-
-test('extractDisabledPluginNameFromErrorMessage parses plugin-disabled api errors', () => {
-  assert.equal(extractDisabledPluginNameFromErrorMessage('Plugin disabled: notifications-browser'), 'notifications-browser')
-  assert.equal(extractDisabledPluginNameFromErrorMessage('Plugin not installed: notifications-browser'), null)
-})
-
-test('extractUnavailablePluginNameFromErrorMessage handles disabled and not-installed plugin errors', () => {
-  assert.equal(extractUnavailablePluginNameFromErrorMessage('Plugin disabled: notifications-browser'), 'notifications-browser')
-  assert.equal(extractUnavailablePluginNameFromErrorMessage('Plugin not installed: notifications-browser'), 'notifications-browser')
-  assert.equal(extractUnavailablePluginNameFromErrorMessage('Authentication required.'), null)
 })

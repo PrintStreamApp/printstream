@@ -7,9 +7,28 @@ const dom = installJsdomGlobals()
 
 const React = (await import('react')).default
 const { cleanup, render, screen, waitFor, within } = await import('@testing-library/react')
-const { PublicSlicingDialog } = await import('./PublicSlicingDialog')
+const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
+const { ViewportSettingsScopeProvider } = await import('../../lib/editorViewportSettings')
+const { PublicSlicingDialog: PublicSlicingDialogComponent } = await import('./PublicSlicingDialog')
 
-afterEach(() => { cleanup() })
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
+
+/**
+ * The dialog as the public editor hosts it: under the app's query client, with no workspace tier,
+ * so cost estimates read the default currency without asking the API.
+ */
+function PublicSlicingDialog(props: Parameters<typeof PublicSlicingDialogComponent>[0]) {
+  return React.createElement(QueryClientProvider, { client: queryClient },
+    React.createElement(ViewportSettingsScopeProvider, {
+      deviceOnly: true,
+      children: React.createElement(PublicSlicingDialogComponent, props)
+    }))
+}
+
+afterEach(() => {
+  cleanup()
+  queryClient.clear()
+})
 after(() => { dom.window.close() })
 
 function job(overrides: Partial<PublicSlicingJob> = {}): PublicSlicingJob {

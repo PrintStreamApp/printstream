@@ -26,7 +26,8 @@ import { ScrollableDialogBody, ScrollableModalDialog } from '../../components/Sc
 import { formatDurationSeconds } from '../../lib/time'
 import { aggregatePlateFilaments, platePrintedGrams, summarizeAllPlates } from './lib/allPlatesStats'
 import { plateDisplayName } from './lib/plateName'
-import { formatFilamentCost } from '../../lib/filamentCost'
+import { formatMoney } from '../../lib/money'
+import { useWorkspaceCurrency } from '../../lib/workspaceCurrency'
 import { currentDisplayLocale, useTr } from '../../localization/i18n'
 import { formatGrams } from '../../lib/units'
 
@@ -39,6 +40,7 @@ export interface AllPlatesStatsDialogProps {
 
 export function AllPlatesStatsDialog({ open, onClose, plates, projectFilaments }: AllPlatesStatsDialogProps) {
   const { tr } = useTr()
+  const currency = useWorkspaceCurrency()
   // Skip the aggregation while closed, but keep the modal MOUNTED. This dialog is a permanent
   // sibling of the preview modal, so it re-renders on every layer-slider drag frame and must not
   // re-walk every plate's filament list each time. It used to `return null` instead, which
@@ -103,7 +105,7 @@ export function AllPlatesStatsDialog({ open, onClose, plates, projectFilaments }
                         <td style={{ textAlign: 'right' }}>{filament.meters.toFixed(2)} m</td>
                         {showsCost && (
                           <td style={{ textAlign: 'right' }}>
-                            {filament.cost != null ? formatFilamentCost(filament.cost) : '-'}
+                            {filament.cost != null ? formatMoney(filament.cost, currency) : '-'}
                           </td>
                         )}
                       </tr>
@@ -114,7 +116,7 @@ export function AllPlatesStatsDialog({ open, onClose, plates, projectFilaments }
                       <th scope="row">{tr('editor.dialogs.all-plates.total')}</th>
                       <td style={{ textAlign: 'right' }}>{formatGrams(totalGrams, currentDisplayLocale(), { fractionDigits: 1 })}</td>
                       <td style={{ textAlign: 'right' }}>{totalMeters.toFixed(2)} m</td>
-                      {showsCost && <td style={{ textAlign: 'right' }}>{formatFilamentCost(totalCost)}</td>}
+                      {showsCost && <td style={{ textAlign: 'right' }}>{formatMoney(totalCost, currency)}</td>}
                     </tr>
                   </tfoot>
                 </Table>

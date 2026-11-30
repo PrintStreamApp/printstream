@@ -22,7 +22,7 @@ import { registerMaintenanceRoutes } from './routes.js'
 export const maintenancePlugin: ApiPlugin = {
   name: 'maintenance',
   version: '0.1.0',
-  description: "Track when each printer is next due for lubrication and other maintenance Bambu recommends for its model.",
+  description: 'Track when each printer is due for lubrication and the other maintenance Bambu Lab recommends for its model.',
   register(context) {
     registerMaintenanceRoutes(context)
   }

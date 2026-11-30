@@ -2157,7 +2157,12 @@ export const threeMfIndexSchema = z.object({
    * flags above: absent from an older server, where it must read as "unknown" rather than `false`,
    * so a dialog does not warn about a mismatch it cannot actually see.
    */
-  slicedWithFilamentTrackSwitch: z.boolean().optional()
+  slicedWithFilamentTrackSwitch: z.boolean().optional(),
+  /**
+   * Extruders in the project's printer preset. Null when the file does not say; absent from an
+   * older server. Both read as "unknown" (`fileNozzleLayout` then falls back to the model list).
+   */
+  projectExtruderCount: z.number().int().positive().nullable().optional()
 })
 export type ThreeMfIndex = z.infer<typeof threeMfIndexSchema>
 

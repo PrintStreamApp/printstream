@@ -158,7 +158,7 @@ const dismissalBodySchema = z.object({
 export const notificationsBrowserPlugin: ApiPlugin = {
   name: 'notifications-browser',
   version: '0.3.0',
-  description: 'Background OS notifications via Web Push (works when the app is closed).',
+  description: 'Notifications from your browser, even when PrintStream is closed.',
   async register(context) {
     // VAPID keys are global (per-server), stored in the base plugin store.
     // Subscriptions are workspace-scoped: each workspace's browsers only receive

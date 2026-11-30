@@ -7,7 +7,7 @@ import {
   QueryClient,
   QueryClientProvider
 } from '@tanstack/react-query'
-import { extractErrorMessage } from '@printstream/shared'
+import { extractErrorMessage, pluginRouteRefusal } from '@printstream/shared'
 // First, so the language is resolved and <html lang> set before anything renders.
 import { localeReady, tr } from './localization/i18n'
 import { Root } from './Root'
@@ -18,7 +18,7 @@ import { registerAppServiceWorker } from './lib/appUpdate'
 import { trackMutationsAsAppBusy } from './lib/appBusyMutations'
 import { checkForServedWebUpdate } from './lib/appStaleness'
 import { shouldSuppressGlobalErrorToast, shouldSuppressPassiveAuthQueryError } from './lib/queryErrorToast'
-import { extractDisabledPluginNameFromErrorMessage } from './lib/pluginSettings'
+import { getPluginDisplayName } from './lib/pluginSettings'
 import { PLUGIN_CATALOG_QUERY_KEY } from './lib/pluginCatalogQuery'
 import { marketingRoutePaths, isMarketingPath } from './lib/marketingManifest'
 import { isPublicToolPath } from './lib/publicToolManifest'
@@ -121,8 +121,11 @@ bootProgress(58, () => tr('app.boot.preparing'))
 // A plugin was disabled out from under this client (a background query or a user action hit its now-
 // dead route). Refetch the catalog so its stale entry points (nav tab, slot actions) disappear
 // instead of lingering as buttons that do nothing. Returns the plugin name when it was such an error.
-const selfHealDisabledPlugin = (message: string): string | null => {
-  const disabled = extractDisabledPluginNameFromErrorMessage(message)
+// The plugin is read from the error's code and `plugin` param (or an older server's English), never
+// from the shown message, which is in the user's language.
+const selfHealDisabledPlugin = (error: unknown): string | null => {
+  const refusal = pluginRouteRefusal(error)
+  const disabled = refusal?.reason === 'disabled' ? refusal.plugin : null
   if (disabled) void queryClient.invalidateQueries({ queryKey: PLUGIN_CATALOG_QUERY_KEY })
   return disabled
 }
@@ -133,7 +136,7 @@ const reportQueryError = (error: unknown, query: { meta?: unknown }): void => {
   const message = extractErrorMessage(error, tr('common.something-went-wrong'))
   // A background query hitting a disabled plugin self-heals silently, toasting dead-route errors the
   // user never triggered would just be noise.
-  if (selfHealDisabledPlugin(message)) return
+  if (selfHealDisabledPlugin(error)) return
   toast.error(message)
 }
 
@@ -142,9 +145,9 @@ const reportMutationError = (error: unknown, _variables: unknown, _context: unkn
   const message = extractErrorMessage(error, tr('common.something-went-wrong'))
   // A user action fired at a since-disabled plugin: self-heal the UI AND tell them, so the click is
   // not a silent no-op (the button just spins, then nothing happens).
-  const disabled = selfHealDisabledPlugin(message)
+  const disabled = selfHealDisabledPlugin(error)
   if (disabled) {
-    toast.error(tr('app.plugin-disabled-toast', { name: disabled }))
+    toast.error(tr('error.plugins.plugin-disabled', { name: getPluginDisplayName(disabled) }))
     return
   }
   toast.error(message)

@@ -14,6 +14,9 @@
  *   `consumption.ts`. (Hybrid tracking: Bambu spools use remain%, others use
  *   per-job consumption.)
  *
+ * - Records spool prices in the workspace currency and relabels them when it changes, through
+ *   the core priced-record registry (`lib/priced-record-registry.ts`).
+ *
  * Inventory is structured relational data, so it lives in dedicated Prisma
  * models (`FilamentSpool` / `FilamentSpoolUsage`) rather than the `Setting`
  * store. Live changes fan out over the generic `plugin.event` WS envelope.
@@ -27,13 +30,14 @@ import { registerFilamentManagerRoutes } from './routes.js'
 import { createStatusObserver } from './status-sync.js'
 import { createConsumptionObserver } from './consumption.js'
 import { broadcastSpoolsChanged } from './events.js'
-import { findLoadedSpoolIdentity } from './store.js'
+import { countPricedSpools, findLoadedSpoolIdentity, reconcileSpoolPriceCurrencies, relabelSpoolPrices } from './store.js'
+import { getWorkspaceCurrency } from '../../lib/general-settings.js'
 import { FilamentBarcodeCatalog } from './barcode-catalog.js'
 
 export const filamentManagerPlugin: ApiPlugin = {
   name: 'filament-manager',
   version: '0.1.0',
-  description: 'Track filament spools: auto-add Bambu spools, see what is loaded where, and watch remaining filament.',
+  description: 'Track your spools: Bambu spools are added automatically, and you can see what is loaded where and how much is left.',
   register(context) {
     const barcodeCatalog = new FilamentBarcodeCatalog(context.logger)
     registerFilamentManagerRoutes(context, barcodeCatalog)
@@ -57,10 +61,30 @@ export const filamentManagerPlugin: ApiPlugin = {
         broadcastSpoolsChanged(context, workspaceId)
       })
 
+    // Spool prices follow the workspace currency: a currency change relabels them in the
+    // settings write's own transaction, so core never reaches into this plugin's table. No
+    // spools-changed broadcast: it would fire before the commit, and the web shows prices in the
+    // workspace currency it already holds, not each row's stored code.
+    const offPricedRecords = context.registerPricedRecords({
+      countPriced: (db, workspaceId) => countPricedSpools(db, workspaceId),
+      relabel: (db, workspaceId, currency) => relabelSpoolPrices(db, workspaceId, currency)
+    })
+    // The registry only hears about changes while this plugin is active, so catch up on start.
+    // Best-effort and off the activation path: a failure leaves labels as they were, which the
+    // web does not show (it formats in the workspace currency), and the next start retries.
+    void reconcileSpoolPriceCurrencies(rootPrisma, (workspaceId) => getWorkspaceCurrency(workspaceId))
+      .then((changed) => {
+        if (changed > 0) context.logger.info('relabelled spool prices to their workspace currency', { changed })
+      })
+      .catch((error: unknown) => {
+        context.logger.warn('could not reconcile spool price currencies', { error })
+      })
+
     context.onShutdown(() => {
       context.printerEvents.off('status', onStatus)
       context.printerEvents.off('print-job.finished', onJobFinished)
       offResolver()
+      offPricedRecords()
     })
   }
 }

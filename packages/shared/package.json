@@ -1,6 +1,6 @@
 {
   "name": "@printstream/shared",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",
@@ -10,6 +10,7 @@
     "package.json",
     "!dist/**/*.test.*"
   ],
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

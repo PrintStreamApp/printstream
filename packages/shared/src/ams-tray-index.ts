@@ -188,6 +188,32 @@ export function isPhysicalAmsTrayIndex(trayIndex: number): boolean {
 }
 
 /**
+ * Whether an AMS unit id is in the AMS HT (N3S) band, 128 and up. Such a unit has one slot and is
+ * named "HT-A", "HT-B", ... rather than "AMS A" (BambuStudio `GUI_App::get_ams_id_label`).
+ */
+export function isAmsHtUnitId(unitId: number): boolean {
+  return Number.isInteger(unitId) && unitId >= AMS_HT_TRAY_INDEX_MIN && unitId <= AMS_HT_TRAY_INDEX_MAX
+}
+
+/**
+ * The short code a unit goes by: its letter ("A") for an AMS, "HT-A" for an AMS HT. Use it where a
+ * label template already supplies the "AMS" around the letter, so an HT unit still shows its own
+ * name. A product code, never translated, like the letter itself.
+ */
+export function amsUnitCode(unitId: number): string {
+  const letter = amsUnitLetter(unitId)
+  return isAmsHtUnitId(unitId) ? `HT-${letter}` : letter
+}
+
+/**
+ * The badge naming one slot, as BambuStudio prints it on the tray: "A1" for slot 1 of AMS A, and
+ * just "HT-A" for an AMS HT, which has a single slot. `slotIndex` is zero-based.
+ */
+export function amsSlotBadge(unitId: number, slotIndex: number): string {
+  return isAmsHtUnitId(unitId) ? amsUnitCode(unitId) : `${amsUnitLetter(unitId)}${slotIndex + 1}`
+}
+
+/**
  * Spreadsheet-style unit letter for an AMS unit id: 0->A, 25->Z, 26->AA, ...
  * AMS HT (N3S) units are numbered from {@link AMS_HT_TRAY_INDEX_MIN} (128); Bambu
  * labels them A-Y by `unitId - 128`, so fold that band back down first.

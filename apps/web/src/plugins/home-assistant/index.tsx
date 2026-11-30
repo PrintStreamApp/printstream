@@ -12,6 +12,6 @@ import { HomeAssistantSettingsPanel } from './HomeAssistantSettingsPanel'
 export const homeAssistantWebPlugin: WebPlugin = {
   name: 'home-assistant',
   version: '0.1.0',
-  description: 'Bridge printers and AMS units into Home Assistant, including bundled Lovelace cards.',
+  description: 'Show printers and AMS units in Home Assistant, with live updates.',
   settingsPanel: HomeAssistantSettingsPanel
 }

@@ -231,11 +231,11 @@ test('collection replaces the stale 100% frame before the job leaves slicing', (
 
 test('formatSlicingMetadataDisplay rolls multi-day print estimates into days', () => {
   assert.equal(
-    formatSlicingMetadataDisplay({ estimatedPrintTimeSeconds: 2 * 3600 + 30 * 60, estimatedFilamentWeightGrams: null, estimatedFilamentCost: null }),
+    formatSlicingMetadataDisplay({ estimatedPrintTimeSeconds: 2 * 3600 + 30 * 60, estimatedFilamentWeightGrams: null, estimatedFilamentCost: null }, 'USD'),
     '2h 30m'
   )
   assert.equal(
-    formatSlicingMetadataDisplay({ estimatedPrintTimeSeconds: 30 * 3600, estimatedFilamentWeightGrams: null, estimatedFilamentCost: null }),
+    formatSlicingMetadataDisplay({ estimatedPrintTimeSeconds: 30 * 3600, estimatedFilamentWeightGrams: null, estimatedFilamentCost: null }, 'USD'),
     '1d 6h'
   )
 })

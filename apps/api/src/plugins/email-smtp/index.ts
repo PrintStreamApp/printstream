@@ -43,7 +43,7 @@ export function createEmailSmtpPlugin(deps: { createTransporter?: SmtpTransporte
   return {
     name: 'email-smtp',
     version: '0.1.0',
-    description: 'Send email through your own SMTP server (self-hosted).',
+    description: 'Send email through your own SMTP server.',
     async register(context) {
       const transport: RegisteredEmailTransport = createSmtpTransport(context.settings, deps)
       context.onShutdown(emailTransportRegistry.register(transport))

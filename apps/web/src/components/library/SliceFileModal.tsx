@@ -24,7 +24,6 @@ import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LazyDialogBoundary } from '../LazyDialogBoundary'
 import { slicingTargetWithSavedMaterials } from '../../lib/slicingTargetMaterials'
 import {
-  Box,
   Button,
   DialogActions,
   ModalClose,
@@ -990,7 +989,7 @@ export function SliceFileModal({
     onSubmit(input, action)
   }
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (event: React.FormEvent<HTMLDivElement>) => {
     event.preventDefault()
     if (!saveActionVisible) {
       submit('print')
@@ -1276,34 +1275,35 @@ export function SliceFileModal({
         <PluginSlot name="slicing.editor" context={{ ...editorSlotContext, autoOpen: true }} />
       ) : (
       <Modal open onClose={onClose}>
-        <ScrollableModalDialog sx={{ maxWidth: 560, width: '100%' }}>
+        {/* The dialog is the form, so the title follows the close button directly; no gap, as the
+            title and body set their own spacing. */}
+        <ScrollableModalDialog component="form" onSubmit={handleSubmit} sx={{ maxWidth: 560, width: '100%', gap: 0 }}>
           <ModalClose />
-          <Box component="form" onSubmit={handleSubmit} sx={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-            <Typography level="h4">{dialogTitle}</Typography>
-            <ScrollableDialogBody sx={{ mt: 1 }}>
-              <Stack spacing={1.25}>
-                {dialogDescription && (
-                  <Typography level="body-sm" textColor="text.tertiary">
-                    {dialogDescription}
-                  </Typography>
-                )}
-              {/* Above the slice settings because it describes the project itself, not a setting. */}
-              {needsSettingsRepair && <RepairProjectSettingsAlert reasons={file.settingsRepairReasons} unrepairableReasons={file.unrepairableSettingsRepairReasons} />}
-              {sliceController.projectVersionWarning && <ProjectVersionWarningAlert {...sliceController.projectVersionWarning} />}
-              {/* The panel renders its own slicer availability/loading notices. */}
-              {/* Same manager the editor offers. This dialog is inside a workspace, so its
-                  presets are the stored ones: the reason the public editor has no button
-                  does not apply here, and preparing a print is exactly when someone wants
-                  to add or fix a process preset. */}
-              <SliceSettingsPanel
-                controller={sliceController}
-                mode="simple"
-                onManagePresets={() => setSlicingPresetsOpen(true)}
-                canEditPrinterPreset
-                presetSourceStatus={<PluginSlot name="slicing.presets.syncStatus" />}
-              />
-              {(!saveDestinationOpen || submitAction !== 'save') && submitError && <Typography level="body-sm" color="danger">{submitError}</Typography>}
-            </Stack>
+          <Typography level="h4">{dialogTitle}</Typography>
+          <ScrollableDialogBody sx={{ mt: 1 }}>
+            <Stack spacing={1.25}>
+              {dialogDescription && (
+                <Typography level="body-sm" textColor="text.tertiary">
+                  {dialogDescription}
+                </Typography>
+              )}
+            {/* Above the slice settings because it describes the project itself, not a setting. */}
+            {needsSettingsRepair && <RepairProjectSettingsAlert reasons={file.settingsRepairReasons} unrepairableReasons={file.unrepairableSettingsRepairReasons} />}
+            {sliceController.projectVersionWarning && <ProjectVersionWarningAlert {...sliceController.projectVersionWarning} />}
+            {/* The panel renders its own slicer availability/loading notices. */}
+            {/* Same manager the editor offers. This dialog is inside a workspace, so its
+                presets are the stored ones: the reason the public editor has no button
+                does not apply here, and preparing a print is exactly when someone wants
+                to add or fix a process preset. */}
+            <SliceSettingsPanel
+              controller={sliceController}
+              mode="simple"
+              onManagePresets={() => setSlicingPresetsOpen(true)}
+              canEditPrinterPreset
+              presetSourceStatus={<PluginSlot name="slicing.presets.syncStatus" />}
+            />
+            {(!saveDestinationOpen || submitAction !== 'save') && submitError && <Typography level="body-sm" color="danger">{submitError}</Typography>}
+          </Stack>
           </ScrollableDialogBody>
           <DialogActions sx={{ pt: 1, justifyContent: onBack ? 'space-between' : undefined }}>
             {onBack && (
@@ -1345,7 +1345,6 @@ export function SliceFileModal({
               </Button>
             </Stack>
           </DialogActions>
-          </Box>
         </ScrollableModalDialog>
       </Modal>
       )}

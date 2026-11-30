@@ -10,6 +10,7 @@ import {
   groupPrintersForOverview,
   historyResultLabel,
   matchesPrinterStateFilter,
+  shouldPreferTrackedActiveJobName,
   printerStateSortRank,
   shouldShowPrinterOverviewDirectoryControls
 } from './printersViewHelpers.js'
@@ -137,4 +138,10 @@ test('bridge groups pin the unknown and bridgeless buckets last by key, whatever
   assert.equal(groups.length, 4)
   assert.deepEqual(groups.slice(0, 2).map((group) => group.label), ['Attic', 'Unknown shelf'])
   assert.deepEqual(new Set(groups.slice(2).map((group) => group.key)), new Set(['__none__', 'gone']))
+})
+
+test('a tracked job name wins only over a live name with a generic plate suffix', () => {
+  assert.equal(shouldPreferTrackedActiveJobName('Model - plate_4', 'Model - Front Nine'), true)
+  assert.equal(shouldPreferTrackedActiveJobName('Model - Plate 4', 'Model - Front Nine'), true)
+  assert.equal(shouldPreferTrackedActiveJobName('Model - Back Nine', 'Model - Front Nine'), false)
 })

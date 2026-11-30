@@ -29,7 +29,7 @@ import { withOptionalPrintSource } from './print-job-source-link.js'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import type { PendingPrintJobSource } from './pending-print-job-source.js'
-import { buildPlateGcodeFileHint, inferObservedPrintPlateIndex, normalizeFallbackPlateLabel, type PrinterStatus } from '@printstream/shared'
+import { buildPlateGcodeFileHint, fallbackPlateNumber, inferObservedPrintPlateIndex, type PrinterStatus } from '@printstream/shared'
 import { persistHistoryThumbnailFromLibrary } from './job-history-thumbnail-source.js'
 import { printerEvents } from './printer-events.js'
 import { printerManager } from './printer-manager.js'
@@ -1613,7 +1613,7 @@ function splitGenericObservedPlateJobName(value: string | null | undefined): { t
 
   const title = normalizedValue.slice(0, splitIndex).trim()
   const plateLabel = normalizedValue.slice(splitIndex + 3).trim()
-  if (!title || !plateLabel || normalizeFallbackPlateLabel(plateLabel) === plateLabel) return null
+  if (!title || !plateLabel || fallbackPlateNumber(plateLabel) == null) return null
 
   return { title, plateLabel }
 }

@@ -2,13 +2,22 @@
  * Plugin presentation helpers for the settings/manager surfaces: merges the API
  * plugin catalog with web-registered plugins by name, derives install/enable/
  * availability state, classifies plugins (notification vs auth) and orders them,
- * resolves display names and the platform/workspace surfaces a plugin supports, and
+ * resolves display names and descriptions and the platform/workspace surfaces a plugin supports, and
  * parses disabled/not-installed plugin names out of API error messages.
  */
-import type { AuthActorSummary, PluginCatalogEntry, PluginManagementEntry, PluginSurface } from '@printstream/shared'
+import {
+  builtInPluginDescriptionText,
+  builtInPluginNameText,
+  fallbackPluginTitle,
+  type AuthActorSummary,
+  type PluginCatalogEntry,
+  type PluginManagementEntry,
+  type PluginSource,
+  type PluginSurface
+} from '@printstream/shared'
 import type { WebPlugin, WebPluginSlot } from '../plugin/types'
 import type { RegisteredWebPluginSlot } from '../plugin/registry'
-import { tr } from '../localization/i18n'
+import { currentDisplayLocale, trText } from '../localization/i18n'
 
 export type ApiPluginInfo = PluginCatalogEntry | PluginManagementEntry
 
@@ -166,19 +175,6 @@ export function getNewlyDisabledPluginNamesForSnapshot(
   return getNewlyDisabledPluginNames(previous.plugins, next.plugins)
 }
 
-export function extractDisabledPluginNameFromErrorMessage(message: string): string | null {
-  const match = /^Plugin disabled:\s*(.+?)\s*$/.exec(message.trim())
-  return match?.[1] ?? null
-}
-
-export function extractUnavailablePluginNameFromErrorMessage(message: string): string | null {
-  const normalized = message.trim()
-  const disabled = extractDisabledPluginNameFromErrorMessage(normalized)
-  if (disabled) return disabled
-  const notInstalled = /^Plugin not installed:\s*(.+?)\s*$/.exec(normalized)
-  return notInstalled?.[1] ?? null
-}
-
 export function shouldRenderPluginSettingsPanel(entry: MergedPluginEntry, surface: PluginSettingsSurface): boolean {
   if (!entry.web?.settingsPanel) return false
   if (isAuthPlugin(entry.name)) return false
@@ -212,31 +208,33 @@ export function compareNotificationPluginEntries(left: MergedPluginEntry, right:
   return left.name.localeCompare(right.name)
 }
 
-/** Catalog titles for the built-in plugins whose title is not just their name in title case. */
-const PLUGIN_DISPLAY_NAMES: Record<string, () => string> = {
-  'notifications-browser': () => tr('plugins.display-name.notifications-browser'),
-  'notifications-discord': () => tr('plugins.display-name.notifications-discord'),
-  'notifications-ntfy': () => tr('plugins.display-name.notifications-ntfy'),
-  'firmware-updates': () => tr('plugins.display-name.firmware-updates')
+/**
+ * A plugin's title wherever the app names it: plugin cards, notification channels, toasts. A
+ * built-in reads its catalog name (`builtInPluginNameText` in `@printstream/shared`, which the API
+ * uses for the same plugin in its errors); any other plugin is titled from its id
+ * (`fallbackPluginTitle`, shared with the API), since an uploaded plugin's manifest has no name of
+ * its own.
+ *
+ * @param source The plugin's source when known, so an uploaded plugin never takes a built-in's name.
+ */
+export function getPluginDisplayName(name: string, source?: PluginSource | null): string {
+  const catalogName = builtInPluginNameText(name, source)
+  return catalogName ? trText(catalogName) : fallbackPluginTitle(name)
 }
 
 /**
- * A plugin's title for the plugin manager and notification channels. Known built-ins read from
- * the catalog; any other plugin name (including Home Assistant, a product name) is title-cased
- * from its kebab-case name, since a third-party plugin's name is its own.
+ * A plugin's description for its card: a built-in's catalog description, else the description its
+ * own manifest ships (English, as its author wrote it), or undefined when it has none.
  */
-export function getPluginDisplayName(name: string): string {
-  if (Object.hasOwn(PLUGIN_DISPLAY_NAMES, name)) return PLUGIN_DISPLAY_NAMES[name]!()
-  switch (name) {
-    case 'home-assistant':
-      return 'Home Assistant'
-    default:
-      return name
-        .split('-')
-        .filter(Boolean)
-        .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
-        .join(' ')
-    }
+export function getPluginDescription(entry: Pick<MergedPluginEntry, 'name' | 'description' | 'api'>): string | undefined {
+  const catalogDescription = builtInPluginDescriptionText(entry.name, entry.api?.source)
+  return catalogDescription ? trText(catalogDescription) : entry.description
+}
+
+/** Orders plugin cards by the title they show, in the shown language, rather than by id. */
+export function comparePluginEntriesByDisplayName(left: MergedPluginEntry, right: MergedPluginEntry): number {
+  return getPluginDisplayName(left.name, left.api?.source)
+    .localeCompare(getPluginDisplayName(right.name, right.api?.source), currentDisplayLocale())
 }
 
 function notificationPluginPriority(name: string): number {

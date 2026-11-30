@@ -245,6 +245,8 @@ export function SliceThenPrintModal({
           printedRef.current = true
         }}
         onBack={onBack ? handleBack : undefined}
+        // A model mismatch is fixed by slicing again for the selected printer: the same step back.
+        onReslice={onBack ? handleBack : undefined}
         onClose={handleDismiss}
       />
     )

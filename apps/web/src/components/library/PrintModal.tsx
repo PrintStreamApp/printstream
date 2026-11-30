@@ -24,6 +24,7 @@ import {
   Typography
 } from '@mui/joy'
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded'
+import ContentCutRoundedIcon from '@mui/icons-material/ContentCutRounded'
 import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded'
 import ViewInArRoundedIcon from '@mui/icons-material/ViewInArRounded'
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
@@ -46,6 +47,7 @@ import type {
 import {
   PRINTERS_CLEAR_PLATE_PERMISSION,
   buildRequiredNozzleDiametersByExtruder,
+  fileNozzleLayout,
   findFilamentCompatibilityIssues,
   findNozzleDiameterCompatibilityIssues,
   formatNozzleDiameterLabel,
@@ -58,7 +60,10 @@ import {
   mergeAmsMapping,
   platePrintSkipSelection,
   platePrintUnits,
-  resolvePrinterNozzleDiameters
+  printsOnRightNozzleOnly,
+  resolvePrinterNozzleDiameters,
+  singleNozzleFileRightNozzleMessage,
+  withPrintNozzleIds
 } from '@printstream/shared'
 import { autoSelectedFilamentIds, computeAutoTrayMapping } from '../../lib/autoTrayMatch'
 import { filamentBlacklistConsentSignature, findPrinterFilamentBlacklist, hasBlacklistProhibitions } from '../../lib/filamentBlacklist'
@@ -118,7 +123,7 @@ import {
   type PlateTypeMismatchIssue
 } from '../../lib/libraryViewHelpers'
 import { plateHasSliceData, plateTypeDisplayLabel } from '../../lib/slicingPresetMatching'
-import { formatList, useTr } from '../../localization/i18n'
+import { formatList, trText, useTr } from '../../localization/i18n'
 
 interface PrintModalProps {
   file: LibraryFile
@@ -126,6 +131,12 @@ interface PrintModalProps {
   printers: Printer[]
   onClose: () => void
   onBack?: () => void
+  /**
+   * Return to the slice settings this output came from, offered as "Slice again" in the printer
+   * model mismatch notice. Only a slice-then-print flow can pass it: a file opened straight from
+   * the library has no slice settings to go back to, so the notice then only suggests re-slicing.
+   */
+  onReslice?: () => void
   /**
    * Pre-select this printer when the dialog opens. Used when launching
    * the print flow from a specific printer card. Ignored if the printer
@@ -192,6 +203,7 @@ export function PrintModal({
   printers,
   onClose,
   onBack,
+  onReslice,
   defaultPrinterId,
   lockPrinterSelection = false,
   defaultPlate,
@@ -392,6 +404,25 @@ export function PrintModal({
     [filamentEntries, usedIds, activePlateIsSliced]
   )
   /**
+   * The mapping filaments with each nozzle resolved for one selected printer: a single-nozzle file
+   * on a dual-nozzle printer prints on the right nozzle only (`filament-print-nozzle.ts`), so the
+   * picker, the auto suggestion, the completeness check and the low-filament pooling all read
+   * these. The compatibility alert keeps the FILE's own bindings, because the right-nozzle rule
+   * cannot be overridden and must not appear beside the "allow tray assignments" checkbox.
+   */
+  const nozzleLayout = useMemo(
+    () => fileNozzleLayout({ projectExtruderCount: platesQuery.data?.projectExtruderCount, compatiblePrinterModels }),
+    [compatiblePrinterModels, platesQuery.data?.projectExtruderCount]
+  )
+  const filamentsByPrinter = useMemo(() => {
+    const next: Record<string, ThreeMfProjectFilament[]> = {}
+    for (const printer of printers) {
+      next[printer.id] = withPrintNozzleIds(visibleFilaments, nozzleLayout, printer.model)
+    }
+    return next
+  }, [nozzleLayout, printers, visibleFilaments])
+  const printerFilaments = (printerId: string): ThreeMfProjectFilament[] => filamentsByPrinter[printerId] ?? visibleFilaments
+  /**
    * Automatic slot suggestions per selected printer (exact type+colour matches,
    * nozzle- and remaining-aware: see `lib/autoTrayMatch.ts`). Layered UNDER the
    * user's explicit picks in `mappings` via the shared `mergeAmsMapping`
@@ -404,10 +435,10 @@ export function PrintModal({
   const autoMappings = useMemo(() => {
     const next: Record<string, number[]> = {}
     for (const printerId of selectedIds) {
-      next[printerId] = computeAutoTrayMapping(printerId, statuses[printerId], visibleFilaments, usedGramsById, resolveSlotFilament)
+      next[printerId] = computeAutoTrayMapping(printerId, statuses[printerId], filamentsByPrinter[printerId] ?? visibleFilaments, usedGramsById, resolveSlotFilament)
     }
     return next
-  }, [resolveSlotFilament, selectedIds, statuses, usedGramsById, visibleFilaments])
+  }, [filamentsByPrinter, resolveSlotFilament, selectedIds, statuses, usedGramsById, visibleFilaments])
   const effectiveMappings = useMemo(() => {
     const next: Record<string, number[]> = {}
     for (const printerId of selectedIds) {
@@ -453,7 +484,7 @@ export function PrintModal({
       const selectedTrayNozzleId = selectedTray?.nozzleId ?? null
       const targetFilamentIds =
         externalSpoolCount === 1 && isExternalSpoolMappingValue(trayValue)
-          ? visibleFilaments
+          ? printerFilaments(printerId)
             .filter(
               (filament) =>
                 filament.nozzleId == null
@@ -481,18 +512,15 @@ export function PrintModal({
       : visibleFilaments.map((filament) => filament.id),
     [activePlateIsSliced, activePlate, visibleFilaments]
   )
-  const visibleFilamentById = useMemo(
-    () => new Map(visibleFilaments.map((filament) => [filament.id, filament] as const)),
-    [visibleFilaments]
-  )
   const isMappingComplete = (printerId: string): boolean => {
     if (!printerHasSelectableTrays(statuses[printerId])) return true
     const mapping = effectiveMappings[printerId] ?? []
     const trayGroups = buildPrinterTrayGroups(statuses[printerId])
+    const filamentById = new Map(printerFilaments(printerId).map((filament) => [filament.id, filament] as const))
     return requiredFilamentIds.every((id) => {
       const selectedValue = mapping[id - 1] ?? -1
       if (selectedValue < 0) return false
-      const filament = visibleFilamentById.get(id)
+      const filament = filamentById.get(id)
       const allowedTrayValues = new Set(
         filterTrayGroupsForFilament(trayGroups, filament?.nozzleId ?? null)
           .flatMap((group) => group.trays)
@@ -584,14 +612,14 @@ export function PrintModal({
       issues: findPrinterLowFilamentSlots(
         printerId,
         statuses[printerId],
-        visibleFilaments,
+        filamentsByPrinter[printerId] ?? visibleFilaments,
         usedGramsById,
         effectiveMappings[printerId],
         resolveSlotFilament
       ),
       slotLabel: printerSlotLabeller(statuses[printerId])
     })).filter((entry) => entry.issues.length > 0),
-    [effectiveMappings, printers, resolveSlotFilament, selectedIds, statuses, usedGramsById, visibleFilaments]
+    [effectiveMappings, filamentsByPrinter, printers, resolveSlotFilament, selectedIds, statuses, usedGramsById, visibleFilaments]
   )
   /** The plate's own filament ids, so the alert grades exactly what the dispatch guard grades. */
   const plateFilamentIds = useMemo(
@@ -1321,7 +1349,10 @@ export function PrintModal({
                           <PrinterMapping
                             printer={printer}
                             status={status}
-                            filaments={visibleFilaments}
+                            filaments={printerFilaments(printer.id)}
+                            notice={printsOnRightNozzleOnly(nozzleLayout, printer.model)
+                              ? trText(singleNozzleFileRightNozzleMessage())
+                              : null}
                             usedGramsById={usedGramsById}
                             mapping={effectiveMappings[printer.id] ?? []}
                             issues={compatibilityIssuesByPrinter[printer.id] ?? []}
@@ -1494,6 +1525,22 @@ export function PrintModal({
                     printers: selectedModelMismatchPrinters.map((printer) => `${printer.name} (${printer.model})`).join(', ')
                   })}
                 </Typography>
+                {/* Re-slicing for the selected printer is the real fix; the checkbox below prints the
+                    file as it is. */}
+                <Typography level="body-sm">{tr('library.print.model-mismatch-reslice')}</Typography>
+                {onReslice ? (
+                  <Button
+                    size="sm"
+                    variant="soft"
+                    color="warning"
+                    startDecorator={<ContentCutRoundedIcon />}
+                    onClick={onReslice}
+                    disabled={submitting}
+                    sx={{ alignSelf: 'flex-start' }}
+                  >
+                    {tr('printer.history.slice-again')}
+                  </Button>
+                ) : null}
                 <Checkbox
                   label={tr('library.print.allow-model-mismatch')}
                   checked={allowPrinterModelMismatch}

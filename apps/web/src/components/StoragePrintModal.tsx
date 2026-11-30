@@ -39,7 +39,12 @@ import {
   mergeAmsMapping,
   platePrintSkipSelection,
   platePrintUnits,
+  fileNozzleLayout,
+  printsOnRightNozzleOnly,
+  resolveFilamentPrintNozzleId,
+  singleNozzleFileRightNozzleMessage,
   trayCanSatisfyRequirement,
+  withPrintNozzleIds,
   filamentTrackSwitchArrangement,
   filamentTrackSwitchMismatch,
   isPrinterModelCompatible,
@@ -82,7 +87,7 @@ import {
 } from '../lib/libraryViewHelpers'
 import { PrinterMapping } from './library/PrinterMapping'
 import { filterTrayGroupsForFilament, sanitizeTrayMapping } from '../lib/printerTrayMapping'
-import { formatList, useTr } from '../localization/i18n'
+import { formatList, trText, useTr } from '../localization/i18n'
 import { localizedNozzleLabel } from '../lib/nozzleLabel'
 
 /** A translator, as `useTr` returns. */
@@ -194,7 +199,7 @@ export function StoragePrintModal({
   })
   const plates = useMemo(() => platesQuery.data?.plates ?? [], [platesQuery.data])
   const projectFilaments = useMemo(() => platesQuery.data?.projectFilaments ?? [], [platesQuery.data])
-  const compatiblePrinterModels = platesQuery.data?.compatiblePrinterModels ?? []
+  const compatiblePrinterModels = useMemo(() => platesQuery.data?.compatiblePrinterModels ?? [], [platesQuery.data])
   const hasPrinterModelMismatch = !isPrinterModelCompatible(compatiblePrinterModels, printer.model)
   // Same rule and same alert as the library print dialog, a file already on the printer's storage
   // still has to have been sliced for the kind of machine it is about to print on. Undefined (an
@@ -259,12 +264,27 @@ export function StoragePrintModal({
     () => visibleMappingFilaments(filamentEntries, usedIds, true),
     [filamentEntries, usedIds]
   )
+  /**
+   * The mapping filaments with each nozzle resolved for this printer: a single-nozzle file on a
+   * dual-nozzle printer prints on the right nozzle only (`filament-print-nozzle.ts`). The picker,
+   * auto suggestion, completeness check and low-filament pooling read these; the compatibility
+   * alert keeps the file's own bindings, because that rule has no override.
+   */
+  const nozzleLayout = useMemo(
+    () => fileNozzleLayout({ projectExtruderCount: platesQuery.data?.projectExtruderCount, compatiblePrinterModels }),
+    [compatiblePrinterModels, platesQuery.data?.projectExtruderCount]
+  )
+  const rightNozzleOnly = printsOnRightNozzleOnly(nozzleLayout, printer.model)
+  const printFilaments = useMemo(
+    () => withPrintNozzleIds(visibleFilaments, nozzleLayout, printer.model),
+    [nozzleLayout, printer.model, visibleFilaments]
+  )
   const trayGroups = useMemo(() => buildPrinterTrayGroups(status), [status])
   const trayByMappingValue = useMemo(() => buildPrinterTrayMap(status), [status])
   const resolveSlotFilament = useSlotFilamentIdentityLookup()
   const autoMapping = useMemo(
-    () => computeAutoTrayMapping(printerId, status, visibleFilaments, usedGramsById, resolveSlotFilament),
-    [printerId, resolveSlotFilament, status, usedGramsById, visibleFilaments]
+    () => computeAutoTrayMapping(printerId, status, printFilaments, usedGramsById, resolveSlotFilament),
+    [printFilaments, printerId, resolveSlotFilament, status, usedGramsById]
   )
   const effectiveMapping = useMemo(
     () => mergeAmsMapping(explicitMapping, autoMapping) ?? [],
@@ -285,8 +305,8 @@ export function StoragePrintModal({
     [effectiveMapping, trayByMappingValue, visibleFilaments]
   )
   const automaticCompatibilityIssues = useMemo(
-    () => getStorageAutomaticCompatibilityIssues(activePlate, status),
-    [activePlate, status]
+    () => getStorageAutomaticCompatibilityIssues(activePlate, status, (nozzleId) => resolveFilamentPrintNozzleId(nozzleId, nozzleLayout, printer.model)),
+    [activePlate, nozzleLayout, printer.model, status]
   )
   const hardCompatibilityIssues = useMemo(
     () => mappedCompatibilityIssues.filter((issue) => issue.nozzleMismatch),
@@ -308,14 +328,14 @@ export function StoragePrintModal({
       issues: findPrinterLowFilamentSlots(
         printerId,
         status,
-        visibleFilaments,
+        printFilaments,
         usedGramsById,
         effectiveMapping,
         resolveSlotFilament
       ),
       slotLabel: printerSlotLabeller(status)
     }].filter((entry) => entry.issues.length > 0),
-    [effectiveMapping, printerId, resolveSlotFilament, status, usedGramsById, visibleFilaments]
+    [effectiveMapping, printFilaments, printerId, resolveSlotFilament, status, usedGramsById]
   )
   /**
    * Spools that would be better off behind the other Filament Track Switch inlet. Advisory only,
@@ -363,7 +383,7 @@ export function StoragePrintModal({
   )
   const allMappingsComplete = useMemo(() => {
     if (!mappingCapable) return true
-    return visibleFilaments.every((filament) => {
+    return printFilaments.every((filament) => {
       const selectedValue = effectiveMapping[filament.id - 1] ?? -1
       if (selectedValue < 0) return false
       const allowedValues = new Set(
@@ -373,7 +393,7 @@ export function StoragePrintModal({
       )
       return allowedValues.has(selectedValue)
     })
-  }, [effectiveMapping, mappingCapable, trayGroups, visibleFilaments])
+  }, [effectiveMapping, mappingCapable, printFilaments, trayGroups])
   const issueSignature = useMemo(
     () => JSON.stringify({ mappedCompatibilityIssues, automaticCompatibilityIssues }),
     [automaticCompatibilityIssues, mappedCompatibilityIssues]
@@ -481,7 +501,8 @@ export function StoragePrintModal({
               <PrinterMapping
                 printer={printer}
                 status={status}
-                filaments={visibleFilaments}
+                filaments={printFilaments}
+                notice={rightNozzleOnly ? trText(singleNozzleFileRightNozzleMessage()) : null}
                 usedGramsById={usedGramsById}
                 mapping={effectiveMapping}
                 issues={mappedCompatibilityIssues}
@@ -702,30 +723,28 @@ interface StorageCompatibilityIssue {
 /**
  * "Can any loaded slot satisfy each required filament?" for files whose trays
  * can't be mapped in this dialog (no selectable trays reported). Nozzle-aware
- * via the shared slot flattening.
+ * via the shared slot flattening; `resolveNozzleId` turns the file's binding into
+ * the nozzle it prints on for this printer (`resolveFilamentPrintNozzleId`), the
+ * same resolution the API's automatic guard applies.
  */
 function getStorageAutomaticCompatibilityIssues(
   plate: ThreeMfIndex['plates'][number] | undefined,
-  status: PrinterStatus | undefined
+  status: PrinterStatus | undefined,
+  resolveNozzleId: (fileNozzleId: number | null) => number | null
 ): StorageCompatibilityIssue[] {
   if (!plate || !status) return []
   const slots = loadedSlotsFromStatus(status)
   return plate.filaments
-    .filter((filament) => !slots.some((slot) => trayCanSatisfyRequirement({
-      filamentId: filament.id,
-      filamentType: filament.filamentType,
-      filamentName: filament.filamentName,
-      nozzleId: filament.nozzleId
-    }, {
-      filamentType: slot.filamentType,
-      nozzleId: slot.nozzleId
-    })))
     .map((filament) => ({
       filamentId: filament.id,
       filamentType: filament.filamentType,
       filamentName: filament.filamentName,
-      nozzleId: filament.nozzleId
+      nozzleId: resolveNozzleId(filament.nozzleId)
     }))
+    .filter((requirement) => !slots.some((slot) => trayCanSatisfyRequirement(requirement, {
+      filamentType: slot.filamentType,
+      nozzleId: slot.nozzleId
+    })))
 }
 
 function getStorageMappedCompatibilityIssues(

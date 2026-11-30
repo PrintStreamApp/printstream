@@ -12,7 +12,7 @@ import { OrdersView } from './OrdersView'
 export const ordersPlugin: WebPlugin = {
   name: 'orders',
   version: '0.1.0',
-  description: 'Templated production orders that track required prints and confirmations.',
+  description: 'Build orders from library files and track them against finished prints.',
   routes: [
     {
       path: '/orders/*',

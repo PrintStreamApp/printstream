@@ -10,6 +10,7 @@ import React from 'react'
 import { BackAwareModal } from '../../components/BackAwareModal'
 import { ProgressBar } from '../../components/ProgressBar'
 import type { ChunkedLibraryUploadProgress } from '../../lib/chunkedLibraryUpload'
+import { MODAL_CLOSE_CLEARANCE } from '../../lib/modalDialogLayout'
 import { editorPreparationPresentation } from './lib/editorPreparationPresentation'
 import { useTr } from '../../localization/i18n'
 
@@ -56,7 +57,7 @@ export function EditorPreparationDialog({
         >
           <ModalClose />
           <Stack spacing={1.5}>
-            <Typography id={`editor-${action}-preparation-error-title`} level="title-md">{title}</Typography>
+            <Typography id={`editor-${action}-preparation-error-title`} level="title-md" sx={{ paddingInlineEnd: MODAL_CLOSE_CLEARANCE }}>{title}</Typography>
             <Typography level="body-sm" color="danger">{error}</Typography>
           </Stack>
           <DialogActions>
@@ -96,8 +97,10 @@ export function EditorPreparationDialog({
         sx={{ width: { xs: 'calc(100% - 24px)', sm: 420 } }}
       >
         {!cancellationLocked && <ModalClose />}
+        {/* The title stays inside the live region, so it reserves the close button's room itself,
+            while there is one. */}
         <Stack spacing={1.5} aria-live="polite">
-          <Typography id={`editor-${action}-preparation-title`} level="title-md">{title}</Typography>
+          <Typography id={`editor-${action}-preparation-title`} level="title-md" sx={cancellationLocked ? undefined : { paddingInlineEnd: MODAL_CLOSE_CLEARANCE }}>{title}</Typography>
           {!recoveryRequired && <ProgressBar value={transferPercent} />}
           {transferDescription && (
             <Typography level="body-sm" textColor="text.tertiary">{transferDescription}</Typography>

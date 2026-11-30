@@ -14,7 +14,8 @@ import PrintRoundedIcon from '@mui/icons-material/PrintRounded'
 import { Box, Button, Stack, Typography } from '@mui/joy'
 import type { SlicingFilamentMapping, SlicingMaterialUsage, SlicingMetadata } from '@printstream/shared'
 import { formatDurationSeconds } from '../../lib/time'
-import { formatFilamentCost } from '../../lib/filamentCost'
+import { formatMoney } from '../../lib/money'
+import { useWorkspaceCurrency } from '../../lib/workspaceCurrency'
 import { SliceResultWarnings } from './SliceResultWarnings'
 import { currentDisplayLocale, useTr } from '../../localization/i18n'
 import { formatGrams } from '../../lib/units'
@@ -33,6 +34,7 @@ export function SliceEstimates({
   onPrintPlate?: (plateIndex: number) => void
 }) {
   const { tr } = useTr()
+  const currency = useWorkspaceCurrency()
   const stats: Array<{ label: string; value: string }> = []
   const plates = metadata?.plates ?? []
   if (metadata?.estimatedPrintTimeSeconds != null && metadata.estimatedPrintTimeSeconds >= 1) {
@@ -48,7 +50,7 @@ export function SliceEstimates({
     stats.push({ label: tr('library.slice.material-length'), value: `${(metadata.estimatedFilamentLengthMm / 1000).toFixed(2)} m` })
   }
   if (metadata?.estimatedFilamentCost != null) {
-    stats.push({ label: tr('library.slice.estimated-cost'), value: formatFilamentCost(metadata.estimatedFilamentCost) })
+    stats.push({ label: tr('library.slice.estimated-cost'), value: formatMoney(metadata.estimatedFilamentCost, currency) })
   }
 
   const materials = metadata?.materials ?? []

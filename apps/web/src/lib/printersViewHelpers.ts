@@ -21,10 +21,10 @@ import {
   defaultPrinterCardContentSettings,
   defaultPrinterViewGroup,
   defaultPrinterViewSort,
+  fallbackPlateNumber,
   formatBytes,
   formatNozzleDiameterLabel,
   isPrinterErrorState,
-  normalizeFallbackPlateLabel,
   normalizeNozzleDiameter,
   normalizePlateType,
   printerCardContentSettingsSchema,
@@ -1117,7 +1117,7 @@ export function shouldPreferTrackedActiveJobName(liveJobName: string | null, tra
   if (!liveJobName || !trackedJobName || liveJobName === trackedJobName) return false
   const splitIndex = liveJobName.lastIndexOf(' - ')
   const livePlateLabel = splitIndex > 0 ? liveJobName.slice(splitIndex + 3).trim() : liveJobName.trim()
-  return normalizeFallbackPlateLabel(livePlateLabel) !== livePlateLabel
+  return fallbackPlateNumber(livePlateLabel) != null
 }
 
 /** The short name of an external spool holder in the shown language ("Ext", "Ext-L", "Ext-R"). */

@@ -20,7 +20,7 @@
  *   upstream data, not a bug here: those materials are meant to be dried
  *   unthreaded.
  */
-import { amsUnitLetter, type AmsUnitType } from './ams-tray-index.js'
+import { amsSlotBadge, type AmsUnitType } from './ams-tray-index.js'
 import type { AmsUnit } from './printer-contracts.js'
 import { text, type LocalizedText } from './messages/catalogs.js'
 
@@ -294,7 +294,7 @@ export function assessAmsDryingRisk(unit: AmsUnit, temperature: number): AmsDryi
  */
 export function formatAmsDryingRiskLabel(unitId: number, risk: AmsDryingSlotRisk): LocalizedText {
   return text('ams.drying.risk-label', {
-    slot: `${amsUnitLetter(unitId)}${risk.slot + 1}`,
+    slot: amsSlotBadge(unitId, risk.slot),
     filamentType: risk.filamentType ?? text('ams.drying.unidentified-filament'),
     maxTemperature: risk.maxSafeTemperature
   })

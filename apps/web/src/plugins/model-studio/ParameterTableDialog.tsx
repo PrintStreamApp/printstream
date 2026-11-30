@@ -57,6 +57,7 @@ import type { ProcessConfigResolver } from '../../components/ProcessSettingsDial
 import type { TableSortDirection } from '../../components/SortableTableHeader'
 import { ParameterTableGrid, type ParameterTableBaselineState } from './ParameterTableGrid'
 import { parameterTableMinWidth } from './lib/parameterTableLayout'
+import { MODAL_CLOSE_CLEARANCE } from '../../lib/modalDialogLayout'
 import {
   buildParameterTableRows,
   filterOverriddenRows,
@@ -240,7 +241,8 @@ export function ParameterTableDialog({
         sx={{ maxWidth: parameterTableMinWidth(columns.length) + PARAMETER_TABLE_DIALOG_CHROME, width: '100%' }}
       >
         <ModalClose />
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+        {/* A header row: it reserves the close button's room itself, so the maximize button sits beside it. */}
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', paddingInlineEnd: MODAL_CLOSE_CLEARANCE }}>
           <Typography level="h4" sx={{ flex: 1, minWidth: 0 }}>{tr('editor.dialogs.parameter-table.title')}</Typography>
           <MaximizeDialogButton active={maximized} onToggle={setMaximized} />
         </Stack>

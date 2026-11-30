@@ -5,7 +5,7 @@
  * device preferences that stay in browser localStorage.
  */
 import type { AppLandingPageSetting, AppThemeSetting, GeneralSettings, UpdateGeneralSettingsInput } from '@printstream/shared'
-import { DEFAULT_APP_LANDING_PAGE, appLandingPageSettingSchema, appThemeSettingSchema, generalSettingsSchema, localeSchema, workspaceMessageLocale, type Locale } from '@printstream/shared'
+import { DEFAULT_APP_LANDING_PAGE, appLandingPageSettingSchema, appThemeSettingSchema, generalSettingsSchema, localeSchema, parseCurrencySetting, workspaceMessageLocale, type Locale } from '@printstream/shared'
 import { prisma, rootPrisma } from './prisma.js'
 import { scopeSettingKey, scopeSettingKeyForWorkspace } from './workspace-settings.js'
 import { listAllWorkspaceSupportPermissions, serializeSupportAccessPermissions, SUPPORT_ACCESS_ENABLED_SETTING_KEY, SUPPORT_ACCESS_PERMISSIONS_SETTING_KEY } from './support-access.js'
@@ -21,8 +21,10 @@ const NAV_TAB_ORDER_KEY = 'app:general:navTabOrder'
 const QUICK_START_DISMISSED_KEY = 'app:general:quickStartDismissed'
 // A locale id; an empty string encodes "Use system language" (the store has no delete).
 const LANGUAGE_KEY = 'app:general:language'
-// A locale id set at hosted sign-up; empty or absent means English.
+// A locale id recorded when a hosted workspace is created; empty or absent means English.
 const MESSAGE_LANGUAGE_KEY = 'app:general:messageLanguage'
+// An ISO 4217 code; absent, empty or unknown reads as the default (USD).
+const CURRENCY_KEY = 'app:general:currency'
 
 interface GeneralSettingsStore {
   findUnique(args: { where: { key: string } }): Promise<{ value: string } | null>
@@ -34,7 +36,7 @@ interface GeneralSettingsStore {
 }
 
 export async function getGeneralSettings(store: GeneralSettingsStore = prisma.setting): Promise<GeneralSettings> {
-  const [appThemeRow, unconstrainedWidthRow, slicerDeveloperModeRow, landingPageRow, printersDefaultViewRow, navTabOrderRow, quickStartDismissedRow, supportAccessEnabledRow, supportAccessPermissionsRow, languageRow, messageLanguageRow] = await Promise.all([
+  const [appThemeRow, unconstrainedWidthRow, slicerDeveloperModeRow, landingPageRow, printersDefaultViewRow, navTabOrderRow, quickStartDismissedRow, supportAccessEnabledRow, supportAccessPermissionsRow, languageRow, messageLanguageRow, currencyRow] = await Promise.all([
     store.findUnique({ where: { key: scopeSettingKey(APP_THEME_KEY) } }),
     store.findUnique({ where: { key: scopeSettingKey(UNCONSTRAINED_WIDTH_KEY) } }),
     store.findUnique({ where: { key: scopeSettingKey(SLICER_DEVELOPER_MODE_KEY) } }),
@@ -45,7 +47,8 @@ export async function getGeneralSettings(store: GeneralSettingsStore = prisma.se
     store.findUnique({ where: { key: scopeSettingKey(SUPPORT_ACCESS_ENABLED_SETTING_KEY) } }),
     store.findUnique({ where: { key: scopeSettingKey(SUPPORT_ACCESS_PERMISSIONS_SETTING_KEY) } }),
     store.findUnique({ where: { key: scopeSettingKey(LANGUAGE_KEY) } }),
-    store.findUnique({ where: { key: scopeSettingKey(MESSAGE_LANGUAGE_KEY) } })
+    store.findUnique({ where: { key: scopeSettingKey(MESSAGE_LANGUAGE_KEY) } }),
+    store.findUnique({ where: { key: scopeSettingKey(CURRENCY_KEY) } })
   ])
 
   return generalSettingsSchema.parse({
@@ -59,7 +62,8 @@ export async function getGeneralSettings(store: GeneralSettingsStore = prisma.se
     supportAccessEnabled: supportAccessEnabledRow?.value !== 'false',
     supportAccessPermissions: parseSupportAccessPermissions(supportAccessPermissionsRow?.value),
     language: parseLocaleSetting(languageRow?.value),
-    messageLanguage: parseLocaleSetting(messageLanguageRow?.value)
+    messageLanguage: parseLocaleSetting(messageLanguageRow?.value),
+    currency: parseCurrencySetting(currencyRow?.value)
   })
 }
 
@@ -132,6 +136,15 @@ export async function updateGeneralSettings(
       where: { key },
       create: { key, value },
       update: { value }
+    })
+  }
+
+  if (input.currency !== undefined) {
+    const key = scopeSettingKey(CURRENCY_KEY)
+    await store.upsert({
+      where: { key },
+      create: { key, value: input.currency },
+      update: { value: input.currency }
     })
   }
 
@@ -224,12 +237,18 @@ function parseLocaleSetting(value: string | undefined): Locale | null {
 }
 
 /**
- * Records the language a hosted workspace signed up in, for its messages while no workspace
- * language is chosen. Called by sign-up in the request's workspace scope; never overwrites a
- * language already recorded.
+ * Records the language a new hosted workspace's creator signed up in (their browser language, as
+ * the app resolved it), for its messages while no workspace language is chosen. Written by id
+ * because the creating request is scoped to another workspace or none. Never overwrites a
+ * language already recorded. `store` is the creating transaction's setting client, so the record
+ * commits with the workspace.
  */
-export async function recordWorkspaceMessageLanguage(locale: Locale, store: GeneralSettingsStore = prisma.setting): Promise<void> {
-  const key = scopeSettingKey(MESSAGE_LANGUAGE_KEY)
+export async function recordWorkspaceMessageLanguage(
+  workspaceId: string,
+  locale: Locale,
+  store: GeneralSettingsStore
+): Promise<void> {
+  const key = scopeSettingKeyForWorkspace(workspaceId, MESSAGE_LANGUAGE_KEY)
   const existing = await store.findUnique({ where: { key } })
   if (existing?.value) return
   await store.upsert({ where: { key }, create: { key, value: locale }, update: { value: locale } })
@@ -277,4 +296,34 @@ export async function getWorkspaceMessageLocale(
     store.findUnique({ where: { key: scopeSettingKeyForWorkspace(workspaceId, MESSAGE_LANGUAGE_KEY) } })
   ])
   return workspaceMessageLocale({ language: parseLocaleSetting(language?.value), messageLanguage: parseLocaleSetting(messageLanguage?.value) })
+}
+
+/**
+ * The currency a workspace's prices are recorded and shown in (Settings, General, Currency), read
+ * by id so code outside a request scope (and the spool store, which takes an explicit workspace)
+ * reads the right workspace. Absent or unknown reads as USD.
+ */
+export async function getWorkspaceCurrency(
+  workspaceId: string,
+  store: Pick<GeneralSettingsStore, 'findUnique'> = rootPrisma.setting
+): Promise<string> {
+  const row = await store.findUnique({ where: { key: scopeSettingKeyForWorkspace(workspaceId, CURRENCY_KEY) } })
+  return parseCurrencySetting(row?.value)
+}
+
+/**
+ * Records the first currency of a newly created hosted workspace (guessed from its creator's
+ * sign-up language), by id because the creating request is scoped to another workspace or none.
+ * Never overwrites a currency already chosen. `store` is the creating transaction's setting
+ * client, so the seed commits with the workspace.
+ */
+export async function seedWorkspaceCurrency(
+  workspaceId: string,
+  currency: string,
+  store: GeneralSettingsStore
+): Promise<void> {
+  const key = scopeSettingKeyForWorkspace(workspaceId, CURRENCY_KEY)
+  const existing = await store.findUnique({ where: { key } })
+  if (existing?.value) return
+  await store.upsert({ where: { key }, create: { key, value: currency }, update: { value: currency } })
 }

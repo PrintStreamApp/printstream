@@ -83,23 +83,42 @@ function writableData(input: Partial<SpoolCreateInput>): Prisma.FilamentSpoolUnc
   assign('spoolCoreGrams', input.spoolCoreGrams ?? undefined)
   assign('remainingGrams', input.remainingGrams)
   assign('remainSource', input.remainSource)
-  assign('costCents', input.costCents ?? undefined)
-  assign('currency', input.currency ?? undefined)
   if (input.purchasedAt !== undefined) data.purchasedAt = input.purchasedAt ? new Date(input.purchasedAt) : null
   assign('vendor', input.vendor ?? undefined)
   assign('notes', input.notes ?? undefined)
   return data
 }
 
+/**
+ * The price columns a write should set. A price is always recorded in the workspace currency,
+ * whatever currency a client sends (an older tab still sends 'USD'), so every priced spool in a
+ * workspace carries its currency and a currency change can relabel them together. An explicit
+ * null clears the price and its currency; an absent `costCents` leaves both untouched.
+ */
+export function spoolPriceData(
+  costCents: number | null | undefined,
+  workspaceCurrency: string
+): Pick<Prisma.FilamentSpoolUncheckedUpdateInput, 'costCents' | 'currency'> {
+  if (costCents === undefined) return {}
+  if (costCents === null) return { costCents: null, currency: null }
+  return { costCents, currency: workspaceCurrency }
+}
+
+/**
+ * Create a spool. `workspaceCurrency` is the workspace's currency setting, stamped on the price
+ * (see `spoolPriceData`).
+ */
 export async function createSpoolRow(
   db: AnyPrismaClient,
   workspaceId: string,
-  input: SpoolCreateInput
+  input: SpoolCreateInput,
+  workspaceCurrency: string
 ): Promise<SpoolRowWithPrinter> {
   const netWeightGrams = input.netWeightGrams ?? 1000
   const created = await db.filamentSpool.create({
     data: {
       ...(writableData(input) as Prisma.FilamentSpoolUncheckedCreateInput),
+      ...(spoolPriceData(input.costCents, workspaceCurrency) as Pick<Prisma.FilamentSpoolUncheckedCreateInput, 'costCents' | 'currency'>),
       workspaceId,
       filamentType: input.filamentType,
       netWeightGrams,
@@ -111,13 +130,18 @@ export async function createSpoolRow(
   return created as SpoolRowWithPrinter
 }
 
+/**
+ * Update a spool, or return null when it is not in the workspace. `workspaceCurrency` is stamped
+ * on a new price; a null price clears it (see `spoolPriceData`).
+ */
 export async function updateSpoolRow(
   db: AnyPrismaClient,
   workspaceId: string,
   id: string,
-  input: SpoolUpdateInput
+  input: SpoolUpdateInput,
+  workspaceCurrency: string
 ): Promise<SpoolRowWithPrinter | null> {
-  const data = writableData(input)
+  const data = { ...writableData(input), ...spoolPriceData(input.costCents, workspaceCurrency) }
   if (input.archived !== undefined) data.archivedAt = input.archived ? new Date() : null
   const result = await db.filamentSpool.updateMany({ where: { id, workspaceId }, data })
   if (result.count === 0) return null
@@ -316,4 +340,64 @@ export async function recordUsage(
       note: entry.note ?? null
     }
   })
+}
+
+/** Where a spool carries a price, the rows a currency change concerns. */
+function pricedSpoolsWhere(workspaceId: string): Prisma.FilamentSpoolWhereInput {
+  return { workspaceId, costCents: { not: null } }
+}
+
+/**
+ * Bring every workspace's spool prices to its current currency, and return how many changed.
+ * The settings write relabels prices through the priced-record registry, but only while this
+ * plugin is active; a currency changed while it was off everywhere (or a price saved in the
+ * instant a change committed) is repaired here when the plugin next starts. `readCurrency` is the
+ * workspace currency by id (`getWorkspaceCurrency`).
+ */
+export async function reconcileSpoolPriceCurrencies(
+  db: Pick<AnyPrismaClient, 'filamentSpool'>,
+  readCurrency: (workspaceId: string) => Promise<string>
+): Promise<number> {
+  const workspaces = await db.filamentSpool.findMany({
+    where: { costCents: { not: null } },
+    distinct: ['workspaceId'],
+    select: { workspaceId: true }
+  })
+  let changed = 0
+  const failures: unknown[] = []
+  for (const { workspaceId } of workspaces) {
+    // One workspace's failure must not skip the rest; it is retried on the next start.
+    try {
+      changed += await relabelSpoolPrices(db, workspaceId, await readCurrency(workspaceId))
+    } catch (error) {
+      failures.push(error)
+    }
+  }
+  if (failures.length > 0) throw new AggregateError(failures, `could not reconcile ${failures.length} workspace(s)`)
+  return changed
+}
+
+/**
+ * Spools with a price, recycled ones included, for the currency change confirmation. Counts the
+ * same rows `relabelSpoolPrices` touches, so no relabel ever happens without the question.
+ */
+export async function countPricedSpools(db: Pick<AnyPrismaClient, 'filamentSpool'>, workspaceId: string): Promise<number> {
+  return db.filamentSpool.count({ where: pricedSpoolsWhere(workspaceId) })
+}
+
+/**
+ * Relabel every priced spool in the workspace, recycled ones included, as `currency`, amounts
+ * unchanged. Only rows not already in that currency are touched (a null currency counts as
+ * different, since Prisma's `not` skips nulls), so the returned count is what really changed.
+ */
+export async function relabelSpoolPrices(
+  db: Pick<AnyPrismaClient, 'filamentSpool'>,
+  workspaceId: string,
+  currency: string
+): Promise<number> {
+  const result = await db.filamentSpool.updateMany({
+    where: { ...pricedSpoolsWhere(workspaceId), OR: [{ currency: null }, { currency: { not: currency } }] },
+    data: { currency }
+  })
+  return result.count
 }

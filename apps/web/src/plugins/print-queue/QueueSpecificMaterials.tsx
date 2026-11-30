@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Stack, ToggleButtonGroup, Typography } from '@mui/joy'
 import { queueRequiredFilamentFromPlate, type Printer, type PrinterStatus, type QueueRequiredFilament, type ThreeMfProjectFilament } from '@printstream/shared'
-import { PrinterMapping } from '../../components/library/PrinterMapping'
+import { PrinterMapping, PrinterMappingNotice } from '../../components/library/PrinterMapping'
 import { useTr } from '../../localization/i18n'
 import { QueueMaterialRow } from './QueueMaterialRow'
 import { materialKey, useFilamentLibrary } from './useFilamentLibrary'
@@ -24,6 +24,7 @@ export function QueueSpecificMaterials({
   mapping,
   materials,
   autoSelectedFilamentIds,
+  notice,
   onMappingChange,
   onMaterialsChange
 }: {
@@ -40,6 +41,8 @@ export function QueueSpecificMaterials({
   materials: QueueRequiredFilament[]
   /** Rows whose current slot came from the auto match (marked in the slot mapper). */
   autoSelectedFilamentIds?: ReadonlySet<number>
+  /** A rule narrowing every row's trays (see `PrinterMapping`'s `notice`), shown once above the rows. */
+  notice?: string | null
   onMappingChange: (next: number[]) => void
   onMaterialsChange: (next: QueueRequiredFilament[]) => void
 }) {
@@ -105,6 +108,7 @@ export function QueueSpecificMaterials({
 
   return (
     <Stack spacing={1.5}>
+      {notice ? <PrinterMappingNotice text={notice} /> : null}
       {filaments.map((filament) => {
         const mode = modes[filament.id] ?? 'slot'
         const file = fileById.get(filament.id) ?? queueRequiredFilamentFromPlate(filament)

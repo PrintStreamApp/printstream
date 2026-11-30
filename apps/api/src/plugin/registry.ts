@@ -23,16 +23,30 @@
  * workspace plugins.
  */
 import express, { type NextFunction, type Request, type Response, type Router } from 'express'
-import type { PluginSurface, PluginWorkspaceAccess, PluginSource, WorkspacePluginAvailability } from '@printstream/shared'
+import {
+  legacyPluginDisabledEnglish,
+  legacyPluginNotInstalledEnglish,
+  pluginDisabledText,
+  pluginNameParam,
+  pluginNotInstalledText,
+  text,
+  type LocalizedText,
+  type PluginSurface,
+  type PluginWorkspaceAccess,
+  type PluginSource,
+  type WorkspacePluginAvailability
+} from '@printstream/shared'
 import type { ApiPlugin, ApiPluginContext, PluginInfo, PluginLogger, PluginSettingStore, PublicPluginInfo } from './types.js'
 import { authProviderRegistry } from '../lib/auth-registry.js'
 import type { PrintGuardContext } from '../lib/print-guards.js'
+import { HttpError, notFound } from '../lib/http-error.js'
 import { prisma } from '../lib/prisma.js'
 import { printerEvents } from '../lib/printer-events.js'
 import { printerManager } from '../lib/printer-manager.js'
 import { printGuards } from '../lib/print-guards.js'
 import { slotFilamentResolvers, type SlotFilamentResolver } from '../lib/slot-filament-registry.js'
 import { bambuAccountResolvers, type BambuAccountResolver } from '../lib/bambu-account-registry.js'
+import { pricedRecordSources } from '../lib/priced-record-registry.js'
 import { wsBroadcaster } from '../lib/ws-server.js'
 import { blockedPluginsForWorkspace, planGatedPluginNames } from '../lib/plugin-plan-gate.js'
 import { broadcastPluginSettingsChanged, broadcastPluginsChanged } from '../lib/ws-resource-events.js'
@@ -132,16 +146,21 @@ export class PluginRegistry {
     // as "forbidden" (the workspace's plan doesn't include it).
     this.router.use(`/${plugin.name}`, (request: Request, response: Response, next: NextFunction) => {
       const current = this.registered.get(plugin.name)
+      // The disabled and not-installed refusals go through the error handler like every other
+      // API refusal, so the body carries `code` and `params` (with the plugin id as `plugin`), but
+      // keep their older English `error`, which released clients match to find the plugin.
       if (!current?.installed) {
-        response.status(404).json({ error: `Plugin not installed: ${plugin.name}` })
+        next(new HttpError(404, pluginNotInstalledText(plugin.name), { legacyEnglish: legacyPluginNotInstalledEnglish(plugin.name) }))
         return
       }
       if (!this.isAvailableInRequestContext(current, request)) {
-        response.status(404).json({ error: `Plugin unavailable in this workspace: ${plugin.name}` })
+        // Through the error handler, so the body carries the catalog `code` and `params` (the
+        // plugin's catalog name) beside the English `error`, like every other API refusal.
+        next(notFound(pluginUnavailableText(current)))
         return
       }
       if (!this.isEnabledInRequestContext(current, request)) {
-        response.status(503).json({ error: `Plugin disabled: ${plugin.name}` })
+        next(new HttpError(503, pluginDisabledText(plugin.name, current.source), { legacyEnglish: legacyPluginDisabledEnglish(plugin.name) }))
         return
       }
       const workspaceId = request.workspace?.id
@@ -296,7 +315,7 @@ export class PluginRegistry {
       throw new Error(`Plugin does not support workspace toggles: ${name}`)
     }
     if (!entry.workspaceAvailability.allowed) {
-      throw new Error(`Plugin unavailable in this workspace: ${name}`)
+      throw notFound(pluginUnavailableText(entry))
     }
 
     const currentEnabled = entry.workspaceEnabledOverrides.get(workspaceId) ?? entry.workspaceAvailability.enabledByDefault
@@ -380,6 +399,13 @@ export class PluginRegistry {
         const scopedResolver: BambuAccountResolver = (query) =>
           this.isEnabledForWorkspace(entry, query.workspaceId) ? resolver(query) : Promise.resolve(null)
         const off = bambuAccountResolvers.register(scopedResolver)
+        entry.shutdownHandlers.push(off)
+        return off
+      },
+      registerPricedRecords: (source) => {
+        // Deliberately NOT scoped to enabled workspaces: a disabled plugin's prices still exist
+        // and must follow a currency change, or re-enabling it would show them mislabelled.
+        const off = pricedRecordSources.register(source)
         entry.shutdownHandlers.push(off)
         return off
       }
@@ -645,6 +671,16 @@ export class PluginRegistry {
     await prisma.setting.deleteMany({ where: { key: { startsWith: prefix } } })
     broadcastPluginsChanged()
   }
+}
+
+/**
+ * "The {{name}} plugin is not available in this workspace.", naming a built-in by its catalog name
+ * and an uploaded plugin by its title-cased id. Sent as 404 for a plugin this workspace cannot use at all (a
+ * platform-only plugin, or one the platform does not offer to workspaces), which no workspace
+ * admin can turn on, unlike the disabled case.
+ */
+function pluginUnavailableText(entry: Pick<RegisteredPlugin, 'plugin' | 'source'>): LocalizedText {
+  return text('error.plugins.not-available-in-workspace', { name: pluginNameParam(entry.plugin.name, entry.source) })
 }
 
 function createLogger(pluginName: string): PluginLogger {

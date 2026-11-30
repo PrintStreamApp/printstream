@@ -46,7 +46,7 @@ import { AmsOrderResetRow, AmsSettingsRow } from './AmsSettingsRows'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../ScrollableDialog'
 import { DialogSection } from '../DialogSection'
 import { BackAwareModal as Modal } from '../BackAwareModal'
-import { amsUnitLetter } from '../../lib/printerTrayMapping'
+import { amsUnitDryingTitle } from '../../lib/printerTrayMapping'
 import { formatAmsDryingPhaseDescription, formatAmsDryingPhaseLabel } from '../../lib/amsDrying'
 import { formatRemaining } from '../../lib/printersViewHelpers'
 import { useTr } from '../../localization/i18n'
@@ -244,7 +244,7 @@ export function AmsDryingModal({
     <Modal open onClose={() => { if (!submitting) onClose() }}>
       <ModalDialog sx={{ width: { xs: '96vw', sm: 460 } }}>
         <ModalClose disabled={submitting} />
-        <Typography level="h4">{tr('ams.drying.dialog-title', { unit: amsUnitLetter(unit.unitId) })}</Typography>
+        <Typography level="h4">{amsUnitDryingTitle(unit.unitId)}</Typography>
         <Typography level="body-sm" textColor="text.tertiary">{printerName}</Typography>
         <Stack spacing={2} sx={{ mt: 1.5 }}>
           <DialogSection title={tr('ams.drying.section-status')}>

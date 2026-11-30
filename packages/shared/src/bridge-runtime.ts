@@ -955,7 +955,13 @@ export const bridgeLibraryThreeMfIndexSchema = z.object({
    * print dialogs compare this against the target printer. Defaulted false because an absent key
    * means "no switch" everywhere, including in BambuStudio's own CLI.
    */
-  slicedWithFilamentTrackSwitch: z.boolean().default(false)
+  slicedWithFilamentTrackSwitch: z.boolean().default(false),
+  /**
+   * Extruders in the project's printer preset (`nozzle_diameter` entries), or null when the file
+   * does not say. A single-nozzle file prints only on the right nozzle of a dual-nozzle printer,
+   * so the dialogs and the dispatch guard restrict its trays (`filament-print-nozzle.ts`).
+   */
+  projectExtruderCount: z.number().int().positive().nullable().default(null)
 })
 
 export type BridgeLibraryThreeMfIndex = z.infer<typeof bridgeLibraryThreeMfIndexSchema>

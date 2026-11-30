@@ -48,7 +48,7 @@ const RECIPIENT_OPTIONS = {
 export const notificationsDiscordPlugin: ApiPlugin = {
   name: 'notifications-discord',
   version: '0.2.0',
-  description: 'Forward printer notifications to Discord webhooks (shared channels and personal ones).',
+  description: 'Send printer notifications to Discord channels, shared or personal.',
   async register(context) {
     registerChannelRecipientRoutes(context, RECIPIENT_OPTIONS)
 

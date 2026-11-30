@@ -17,6 +17,12 @@
  * `GROUPED_LISTBOX_SX`) so groups read as separators instead of blending into
  * the options, one place, consistent across every grouped picker.
  *
+ * Also supplies the picker's built-in text in the shown language: Joy's `noOptionsText`,
+ * `openText`, `closeText` and `clearText` default to English. The arrow reads "Show options" and
+ * "Hide options" rather than Joy's "Open" and "Close", so a screen reader never announces a
+ * picker's arrow as "Close" inside a dialog that has its own Close button. A caller that passes any
+ * of these keeps its own text.
+ *
  * Implementation constraint: the repeat-tap listener is attached natively via a
  * ref because Joy's input slot only composes `onBlur`/`onFocus`/`onMouseDown`
  * from `slotProps.input`: any other handler passed there is silently dropped
@@ -27,6 +33,7 @@ import { Autocomplete } from '@mui/joy'
 import type { AutocompleteProps } from '@mui/joy'
 import type { SxProps } from '@mui/joy/styles/types'
 import { useTouchPointer } from './useTouchPointer'
+import { useTr } from '../localization/i18n'
 
 /**
  * Listbox styling applied to every GROUPED autocomplete (`groupBy` set): Joy's default group
@@ -62,7 +69,15 @@ export function DeferredKeyboardAutocomplete<
   Multiple extends boolean | undefined = false,
   DisableClearable extends boolean | undefined = false,
   FreeSolo extends boolean | undefined = false
->({ slotProps, ...rest }: AutocompleteProps<T, Multiple, DisableClearable, FreeSolo>): JSX.Element {
+>({
+  slotProps,
+  noOptionsText,
+  openText,
+  closeText,
+  clearText,
+  ...rest
+}: AutocompleteProps<T, Multiple, DisableClearable, FreeSolo>): JSX.Element {
+  const { tr } = useTr()
   const touchPointer = useTouchPointer()
   const [typingEnabled, setTypingEnabled] = useState(false)
   const inputRef = useRef<HTMLInputElement | null>(null)
@@ -94,6 +109,10 @@ export function DeferredKeyboardAutocomplete<
   return (
     <Autocomplete
       {...rest}
+      noOptionsText={noOptionsText ?? tr('common.picker.no-matches')}
+      openText={openText ?? tr('common.picker.show-options')}
+      closeText={closeText ?? tr('common.picker.hide-options')}
+      clearText={clearText ?? tr('common.picker.clear')}
       slotProps={{
         ...slotProps,
         ...(rest.groupBy ? {

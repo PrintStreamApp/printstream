@@ -16,7 +16,7 @@ const desktopDismissalSchema = z.object({
 
 export const notificationsDesktopPlugin: ApiPlugin = {
   name: 'notifications-desktop', version: '1.0.0',
-  description: 'Personal notifications for the desktop app.',
+  description: 'Personal notifications in the desktop app.',
   async register(context) {
     const feed = new DesktopNotificationFeed()
     context.router.get('/', async (request, response) => {

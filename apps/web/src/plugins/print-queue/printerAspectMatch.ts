@@ -9,6 +9,8 @@
  */
 import {
   evaluateQueueMatch,
+  fileNozzleLayout,
+  withPrintNozzleIds,
   getDetectedPrinterNozzleDiameters,
   isPlateTypeCompatible,
   isPrinterActiveJobStage,
@@ -91,8 +93,10 @@ export function matchPrinterAspects(
   const nozzles = printerNozzleDiameters(status)
   const nozzle = nozzleState(item, nozzles)
   const plate = plateState(item, printer)
+  // A single-nozzle file prints on the right nozzle only of a dual-nozzle printer.
+  const required = withPrintNozzleIds(item.requiredFilaments, fileNozzleLayout({ compatiblePrinterModels: item.compatibleModels }), printer.model)
   const matchResult = status && item.requiredFilaments.length > 0
-    ? evaluateQueueMatch(item.requiredFilaments, loadedSlotsFromStatus(status), { allowTypeOnlyMatch })
+    ? evaluateQueueMatch(required, loadedSlotsFromStatus(status), { allowTypeOnlyMatch })
     : null
   const material: AspectState = item.requiredFilaments.length === 0 ? 'na' : matchResult?.matched ? 'match' : 'mismatch'
 

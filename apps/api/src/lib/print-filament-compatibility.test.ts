@@ -18,6 +18,7 @@ function buildIndex(overrides: {
   nozzleSizes?: string[]
   slicedWithFilamentTrackSwitch?: boolean
   compatiblePrinterModels?: ThreeMfIndex['compatiblePrinterModels']
+  projectExtruderCount?: number | null
 } = {}): ThreeMfIndex {
   return {
     plates: [{
@@ -53,7 +54,8 @@ function buildIndex(overrides: {
     processProfileInherits: null,
     geometryOnly: false,
     objectExport: false, needsSettingsRepair: false, settingsRepairReasons: [], projectVersion: null,
-    slicedWithFilamentTrackSwitch: overrides.slicedWithFilamentTrackSwitch ?? false
+    slicedWithFilamentTrackSwitch: overrides.slicedWithFilamentTrackSwitch ?? false,
+    projectExtruderCount: overrides.projectExtruderCount ?? null
   }
 }
 
@@ -580,4 +582,101 @@ test('inventory-backed Bambu PET-CF still blocks dispatch after manual identity 
   } finally {
     off()
   }
+})
+
+/**
+ * A dual-nozzle printer with a left AMS 2 Pro (tray indexes 0-3, nozzle 1), a right AMS HT
+ * (unit 128, tray index 128, nozzle 0) and both external spools (254 left, 255 right).
+ */
+function dualNozzleStatus(): PrinterStatus {
+  return {
+    nozzles: [],
+    filamentTrackSwitch: null,
+    externalSpools: [
+      { amsId: 254, filamentType: 'PLA', nozzleId: 1 },
+      { amsId: 255, filamentType: 'PLA', nozzleId: 0 }
+    ],
+    ams: [
+      { unitId: 0, type: 'ams-2-pro', nozzleId: 1, slots: [0, 1, 2, 3].map((slot) => ({ slot, filamentType: 'PLA' })) },
+      { unitId: 128, type: 'ams-ht', nozzleId: 0, slots: [{ slot: 0, filamentType: 'PLA' }] }
+    ]
+  } as unknown as PrinterStatus
+}
+
+const RIGHT_NOZZLE_REFUSAL = /sliced for a single-nozzle printer, so it prints with the right nozzle\. Choose a tray that feeds the right nozzle\./
+
+test('a single-nozzle file on a dual-nozzle printer is refused a left-nozzle tray, whatever the overrides', async () => {
+  // Sliced for a P1S: one extruder, no nozzle binding on the filament.
+  const index = buildIndex({ projectExtruderCount: 1, compatiblePrinterModels: ['P1S'] })
+  for (const printerModel of ['H2D', 'X2D', 'H2C'] as const) {
+    const input = { ...SCOPE, plate: 1, printerModel, printerStatus: dualNozzleStatus(), allowPrinterModelMismatch: true }
+
+    // Left AMS tray and the left external spool: refused, and neither override reaches past it.
+    for (const amsMapping of [[0], [254]]) {
+      await assert.rejects(assertLibraryPrintCompatibilityForIndex(index, { ...input, amsMapping }), RIGHT_NOZZLE_REFUSAL)
+      await assert.rejects(
+        assertLibraryPrintCompatibilityForIndex(index, { ...input, amsMapping, allowIncompatibleFilament: true }),
+        RIGHT_NOZZLE_REFUSAL
+      )
+    }
+
+    // The right AMS HT and the right external spool are accepted.
+    await assert.doesNotReject(assertLibraryPrintCompatibilityForIndex(index, { ...input, amsMapping: [128] }))
+    await assert.doesNotReject(assertLibraryPrintCompatibilityForIndex(index, { ...input, amsMapping: [255] }))
+  }
+})
+
+test('the right-nozzle refusal comes before the model-mismatch consent is even asked for', async () => {
+  const index = buildIndex({ projectExtruderCount: 1, compatiblePrinterModels: ['P1S'] })
+  const input = { ...SCOPE, plate: 1, printerModel: 'X2D' as const, printerStatus: dualNozzleStatus(), amsMapping: [0] }
+  // Without the model override the model check speaks first; with it, the nozzle rule still refuses.
+  await assert.rejects(assertLibraryPrintCompatibilityForIndex(index, input), /Confirm the model mismatch/)
+  await assert.rejects(
+    assertLibraryPrintCompatibilityForIndex(index, { ...input, allowPrinterModelMismatch: true, allowIncompatibleFilament: true }),
+    RIGHT_NOZZLE_REFUSAL
+  )
+})
+
+test('a single-nozzle file without a model list is still restricted by its extruder count', async () => {
+  const index = buildIndex({ projectExtruderCount: 1 })
+  await assert.rejects(
+    assertLibraryPrintCompatibilityForIndex(index, { ...SCOPE, plate: 1, printerModel: 'H2D', printerStatus: dualNozzleStatus(), amsMapping: [1] }),
+    RIGHT_NOZZLE_REFUSAL
+  )
+})
+
+test('a file sliced for the dual-nozzle printer itself keeps its own, overridable bindings', async () => {
+  const index = buildIndex({ projectExtruderCount: 2, compatiblePrinterModels: ['X2D'], filaments: [{ id: 1, nozzleId: 1 }, { id: 2, nozzleId: 0 }] })
+  const input = { ...SCOPE, plate: 1, printerModel: 'X2D' as const, printerStatus: dualNozzleStatus() }
+  // Left filament on the left AMS, right filament on the right HT: fine.
+  await assert.doesNotReject(assertLibraryPrintCompatibilityForIndex(index, { ...input, amsMapping: [0, 128] }))
+  // A crossed pairing is the existing, overridable nozzle mismatch, never the right-nozzle refusal.
+  await assert.rejects(assertLibraryPrintCompatibilityForIndex(index, { ...input, amsMapping: [128, 0] }), /incompatible with the sliced file/)
+  await assert.doesNotReject(assertLibraryPrintCompatibilityForIndex(index, { ...input, amsMapping: [128, 0], allowIncompatibleFilament: true }))
+})
+
+test('an unknown nozzle layout and a single-nozzle printer are not restricted', async () => {
+  // No extruder count and no model list: unknown.
+  await assert.doesNotReject(assertLibraryPrintCompatibilityForIndex(buildIndex(), {
+    ...SCOPE, plate: 1, printerModel: 'H2D', printerStatus: dualNozzleStatus(), amsMapping: [0]
+  }))
+  // A single-nozzle file on a single-nozzle printer.
+  await assert.doesNotReject(assertLibraryPrintCompatibilityForIndex(buildIndex({ projectExtruderCount: 1, compatiblePrinterModels: ['P1S'] }), {
+    ...SCOPE, plate: 1, printerModel: 'P1S', printerStatus: buildStatus(), amsMapping: [0]
+  }))
+})
+
+test('the printer-storage guard refuses a left-nozzle tray for a single-nozzle file too', async () => {
+  const input = {
+    ...SCOPE,
+    index: buildIndex({ projectExtruderCount: 1, compatiblePrinterModels: ['P1S'] }),
+    plate: 1,
+    printerModel: 'H2D' as const,
+    printerStatus: dualNozzleStatus(),
+    useAms: true,
+    allowPrinterModelMismatch: true,
+    allowIncompatibleFilament: true
+  }
+  await assert.rejects(assertAutomaticPrintCompatibility({ ...input, amsMapping: [2] }), RIGHT_NOZZLE_REFUSAL)
+  await assert.doesNotReject(assertAutomaticPrintCompatibility({ ...input, amsMapping: [128] }))
 })

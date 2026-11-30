@@ -15,7 +15,7 @@ import { SelfHostedSuggestionsMenuItem, SelfHostedSuggestionsView } from './Sugg
 export const cloudConnectionWebPlugin: WebPlugin = {
   name: 'cloud-connection',
   version: '0.1.0',
-  description: 'Licensed in-app support and product suggestions from PrintStream Cloud. Enabled by default; data is sent only when you use either surface.',
+  description: 'In-app support and product suggestions, for licensed installations. It contacts PrintStream Cloud only when you use one of them.',
   selfHostedOnly: true,
   settingsPanel: CloudConnectionSettingsPanel,
   routes: [

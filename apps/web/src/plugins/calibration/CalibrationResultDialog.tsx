@@ -291,8 +291,8 @@ export const CalibrationResultDialog = memo(function CalibrationResultDialog({ r
   return (
     <BackAwareModal open onClose={onClose}>
       <ScrollableModalDialog aria-labelledby="calibration-result-title" sx={{ maxWidth: 520 }}>
-        <Typography id="calibration-result-title" level="h4">{priorResult || run?.status === 'saved' ? tr('calibration.result.title-edit') : !run ? tr('calibration.result.title-add') : tr('calibration.result.title-enter')}</Typography>
         <ModalClose />
+        <Typography id="calibration-result-title" level="h4">{priorResult || run?.status === 'saved' ? tr('calibration.result.title-edit') : !run ? tr('calibration.result.title-add') : tr('calibration.result.title-enter')}</Typography>
         <ScrollableDialogBody>
           <Stack spacing={2}>
             {!run ? (

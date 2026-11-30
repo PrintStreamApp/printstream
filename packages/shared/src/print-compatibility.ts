@@ -3,7 +3,7 @@
  * printer tray selections chosen in the UI or enforced by the API.
  */
 import type { PrinterModel } from './printer.js'
-import { amsUnitLetter } from './ams-tray-index.js'
+import { amsUnitLetter, isAmsHtUnitId } from './ams-tray-index.js'
 import { text, type LocalizedText } from './messages/localized-text.js'
 
 export interface FilamentCompatibilityRequirement {
@@ -293,10 +293,21 @@ export function formatNozzleLabel(
 }
 
 /**
+ * The name of one AMS unit ("AMS A", or "HT-A" for an AMS HT), as catalog text.
+ */
+export function amsUnitNameText(unitId: number): LocalizedText {
+  return isAmsHtUnitId(unitId)
+    ? text('printer.ams.ht-unit-name', { letter: amsUnitLetter(unitId) })
+    : text('printer.ams.unit-name', { letter: amsUnitLetter(unitId) })
+}
+
+/**
  * The name of one AMS slot as the API's refusals write it ("AMS A slot 1"), as catalog text.
+ * An AMS HT has a single slot, so its slot is named by the unit alone ("HT-A"), as BambuStudio does.
  * `slotIndex` is the zero-based slot within the unit.
  */
 export function amsSlotLabelText(unitId: number, slotIndex: number): LocalizedText {
+  if (isAmsHtUnitId(unitId)) return amsUnitNameText(unitId)
   return text('printer.ams.slot-label', { letter: amsUnitLetter(unitId), slot: slotIndex + 1 })
 }
 

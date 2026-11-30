@@ -71,7 +71,7 @@ export function createHomeAssistantPlugin(deps: Partial<HomeAssistantPluginDeps>
   return {
     name: 'home-assistant',
     version: '0.1.0',
-    description: 'Expose printers and AMS units to Home Assistant with real-time WebSocket updates.',
+    description: 'Show printers and AMS units in Home Assistant, with live updates.',
     async register(context) {
       const isEnabledForWorkspace = (workspaceId: string | null): boolean => context.isEnabledForWorkspace?.(workspaceId) ?? true
 

@@ -5,7 +5,7 @@
  * owns `flattenFoldersForSelect`, the parent-folder option builder it alone uses.
  */
 import { useMemo, useState } from 'react'
-import { Box, Button, FormControl, FormLabel, Input, ModalClose, ModalDialog, Option, Select, Stack, Typography } from '@mui/joy'
+import { Button, FormControl, FormLabel, Input, ModalClose, ModalDialog, Option, Select, Stack, Typography } from '@mui/joy'
 import CreateNewFolderRoundedIcon from '@mui/icons-material/CreateNewFolderRounded'
 import DriveFileMoveRoundedIcon from '@mui/icons-material/DriveFileMoveRounded'
 import type { LibraryFolder } from '@printstream/shared'
@@ -79,20 +79,18 @@ export function CreateFolderModal({
   }
   return (
     <Modal open onClose={onClose}>
-      <ModalDialog sx={{ maxWidth: 420, width: '100%' }}>
+      <ModalDialog component="form" onSubmit={handleSubmit} sx={{ maxWidth: 420, width: '100%', gap: 1 }}>
         <ModalClose />
-        <Box component="form" onSubmit={handleSubmit} sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-          <Typography level="h4">{tr('library.folders.new-folder')}</Typography>
-          <FormControl>
-            <FormLabel>{tr('library.name')}</FormLabel>
-            <Input {...nameInputProps} value={name} onChange={(event) => setName(event.target.value)} />
-          </FormControl>
-          {error && <Typography color="danger" level="body-sm">{error}</Typography>}
-          <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
-            <Button type="button" variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
-            <Button type="submit" loading={submitting} startDecorator={<CreateNewFolderRoundedIcon />} disabled={!canSubmit}>{tr('library.folders.create')}</Button>
-          </Stack>
-        </Box>
+        <Typography level="h4">{tr('library.folders.new-folder')}</Typography>
+        <FormControl>
+          <FormLabel>{tr('library.name')}</FormLabel>
+          <Input {...nameInputProps} value={name} onChange={(event) => setName(event.target.value)} />
+        </FormControl>
+        {error && <Typography color="danger" level="body-sm">{error}</Typography>}
+        <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
+          <Button type="button" variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
+          <Button type="submit" loading={submitting} startDecorator={<CreateNewFolderRoundedIcon />} disabled={!canSubmit}>{tr('library.folders.create')}</Button>
+        </Stack>
       </ModalDialog>
     </Modal>
   )
@@ -133,26 +131,24 @@ export function RenameFolderModal({
   }
   return (
     <Modal open onClose={onClose}>
-      <ModalDialog sx={{ maxWidth: 420, width: '100%' }}>
+      <ModalDialog component="form" onSubmit={handleSubmit} sx={{ maxWidth: 420, width: '100%', gap: 1 }}>
         <ModalClose />
-        <Box component="form" onSubmit={handleSubmit} sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-          <Typography level="h4">{tr('library.folders.rename-folder')}</Typography>
-          <FormControl>
-            <FormLabel>{tr('library.name')}</FormLabel>
-            <Input {...nameInputProps} value={name} onChange={(event) => setName(event.target.value)} />
-          </FormControl>
-          {error && <Typography color="danger" level="body-sm">{error}</Typography>}
-          <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
-            <Button type="button" variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
-            <Button
-              type="submit"
-              loading={submitting}
-              disabled={!canSubmit}
-            >
-              {tr('common.save')}
-            </Button>
-          </Stack>
-        </Box>
+        <Typography level="h4">{tr('library.folders.rename-folder')}</Typography>
+        <FormControl>
+          <FormLabel>{tr('library.name')}</FormLabel>
+          <Input {...nameInputProps} value={name} onChange={(event) => setName(event.target.value)} />
+        </FormControl>
+        {error && <Typography color="danger" level="body-sm">{error}</Typography>}
+        <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
+          <Button type="button" variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
+          <Button
+            type="submit"
+            loading={submitting}
+            disabled={!canSubmit}
+          >
+            {tr('common.save')}
+          </Button>
+        </Stack>
       </ModalDialog>
     </Modal>
   )

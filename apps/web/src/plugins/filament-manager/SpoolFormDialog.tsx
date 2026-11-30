@@ -10,7 +10,7 @@
  * a known brand + material (e.g. Bambu PLA Basic) shows that family's palette,
  * otherwise the common colours.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   Box,
@@ -40,6 +40,8 @@ import { bambuColorName, bambuMaterialFromPresetName, bambuMaterialFromType } fr
 import { useSpoolMutations, useSpoolsQuery } from './api'
 import { FILAMENT_BRAND_SUGGESTIONS, FILAMENT_MATERIAL_SUGGESTIONS, FILAMENT_PRODUCT_LINE_SUGGESTIONS } from './constants'
 import { tr, useTr } from '../../localization/i18n'
+import { currencyFractionDigits, currencySymbol } from '../../lib/money'
+import { useWorkspaceCurrency } from '../../lib/workspaceCurrency'
 
 type FormState = {
   brand: string
@@ -49,7 +51,8 @@ type FormState = {
   netWeightGrams: string
   remainingGrams: string
   vendor: string
-  costDollars: string
+  /** The price as typed, in major units of the workspace currency (25.99). */
+  price: string
   notes: string
   slicingPresetName: string
   productCode: string
@@ -62,7 +65,19 @@ type FormState = {
 
 type FieldOption = { label: string; group: string }
 
-function initialState(spool: FilamentSpool | null, initialValues?: Partial<SpoolCreateInput> | null): FormState {
+/**
+ * A stored price (`costCents`, hundredths of a major unit in every currency) as the field's text,
+ * with the currency's own decimals ("25.99", "2600" for JPY). Keeps two decimals when fewer would
+ * drop part of the stored amount, so opening and saving a spool never changes its price.
+ */
+function priceInputText(costCents: number, currency: string): string {
+  const digits = Math.min(currencyFractionDigits(currency), 2)
+  const exact = costCents % 10 ** (2 - digits) === 0
+  return (costCents / 100).toFixed(exact ? digits : 2)
+}
+
+/** The form's starting values; `currency` is the workspace currency the price is shown in. */
+function initialState(spool: FilamentSpool | null, initialValues: Partial<SpoolCreateInput> | null | undefined, currency: string): FormState {
   const netWeightGrams = spool?.netWeightGrams ?? initialValues?.netWeightGrams ?? 1000
   return {
     brand: spool?.brand ?? initialValues?.brand ?? '',
@@ -77,7 +92,7 @@ function initialState(spool: FilamentSpool | null, initialValues?: Partial<Spool
     netWeightGrams: String(netWeightGrams),
     remainingGrams: spool ? String(Math.round(spool.remainingGrams)) : String(initialValues?.remainingGrams ?? netWeightGrams),
     vendor: spool?.vendor ?? initialValues?.vendor ?? '',
-    costDollars: spool?.costCents != null ? (spool.costCents / 100).toFixed(2) : '',
+    price: spool?.costCents != null ? priceInputText(spool.costCents, currency) : '',
     notes: spool?.notes ?? initialValues?.notes ?? '',
     slicingPresetName: spool?.slicingPresetName ?? initialValues?.slicingPresetName ?? '',
     productCode: spool?.productCode ?? initialValues?.productCode ?? ''
@@ -157,13 +172,18 @@ export function SpoolFormDialog({
   const { tr } = useTr()
   const { create, update } = useSpoolMutations()
   const spoolsQuery = useSpoolsQuery()
-  const [form, setForm] = useState<FormState>(() => initialState(spool, initialValues))
+  const currency = useWorkspaceCurrency()
+  // Read through a ref when re-seeding, so settings arriving or changing while the dialog is open
+  // never wipe what the person has typed.
+  const currencyRef = useRef(currency)
+  currencyRef.current = currency
+  const [form, setForm] = useState<FormState>(() => initialState(spool, initialValues, currency))
   const [error, setError] = useState<string | null>(null)
 
   // Re-seed the form whenever the dialog opens for a different spool.
   useEffect(() => {
     if (open) {
-      setForm(initialState(spool, initialValues))
+      setForm(initialState(spool, initialValues, currencyRef.current))
       setError(null)
     }
   }, [open, spool, initialValues])
@@ -235,7 +255,7 @@ export function SpoolFormDialog({
       return
     }
     const net = Number(form.netWeightGrams) || 1000
-    const cost = form.costDollars.trim() ? Math.round(Number(form.costDollars) * 100) : null
+    const cost = form.price.trim() ? Math.round(Number(form.price) * 100) : null
     const payload: SpoolCreateInput = {
       filamentType,
       brand: form.brand.trim() || null,
@@ -249,8 +269,9 @@ export function SpoolFormDialog({
       netWeightGrams: net,
       remainingGrams: form.remainingGrams.trim() ? Math.max(0, Number(form.remainingGrams)) : net,
       vendor: form.vendor.trim() || null,
+      // An empty field sends null, which clears the price. The server records the workspace
+      // currency with it, so the form sends none.
       costCents: cost != null && !Number.isNaN(cost) ? cost : null,
-      currency: cost != null && !Number.isNaN(cost) ? 'USD' : null,
       notes: form.notes.trim() || null,
       slicingPresetName: form.slicingPresetName.trim() || null,
       productCode: form.productCode.trim() || null
@@ -367,7 +388,13 @@ export function SpoolFormDialog({
               </FormControl>
               <FormControl sx={{ flex: 1, minWidth: 0 }}>
                 <FormLabel>{tr('spools.form.cost')}</FormLabel>
-                <Input type="number" startDecorator="$" value={form.costDollars} onChange={(e) => set('costDollars')(e.target.value)} />
+                <Input
+                  type="number"
+                  startDecorator={currencySymbol(currency)}
+                  value={form.price}
+                  onChange={(e) => set('price')(e.target.value)}
+                  slotProps={{ input: { min: 0, step: 10 ** -Math.min(currencyFractionDigits(currency), 2) } }}
+                />
               </FormControl>
             </Stack>
             <FormControl>

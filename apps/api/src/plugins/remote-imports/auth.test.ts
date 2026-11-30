@@ -927,6 +927,7 @@ async function withRemoteImportsApp(
     registerPrintGuard() { return () => undefined },
     registerAuthProvider() { return () => undefined },
     registerSlotFilamentResolver() { return () => undefined },
+    registerPricedRecords() { return () => undefined },
     registerBambuAccountResolver() { return () => undefined }
   })
 

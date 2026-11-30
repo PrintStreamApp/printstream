@@ -26,7 +26,7 @@ import {
   resolveFilamentDisplay,
   unknownFilamentTypeLabel
 } from '../../lib/filamentColor'
-import { amsUnitLetter } from '../../lib/printerTrayMapping'
+import { amsSlotBadge, amsSlotMenuLabel, amsUnitDryingActionLabel, amsUnitName, amsUnitRefreshLabel } from '../../lib/printerTrayMapping'
 import { withDisabledActionReason } from './printerActionHelpers'
 import { PluginSlot } from '../../plugin/PluginSlot'
 import {
@@ -173,7 +173,7 @@ export function AmsUnitRow({
         <Stack direction="row" spacing={0.5} alignItems="center" sx={{ minWidth: 0 }}>
           {/* Truncate the unit label rather than letting it wrap under the
               readouts: narrow (single-slot) unit cards have no vertical room. */}
-          <Typography level="body-xs" textColor="text.tertiary" noWrap>{tr('printer.ams.unit-name', { letter: amsUnitLetter(unit.unitId) })}</Typography>
+          <Typography level="body-xs" textColor="text.tertiary" noWrap>{amsUnitName(unit.unitId)}</Typography>
         </Stack>
         <Stack direction="row" spacing={0.75} alignItems="center" sx={{ minHeight: '1rem', flexShrink: 0 }}>
           {unit.temperature != null && (
@@ -207,7 +207,7 @@ export function AmsUnitRow({
                 size="sm"
                 variant="plain"
                 onClick={onOpenDrying}
-                aria-label={unit.dryingActive ? tr('printer.ams.view-unit-drying', { letter: amsUnitLetter(unit.unitId) }) : tr('printer.ams.start-unit-drying', { letter: amsUnitLetter(unit.unitId) })}
+                aria-label={amsUnitDryingActionLabel(unit.unitId, unit.dryingActive)}
                 color={unit.dryingActive ? 'warning' : 'neutral'}
                 sx={{ minHeight: 0, minWidth: 0, p: 0.25, fontSize: '0.95rem' }}
               >
@@ -216,12 +216,12 @@ export function AmsUnitRow({
             </Tooltip>
           )}
           {onRefresh && (
-            <Tooltip title={tr('printer.ams.refresh-unit', { letter: amsUnitLetter(unit.unitId) })} variant="soft" size="sm">
+            <Tooltip title={amsUnitRefreshLabel(unit.unitId)} variant="soft" size="sm">
               <IconButton
                 size="sm"
                 variant="plain"
                 onClick={onRefresh}
-                aria-label={tr('printer.ams.refresh-unit', { letter: amsUnitLetter(unit.unitId) })}
+                aria-label={amsUnitRefreshLabel(unit.unitId)}
                 sx={{ minHeight: 0, minWidth: 0, p: 0.25 }}
               >
                 <Box component="span" aria-hidden sx={{ fontSize: '0.85rem' }}>↻</Box>
@@ -235,8 +235,7 @@ export function AmsUnitRow({
           const contextMenuOpenForSlot = contextMenu?.slot.slot === slot.slot
           const tooltipSuppressedForSlot = tooltipSuppression?.slot === slot.slot
           const isRescanning = slot.isReading
-          const slotNumber = slot.slot + 1
-          const slotLabel = `${amsUnitLetter(unit.unitId)}${slotNumber}`
+          const slotLabel = amsSlotBadge(unit.unitId, slot.slot)
           const isActive = slot.active
           const filament = resolveFilamentDisplay(slot)
           const compactFilamentType = resolveCompactFilamentTypeLabel(
@@ -576,9 +575,7 @@ export function AmsUnitRow({
                 slotId: contextMenu.slot.slot,
                 filamentType: contextMenu.slot.filamentType,
                 trayInfoIdx: contextMenu.slot.trayInfoIdx,
-                label: contextMenu.slot.filamentType
-                  ? tr('printer.ams.slot-label-with-type', { letter: amsUnitLetter(unit.unitId), slot: contextMenu.slot.slot + 1, type: contextMenu.slot.filamentType })
-                  : tr('printer.ams.slot-label', { letter: amsUnitLetter(unit.unitId), slot: contextMenu.slot.slot + 1 }),
+                label: amsSlotMenuLabel(unit.unitId, contextMenu.slot.slot, contextMenu.slot.filamentType),
                 onSelected: closeContextMenu
               }}
             />

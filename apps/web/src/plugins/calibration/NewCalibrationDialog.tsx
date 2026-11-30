@@ -21,6 +21,7 @@ import {
   FLOW_PASS_2_OFFSETS,
   amsUnitLetter,
   calibrationFilamentIdentityFromTray,
+  isAmsHtUnitId,
   type CalibrationRun,
   type CreateCalibrationRun,
   type Printer,
@@ -29,6 +30,7 @@ import {
   type SlicingPresetsResponse
 } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
+import { amsSlotMenuLabel, amsSlotName } from '../../lib/printerTrayMapping'
 import { useSlotFilamentIdentityLookup } from '../../lib/slotFilamentIdentity'
 import { readCurrentWorkspaceScopeKey, workspaceQueryKeys } from '../../lib/workspaceScope'
 import { slicingPresetsQueryOptions } from '../../lib/slicingPresetsQuery'
@@ -158,6 +160,14 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
             })
         }))
         .filter((group) => group.trays.length > 0)
+      /** "AMS A · slot 1 (PLA)"; an AMS HT's single slot is named by the unit alone ("HT-A · PLA"). */
+      const calibrationSlotOptionLabel = (tray: MappingTrayOption): string => {
+        if (isAmsHtUnitId(tray.amsUnitId!)) return amsSlotMenuLabel(tray.amsUnitId!, tray.amsSlotId!, tray.filamentType)
+        if (tray.filamentType) {
+          return tr('calibration.new.slot-label-with-type', { group: tray.groupLabel ?? '', slot: tray.amsSlotId! + 1, type: tray.filamentType })
+        }
+        return tr('calibration.new.slot-label', { group: tray.groupLabel ?? '', slot: tray.amsSlotId! + 1 })
+      }
       const slots = trayGroups.flatMap((group) => group.trays.map((tray) => {
         const spool = lookupLoadedSpool(printerId, tray.amsUnitId, tray.amsSlotId)
         const rawTray = status?.ams.find((unit) => unit.unitId === tray.amsUnitId)
@@ -165,9 +175,8 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
         return {
           amsId: tray.amsUnitId!,
           slotId: tray.amsSlotId!,
-          label: tray.filamentType
-            ? tr('calibration.new.slot-label-with-type', { group: tray.groupLabel ?? '', slot: tray.amsSlotId! + 1, type: tray.filamentType })
-            : tr('calibration.new.slot-label', { group: tray.groupLabel ?? '', slot: tray.amsSlotId! + 1 }),
+          // An AMS HT's single slot is named by the unit alone ("HT-A").
+          label: calibrationSlotOptionLabel(tray),
           ...calibrationFilamentIdentityFromTray(rawTray, spool),
           tray
         }
@@ -199,6 +208,13 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
           colorName: lockedTarget.colorName ?? null
         }
       : undefined)
+  // The locked slot's name when the slot list has not reported it; an AMS HT reads "HT-A".
+  let lockedSlotLabel = ''
+  if (lockedTarget && isAmsHtUnitId(lockedTarget.amsId)) {
+    lockedSlotLabel = amsSlotName(lockedTarget.amsId, lockedTarget.slotId)
+  } else if (lockedTarget) {
+    lockedSlotLabel = tr('calibration.new.locked-slot-label', { unit: amsUnitLetter(lockedTarget.amsId), slot: lockedTarget.slotId + 1 })
+  }
   const capabilitiesQuery = useQuery<SlicingCapabilities>({
     queryKey: ['slicing-capabilities'],
     queryFn: async ({ signal }) => apiFetch<SlicingCapabilities>('/api/slicing/capabilities', { signal }),
@@ -379,16 +395,16 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
   return (
     <BackAwareModal open onClose={onClose}>
       <ScrollableModalDialog aria-labelledby="new-calibration-title" sx={{ maxWidth: 520 }}>
+        <ModalClose />
         <Typography id="new-calibration-title" level="h4" startDecorator={<ScienceRoundedIcon />}>
           {lockedTest === 'pressureAdvance' ? tr('calibration.new.title-pressure-advance') : tr('calibration.new.title')}
         </Typography>
-        <ModalClose />
         <ScrollableDialogBody>
           <Stack spacing={2}>
             {lockedTarget ? (
               <DialogSection title={tr('calibration.new.section-filament')} description={tr('calibration.new.section-filament-locked-description')}>
                 <Typography level="body-sm">
-                  {selectedPrinter?.name ?? tr('calibration.new.printer-fallback')} · {selectedSlot?.label || tr('calibration.new.locked-slot-label', { unit: amsUnitLetter(lockedTarget.amsId), slot: lockedTarget.slotId + 1 })}
+                  {selectedPrinter?.name ?? tr('calibration.new.printer-fallback')} · {selectedSlot?.label || lockedSlotLabel}
                 </Typography>
               </DialogSection>
             ) : (

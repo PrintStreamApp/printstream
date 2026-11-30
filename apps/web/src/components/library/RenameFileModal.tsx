@@ -5,7 +5,7 @@
  * success via `onSaved`.
  */
 import { useState } from 'react'
-import { Box, Button, FormControl, FormLabel, Input, ModalClose, ModalDialog, Stack, Typography } from '@mui/joy'
+import { Button, FormControl, FormLabel, Input, ModalClose, ModalDialog, Stack, Typography } from '@mui/joy'
 import type { LibraryFile } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
 import { splitLibraryFileNameForRename } from '../../lib/libraryDisplay'
@@ -53,35 +53,33 @@ export function RenameFileModal({
   const nameInputProps = useNameInputProps({ onAccept: () => void submit(), canAccept: canSubmit && !submitting })
   return (
     <Modal open onClose={onClose}>
-      <ModalDialog sx={{ maxWidth: 480, width: '100%' }}>
+      <ModalDialog component="form" onSubmit={handleSubmit} sx={{ maxWidth: 480, width: '100%', gap: 1 }}>
         <ModalClose />
-        <Box component="form" onSubmit={handleSubmit} sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-          <Typography level="h4">{tr('library.rename-file')}</Typography>
-          <FormControl>
-            <FormLabel>{tr('library.name')}</FormLabel>
-            <Input
-              {...nameInputProps}
-              value={baseName}
-              onChange={(event) => setBaseName(event.target.value)}
-              endDecorator={extension ? (
-                <Typography level="body-sm" textColor="text.tertiary" sx={{ userSelect: 'none' }}>
-                  {extension}
-                </Typography>
-              ) : undefined}
-            />
-          </FormControl>
-          {error && <Typography color="danger" level="body-sm">{error}</Typography>}
-          <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
-            <Button type="button" variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
-            <Button
-              type="submit"
-              loading={submitting}
-              disabled={!canSubmit}
-            >
-              {tr('common.save')}
-            </Button>
-          </Stack>
-        </Box>
+        <Typography level="h4">{tr('library.rename-file')}</Typography>
+        <FormControl>
+          <FormLabel>{tr('library.name')}</FormLabel>
+          <Input
+            {...nameInputProps}
+            value={baseName}
+            onChange={(event) => setBaseName(event.target.value)}
+            endDecorator={extension ? (
+              <Typography level="body-sm" textColor="text.tertiary" sx={{ userSelect: 'none' }}>
+                {extension}
+              </Typography>
+            ) : undefined}
+          />
+        </FormControl>
+        {error && <Typography color="danger" level="body-sm">{error}</Typography>}
+        <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
+          <Button type="button" variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
+          <Button
+            type="submit"
+            loading={submitting}
+            disabled={!canSubmit}
+          >
+            {tr('common.save')}
+          </Button>
+        </Stack>
       </ModalDialog>
     </Modal>
   )

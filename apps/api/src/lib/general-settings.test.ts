@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { DEFAULT_APP_LANDING_PAGE, workspaceMessageLocale } from '@printstream/shared'
-import { clearPrintersDefaultViewIdIfMatches, getGeneralSettings, getWorkspaceLanguage, recordWorkspaceMessageLanguage, updateGeneralSettings, welcomeWorkspaceLanguage } from './general-settings.js'
+import { clearPrintersDefaultViewIdIfMatches, getGeneralSettings, getWorkspaceCurrency, getWorkspaceLanguage, getWorkspaceMessageLocale, recordWorkspaceMessageLanguage, seedWorkspaceCurrency, updateGeneralSettings, welcomeWorkspaceLanguage } from './general-settings.js'
 import { listAllWorkspaceSupportPermissions } from './support-access.js'
 import { withWorkspaceRequestContext } from './workspace-context.js'
 import { scopeSettingKeyForWorkspace } from './workspace-settings.js'
@@ -29,7 +29,8 @@ test('getGeneralSettings defaults unconstrained width off when unset', async () 
     editorShowBedModel: true,
     editorSidebarSide: 'right',
     language: null,
-    messageLanguage: null
+    messageLanguage: null,
+    currency: 'USD'
   })
 })
 
@@ -59,7 +60,8 @@ test('getGeneralSettings reads a persisted unconstrained width flag', async () =
     editorShowBedModel: true,
     editorSidebarSide: 'right',
     language: null,
-    messageLanguage: null
+    messageLanguage: null,
+    currency: 'USD'
   })
 })
 
@@ -88,7 +90,8 @@ test('updateGeneralSettings upserts the shared unconstrained width flag', async 
     editorShowBedModel: true,
     editorSidebarSide: 'right',
     language: null,
-    messageLanguage: null
+    messageLanguage: null,
+    currency: 'USD'
   })
   assert.deepEqual(receivedArgs, {
     where: { key: 'platform:app:general:unconstrainedWidth' },
@@ -133,7 +136,8 @@ test('updateGeneralSettings writes support access policy in workspace scope with
     editorShowBedModel: true,
     editorSidebarSide: 'right',
     language: null,
-    messageLanguage: null
+    messageLanguage: null,
+    currency: 'USD'
   })
   assert.deepEqual(upserts, [
     {
@@ -306,15 +310,47 @@ test('the workspace language is stored, cleared back to system, and unknown valu
   assert.equal((await getGeneralSettings(store)).language, null)
 })
 
+test('the workspace currency reads as USD until chosen, and an unknown stored value reads as USD', async () => {
+  const store = memoryStore()
+  assert.equal((await getGeneralSettings(store)).currency, 'USD')
+  assert.equal((await updateGeneralSettings({ currency: 'CAD' }, store)).currency, 'CAD')
+  assert.equal((await getGeneralSettings(store)).currency, 'CAD')
+  for (const [key] of store.rows) if (key.endsWith('app:general:currency')) store.rows.set(key, 'not-a-code')
+  assert.equal((await getGeneralSettings(store)).currency, 'USD')
+})
+
+test('a workspace currency is read by id, and a seed never overwrites a chosen currency', async () => {
+  const store = memoryStore()
+  assert.equal(await getWorkspaceCurrency('workspace-1', store), 'USD')
+  await seedWorkspaceCurrency('workspace-1', 'EUR', store)
+  assert.equal(await getWorkspaceCurrency('workspace-1', store), 'EUR')
+  await seedWorkspaceCurrency('workspace-1', 'JPY', store)
+  assert.equal(await getWorkspaceCurrency('workspace-1', store), 'EUR')
+  // Seeded by id, so another workspace is untouched.
+  assert.equal(await getWorkspaceCurrency('workspace-2', store), 'USD')
+})
+
 test('messages use the workspace language, else the sign-up language, else English', async () => {
   const store = memoryStore()
-  assert.equal(workspaceMessageLocale(await getGeneralSettings(store)), 'en-US')
-  await recordWorkspaceMessageLanguage('fr-CA', store)
-  await recordWorkspaceMessageLanguage('ja-JP', store)
-  const settings = await getGeneralSettings(store)
-  assert.equal(settings.messageLanguage, 'fr-CA', 'the first sign-up language is kept')
-  assert.equal(workspaceMessageLocale(settings), 'fr-CA')
-  assert.equal(workspaceMessageLocale(await updateGeneralSettings({ language: 'es-ES' }, store)), 'es-ES')
+  assert.equal(await getWorkspaceMessageLocale('workspace-1', store), 'en-US')
+
+  // Recorded by id, read back by id: the write key is the key the message reader uses.
+  await recordWorkspaceMessageLanguage('workspace-1', 'fr-CA', store)
+  await recordWorkspaceMessageLanguage('workspace-1', 'ja-JP', store)
+  assert.equal(await getWorkspaceMessageLocale('workspace-1', store), 'fr-CA', 'the first sign-up language is kept')
+  assert.equal(await getWorkspaceMessageLocale('workspace-2', store), 'en-US', 'another workspace is untouched')
+
+  // A chosen workspace language still wins over the recorded one.
+  store.rows.set(scopeSettingKeyForWorkspace('workspace-1', 'app:general:language'), 'es-ES')
+  assert.equal(await getWorkspaceMessageLocale('workspace-1', store), 'es-ES')
+})
+
+test('the recorded sign-up language shows as the workspace\'s message language in its settings', async () => {
+  const store = memoryStore()
+  await recordWorkspaceMessageLanguage('workspace-1', 'de-DE', store)
+  const settings = await withWorkspaceRequestContext({ id: 'workspace-1', slug: 'alpha', name: 'Alpha' }, async () => await getGeneralSettings(store))
+  assert.equal(settings.messageLanguage, 'de-DE')
+  assert.equal(workspaceMessageLocale(settings), 'de-DE')
 })
 
 test('a paired bridge is told the workspace\'s chosen language, or null when it follows each device', async () => {

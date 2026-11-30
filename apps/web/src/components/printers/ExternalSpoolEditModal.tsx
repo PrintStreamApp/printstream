@@ -224,10 +224,10 @@ export function ExternalSpoolEditModal({
 
   return (
     <Modal open onClose={onClose}>
-      <ScrollableModalDialog sx={{ maxWidth: 420, width: '100%' }}>
+      <ScrollableModalDialog sx={{ maxWidth: 420, width: '100%', gap: 0 }}>
         <ModalClose />
-        <ScrollableDialogBody>
         <Typography level="h4">{label}</Typography>
+        <ScrollableDialogBody>
         <Typography level="body-sm" textColor="text.tertiary">
           {tr('filament.external-spool.explainer')}
         </Typography>

@@ -68,7 +68,7 @@ const RECIPIENT_OPTIONS = {
 export const notificationsNtfyPlugin: ApiPlugin = {
   name: 'notifications-ntfy',
   version: '0.3.0',
-  description: 'Forward printer notifications to ntfy topics (shared and personal).',
+  description: 'Send printer notifications to ntfy topics, shared or personal.',
   async register(context) {
     registerChannelRecipientRoutes(context, {
       ...RECIPIENT_OPTIONS,

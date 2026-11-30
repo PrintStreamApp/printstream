@@ -139,7 +139,7 @@ function PlateClearingSettingsPanel() {
 export const plateClearingPlugin: WebPlugin = {
   name: 'plate-clearing',
   version: '0.1.0',
-  description: 'Block new prints until the build plate has been confirmed cleared.',
+  description: 'Hold new prints until someone confirms the build plate is clear.',
   settingsPanel: PlateClearingSettingsPanel,
   slots: [
     {

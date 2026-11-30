@@ -12,9 +12,10 @@ import {
   extruderIdForSwitchInput,
   type FilamentTrackSwitch,
   type FilamentTrackSwitchInput,
-  type FilamentTrackSwitchSummary
+  type FilamentTrackSwitchSummary,
+  isAmsHtUnitId
 } from '@printstream/shared'
-import { amsUnitLetter } from './printerTrayMapping'
+import { amsSlotName, amsUnitLetter, amsUnitName } from './printerTrayMapping'
 import { tr } from '../localization/i18n'
 import { localizedNozzleLabel } from './nozzleLabel'
 
@@ -25,6 +26,8 @@ import { localizedNozzleLabel } from './nozzleLabel'
  */
 export function formatSwitchInputSource(slot: { amsId: number; slotId: number } | null): string | null {
   if (!slot) return null
+  // An AMS HT's single slot is named by the unit alone ("HT-A").
+  if (isAmsHtUnitId(slot.amsId)) return amsSlotName(slot.amsId, slot.slotId)
   return tr('filament.track-switch.source-slot', { unit: amsUnitLetter(slot.amsId), slot: slot.slotId + 1 })
 }
 
@@ -84,8 +87,20 @@ export interface FilamentTrackSwitchInputRow {
   source: string | null
   /** Nozzle this input currently feeds, already formatted; `null` when unmapped. */
   target: string | null
-  /** AMS units routed through this input, as `A`/`B` letters. */
-  unitLetters: string[]
+  /** "feeds AMS A, B" for the units routed through this input, already formatted; `null` when none are. */
+  feeds: string | null
+}
+
+/**
+ * The "feeds AMS A, B" line for the units behind one input. With an AMS HT among them each unit is
+ * named in full ("feeds AMS A, HT-A"), because "AMS" in front of "HT-A" would misname it.
+ */
+export function formatSwitchInputFeeds(unitIds: readonly number[]): string | null {
+  if (unitIds.length === 0) return null
+  if (unitIds.some((unitId) => isAmsHtUnitId(unitId))) {
+    return tr('filament.track-switch.feeds-ams-ht', { units: unitIds.map((unitId) => amsUnitName(unitId)).join(', ') })
+  }
+  return tr('filament.track-switch.feeds-ams', { units: unitIds.map((unitId) => amsUnitLetter(unitId)).join(', ') })
 }
 
 /**
@@ -102,6 +117,6 @@ export function buildFilamentTrackSwitchRows(
     input,
     source: formatSwitchInputSource(input === 'A' ? trackSwitch.inputA : trackSwitch.inputB),
     target: formatSwitchOutputTarget(trackSwitch, input, nozzleCount),
-    unitLetters: summary.unitsByInput[input].map((unitId) => amsUnitLetter(unitId))
+    feeds: formatSwitchInputFeeds(summary.unitsByInput[input])
   }))
 }

@@ -5,6 +5,7 @@ import { devkitViteServer } from '@dynamic-solutions-canada/devkit/vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { devApiProxy } from './devApiProxy.ts'
+import { catalogSubset } from './catalogSubset.ts'
 import { devJsonImportAttributes } from './devJsonImportAttributes.ts'
 import { webBuildIdPlugin } from './webBuildIdPlugin.ts'
 import { chunkFileName, workboxConfig } from './serviceWorkerConfig.ts'
@@ -16,6 +17,7 @@ const sharedThreeMfSourceEntry = fileURLToPath(new URL('../../packages/shared/sr
 const sharedLocalizedTextSourceEntry = fileURLToPath(new URL('../../packages/shared/src/messages/localized-text.ts', import.meta.url))
 const sharedPrivateSourceEntry = fileURLToPath(new URL('../../packages/shared/src/private/index.ts', import.meta.url))
 const sharedPrivateExists = existsSync(sharedPrivateSourceEntry)
+const sharedSourceRoot = fileURLToPath(new URL('../../packages/shared/src', import.meta.url))
 
 /** The `VITE_`-prefixed entries of a process environment, in `loadEnv`'s shape so they can layer. */
 function pickViteEnv(source: NodeJS.ProcessEnv): Record<string, string> {
@@ -67,6 +69,8 @@ export default defineConfig(({ command, mode }) => {
       devApiProxy(apiPort),
       // Dev only: the translated catalogs' dynamic JSON imports (see the plugin's header).
       devJsonImportAttributes(),
+      // `catalog-subset:` imports: a few catalog entries a page shows before its catalog loads.
+      catalogSubset(sharedSourceRoot),
       react(),
       webBuildIdPlugin(),
       VitePWA({

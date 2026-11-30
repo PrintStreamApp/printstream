@@ -24,7 +24,7 @@ const mobileDismissalSchema = z.object({
 
 export const notificationsMobilePlugin: ApiPlugin = {
   name: 'notifications-mobile', version: '1.0.0',
-  description: 'Native Android notifications with print details and camera snapshots.',
+  description: 'Notifications on Android, with print details and camera snapshots.',
   async register(context) {
     const subscriptions = new MobileSubscriptions(context)
     const transport = mobileDeliveryTransport()

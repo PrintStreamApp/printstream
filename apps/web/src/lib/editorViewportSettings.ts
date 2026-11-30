@@ -79,8 +79,12 @@ function useWorkspaceKeySuffix(): string {
   return slug ?? 'ambient'
 }
 
-/** The cached shared settings both defaults come from; one query, shared by every hook here. */
-function useSharedGeneralSettings(): GeneralSettings | undefined {
+/**
+ * The cached workspace general settings, or undefined until loaded and always on a host with no
+ * workspace. One query shape for every reader of a shared setting (the viewport defaults here, the
+ * workspace currency in `workspaceCurrency.ts`).
+ */
+export function useSharedGeneralSettings(): GeneralSettings | undefined {
   const deviceOnly = useViewportSettingsDeviceOnly()
   return useQuery({
     queryKey: ['general-settings'],

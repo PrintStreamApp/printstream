@@ -72,7 +72,7 @@ import {
   resolveFilamentDisplay,
   filamentColorSwatchesForDisplay
 } from '../../lib/filamentColor'
-import { amsUnitLetter } from '../../lib/printerTrayMapping'
+import { amsCalibrationSlotLabel, amsSlotTitle } from '../../lib/printerTrayMapping'
 import { filamentPresetLabel, normalizeHex } from '../../lib/printersViewHelpers'
 import { usePendingFilamentActionLabel, withDisabledActionReason } from './printerActionHelpers'
 import { trText, useTr } from '../../localization/i18n'
@@ -301,7 +301,7 @@ export function AmsSlotEditModal({
     onSuccess: () => {
       setError(null)
       setPendingFilamentActionLabel(tr('filament.action.loading'))
-      toast.success(tr('ams.slot.load-requested', { slot: tr('ams.slot.title', { unit: amsUnitLetter(unit.unitId), slot: slot.slot + 1 }) }))
+      toast.success(tr('ams.slot.load-requested', { slot: amsSlotTitle(unit.unitId, slot.slot) }))
     },
     onError: (err: Error) => setError(err.message)
   })
@@ -321,7 +321,7 @@ export function AmsSlotEditModal({
     onSuccess: () => {
       setError(null)
       setPendingFilamentActionLabel(tr('filament.action.unloading'))
-      toast.success(tr('ams.slot.unload-requested', { slot: tr('ams.slot.title', { unit: amsUnitLetter(unit.unitId), slot: slot.slot + 1 }) }))
+      toast.success(tr('ams.slot.unload-requested', { slot: amsSlotTitle(unit.unitId, slot.slot) }))
     },
     onError: (err: Error) => setError(err.message)
   })
@@ -555,10 +555,10 @@ export function AmsSlotEditModal({
 
   return (
     <Modal open onClose={onClose}>
-      <ScrollableModalDialog sx={{ maxWidth: 420, width: '100%' }}>
+      <ScrollableModalDialog sx={{ maxWidth: 420, width: '100%', gap: 0 }}>
         <ModalClose />
+        <Typography level="h4">{amsSlotTitle(unit.unitId, slot.slot)}</Typography>
         <ScrollableDialogBody>
-        <Typography level="h4">{tr('ams.slot.title', { unit: amsUnitLetter(unit.unitId), slot: slot.slot + 1 })}</Typography>
         <Typography level="body-sm" textColor="text.tertiary">
           {isBambuSpool ? tr('ams.slot.bambu-detected') : tr('ams.slot.edit-details')}
         </Typography>
@@ -746,8 +746,8 @@ export function AmsSlotEditModal({
               <Typography level="h4">{tr('ams.pressure-advance.title')}</Typography>
               <Typography level="body-sm" textColor="text.tertiary">
                 {slot.filamentType
-                  ? tr('ams.slot.title-with-type', { slot: tr('ams.slot.title', { unit: amsUnitLetter(unit.unitId), slot: slot.slot + 1 }), type: slot.filamentType })
-                  : tr('ams.slot.title', { unit: amsUnitLetter(unit.unitId), slot: slot.slot + 1 })}
+                  ? tr('ams.slot.title-with-type', { slot: amsSlotTitle(unit.unitId, slot.slot), type: slot.filamentType })
+                  : amsSlotTitle(unit.unitId, slot.slot)}
               </Typography>
               <Stack spacing={2} sx={{ mt: 1 }}>
                 <PluginSlot
@@ -758,9 +758,7 @@ export function AmsSlotEditModal({
                     slotId: slot.slot,
                     filamentType: slot.filamentType,
                     trayInfoIdx: slot.trayInfoIdx,
-                    label: slot.filamentType
-                      ? tr('ams.slot.calibration-label-with-type', { unit: amsUnitLetter(unit.unitId), slot: slot.slot + 1, type: slot.filamentType })
-                      : tr('ams.slot.calibration-label', { unit: amsUnitLetter(unit.unitId), slot: slot.slot + 1 })
+                    label: amsCalibrationSlotLabel(unit.unitId, slot.slot, slot.filamentType)
                   }}
                 />
           <DialogSection

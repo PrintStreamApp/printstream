@@ -2,7 +2,8 @@ import { TagColorPicker } from './TagColorPicker'
 /** Edits the current entity kind catalog; tag names and groups are freeform. */
 import { suggestTagColor } from '../../lib/tagColors'
 import { useState } from 'react'
-import { Autocomplete, FormControl, FormLabel, Input } from '@mui/joy'
+import { FormControl, FormLabel, Input } from '@mui/joy'
+import { DeferredKeyboardAutocomplete } from '../DeferredKeyboardAutocomplete'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { extractErrorMessage, type TagEntityKind, type WorkspaceTag } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
@@ -50,7 +51,7 @@ export function TagEditDialog({ kind, tag, groups, existingColors, onClose }: {
       <TagColorPicker color={color} existingColors={existingColors} onChange={setColor} />
       <FormControl>
         <FormLabel>{tr('tags.group-optional')}</FormLabel>
-        <Autocomplete freeSolo options={groups} inputValue={group} onInputChange={(_event, value) => setGroup(value)} />
+        <DeferredKeyboardAutocomplete freeSolo options={groups} inputValue={group} onInputChange={(_event, value) => setGroup(value)} />
       </FormControl>
     </FormDialog>
   )

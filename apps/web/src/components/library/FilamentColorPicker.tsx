@@ -17,6 +17,7 @@ import {
   filamentColorDisplayName
 } from '../../lib/filamentColor'
 import { bambuMaterialFromPresetName, bambuMaterialFromType } from '../../data/bambuColors'
+import { MODAL_CLOSE_CLEARANCE } from '../../lib/modalDialogLayout'
 import { normalizeSliceFilamentColor } from '../../lib/slicingPresetMatching'
 import { useTr } from '../../localization/i18n'
 
@@ -106,7 +107,7 @@ export function FilamentColorPicker({
       <Modal open={colorDialogOpen} onClose={() => setColorDialogOpen(false)}>
         <ModalDialog sx={{ maxWidth: 520, width: '100%' }}>
           <ModalClose />
-          <Stack direction="row" spacing={1.25} alignItems="center">
+          <Stack direction="row" spacing={1.25} alignItems="center" sx={{ paddingInlineEnd: MODAL_CLOSE_CLEARANCE }}>
             <Box sx={{ width: 56, height: 56, borderRadius: 'sm', background: normalizedDraftColor, border: '1px solid', borderColor: 'divider', flexShrink: 0 }} />
             <Box sx={{ minWidth: 0 }}>
               <Typography level="h4">{draftColorName ?? normalizedDraftColor}</Typography>

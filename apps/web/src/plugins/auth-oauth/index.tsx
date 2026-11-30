@@ -11,7 +11,7 @@ import { AuthOAuthSignInSection } from './AuthOAuthSignInSection'
 export const authOauthWebPlugin: WebPlugin = {
   name: 'auth-oauth',
   version: '0.1.0',
-  description: 'Generic OpenID Connect sign-in for external identity providers.',
+  description: 'Sign in through your own identity provider.',
   slots: [
     {
       name: 'auth.signIn',

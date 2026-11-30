@@ -34,7 +34,10 @@ jobs:
     # Cap the job so a wedged step (e.g. a hung test or a stuck DB wait) fails the
     # run instead of burning a full 6h runner. The suite's own per-test timeout
     # (run-tests.mjs --test-timeout) is the first line of defense; this is the backstop.
-    timeout-minutes: 30
+    # 45, not 30: the gated publishing workflows run this same job as their gate, and it
+    # runs close to the old cap. Recent runs took 16 to 29.5 minutes, and two v1.4.0
+    # staging gates were cancelled at exactly 30, mid "Build and validate", with no step failed.
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:16-bookworm

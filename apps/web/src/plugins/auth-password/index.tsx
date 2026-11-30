@@ -18,7 +18,7 @@ import { AuthPasswordUserCredentialsSection } from './AuthPasswordUserCredential
 export const authPasswordWebPlugin: WebPlugin = {
   name: 'auth-password',
   version: '0.1.0',
-  description: 'Email and password authentication for self-hosted operators.',
+  description: 'Sign in with an email address and password.',
   slots: [
     {
       name: 'auth.signIn',

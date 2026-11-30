@@ -98,7 +98,7 @@ export function createAuthOauthPlugin(overrides: Partial<AuthOauthPluginDeps> = 
   return {
     name: 'auth-oauth',
     version: '0.1.0',
-    description: 'Generic OpenID Connect sign-in for external identity providers.',
+    description: 'Sign in through your own identity provider.',
     async register(context) {
       const buildProvider = async (): Promise<RegisteredAuthProvider> => {
         const config = await readOauthConfig(context.settings)

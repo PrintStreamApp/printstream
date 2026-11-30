@@ -130,7 +130,7 @@ export { decodeXmlAttributeValue }
  *      while the engine accepts them. A v43 cache has it on no file, and nothing else about the
  *      entry would invalidate it.
  */
-export const THREE_MF_INDEX_PARSER_VERSION = 44
+export const THREE_MF_INDEX_PARSER_VERSION = 45
 
 /**
  * Optional archive entries the index parser can use, passed by name rather than by position.
@@ -387,8 +387,12 @@ export function buildThreeMfIndex(
   // be printed on a machine without one (and vice versa): BambuStudio refuses the mismatch
   // outright, so the print dialogs need this to say why before the printer does.
   const slicedWithFilamentTrackSwitch = extractSlicedWithFilamentTrackSwitch(projectSettingsJson)
+  // How many nozzles the project's printer has. A single-nozzle file prints only on the right
+  // nozzle of a dual-nozzle printer (see `filament-print-nozzle.ts`), so the print dialogs and
+  // the dispatch guard need this to restrict the trays they accept.
+  const projectExtruderCount = extractProjectExtruderCount(projectSettingsJson)
 
-  return { plates, projectFilaments, projectPlateType: plateType, compatiblePrinterModels, supportFilamentIds, geometryOnly, objectExport, needsSettingsRepair, settingsRepairReasons, unrepairableSettingsRepairReasons, projectVersion, slicedWithFilamentTrackSwitch, ...bakedProfiles }
+  return { plates, projectFilaments, projectPlateType: plateType, compatiblePrinterModels, supportFilamentIds, geometryOnly, objectExport, needsSettingsRepair, settingsRepairReasons, unrepairableSettingsRepairReasons, projectVersion, slicedWithFilamentTrackSwitch, projectExtruderCount, ...bakedProfiles }
 }
 
 /**
@@ -732,6 +736,25 @@ export function extractSlicedWithFilamentTrackSwitch(projectSettingsJson: string
   if (typeof raw === 'string') return raw.trim() === '1' || raw.trim().toLowerCase() === 'true'
   if (typeof raw === 'number') return raw === 1
   return false
+}
+
+/**
+ * Extruders in the project's printer preset: the length of `nozzle_diameter`, one entry per
+ * extruder. This is the count BambuStudio's print dialog reads as the task's extruder count
+ * (`SelectMachineDialog::get_print_task_total_extruder_count`). Null when the project has no
+ * settings or no such array, which callers must read as "unknown", never as one.
+ */
+export function extractProjectExtruderCount(projectSettingsJson: string | null): number | null {
+  if (!projectSettingsJson) return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(projectSettingsJson)
+  } catch {
+    return null
+  }
+  if (!parsed || typeof parsed !== 'object') return null
+  const raw = (parsed as Record<string, unknown>).nozzle_diameter
+  return Array.isArray(raw) && raw.length > 0 ? raw.length : null
 }
 
 /**

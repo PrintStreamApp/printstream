@@ -39,9 +39,9 @@ function InputRow({ row }: { row: FilamentTrackSwitchInputRow }) {
       <Typography level="body-sm" sx={{ minWidth: 0 }} noWrap>
         {row.target ?? tr('filament.track-switch.not-routed')}
       </Typography>
-      {row.unitLetters.length > 0 ? (
+      {row.feeds ? (
         <Typography level="body-xs" textColor="text.tertiary">
-          {tr('filament.track-switch.feeds-ams', { units: row.unitLetters.join(', ') })}
+          {row.feeds}
         </Typography>
       ) : null}
     </Stack>

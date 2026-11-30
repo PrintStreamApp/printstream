@@ -1,10 +1,11 @@
 /** Searchable grouped tag picker shared by filter facets and assignment forms. */
-import { Autocomplete, AutocompleteOption, ListItemDecorator, Chip, FormControl, FormLabel } from '@mui/joy'
+import { AutocompleteOption, ListItemDecorator, Chip, FormControl, FormLabel } from '@mui/joy'
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
 import CircleIcon from '@mui/icons-material/Circle'
 import { compareTags, type WorkspaceTag } from '@printstream/shared'
 import { useMemo } from 'react'
 import { useTr } from '../../localization/i18n'
+import { DeferredKeyboardAutocomplete } from '../DeferredKeyboardAutocomplete'
 
 export function TagPicker({ tags, value, onChange, label, disabled = false }: {
   tags: WorkspaceTag[]
@@ -18,7 +19,7 @@ export function TagPicker({ tags, value, onChange, label, disabled = false }: {
   return (
     <FormControl>
       <FormLabel>{label ?? tr('tags.label')}</FormLabel>
-      <Autocomplete
+      <DeferredKeyboardAutocomplete
         multiple disableCloseOnSelect slotProps={{ listbox: { disablePortal: true } }} size="sm" disabled={disabled}
         options={options} value={options.filter((tag) => value.includes(tag.id))}
         onChange={(_event, selected) => onChange(selected.map((tag) => tag.id))}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { supportedLocales } from '../locales.js'
-import { addCatalogSource, englishKeys, hasMessage, isLocalizedText, loadCatalog, message, registerCatalog, renderText, text } from './catalogs.js'
+import { addCatalogSource, englishKeys, hasMessage, hasMessageText, isLocalizedText, loadCatalog, message, registerCatalog, renderText, text } from './catalogs.js'
 
 test('a key renders its English text with named placeholders filled', () => {
   assert.equal(
@@ -96,4 +96,13 @@ test('a count picks each language its own plural form, falling back to English r
   // Japanese has no catalog entry yet, so English supplies the form, by English's rules.
   assert.equal(message('ja-JP', 'test.plural', { count: 1 }), '1 printer')
   assert.equal(hasMessage('test.plural'), true)
+})
+
+test('a key only a loaded translation has is a known message', () => {
+  // A source may register a translation without its English; text using its keys must still
+  // render rather than fall back to the server's English.
+  registerCatalog('de-DE', { 'test.translation-only': 'Nur übersetzt' })
+  assert.equal(hasMessage('test.translation-only'), true)
+  assert.equal(hasMessageText(text('test.translation-only')), true)
+  assert.equal(hasMessage('test.nowhere'), false)
 })

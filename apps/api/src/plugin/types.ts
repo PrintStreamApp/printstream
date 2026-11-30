@@ -34,6 +34,7 @@ import type { RegisteredAuthProvider, RegisteredAuthProviderResolver } from '../
 import type { PrintGuard } from '../lib/print-guards.js'
 import type { SlotFilamentResolver, SlotFilamentQuery } from '../lib/slot-filament-registry.js'
 import type { BambuAccountResolver } from '../lib/bambu-account-registry.js'
+import type { PricedRecordSource } from '../lib/priced-record-registry.js'
 import type { WorkspaceScopedPrismaClient } from '../lib/prisma.js'
 import type { WsBroadcaster } from '../lib/ws-server.js'
 
@@ -121,6 +122,13 @@ export interface ApiPluginContext {
    * see the trust boundary in `lib/bambu-account-registry.ts` before consuming it.
    */
   registerBambuAccountResolver(resolver: BambuAccountResolver): () => void
+  /**
+   * Register the prices this plugin records, so changing the workspace currency relabels them
+   * in the same transaction as the settings write (`lib/priced-record-registry.ts`). Consulted
+   * for every workspace, including ones this plugin is disabled for, and removed automatically
+   * when it stops.
+   */
+  registerPricedRecords(source: PricedRecordSource): () => void
 }
 
 export interface ApiPlugin {

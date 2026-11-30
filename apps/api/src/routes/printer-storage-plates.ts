@@ -67,7 +67,9 @@ export function registerPrinterStoragePlatesRoute(router: Router): void {
         // narrowing above. Plate entries are reshaped here (`hasThumbnail` replaces the file name),
         // which is why this response is projected field by field rather than passed through: when
         // you add an index field, add it here too or the dialog silently never sees it.
-        slicedWithFilamentTrackSwitch: index.slicedWithFilamentTrackSwitch
+        slicedWithFilamentTrackSwitch: index.slicedWithFilamentTrackSwitch,
+        // Restricts a single-nozzle file to the right nozzle of a dual-nozzle printer.
+        projectExtruderCount: index.projectExtruderCount
       } satisfies ThreeMfIndex)
     } catch (error) {
       if ((error as Error).name === 'AbortError') return

@@ -26,6 +26,6 @@ function DiscordPanel() {
 export const notificationsDiscordPlugin: WebPlugin = {
   name: 'notifications-discord',
   version: '0.2.0',
-  description: 'Forward printer notifications to Discord webhooks (shared channels and personal ones).',
+  description: 'Send printer notifications to Discord channels, shared or personal.',
   settingsPanel: DiscordPanel
 }

@@ -28,6 +28,7 @@ import { usePrinterViewsQuery } from '../lib/printerViewsQuery'
 import { DeviceOverrideNotice, GeneralSettingCard, GeneralSettingSelectRow } from '../components/settings/GeneralSettingControls'
 import { ThemeSettingCard } from '../components/settings/ThemeSettingCard'
 import { LanguageSettingCard } from '../components/settings/LanguageSettingCard'
+import { CurrencySettingCard } from '../components/settings/CurrencySettingCard'
 import { resolveSettingsAuthState } from '../lib/settingsAuth'
 import { useRuntimePolicy } from '../lib/runtimePolicy'
 import { buildWorkspacePath, parseWorkspacePathname } from '../lib/workspaceRoute'
@@ -311,6 +312,8 @@ export function SettingsView({
           )}
 
           <LanguageSettingCard />
+
+          <CurrencySettingCard />
 
           <ThemeSettingCard
             sharedAppTheme={sharedAppTheme}

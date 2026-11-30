@@ -102,7 +102,7 @@ async function promptForBrowserNotificationEnrollmentOnAppLoad(): Promise<void> 
 export const notificationsBrowserPlugin: WebPlugin = {
   name: 'notifications-browser',
   version: '0.3.0',
-  description: 'Background OS notifications via Web Push (works when the app is closed).',
+  description: 'Notifications from your browser, even when PrintStream is closed.',
   // Both surfaces: a platform operator enrols a device for platform events
   // (bridge crashes) exactly as a member does for a workspace's prints, and
   // the default (`workspace` only) would hide the account card from them.

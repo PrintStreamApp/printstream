@@ -47,6 +47,42 @@ test('fetchPlateClearingState returns an empty state when the plugin is disabled
   }
 })
 
+/** Answers every fetch with `body` as JSON at `status` while `run` executes. */
+async function withFetchResponse(status: number, body: unknown, run: () => Promise<void>): Promise<void> {
+  const originalFetch = globalThis.fetch
+  Object.defineProperty(globalThis, 'fetch', {
+    value: async () => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }),
+    configurable: true,
+    writable: true
+  })
+  try {
+    await run()
+  } finally {
+    Object.defineProperty(globalThis, 'fetch', { value: originalFetch, configurable: true, writable: true })
+  }
+}
+
+test('fetchPlateClearingState recognizes the coded disabled refusal by its code and plugin id, not its English', async () => {
+  // The `error` text is irrelevant once a code is present; only the code and `plugin` param identify it.
+  await withFetchResponse(503, {
+    error: 'anything',
+    code: 'error.plugins.plugin-disabled',
+    params: { name: { key: 'plugins.display-name.plate-clearing' }, plugin: 'plate-clearing' }
+  }, async () => {
+    assert.deepEqual(await fetchPlateClearingStateFromUrl(TEST_URL), { printers: [] })
+  })
+})
+
+test('fetchPlateClearingState still throws when a different plugin is the disabled one', async () => {
+  await withFetchResponse(503, {
+    error: 'Plugin disabled: orders',
+    code: 'error.plugins.plugin-disabled',
+    params: { name: { key: 'plugins.display-name.orders' }, plugin: 'orders' }
+  }, async () => {
+    await assert.rejects(fetchPlateClearingStateFromUrl(TEST_URL))
+  })
+})
+
 test('fetchPlateClearingState still throws for other server failures', async () => {
   const originalFetch = globalThis.fetch
 

@@ -1722,6 +1722,16 @@ test('buildResolvedExternalPrintJobName replaces fallback plate labels with a re
     buildResolvedExternalPrintJobName('plate_4', '/Best Shot Golf - plate_4.gcode.3mf', 'Front Nine'),
     'Best Shot Golf - Front Nine'
   )
+  // The English numbered label an older build or an English slice wrote is generic too.
+  assert.equal(
+    buildResolvedExternalPrintJobName('Best Shot Golf - Plate 4', null, 'Front Nine'),
+    'Best Shot Golf - Front Nine'
+  )
+  // A plate the user named is kept.
+  assert.equal(
+    buildResolvedExternalPrintJobName('Best Shot Golf - Back Nine', null, 'Front Nine'),
+    'Best Shot Golf - Back Nine'
+  )
 })
 
 test('resolvePrintJobIdByTaskId prefers the library-backed unfinished row when duplicate task ids exist', async () => {

@@ -77,3 +77,39 @@ test('forwards an external slotProps.input ref alongside its own', () => {
   )
   assert.ok(ref.current instanceof dom.window.HTMLInputElement)
 })
+
+test('supplies catalog text for the arrow, clear button and empty list', async () => {
+  touchDevice = false
+  const view = render(
+    <CssVarsProvider>
+      <DeferredKeyboardAutocomplete options={['Alpha', 'Beta']} placeholder="Pick one" defaultValue="Alpha" />
+    </CssVarsProvider>
+  )
+  // Joy hides the clear button with CSS until the field is hovered or focused, so it has no
+  // accessible role yet; its label is still the catalog text.
+  assert.equal(view.getByTitle('Clear').getAttribute('aria-label'), 'Clear')
+  fireEvent.click(view.getByRole('button', { name: 'Show options' }))
+  assert.ok(view.getByRole('button', { name: 'Hide options' }))
+
+  const input = view.getByPlaceholderText('Pick one') as HTMLInputElement
+  fireEvent.change(input, { target: { value: 'Zeta' } })
+  assert.ok(await view.findByText('No matches'))
+})
+
+test('a picker that passes its own text keeps it', async () => {
+  touchDevice = false
+  const view = render(
+    <CssVarsProvider>
+      <DeferredKeyboardAutocomplete
+        options={['Alpha']}
+        placeholder="Pick one"
+        noOptionsText="Nothing here"
+        openText="Browse"
+      />
+    </CssVarsProvider>
+  )
+  fireEvent.click(view.getByRole('button', { name: 'Browse' }))
+  const input = view.getByPlaceholderText('Pick one') as HTMLInputElement
+  fireEvent.change(input, { target: { value: 'Zeta' } })
+  assert.ok(await view.findByText('Nothing here'))
+})

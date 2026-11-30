@@ -37,6 +37,7 @@ import {
 import { amsTrayIndex, isPhysicalAmsTrayIndex } from './ams-tray-index.js'
 import { effectiveAmsNozzleId } from './filament-track-switch.js'
 import { isPrinterModelCompatible } from './print-compatibility.js'
+import { fileNozzleLayout, withPrintNozzleIds } from './filament-print-nozzle.js'
 import { normalizeHexColor } from './filament-color.js'
 import { isGenuineBambuTray } from './filament-identity.js'
 import { filamentPresetNameFromId } from './bambu-filament-presets.js'
@@ -407,6 +408,12 @@ export interface QueueItemPlacement {
   requiredFilaments: QueueRequiredFilament[]
   /** Printer models the (sliced) file is compatible with; empty = no model constraint. */
   compatibleModels: string[]
+  /**
+   * Extruders in the file's printer preset, when the caller has the 3MF index at hand. Absent on
+   * stored queue rows, which fall back to `compatibleModels` to tell a single-nozzle file apart
+   * (see `fileNozzleLayout`).
+   */
+  projectExtruderCount?: number | null
 }
 
 export interface QueuePrinterEligibility {
@@ -463,7 +470,14 @@ export function evaluateQueueItemForPrinter(
   if (!base.eligible) {
     return { printerId: printer.printerId, eligible: false, idle: base.idle, amsMapping: null, reason: base.reason, missing: [] }
   }
-  const { matched, amsMapping, missing } = evaluateQueueMatch(item.requiredFilaments, loadedSlotsFromStatus(printer.status), {
+  // A single-nozzle file prints only on the right nozzle of a dual-nozzle printer, so its
+  // unbound filaments are bound to that nozzle for THIS candidate before matching.
+  const required = withPrintNozzleIds(
+    item.requiredFilaments,
+    fileNozzleLayout({ projectExtruderCount: item.projectExtruderCount, compatiblePrinterModels: item.compatibleModels }),
+    printer.model
+  )
+  const { matched, amsMapping, missing } = evaluateQueueMatch(required, loadedSlotsFromStatus(printer.status), {
     ...options,
     // Auto-refill is printer truth, not a caller preference: derive it from the
     // status this evaluation already targets. (Optional chain: test stubs and

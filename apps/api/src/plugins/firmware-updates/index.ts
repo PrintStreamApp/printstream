@@ -128,7 +128,7 @@ const startUploadSchema = z
 export const firmwareUpdatesPlugin: ApiPlugin = {
   name: 'firmware-updates',
   version: '0.1.0',
-  description: 'Check for Bambu Lab firmware updates and upload firmware to a printer\'s SD card.',
+  description: 'Check for Bambu Lab firmware updates and copy firmware to a printer\'s SD card.',
   async register(context) {
     const source = new FirmwareSource(context.logger)
     const cacheDir = path.resolve(env.PLUGINS_DIR, 'firmware-updates', 'cache')

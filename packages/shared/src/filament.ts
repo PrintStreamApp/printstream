@@ -11,6 +11,7 @@
  */
 import { z } from 'zod'
 import { validationMessage } from './messages/validation.js'
+import { currencyCodeSchema } from './currency.js'
 
 const optionalText = (max: number) => z.string().trim().max(max).nullable()
 
@@ -60,7 +61,11 @@ const spoolWritableShape = {
   remainingGrams: gramsSchema.optional(),
   remainSource: filamentRemainSourceSchema.optional(),
   costCents: z.number().int().nonnegative().max(100_000_000).nullable().optional(),
-  currency: z.string().trim().length(3).nullable().optional(),
+  /**
+   * Accepted for older clients but not trusted: the server stamps the workspace currency on every
+   * price it stores, and clears it with the price.
+   */
+  currency: currencyCodeSchema.nullable().optional(),
   purchasedAt: z.string().datetime().nullable().optional(),
   vendor: optionalText(120).optional(),
   notes: optionalText(2_000).optional()

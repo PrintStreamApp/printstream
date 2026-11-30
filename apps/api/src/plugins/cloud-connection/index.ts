@@ -12,7 +12,7 @@ import { registerCloudConnectionRelays } from './relay.js'
 export const cloudConnectionPlugin: ApiPlugin = {
   name: 'cloud-connection',
   version: '0.1.0',
-  description: 'Licensed in-app support and product suggestions from PrintStream Cloud. Enabled by default, but contacts the cloud only when either surface is used.',
+  description: 'In-app support and product suggestions, for licensed installations. It contacts PrintStream Cloud only when you use one of them.',
   register(context) {
     context.router.get('/status', requireRequestPermission(SETTINGS_MANAGE_PERMISSION), async (_request, response) => {
       const status = await getInstalledLicenseStatus()

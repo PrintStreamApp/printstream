@@ -1,6 +1,87 @@
 {
   "releases": [
     {
+      "version": "1.4.1",
+      "releasedOn": "2026-11-30",
+      "changes": [
+        "Spool prices and cost estimates now show in your workspace's currency. Choose it in Settings → General → Currency; until then, existing prices are shown as US dollars. PrintStream never converts amounts, so if you entered prices in another currency, just pick it.",
+        "Dual-nozzle printers (H2D, H2D Pro, H2C, X2D): a file sliced for a single-nozzle printer now offers only trays that feed the right nozzle, as Bambu Studio does. Before, choosing a left-nozzle tray started the print with no filament.",
+        "An AMS HT is now named HT-A, HT-B, and so on, as in Bambu Studio.",
+        "When a file was sliced for a different printer model, the print dialog now suggests slicing it again for the printer you chose.",
+        "Clearing a spool's price now removes it. Before, the old price stayed.",
+        "Settings → Plugins shows each plugin's name and description in your language.",
+        "Translations: dialog titles no longer run under the close button, plate names and search box text appear in your language, and wording is improved in every language.",
+        {
+          "text": "printstream.app: new workspaces start with a currency, and an email and notification language, that match your browser.",
+          "channels": [
+            "in-app"
+          ]
+        }
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "Spulenpreise und Kostenschätzungen werden jetzt in der Währung deines Workspaces angezeigt. Wähle sie unter Einstellungen → Allgemein → Währung; bis dahin erscheinen bestehende Preise in US-Dollar. PrintStream rechnet Beträge nie um: Hast du Preise in einer anderen Währung eingegeben, wähle einfach diese aus.",
+          "Drucker mit zwei Düsen (H2D, H2D Pro, H2C, X2D): Für eine Datei, die für einen Drucker mit einer Düse gesliced wurde, werden jetzt nur Fächer angeboten, die die rechte Düse versorgen, wie in Bambu Studio. Bisher startete der Druck ohne Filament, wenn du ein Fach der linken Düse gewählt hattest.",
+          "Ein AMS HT heißt jetzt HT-A, HT-B usw., wie in Bambu Studio.",
+          "Wenn eine Datei für ein anderes Druckermodell gesliced wurde, schlägt der Druckdialog jetzt vor, sie für den gewählten Drucker erneut zu slicen.",
+          "Wenn du den Preis einer Spule leerst, wird er jetzt entfernt. Bisher blieb der alte Preis bestehen.",
+          "Einstellungen → Plug-ins zeigt den Namen und die Beschreibung jedes Plug-ins in deiner Sprache.",
+          "Übersetzungen: Dialogtitel laufen nicht mehr unter die Schließen-Schaltfläche, Druckplattennamen und Text in Suchfeldern erscheinen in deiner Sprache, und die Formulierungen wurden in allen Sprachen verbessert.",
+          "printstream.app: Neue Workspaces starten mit einer Währung sowie einer Sprache für E-Mails und Benachrichtigungen, die zu deinem Browser passen."
+        ],
+        "es-ES": [
+          "Los precios de las bobinas y las estimaciones de coste ahora se muestran en la moneda de tu espacio de trabajo. Elígela en Ajustes → General → Moneda; hasta entonces, los precios existentes se muestran en dólares estadounidenses. PrintStream nunca convierte los importes, así que, si has introducido los precios en otra moneda, basta con elegirla.",
+          "Impresoras de doble boquilla (H2D, H2D Pro, H2C, X2D): un archivo laminado para una impresora de una sola boquilla ahora solo ofrece bandejas que alimentan la boquilla derecha, como hace Bambu Studio. Antes, elegir una bandeja de la boquilla izquierda iniciaba la impresión sin filamento.",
+          "Un AMS HT ahora se llama HT-A, HT-B, etc., como en Bambu Studio.",
+          "Si un archivo se laminó para otro modelo de impresora, el cuadro de diálogo de impresión ahora sugiere volver a laminarlo para la impresora que has elegido.",
+          "Si borras el precio de una bobina, ahora se elimina. Antes, se mantenía el precio anterior.",
+          "Ajustes → Complementos muestra el nombre y la descripción de cada complemento en tu idioma.",
+          "Traducciones: los títulos de los cuadros de diálogo ya no se superponen al botón de cerrar, los nombres de las placas y el texto de los cuadros de búsqueda aparecen en tu idioma, y se ha mejorado la redacción en todos los idiomas.",
+          "printstream.app: los espacios de trabajo nuevos empiezan con una moneda y un idioma para el correo electrónico y las notificaciones que coinciden con tu navegador."
+        ],
+        "fr-FR": [
+          "Les prix des bobines et les estimations de coût s’affichent désormais dans la devise de votre espace de travail. Choisissez-la dans Paramètres → Général → Devise ; d’ici là, les prix existants sont affichés en dollars américains. PrintStream ne convertit jamais les montants : si vous avez saisi vos prix dans une autre devise, il suffit de la choisir.",
+          "Imprimantes à double buse (H2D, H2D Pro, H2C, X2D) : lorsqu’un fichier a été tranché pour une imprimante à buse unique, seuls les bacs qui alimentent la buse droite sont désormais proposés, comme dans Bambu Studio. Auparavant, choisir un bac qui alimente la buse gauche lançait l’impression sans filament.",
+          "Un AMS HT est désormais nommé HT-A, HT-B, etc., comme dans Bambu Studio.",
+          "Lorsqu’un fichier a été tranché pour un autre modèle d’imprimante, la boîte de dialogue d’impression propose désormais de le trancher à nouveau pour l’imprimante choisie.",
+          "Vider le prix d’une bobine le supprime désormais. Auparavant, l’ancien prix était conservé.",
+          "Paramètres → Plug-ins affiche le nom et la description de chaque plug-in dans votre langue.",
+          "Traductions : les titres des boîtes de dialogue ne passent plus sous le bouton de fermeture, les noms des plaques et le texte des champs de recherche s’affichent dans votre langue, et la formulation est améliorée dans toutes les langues.",
+          "printstream.app : les nouveaux espaces de travail sont créés avec une devise ainsi qu’une langue des courriels et des notifications adaptées à votre navigateur."
+        ],
+        "ja-JP": [
+          "スプールの価格と推定コストが、ワークスペースの通貨で表示されるようになりました。通貨は「設定 → 一般 → 通貨」で選べます。選択するまでは、既存の価格は米ドルとして表示されます。PrintStream は金額を換算しないため、別の通貨で価格を入力していた場合は、その通貨を選ぶだけで済みます。",
+          "デュアルノズルのプリンター（H2D、H2D Pro、H2C、X2D）：シングルノズルのプリンター用にスライスされたファイルでは、Bambu Studio と同じく、右ノズルにフィラメントを供給するトレイだけが表示されるようになりました。これまでは、左ノズル側のトレイを選ぶと、フィラメントがないまま造形が始まっていました。",
+          "AMS HT は、Bambu Studio と同じく HT-A、HT-B などの名前で表示されるようになりました。",
+          "ファイルが別のプリンター機種用にスライスされている場合、造形ダイアログで、選んだプリンター用にもう一度スライスするよう提案されるようになりました。",
+          "スプールの価格を空欄にすると、価格が削除されるようになりました。これまでは以前の価格が残っていました。",
+          "「設定 → プラグイン」で、各プラグインの名前と説明が使用言語で表示されるようになりました。",
+          "翻訳：ダイアログのタイトルが閉じるボタンに重ならなくなり、プレート名と検索ボックスの文字が使用言語で表示されるようになりました。また、すべての言語で表現を改善しました。",
+          "printstream.app：新しいワークスペースは、ブラウザーに合わせた通貨と、メールおよび通知の言語で始まります。"
+        ],
+        "pt-BR": [
+          "Os preços dos carretéis e as estimativas de custo agora aparecem na moeda do seu espaço de trabalho. Escolha-a em Configurações → Geral → Moeda; até lá, os preços existentes são mostrados em dólares americanos. O PrintStream nunca converte valores, então, se você inseriu preços em outra moeda, basta escolhê-la.",
+          "Impressoras de bico duplo (H2D, H2D Pro, H2C, X2D): um arquivo fatiado para uma impressora de bico único agora oferece apenas bandejas que alimentam o bico direito, como faz o Bambu Studio. Antes, escolher uma bandeja do bico esquerdo iniciava a impressão sem filamento.",
+          "Um AMS HT agora se chama HT-A, HT-B e assim por diante, como no Bambu Studio.",
+          "Quando um arquivo foi fatiado para outro modelo de impressora, a caixa de diálogo de impressão agora sugere fatiá-lo novamente para a impressora escolhida.",
+          "Ao apagar o preço de um carretel, ele agora é removido. Antes, o preço antigo permanecia.",
+          "Em Configurações → Plug-ins, o nome e a descrição de cada plug-in aparecem no seu idioma.",
+          "Traduções: os títulos das caixas de diálogo não ficam mais encobertos pelo botão de fechar, os nomes das placas e o texto das caixas de pesquisa aparecem no seu idioma, e a redação foi melhorada em todos os idiomas.",
+          "printstream.app: novos espaços de trabalho começam com uma moeda e um idioma de e-mail e notificações que correspondem ao seu navegador."
+        ],
+        "zh-CN": [
+          "料盘价格和成本估算现在以工作区的币种显示。可在“设置 → 常规 → 币种”中选择；在此之前，现有价格按美元显示。PrintStream 从不换算金额，因此如果您输入的价格使用的是其他币种，只需选择该币种即可。",
+          "双喷嘴打印机（H2D、H2D Pro、H2C、X2D）：打印为单喷嘴打印机切片的文件时，现在只提供为右喷嘴供料的料槽，与 Bambu Studio 一致。此前，选择左喷嘴的料槽会在没有耗材的情况下开始打印。",
+          "AMS HT 现在依次命名为 HT-A、HT-B 等，与 Bambu Studio 一致。",
+          "如果文件是为其他打印机型号切片的，打印对话框现在会建议为所选打印机重新切片。",
+          "清空料盘价格后，现在会将该价格移除。此前，旧价格仍会保留。",
+          "“设置 → 插件”现在会以您的语言显示每个插件的名称和描述。",
+          "翻译：对话框标题不再与关闭按钮重叠，盘名称和搜索框文字会以您的语言显示，所有语言的措辞也有所改进。",
+          "printstream.app：新工作区的默认币种以及电子邮件和通知语言会与您的浏览器设置相匹配。"
+        ]
+      }
+    },
+    {
       "version": "1.4.0",
       "releasedOn": "2026-11-29",
       "changes": [

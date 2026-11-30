@@ -331,6 +331,7 @@ test('home-assistant skips workspace-scoped websocket events when the plugin is 
     registerAuthProvider() {
       return () => {}
     },
+    registerPricedRecords() { return () => undefined },
     registerBambuAccountResolver() {
       return () => {}
     }

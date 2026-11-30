@@ -16,6 +16,7 @@ import { restorePrismaMethodsAfterEach } from '../test-utils/prisma-stubs.js'
 import { HttpError } from '../lib/http-error.js'
 import { listAllWorkspaceSupportPermissions } from '../lib/support-access.js'
 import { installWorkspaceContext } from '../lib/workspace-context.js'
+import { pricedRecordSources, type PricedRecordSource } from '../lib/priced-record-registry.js'
 
 const p = prisma as unknown as Record<string, Record<string, unknown>>
 const rp = rootPrisma as unknown as Record<string, Record<string, unknown>>
@@ -26,7 +27,8 @@ restorePrismaMethodsAfterEach([
   [p.authSession, 'findUnique'],
   [p.authUser, 'count'],
   [rp.workspace, 'findMany'],
-  [rp.setting, 'findUnique']
+  [rp.setting, 'findUnique'],
+  [p as unknown as Record<string, unknown>, '$transaction']
 ])
 
 afterEach(() => {
@@ -58,7 +60,8 @@ test('settings read remains available without auth permissions', async () => {
       editorShowBedModel: true,
       editorSidebarSide: 'right',
       language: null,
-      messageLanguage: null
+      messageLanguage: null,
+      currency: 'USD'
     })
   })
 })
@@ -129,7 +132,8 @@ test('settings write allows actors with settings.manage permission', async () =>
       editorShowBedModel: true,
       editorSidebarSide: 'right',
       language: null,
-      messageLanguage: null
+      messageLanguage: null,
+      currency: 'USD'
     })
   })
 })
@@ -337,7 +341,8 @@ test('settings write for support access allows a recently verified admin', async
       editorShowBedModel: true,
       editorSidebarSide: 'right',
       language: null,
-      messageLanguage: null
+      messageLanguage: null,
+      currency: 'USD'
     })
   })
 })
@@ -450,6 +455,205 @@ test('settings write for support access also rejects setup-incomplete auth with 
       error: 'At least one enabled Admin user must remain before disabling support access.'
     })
   })
+})
+
+const WORKSPACE_ACTOR = {
+  type: 'user' as const,
+  userId: 'user-1',
+  workspace: { id: 'workspace-1', slug: 'alpha', name: 'Alpha' }
+}
+
+/** Register a fake priced-record source for one test; returns its calls and a remover. */
+function fakePricedRecords(pricedCount: number) {
+  const relabels: Array<{ workspaceId: string; currency: string; inTransaction: boolean }> = []
+  let inTransaction = false
+  const source: PricedRecordSource = {
+    countPriced: async () => pricedCount,
+    relabel: async (_db, workspaceId, currency) => {
+      relabels.push({ workspaceId, currency, inTransaction })
+      return pricedCount
+    }
+  }
+  const off = pricedRecordSources.register(source)
+  prisma.$transaction = (async (run: (tx: unknown) => Promise<unknown>) => {
+    inTransaction = true
+    try {
+      return await run(prisma)
+    } finally {
+      inTransaction = false
+    }
+  }) as unknown as typeof prisma.$transaction
+  return { relabels, off }
+}
+
+test('a currency change requires settings.manage, like every other general setting', async () => {
+  const records = fakePricedRecords(2)
+  try {
+    await withSettingsApp({
+      authEnabled: true,
+      actor: WORKSPACE_ACTOR,
+      permissions: [],
+      runtimePolicy: { demoMode: false }
+    }, async (baseUrl) => {
+      const response = await fetch(`${baseUrl}/api/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currency: 'CAD' })
+      })
+      assert.equal(response.status, 403)
+    })
+    assert.deepEqual(records.relabels, [], 'nothing is relabelled without permission')
+  } finally {
+    records.off()
+  }
+})
+
+test('a currency change saves the code and relabels the workspace\'s prices in the same transaction', async () => {
+  const writes = new Map<string, string>()
+  prisma.setting.upsert = ((async (args: { where: { key: string }; create: { value: string } }) => {
+    writes.set(args.where.key, args.create.value)
+    return {}
+  }) as unknown) as typeof prisma.setting.upsert
+  prisma.setting.findUnique = ((async () => null) as unknown) as typeof prisma.setting.findUnique
+  const records = fakePricedRecords(3)
+  try {
+    await withSettingsApp({
+      authEnabled: true,
+      actor: WORKSPACE_ACTOR,
+      permissions: [SETTINGS_MANAGE_PERMISSION],
+      runtimePolicy: { demoMode: false }
+    }, async (baseUrl) => {
+      const response = await fetch(`${baseUrl}/api/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        // Lowercase is accepted and stored as the ISO code.
+        body: JSON.stringify({ currency: 'cad' })
+      })
+      assert.equal(response.status, 200)
+      assert.equal((await response.json() as { currency: string }).currency, 'CAD')
+    })
+    assert.deepEqual([...writes.values()], ['CAD'])
+    assert.deepEqual(records.relabels, [{ workspaceId: 'workspace-1', currency: 'CAD', inTransaction: true }])
+  } finally {
+    records.off()
+  }
+})
+
+test('a failing relabel fails the currency change instead of saving over mislabelled prices', async () => {
+  prisma.setting.upsert = ((async () => ({})) as unknown) as typeof prisma.setting.upsert
+  prisma.setting.findUnique = ((async () => null) as unknown) as typeof prisma.setting.findUnique
+  let transactionFailed = false
+  const off = pricedRecordSources.register({
+    countPriced: async () => 1,
+    relabel: async () => {
+      throw new Error('database unavailable')
+    }
+  })
+  prisma.$transaction = (async (run: (tx: unknown) => Promise<unknown>) => {
+    try {
+      return await run(prisma)
+    } catch (error) {
+      // A real transaction rolls the settings write back here.
+      transactionFailed = true
+      throw error
+    }
+  }) as unknown as typeof prisma.$transaction
+  try {
+    await withSettingsApp({
+      authEnabled: true,
+      actor: WORKSPACE_ACTOR,
+      permissions: [SETTINGS_MANAGE_PERMISSION],
+      runtimePolicy: { demoMode: false }
+    }, async (baseUrl) => {
+      const response = await fetch(`${baseUrl}/api/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currency: 'CAD' })
+      })
+      assert.equal(response.status, 500)
+    })
+    assert.equal(transactionFailed, true)
+  } finally {
+    off()
+  }
+})
+
+test('an unknown currency code is rejected before anything is written', async () => {
+  prisma.setting.upsert = ((async () => {
+    throw new Error('an invalid currency must not be stored')
+  }) as unknown) as typeof prisma.setting.upsert
+  const records = fakePricedRecords(1)
+  try {
+    await withSettingsApp({
+      authEnabled: true,
+      actor: WORKSPACE_ACTOR,
+      permissions: [SETTINGS_MANAGE_PERMISSION],
+      runtimePolicy: { demoMode: false }
+    }, async (baseUrl) => {
+      const response = await fetch(`${baseUrl}/api/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currency: 'ZZZ' })
+      })
+      assert.equal(response.status, 400)
+    })
+    assert.deepEqual(records.relabels, [])
+  } finally {
+    records.off()
+  }
+})
+
+test('a currency-only update counts as a general setting when auth is disabled', async () => {
+  prisma.setting.upsert = ((async () => ({})) as unknown) as typeof prisma.setting.upsert
+  prisma.setting.findUnique = ((async () => null) as unknown) as typeof prisma.setting.findUnique
+  rootPrisma.workspace.findMany = ((async () => [{ id: 'workspace-1', slug: 'alpha', name: 'Alpha' }]) as unknown) as typeof rootPrisma.workspace.findMany
+  rootPrisma.setting.findUnique = ((async () => null) as unknown) as typeof rootPrisma.setting.findUnique
+  const records = fakePricedRecords(0)
+  try {
+    await withSettingsApp({
+      authEnabled: false,
+      actor: { type: 'anonymous' },
+      permissions: [],
+      runtimePolicy: { demoMode: false }
+    }, async (baseUrl) => {
+      const response = await fetch(`${baseUrl}/api/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currency: 'EUR' })
+      })
+      assert.equal(response.status, 200)
+      assert.equal((await response.json() as { currency: string }).currency, 'EUR')
+    })
+  } finally {
+    records.off()
+  }
+})
+
+test('the currency usage count needs settings.manage and sums the priced records', async () => {
+  const records = fakePricedRecords(4)
+  try {
+    await withSettingsApp({
+      authEnabled: true,
+      actor: WORKSPACE_ACTOR,
+      permissions: [],
+      runtimePolicy: { demoMode: false }
+    }, async (baseUrl) => {
+      const response = await fetch(`${baseUrl}/api/settings/currency-usage`)
+      assert.equal(response.status, 403)
+    })
+    await withSettingsApp({
+      authEnabled: true,
+      actor: WORKSPACE_ACTOR,
+      permissions: [SETTINGS_MANAGE_PERMISSION],
+      runtimePolicy: { demoMode: false }
+    }, async (baseUrl) => {
+      const response = await fetch(`${baseUrl}/api/settings/currency-usage`)
+      assert.equal(response.status, 200)
+      assert.deepEqual(await response.json(), { pricedRecordCount: 4 })
+    })
+  } finally {
+    records.off()
+  }
 })
 
 async function withSettingsApp(

@@ -14,6 +14,7 @@ import {
   buildRequiredNozzleDiametersByExtruder,
   checkPrinterFilamentBlacklist,
   filamentBlacklistRefusalMessage,
+  fileNozzleLayout,
   findFilamentCompatibilityIssues,
   filamentTrackSwitchMismatch,
   filamentTrackSwitchMismatchMessage,
@@ -28,6 +29,10 @@ import {
   resolvePrinterNozzleDiameters,
   isPlateTypeCompatible,
   isPrinterModelCompatible,
+  printsOnRightNozzleOnly,
+  resolveFilamentPrintNozzleId,
+  singleNozzleFileRightNozzleMessage,
+  trayBreaksRightNozzleRule,
   trayCanSatisfyRequirement,
   type FilamentCompatibilityIssue,
   type PrinterNozzleDiameterSelection,
@@ -106,6 +111,7 @@ export async function assertLibraryPrintCompatibilityForIndex(
   input: LibraryPrintCompatibilityIndexInput
 ): Promise<void> {
   assertCompatiblePrinterModel(index.compatiblePrinterModels, input.printerModel, input.allowPrinterModelMismatch)
+  assertSingleNozzleFileUsesRightNozzle(index, input)
   assertPrinterHardwareCompatibility(index, input)
   // Before the `allowIncompatibleFilament` early return, for the same reason the Track Switch
   // check is: that flag consents to WHICH materials the trays hold, and "enough of it is left"
@@ -136,6 +142,7 @@ export async function assertAutomaticPrintCompatibility(
   // BEFORE the `allowIncompatibleFilament` early return, not after: that flag consents to the TRAY
   // assignments, and letting it also wave through "sliced for a different class of machine" would
   // make one checkbox grant two unrelated permissions.
+  if (input.index) assertSingleNozzleFileUsesRightNozzle(input.index, input)
   if (input.index) assertFilamentTrackSwitchMatch(input.index, input)
   if (input.index) await assertSufficientFilament(input.index, input)
   // Runs with or without an index: the rules grade the MATERIAL IN THE TRAY against the machine,
@@ -245,6 +252,37 @@ function assertFilamentTrackSwitchMatch(
   const mismatch = filamentTrackSwitchMismatch(index.slicedWithFilamentTrackSwitch, input.printerStatus)
   if (!mismatch) return
   throw conflict(filamentTrackSwitchMismatchMessage(mismatch.printerHasSwitch))
+}
+
+/**
+ * A file sliced for a single-nozzle printer prints on the RIGHT nozzle of a dual-nozzle printer,
+ * whatever tray it is mapped to (see `filament-print-nozzle.ts`), so a tray feeding the left nozzle
+ * would leave the print running with no filament. NOT OVERRIDABLE: neither
+ * `allowIncompatibleFilament` (which is about the material in a tray, and also covers bindings the
+ * status parser may misread) nor `allowPrinterModelMismatch` makes that pairing print. That is why
+ * it runs before every consent-gated check and is called by both guards.
+ *
+ * Only a tray whose nozzle is KNOWN to be the left one is refused; an unbound tray (a Track Switch
+ * unit, wiring not yet reported) stays allowed, as it does in the picker. A file whose layout is
+ * unknown (no project settings, no model list) is not restricted.
+ */
+function assertSingleNozzleFileUsesRightNozzle(
+  index: ThreeMfIndex,
+  input: Pick<LibraryPrintCompatibilityIndexInput, 'plate' | 'printerModel' | 'printerStatus' | 'amsMapping'>
+): void {
+  if (!input.printerStatus || !input.amsMapping || input.amsMapping.length === 0) return
+  if (!printsOnRightNozzleOnly(fileNozzleLayout(index), input.printerModel)) return
+
+  const plate = index.plates.find((entry) => entry.index === input.plate) ?? index.plates[0]
+  if (!plate) return
+
+  const trays = buildTrayLookup(input.printerStatus)
+  const breaksRule = plate.filaments.some((filament) => {
+    const mappingValue = input.amsMapping?.[filament.id - 1]
+    if (typeof mappingValue !== 'number' || mappingValue < 0) return false
+    return trayBreaksRightNozzleRule(trays.get(mappingValue)?.nozzleId)
+  })
+  if (breaksRule) throw conflict(singleNozzleFileRightNozzleMessage())
 }
 
 /**
@@ -478,19 +516,17 @@ function getAutomaticPrintCompatibilityIssues(
     input.useAms ? true : tray.external
   )
 
+  // With no mapping the printer picks the tray itself, so a single-nozzle file on a dual-nozzle
+  // printer needs a matching tray on the RIGHT side; a left-side match would not feed it.
+  const layout = fileNozzleLayout(input.index)
   return plate.filaments
-    .filter((filament) => !trays.some((tray) => trayCanSatisfyRequirement({
-      filamentId: filament.id,
-      filamentType: filament.filamentType,
-      filamentName: filament.filamentName,
-      nozzleId: filament.nozzleId
-    }, tray)))
     .map((filament) => ({
       filamentId: filament.id,
       filamentType: filament.filamentType,
       filamentName: filament.filamentName,
-      nozzleId: filament.nozzleId
+      nozzleId: resolveFilamentPrintNozzleId(filament.nozzleId, layout, input.printerModel)
     }))
+    .filter((requirement) => !trays.some((tray) => trayCanSatisfyRequirement(requirement, tray)))
 }
 
 /** What the refusal calls a filament: its name, else its type, else its number in the file. */

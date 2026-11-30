@@ -20,7 +20,7 @@ import { BAMBU_CLOUD_ACCOUNT_SETTINGS_PATH } from './settings-route'
 export const bambuCloudSyncWebPlugin: WebPlugin = {
   name: 'bambu-cloud-sync',
   version: '1.0.0',
-  description: 'Use a Bambu Lab account for MakerWorld imports and two-way slicing preset sync.',
+  description: 'Use a Bambu Lab account to import from MakerWorld and keep slicing presets in sync both ways.',
   routes: [
     {
       path: `${BAMBU_CLOUD_ACCOUNT_SETTINGS_PATH}/*`,

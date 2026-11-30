@@ -5,7 +5,7 @@ import { MobileNotificationSetupOffer } from './MobileNotificationSetupOffer'
 
 export const notificationsMobilePlugin: WebPlugin = {
   name: 'notifications-mobile', version: '1.0.0',
-  description: 'Native Android notifications with print details and camera snapshots.',
+  description: 'Notifications on Android, with print details and camera snapshots.',
   runtimeSurfaces: ['platform', 'workspace'],
   slots: [
     { name: 'account.notifications', component: MobileNotificationsAccountSection, order: 9 },

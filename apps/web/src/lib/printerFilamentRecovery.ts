@@ -11,7 +11,7 @@ import {
   type ExternalSpool,
   type PrinterStatus
 } from '@printstream/shared'
-import { amsUnitLetter } from './printerTrayMapping'
+import { amsSlotTitle } from './printerTrayMapping'
 import { externalSpoolLabel, formatFilamentRecoverySourceDetail, resolveFilamentChangeTargetTemp } from './printersViewHelpers'
 import type { PrinterRecoveryFilamentSource } from './printerViewTypes'
 
@@ -31,7 +31,7 @@ export function computeFilamentRecoverySources(
 
       sources.push({
         key: `ams-${unit.unitId}-${slot.slot}`,
-        label: `AMS ${amsUnitLetter(unit.unitId)}${slot.slot + 1}`,
+        label: amsSlotTitle(unit.unitId, slot.slot),
         detail: formatFilamentRecoverySourceDetail(slot),
         command: {
           type: 'loadAmsFilament',

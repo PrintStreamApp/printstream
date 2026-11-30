@@ -20,7 +20,7 @@ import { AmsCalibrationIndicator } from './AmsCalibrationIndicator'
 export const calibrationPlugin: WebPlugin = {
   name: 'calibration',
   version: '0.1.0',
-  description: 'Print calibration tests, then save the result for reuse on matching filament.',
+  description: 'Print filament and motion calibration tests, and save the results for matching filament.',
   routes: [
     {
       path: '/calibration/*',

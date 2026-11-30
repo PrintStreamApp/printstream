@@ -17,7 +17,7 @@ import {
   type ThreeMfProjectFilament
 } from '@printstream/shared'
 import { buildAutoMatchRequirements, buildAutoMatchSlots } from './autoTrayMatch'
-import { buildPrinterTrayGroups } from './libraryViewHelpers'
+import { buildPrinterTrayGroups, mappedTrayLabel } from './libraryViewHelpers'
 import type { SlotFilamentIdentityLookup } from './slotFilamentIdentity'
 import { tr } from '../localization/i18n'
 
@@ -51,10 +51,7 @@ export function printerSlotLabeller(status: PrinterStatus | undefined): (trayInd
   const trays = new Map(
     buildPrinterTrayGroups(status)
       .flatMap((group) => group.trays)
-      .map((tray) => [
-        tray.mappingValue,
-        tray.kind === 'ams' && tray.groupLabel ? tr('library.print.slot-label', { group: tray.groupLabel, slot: tray.label }) : tray.label
-      ] as const)
+      .map((tray) => [tray.mappingValue, mappedTrayLabel(tray)] as const)
   )
   return (trayIndex) => trays.get(trayIndex) ?? tr('library.print.slot-numbered', { number: trayIndex })
 }

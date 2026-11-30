@@ -61,7 +61,7 @@ test('the grouped tag picker supports multiple selections without nested form co
     return <TagPicker tags={tags} value={value} onChange={(next) => { selection = next; setValue(next) }} />
   }
   const view = render(<CssVarsProvider><Picker /></CssVarsProvider>)
-  fireEvent.click(view.getByRole('button', { name: 'Open' }))
+  fireEvent.click(view.getByRole('button', { name: 'Show options' }))
   fireEvent.click(await view.findByRole('option', { name: 'Workshop' }))
   fireEvent.click(await view.findByRole('option', { name: 'Demo' }))
   assert.deepEqual(selection, ['a', 'b'])

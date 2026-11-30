@@ -45,6 +45,8 @@ export function toThreeMfIndexDto(index: BridgeLibraryThreeMfIndex): ThreeMfInde
     // opened on an archived version learns that version is defective (the library DTO's flags
     // describe the file's head, which may already be repaired).
     needsSettingsRepair: index.needsSettingsRepair,
-    settingsRepairReasons: index.settingsRepairReasons
+    settingsRepairReasons: index.settingsRepairReasons,
+    // Restricts a single-nozzle file to the right nozzle of a dual-nozzle printer.
+    projectExtruderCount: index.projectExtruderCount ?? null
   }
 }

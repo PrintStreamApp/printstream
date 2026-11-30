@@ -98,6 +98,10 @@ test('every translated catalog chunk, public and private, gets the catalog name,
       assert.equal(chunkFileName({ facadeModuleId: `${folder}/${catalog}.json` }), 'assets/catalog-[name]-[hash].js', `${folder}/${catalog}`)
     }
   }
+  // The English catalogs, public and private, are precached like the rest of the app.
+  for (const folder of ['/repo/packages/shared/src/messages', '/repo/packages/shared/src/private/messages']) {
+    assert.equal(chunkFileName({ facadeModuleId: `${folder}/en-US.json` }), 'assets/[name]-[hash].js', `${folder}/en-US`)
+  }
   assert.equal(chunkFileName({ facadeModuleId: '/repo/apps/web/src/App.tsx' }), 'assets/[name]-[hash].js')
   assert.equal(chunkFileName({ facadeModuleId: null }), 'assets/[name]-[hash].js')
 })

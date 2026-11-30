@@ -28,11 +28,13 @@ import type { VitePWAOptions } from 'vite-plugin-pwa'
 type WorkboxOptions = Partial<VitePWAOptions>['workbox']
 
 /**
- * A translated wording catalog's module: `messages/<identity>.json`, public or private. `en-US`
- * never gets a chunk of its own (it is bundled as the synchronous fallback), so every match is a
- * translated catalog that loads on demand.
+ * A translated wording catalog's module: `messages/<identity>.json`, public or private, other than
+ * `en-US`. The English catalogs stay precached: the public one is bundled as the synchronous
+ * fallback, and the private one, which the public tool pages import on demand (for English readers,
+ * or when a translation fails), is also a static import of the app's private module, so it must load
+ * offline like the rest of the app.
  */
-const TRANSLATED_CATALOG_MODULE = /[\\/]messages[\\/][a-z]{2}-[A-Z]{2}\.json$/
+const TRANSLATED_CATALOG_MODULE = /[\\/]messages[\\/](?!en-US\.json$)[a-z]{2}-[A-Z]{2}\.json$/
 
 /**
  * Names the build's chunks (`build.rolldownOptions.output.chunkFileNames`). A translated catalog

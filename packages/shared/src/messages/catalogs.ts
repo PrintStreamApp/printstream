@@ -212,12 +212,16 @@ export function catalogEntries(wording: WordingCatalog): Record<string, string> 
 }
 
 /**
- * Whether a key exists in the `en-US` catalog, as a plain entry or a plural one, so a client can
- * tell a known message code.
+ * Whether a key exists in any loaded catalog, as a plain entry or a plural one, so a client can
+ * tell a known message code. Usually that is the `en-US` catalog, but a catalog source may register
+ * a translation without its English, and its keys are still this build's: a translation never has
+ * a key English lacks (`check:l10n`).
  */
 export function hasMessage(key: string): boolean {
-  const english = loadedCatalogs().get(ENGLISH) as Record<string, string>
-  return Object.hasOwn(english, key) || Object.hasOwn(english, `${key}.other`)
+  for (const catalog of loadedCatalogs().values()) {
+    if (Object.hasOwn(catalog, key) || Object.hasOwn(catalog, `${key}.other`)) return true
+  }
+  return false
 }
 
 /**

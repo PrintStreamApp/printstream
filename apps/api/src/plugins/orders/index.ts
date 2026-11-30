@@ -116,7 +116,7 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
   return {
     name: 'orders',
     version: '0.1.0',
-    description: 'Templated production orders built from library files and tracked against real print completions.',
+    description: 'Build orders from library files and track them against finished prints.',
     async register(context) {
       // The print-queue mirrors an order-linked queue item's lifecycle onto its order
       // print via the shared bus (queued → dispatched → the existing poll-sync finishes it).
