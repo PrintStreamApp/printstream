@@ -13,6 +13,7 @@ import { hasSupportAccessBypass, isSupportAccessAllowed } from './support-access
 import { isWorkspaceDisabled } from './workspace-availability.js'
 import { REQUEST_WORKSPACE_SELECT, toRequestWorkspaceSummary, type RequestWorkspaceSummary } from './workspace-summary.js'
 import { visibleWorkspacesWhere } from './workspace-visibility.js'
+import { text } from '@printstream/shared'
 
 // Re-exported so the many existing importers of this module keep working; the
 // definitions live in `workspace-summary.ts` to stay out of this module's runtime
@@ -168,7 +169,7 @@ async function resolveWorkspaceRequestContext(request: Pick<Request, 'headers'>)
       select: REQUEST_WORKSPACE_SELECT
     })
     if (!workspace) {
-      throw notFound('Workspace not found.')
+      throw notFound(text('error.workspaces.workspace-not-found'))
     }
     if (await isWorkspaceDisabled({ workspaceId: workspace.id })) {
       return {
@@ -206,7 +207,7 @@ async function resolveWorkspaceRequestContext(request: Pick<Request, 'headers'>)
     select: REQUEST_WORKSPACE_SELECT
   })
   if (!workspace) {
-    throw notFound('Workspace not found.')
+    throw notFound(text('error.workspaces.workspace-not-found'))
   }
   if (await isWorkspaceDisabled({ workspaceId: workspace.id })) {
     return {

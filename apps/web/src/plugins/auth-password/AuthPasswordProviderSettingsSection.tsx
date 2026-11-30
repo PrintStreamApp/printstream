@@ -4,6 +4,7 @@ import React from 'react'
 import { AuthProviderToggleCard } from '../../components/AuthProviderToggleCard'
 import { apiFetch } from '../../lib/apiClient'
 import { authQueryKeys, invalidateAuthQueries, platformAuthScopeKey } from '../../lib/authQuery'
+import { useTr } from '../../localization/i18n'
 
 /** Workspace-scoped Password provider toggle shown in auth settings. */
 export function AuthPasswordProviderSettingsSection({
@@ -17,6 +18,7 @@ export function AuthPasswordProviderSettingsSection({
   authScopeKey?: string
   canManageAuthProviders?: boolean
 }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const provider = authProviders.find((entry) => entry.id === 'auth-password')
   const toggleMutation = useMutation({
@@ -33,11 +35,11 @@ export function AuthPasswordProviderSettingsSection({
 
   return (
     <AuthProviderToggleCard
-      title="Password"
-      description="Enable email and password sign-in."
+      title={tr('auth.password')}
+      description={tr('auth-password.provider.description')}
       helperText={provider.enabled
-        ? 'Password sign-in is enabled. Initial admin setup and sign-in are ready here.'
-        : 'Enable password sign-in before creating the first admin or allowing sign-in.'}
+        ? tr('auth-password.provider.enabled-helper')
+        : tr('auth-password.provider.disabled-helper')}
       checked={provider.enabled}
       disabled={toggleMutation.isPending}
       errorMessage={toggleMutation.error ? extractErrorMessage(toggleMutation.error) : null}

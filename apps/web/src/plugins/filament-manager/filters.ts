@@ -4,7 +4,8 @@
  * focused on rendering.
  */
 import { printerModelHasDualNozzles, type FilamentSpool, type FilamentSpoolStatus } from '@printstream/shared'
-import { resolveProjectFilamentColorName } from '../../lib/filamentColor'
+import { filamentColorDisplayName, resolveProjectFilamentColorName } from '../../lib/filamentColor'
+import { tr } from '../../localization/i18n'
 
 export type SpoolSort = 'used' | 'remaining' | 'brand' | 'type' | 'name'
 export type SpoolGroupBy = 'none' | 'type' | 'brand' | 'color' | 'status'
@@ -18,28 +19,32 @@ export type SpoolFilterState = {
 
 export const EMPTY_FILTERS: SpoolFilterState = { search: '', types: [], brands: [], statuses: [] }
 
-export const SPOOL_SORT_OPTIONS: ReadonlyArray<{ value: SpoolSort; label: string }> = [
-  { value: 'used', label: 'Recently used' },
-  { value: 'remaining', label: 'Remaining' },
-  { value: 'brand', label: 'Brand' },
-  { value: 'type', label: 'Material type' },
-  { value: 'name', label: 'Name' }
-]
+export function spoolSortOptions(): ReadonlyArray<{ value: SpoolSort; label: string }> {
+  return [
+    { value: 'used', label: tr('spools.sort.recently-used') },
+    { value: 'remaining', label: tr('spools.sort.remaining') },
+    { value: 'brand', label: tr('spools.field.brand') },
+    { value: 'type', label: tr('spools.field.material-type') },
+    { value: 'name', label: tr('spools.sort.name') }
+  ]
+}
 
-export const SPOOL_GROUP_OPTIONS: ReadonlyArray<{ value: SpoolGroupBy; label: string }> = [
-  { value: 'none', label: 'No grouping' },
-  { value: 'type', label: 'Material type' },
-  { value: 'brand', label: 'Brand' },
-  { value: 'color', label: 'Colour' },
-  { value: 'status', label: 'Status' }
-]
+export function spoolGroupOptions(): ReadonlyArray<{ value: SpoolGroupBy; label: string }> {
+  return [
+    { value: 'none', label: tr('spools.group.none') },
+    { value: 'type', label: tr('spools.field.material-type') },
+    { value: 'brand', label: tr('spools.field.brand') },
+    { value: 'color', label: tr('spools.field.colour') },
+    { value: 'status', label: tr('spools.field.status') }
+  ]
+}
 
-export const STATUS_LABELS: Record<FilamentSpoolStatus, string> = {
-  available: 'Available',
-  loaded: 'Loaded',
-  low: 'Low',
-  empty: 'Empty',
-  archived: 'Archived'
+export const STATUS_LABELS: Record<FilamentSpoolStatus, () => string> = {
+  available: () => tr('spools.status.available'),
+  loaded: () => tr('spools.status.loaded'),
+  low: () => tr('spools.status.low'),
+  empty: () => tr('spools.status.empty'),
+  archived: () => tr('spools.status.archived')
 }
 
 export const STATUS_COLORS: Record<FilamentSpoolStatus, 'success' | 'primary' | 'warning' | 'danger' | 'neutral'> = {
@@ -50,21 +55,38 @@ export const STATUS_COLORS: Record<FilamentSpoolStatus, 'success' | 'primary' | 
   archived: 'neutral'
 }
 
-export function friendlyColorName(spool: Pick<FilamentSpool, 'colorName' | 'colorHex' | 'filamentType' | 'brand'>): string | null {
+/**
+ * The spool's colour name as stored or resolved, in English: its own name, else the Bambu palette
+ * name (Bambu-branded spools) or the common name for an exactly known hex, else null. This is the
+ * value for grouping keys and other data uses; show it through {@link spoolColorLabel}.
+ */
+export function spoolColorName(spool: Pick<FilamentSpool, 'colorName' | 'colorHex' | 'filamentType' | 'brand'>): string | null {
   if (spool.colorName) return spool.colorName
   // Resolve Bambu's palette names (e.g. "Jade White") only for Bambu-branded spools; a custom
   // spool reads as its plain common name ("White"). The brand, not a slicing preset that can be
   // attached to any filament, is the source of truth, so it is passed as the resolver's name.
   return resolveProjectFilamentColorName({ color: spool.colorHex, filamentName: spool.brand, filamentType: spool.filamentType })
-    ?? spool.colorHex
 }
 
-/** Human title for a spool, e.g. "Bambu PLA Basic: Scarlet Red". */
+/** The spool's colour name, or its hex when nothing names it, in English (a grouping key). */
+export function friendlyColorName(spool: Pick<FilamentSpool, 'colorName' | 'colorHex' | 'filamentType' | 'brand'>): string | null {
+  return spoolColorName(spool) ?? spool.colorHex
+}
+
+/** The spool's colour as shown: a common name in the shown language, else as {@link friendlyColorName}. */
+export function spoolColorLabel(spool: Pick<FilamentSpool, 'colorName' | 'colorHex' | 'filamentType' | 'brand'>): string | null {
+  return filamentColorDisplayName(friendlyColorName(spool))
+}
+
+/**
+ * Human title for a spool, e.g. "Bambu PLA Basic: Scarlet Red". A colour nothing names (an
+ * off-palette hex) is left out rather than shown as a raw hex: the spool's swatch already shows it.
+ */
 export function spoolTitle(spool: FilamentSpool): string {
   const material = spool.materialSubtype ?? spool.filamentType
-  const left = [spool.brand, material].filter(Boolean).join(' ')
-  const color = friendlyColorName(spool)
-  return color ? `${left || material}: ${color}` : (left || material)
+  const left = [spool.brand, material].filter(Boolean).join(' ') || material
+  const color = filamentColorDisplayName(spoolColorName(spool))
+  return color ? tr('spools.title.with-colour', { material: left, color }) : left
 }
 
 /** Brand + material identity for a loaded spool, e.g. "Michael's PLA" (no colour; the AMS tooltip
@@ -92,27 +114,40 @@ export function findLoadedSpoolForSlot(
   ) ?? null
 }
 
-export function formatGrams(grams: number): string {
-  return `${Math.round(grams)} g`
+/** Where a spool is loaded, split into the printer and the slot on it, for layouts that show them on separate lines. */
+export interface LoadedLocationParts {
+  /** The printer's name, or the "unknown printer" label when the spool's printer is gone. */
+  printer: string
+  /** The slot on that printer, e.g. "AMS A slot 2" or "External spool", or null when not recorded. */
+  slot: string | null
+}
+
+/** Where a spool is currently loaded, as its printer and slot, or null when it is not loaded. */
+export function loadedLocationParts(spool: FilamentSpool): LoadedLocationParts | null {
+  if (spool.loadedAmsId == null && !spool.loadedPrinterId) return null
+  let slot: string | null = null
+  if (spool.loadedAmsId === 255 || spool.loadedAmsId === 254) {
+    // Only dual-nozzle machines have two external spools; a side label on a
+    // single-nozzle (or unknown-model) printer would be noise.
+    if (!printerModelHasDualNozzles(spool.loadedPrinterModel ?? '')) slot = tr('spools.location.external')
+    else slot = spool.loadedAmsId === 255 ? tr('spools.location.external-right') : tr('spools.location.external-left')
+  } else if (spool.loadedAmsId != null) {
+    const unit = String.fromCharCode(65 + spool.loadedAmsId)
+    slot = spool.loadedSlotId != null
+      ? tr('spools.location.ams-slot', { unit, slot: spool.loadedSlotId + 1 })
+      : tr('spools.location.ams', { unit })
+  }
+  return { printer: spool.loadedPrinterName ?? tr('spools.location.unknown-printer'), slot }
 }
 
 /** Where a spool is currently loaded, e.g. "X1C · AMS A slot 2", or null. */
 export function formatLoadedLocation(spool: FilamentSpool): string | null {
-  if (spool.loadedAmsId == null && !spool.loadedPrinterId) return null
-  let slotDesc: string
-  if (spool.loadedAmsId === 255 || spool.loadedAmsId === 254) {
-    // Only dual-nozzle machines have two external spools; a side label on a
-    // single-nozzle (or unknown-model) printer would be noise.
-    const side = printerModelHasDualNozzles(spool.loadedPrinterModel ?? '')
-      ? (spool.loadedAmsId === 255 ? ' (right)' : ' (left)')
-      : ''
-    slotDesc = `External spool${side}`
-  } else if (spool.loadedAmsId != null) {
-    const unit = String.fromCharCode(65 + spool.loadedAmsId)
-    slotDesc = `AMS ${unit}${spool.loadedSlotId != null ? ` slot ${spool.loadedSlotId + 1}` : ''}`
-  } else slotDesc = ''
-  const printer = spool.loadedPrinterName ?? 'a printer'
-  return slotDesc ? `${printer} · ${slotDesc}` : printer
+  const parts = loadedLocationParts(spool)
+  if (!parts) return null
+  if (spool.loadedPrinterName == null) {
+    return parts.slot ? tr('spools.location.unknown-printer-with-slot', { slot: parts.slot }) : parts.printer
+  }
+  return parts.slot ? tr('spools.location.printer-with-slot', { printer: parts.printer, slot: parts.slot }) : parts.printer
 }
 
 export function deriveFacets(spools: FilamentSpool[]): { types: string[]; brands: string[] } {
@@ -135,7 +170,7 @@ export function countActiveFilters(filters: SpoolFilterState): number {
 function matchesSearch(spool: FilamentSpool, query: string): boolean {
   if (!query) return true
   const haystack = [
-    spool.brand, spool.filamentType, spool.materialSubtype, friendlyColorName(spool),
+    spool.brand, spool.filamentType, spool.materialSubtype, friendlyColorName(spool), spoolColorLabel(spool),
     spool.vendor, spool.serial, spool.notes, spool.loadedPrinterName
   ].filter(Boolean).join(' ').toLowerCase()
   return haystack.includes(query.toLowerCase())
@@ -181,15 +216,27 @@ export function groupSpools(spools: FilamentSpool[], group: SpoolGroupBy): Spool
   if (group === 'none') return [{ key: 'all', label: '', spools }]
   const buckets = new Map<string, SpoolGroup>()
   for (const spool of spools) {
+    // The bucket key comes from the value, never the shown label: a missing brand or color has its
+    // own key, so a brand literally named like the translated "Unbranded" stays a separate group.
     let label: string
+    let key: string
     switch (group) {
-      case 'type': label = spool.filamentType; break
-      case 'brand': label = spool.brand ?? 'Unbranded'; break
-      case 'color': label = friendlyColorName(spool) ?? 'No colour'; break
-      case 'status': label = STATUS_LABELS[spool.status]; break
-      default: label = ''
+      case 'type': label = spool.filamentType; key = `value:${label.toLowerCase()}`; break
+      case 'brand': {
+        label = spool.brand ?? tr('spools.group.unbranded')
+        key = spool.brand ? `value:${spool.brand.toLowerCase()}` : 'none'
+        break
+      }
+      case 'color': {
+        // Keyed by the English value, labelled in the shown language.
+        const color = friendlyColorName(spool)
+        label = spoolColorLabel(spool) ?? tr('spools.group.no-colour')
+        key = color ? `value:${color.toLowerCase()}` : 'none'
+        break
+      }
+      case 'status': label = STATUS_LABELS[spool.status](); key = `status:${spool.status}`; break
+      default: label = ''; key = ''
     }
-    const key = label.toLowerCase()
     const bucket = buckets.get(key) ?? { key, label, spools: [] }
     bucket.spools.push(spool)
     buckets.set(key, bucket)

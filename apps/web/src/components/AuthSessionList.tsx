@@ -2,6 +2,7 @@ import { Alert, Box, Button, Card, CardContent, Chip, Stack, Typography } from '
 import React from 'react'
 import type { ReactNode } from 'react'
 import type { AuthSessionSummary } from '@printstream/shared'
+import { tr, useTr } from '../localization/i18n'
 
 /**
  * Reusable auth session list for self-service and admin session management.
@@ -21,6 +22,7 @@ export function AuthSessionList({
   actionsDisabled?: boolean
   cardVariant?: 'soft' | 'outlined'
 }) {
+  const { tr } = useTr()
   if (sessions.length === 0) {
     return (
       <Alert color="neutral" variant="soft">
@@ -47,22 +49,22 @@ export function AuthSessionList({
                 <Box sx={{ minWidth: 0 }}>
                   <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
                     <Typography level="title-sm">{description.label}</Typography>
-                    {session.current && <Chip size="sm" variant="soft" color="primary">Current</Chip>}
+                    {session.current && <Chip size="sm" variant="soft" color="primary">{tr('sessions.current')}</Chip>}
                   </Stack>
                   <Stack spacing={0.25} sx={{ mt: 0.25 }}>
                     <Typography level="body-xs" textColor="text.tertiary">
                       {description.detail}
                     </Typography>
                     <Typography level="body-xs" textColor="text.tertiary">
-                      Created {formatDateTime(session.createdAt)}
+                      {tr('sessions.created', { date: formatDateTime(session.createdAt) })}
                     </Typography>
                     <Typography level="body-xs" textColor="text.tertiary">
                       {session.lastSeenAt
-                        ? `Last active ${formatDateTime(session.lastSeenAt)}`
-                        : 'Last active time unavailable'}
+                        ? tr('sessions.last-active', { date: formatDateTime(session.lastSeenAt) })
+                        : tr('sessions.last-active-unknown')}
                     </Typography>
                     <Typography level="body-xs" textColor="text.tertiary">
-                      Expires {formatDateTime(session.expiresAt)}
+                      {tr('sessions.expires', { date: formatDateTime(session.expiresAt) })}
                     </Typography>
                   </Stack>
                 </Box>
@@ -76,7 +78,7 @@ export function AuthSessionList({
                     disabled={actionsDisabled}
                     onClick={() => onRevoke(session.id)}
                   >
-                    Revoke
+                    {tr('sessions.revoke')}
                   </Button>
                 )}
               </Stack>
@@ -94,14 +96,14 @@ function describeSession(session: AuthSessionSummary): { label: string; detail: 
 
   if (!browser && !platform) {
     return {
-      label: session.current ? 'This browser' : 'Unknown browser or device',
-      detail: session.userAgent?.trim() || 'No browser metadata reported.'
+      label: session.current ? tr('sessions.this-browser') : tr('sessions.unknown-device'),
+      detail: session.userAgent?.trim() || tr('sessions.no-metadata')
     }
   }
 
   return {
-    label: [browser, platform].filter(Boolean).join(' on '),
-    detail: session.userAgent?.trim() || 'Browser metadata available.'
+    label: browser && platform ? tr('sessions.browser-on-platform', { browser, platform }) : (browser ?? platform ?? ''),
+    detail: session.userAgent?.trim() || tr('sessions.metadata-available')
   }
 }
 

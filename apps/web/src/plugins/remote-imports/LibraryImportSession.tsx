@@ -8,8 +8,10 @@ import { ModelProviderRequiredDialog } from './ModelProviderRequiredDialog'
 import { RemoteImportDestinationDialog } from './RemoteImportDestinationDialog'
 import { useRemoteImportsController } from './useRemoteImportsController'
 import { closeLibraryImport, type ImportLaunch } from './importLaunchStore'
+import { useTr } from '../../localization/i18n'
 
 export function LibraryImportSession({ launch }: { launch: ImportLaunch }) {
+  const { tr } = useTr()
   const controller = useRemoteImportsController(launch)
   const started = useRef(false)
   const { startNativeImport, nativeImportMutation, importMutation, goToImportedFolder } = controller
@@ -39,8 +41,8 @@ export function LibraryImportSession({ launch }: { launch: ImportLaunch }) {
 
   if (controller.showNoBridgesPlaceholder) {
     return (
-      <FormDialog title="Connect a bridge to import files" description={null} submitLabel={null} onClose={closeLibraryImport} onSubmit={() => {}}>
-        <NoConnectedBridgesEmptyState title="Connect a bridge" description="Imported files need library storage." />
+      <FormDialog title={tr('remote-imports.no-bridge.title')} description={null} submitLabel={null} onClose={closeLibraryImport} onSubmit={() => {}}>
+        <NoConnectedBridgesEmptyState title={tr('bridges.connect.action')} description={tr('remote-imports.no-bridge.needs-storage')} />
       </FormDialog>
     )
   }
@@ -49,7 +51,7 @@ export function LibraryImportSession({ launch }: { launch: ImportLaunch }) {
   }
   if (nativeImportMutation.isError || controller.browseError) {
     return (
-      <FormDialog title="Could not import model" description={controller.browseError ?? nativeImportMutation.error?.message} submitLabel={null} onClose={closeLibraryImport} onSubmit={() => {}}>{null}</FormDialog>
+      <FormDialog title={tr('remote-imports.session.import-failed-title')} description={controller.browseError ?? nativeImportMutation.error?.message} submitLabel={null} onClose={closeLibraryImport} onSubmit={() => {}}>{null}</FormDialog>
     )
   }
   return (

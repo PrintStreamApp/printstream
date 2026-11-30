@@ -8,7 +8,7 @@
 import { readFile } from 'node:fs/promises'
 import express, { type Request, type Response, type Router } from 'express'
 import { z } from 'zod'
-import { isMeshLibraryFileKind, LIBRARY_VIEW_PERMISSION, type MeshLibraryFileKind, type StagedImportFormat, type LibraryThreeMfPreviewAsset as LibraryThreeMfPreviewAssetDto } from '@printstream/shared'
+import { isMeshLibraryFileKind, LIBRARY_VIEW_PERMISSION, type MeshLibraryFileKind, type StagedImportFormat, type LibraryThreeMfPreviewAsset as LibraryThreeMfPreviewAssetDto, text } from '@printstream/shared'
 import { requireRequestPermission } from '../lib/authorization.js'
 import { badRequest, conflict, notFound } from '../lib/http-error.js'
 import { MESH_THUMBNAIL_MAX_BYTES, isLikelyPng, writeMeshThumbnailCache } from '../lib/mesh-thumbnail-cache.js'
@@ -39,7 +39,7 @@ export function registerLibraryCurrentPreviewRoutes(router: Router, dependencies
   router.get('/:id/preview-asset', requireRequestPermission(LIBRARY_VIEW_PERMISSION), async (request, response) => {
     const fileId = requireRouteParam(request.params.id, 'File id')
     const row = await prisma.libraryFile.findUnique({ where: { id: fileId } })
-    if (!row) throw notFound('File not found')
+    if (!row) throw notFound(text('error.library.file-not-found'))
     if (sendNotModifiedIfLibraryFileFresh(request, response, row, 'preview-asset')) return
     const asset = await resolveLibraryFilePreviewAsset(request, response, row, resolveLibraryFilePath)
     if (!asset) return
@@ -50,7 +50,7 @@ export function registerLibraryCurrentPreviewRoutes(router: Router, dependencies
   router.get('/:id/scene-entry', requireRequestPermission(LIBRARY_VIEW_PERMISSION), async (request, response) => {
     const fileId = requireRouteParam(request.params.id, 'File id')
     const row = await prisma.libraryFile.findUnique({ where: { id: fileId } })
-    if (!row) throw notFound('File not found')
+    if (!row) throw notFound(text('error.library.file-not-found'))
     // Sub-model entries (Bambu part files) OR the root model entry: objects created by
     // the editor (cut halves, split shells, primitives) carry their mesh inline there.
     const entryPath = z.string().trim().regex(/^3D\/(?:Objects\/[^/]+\.model|3dmodel\.model)$/i).parse(request.query.path)
@@ -60,7 +60,7 @@ export function registerLibraryCurrentPreviewRoutes(router: Router, dependencies
     try {
       onDisk = await resolveLibraryFilePath(row)
     } catch {
-      throw notFound('File missing on disk')
+      throw notFound(text('error.library.file-missing-on-disk'))
     }
 
     const signal = requestAbortSignal(request, response)
@@ -70,7 +70,7 @@ export function registerLibraryCurrentPreviewRoutes(router: Router, dependencies
       await sendModelBuffer(request, response, buffer, 'application/xml; charset=utf-8')
     } catch (error) {
       if ((error as Error).name === 'AbortError') return
-      throw notFound('Scene model entry missing')
+      throw notFound(text('error.library.scene-entry-missing'))
     }
   })
 
@@ -78,19 +78,19 @@ export function registerLibraryCurrentPreviewRoutes(router: Router, dependencies
   router.get('/:id/preview-asset/content', requireRequestPermission(LIBRARY_VIEW_PERMISSION), async (request, response) => {
     const fileId = requireRouteParam(request.params.id, 'File id')
     const row = await prisma.libraryFile.findUnique({ where: { id: fileId } })
-    if (!row) throw notFound('File not found')
+    if (!row) throw notFound(text('error.library.file-not-found'))
     const entryPath = z.string().trim().min(1).parse(request.query.entry)
     if (sendNotModifiedIfLibraryFileFresh(request, response, row, `preview-asset-content:${entryPath}`)) return
     const asset = await resolveLibraryFilePreviewAsset(request, response, row, resolveLibraryFilePath)
     if (!asset) return
-    if (asset.entryPath !== entryPath) throw notFound('Embedded preview source missing')
+    if (asset.entryPath !== entryPath) throw notFound(text('error.library.preview-source-missing'))
 
     const signal = requestAbortSignal(request, response)
     let onDisk: string
     try {
       onDisk = await resolveLibraryFilePath(row)
     } catch {
-      throw notFound('File missing on disk')
+      throw notFound(text('error.library.file-missing-on-disk'))
     }
 
     try {
@@ -99,7 +99,7 @@ export function registerLibraryCurrentPreviewRoutes(router: Router, dependencies
       await sendModelBuffer(request, response, buffer, asset.kind === 'stl' ? 'model/stl' : 'application/octet-stream')
     } catch (error) {
       if ((error as Error).name === 'AbortError') return
-      throw notFound('Embedded preview source missing')
+      throw notFound(text('error.library.preview-source-missing'))
     }
   })
 
@@ -118,15 +118,15 @@ export function registerLibraryCurrentPreviewRoutes(router: Router, dependencies
     async (request, response) => {
       const fileId = requireRouteParam(request.params.id, 'File id')
       const row = await prisma.libraryFile.findUnique({ where: { id: fileId } })
-      if (!row) throw notFound('File not found')
+      if (!row) throw notFound(text('error.library.file-not-found'))
       // 3MF is accepted for geometry-only files (the client only renders mesh thumbnails
       // for those); a render uploaded against a project 3MF just fills a cache that its
       // embedded plate PNGs shadow, so the looser gate cannot change what projects show.
-      if (!isMeshLibraryFileKind(row.kind) && row.kind !== '3mf') throw badRequest('Thumbnails are only uploadable for mesh files')
+      if (!isMeshLibraryFileKind(row.kind) && row.kind !== '3mf') throw badRequest(text('error.library.thumbnail-mesh-only'))
 
       const body = request.body
-      if (!Buffer.isBuffer(body) || body.length === 0) throw badRequest('Expected a PNG body')
-      if (!isLikelyPng(body)) throw badRequest('Body is not a PNG')
+      if (!Buffer.isBuffer(body) || body.length === 0) throw badRequest(text('error.library.png-expected'))
+      if (!isLikelyPng(body)) throw badRequest(text('error.library.not-png'))
 
       // Ignore (don't cache) a render of a superseded version. uploadedAt is the
       // revision marker the client cache-busts on, so it round-trips it here.
@@ -155,15 +155,15 @@ export function registerLibraryCurrentPreviewRoutes(router: Router, dependencies
   router.get('/:id/mesh', requireRequestPermission(LIBRARY_VIEW_PERMISSION), async (request, response) => {
     const fileId = requireRouteParam(request.params.id, 'File id')
     const row = await prisma.libraryFile.findUnique({ where: { id: fileId } })
-    if (!row) throw notFound('File not found')
-    if (!isMeshLibraryFileKind(row.kind) && row.kind !== '3mf') throw notFound('No mesh available')
+    if (!row) throw notFound(text('error.library.file-not-found'))
+    if (!isMeshLibraryFileKind(row.kind) && row.kind !== '3mf') throw notFound(text('error.library.no-mesh'))
     if (sendNotModifiedIfLibraryFileFresh(request, response, row, 'mesh')) return
     const signal = requestAbortSignal(request, response)
     let onDisk: string
     try {
       onDisk = await resolveLibraryFilePath(row)
     } catch {
-      throw notFound('File missing on disk')
+      throw notFound(text('error.library.file-missing-on-disk'))
     }
     try {
       let stl: Buffer
@@ -171,7 +171,7 @@ export function registerLibraryCurrentPreviewRoutes(router: Router, dependencies
         // Only geometry-only 3MFs (vanilla mesh containers) serve a single mesh here:
         // real projects have per-plate previews and never render through this route.
         const index = await readPlateIndex(onDisk, signal)
-        if (!index.geometryOnly) throw notFound('No mesh available')
+        if (!index.geometryOnly) throw notFound(text('error.library.no-mesh'))
         stl = Buffer.from(meshToBinaryStl(await extractThreeMfImportMesh(onDisk)))
       } else if (isMeshLibraryFileKind(row.kind)) {
         const buffer = await readFile(onDisk)
@@ -191,7 +191,7 @@ export function registerLibraryCurrentPreviewRoutes(router: Router, dependencies
         // Unreachable: the gate above admits only a mesh kind or a 3MF. Stated rather than assumed,
         // so the narrowing that lets `meshImportFormatForKind` take a proven kind is enforced by the
         // type checker instead of by a comment.
-        throw notFound('No mesh available')
+        throw notFound(text('error.library.no-mesh'))
       }
       if (signal.aborted) return
       response.setHeader('Cache-Control', 'private, max-age=300')
@@ -207,7 +207,7 @@ export function registerLibraryCurrentPreviewRoutes(router: Router, dependencies
           error instanceof Error ? error.message : error
         )
       }
-      throw notFound('Mesh missing')
+      throw notFound(text('error.library.mesh-missing'))
     }
   })
 
@@ -220,14 +220,14 @@ async function resolveLibraryFilePreviewAsset(
   row: { kind: string; ownerBridgeId?: string | null; storedPath: string },
   resolveLibraryFilePath: PreviewRouteDependencies['resolveLibraryFilePath']
 ): Promise<LibraryThreeMfPreviewAssetDto | null> {
-  if (row.kind !== '3mf') throw notFound('No embedded preview source available')
+  if (row.kind !== '3mf') throw notFound(text('error.library.no-preview-source'))
   const signal = requestAbortSignal(request, response)
 
   let onDisk: string
   try {
     onDisk = await resolveLibraryFilePath(row)
   } catch {
-    throw notFound('File missing on disk')
+    throw notFound(text('error.library.file-missing-on-disk'))
   }
 
   let assets: LibraryThreeMfPreviewAssetDto[]
@@ -235,12 +235,12 @@ async function resolveLibraryFilePreviewAsset(
     assets = await readPreviewAssets(onDisk, signal)
   } catch (error) {
     if ((error as Error).name === 'AbortError') return null
-    throw notFound('Unable to inspect embedded preview sources')
+    throw notFound(text('error.library.preview-sources-unreadable'))
   }
 
-  if (assets.length === 0) throw notFound('No embedded STL or STEP preview source found')
+  if (assets.length === 0) throw notFound(text('error.library.no-stl-step-source'))
   if (assets.length > 1) {
-    throw conflict('This 3MF contains multiple embedded STL or STEP sources, and source selection is not available yet')
+    throw conflict(text('error.library.multiple-preview-sources'))
   }
   return assets[0] ?? null
 }

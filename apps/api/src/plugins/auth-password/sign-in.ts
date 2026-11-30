@@ -9,18 +9,20 @@
  */
 import {
   passwordSignInRequestSchema,
-  passwordSignInResponseSchema
+  passwordSignInResponseSchema,
+  text
 } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../../lib/audit-logs.js'
 import { createUserSession, setAuthSessionCookie } from '../../lib/auth-session.js'
 import { readAuthSessionMaxAgeSeconds } from '../../lib/auth-policy.js'
 import { readScopedAuthProviderEnabled, writeScopedAuthProviderSetupComplete } from '../../lib/auth-provider-state.js'
-import { badRequest, unauthorized } from '../../lib/http-error.js'
+import { unauthorized } from '../../lib/http-error.js'
 import type { ApiPluginContext } from '../../plugin/types.js'
 import { clearWorkspaceContextCookie, setWorkspaceContextCookie } from '../../lib/workspace-context.js'
 import { hashPassword, needsRehash, verifyPassword } from './password-hash.js'
+import { invalidRequest } from '../../lib/validation-error.js'
 
-const SIGN_IN_FAILED_MESSAGE = 'Email or password is incorrect.'
+const SIGN_IN_FAILED_TEXT = text('error.auth-password.sign-in-failed')
 
 // Spent on the no-credential path so timing does not reveal account existence.
 const DUMMY_PASSWORD = 'auth-password-timing-equalizer'
@@ -33,11 +35,11 @@ function getDummyHash(): Promise<string> {
 export function registerAuthPasswordSignInRoutes(context: ApiPluginContext): void {
   context.router.post('/sign-in', async (request, response) => {
     if (!(await readScopedAuthProviderEnabled(context.settings))) {
-      throw unauthorized('Password sign-in is not enabled in this workspace.')
+      throw unauthorized(text('error.auth-password.password-sign-in-not-enabled'))
     }
 
     const parsed = passwordSignInRequestSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid sign-in payload.')
+    if (!parsed.success) throw invalidRequest(parsed.error)
 
     annotateRequestAuditLog(request, {
       action: 'authenticate-password',
@@ -86,7 +88,7 @@ export function registerAuthPasswordSignInRoutes(context: ApiPluginContext): voi
     const eligible = !!user && (user.isPlatformUser || user.workspaceMemberships.length > 0)
 
     if (!user || !credentialHash || !eligible || !passwordValid) {
-      throw unauthorized(SIGN_IN_FAILED_MESSAGE)
+      throw unauthorized(SIGN_IN_FAILED_TEXT)
     }
 
     if (await needsRehash(credentialHash)) {

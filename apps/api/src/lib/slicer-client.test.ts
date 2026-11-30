@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, test } from 'node:test'
 import { closeEphemeralServer } from '../test-utils/http-test-server.js'
+import { HttpError } from './http-error.js'
 import { SlicerClient, SlicerServiceError } from './slicer-client.js'
 import {
   readPortableMachineBedAsset,
@@ -182,6 +183,100 @@ test('slicer client surfaces structured worker errors', async () => {
   } finally {
     await closeEphemeralServer(server)
   }
+})
+
+/** Runs one slice against a stub that answers every request with `status` and `body`. */
+async function runAgainstFailingStub(status: number, body: string): Promise<unknown> {
+  const sourceDir = await mkdtemp(path.join(tmpdir(), 'printstream-slicer-client-test-'))
+  cleanupPaths.add(sourceDir)
+  const sourcePath = path.join(sourceDir, 'input.3mf')
+  await writeFile(sourcePath, 'input-bytes')
+
+  const server = createServer((request, response) => {
+    request.resume()
+    request.on('end', () => {
+      response.statusCode = status
+      response.setHeader('Content-Type', 'application/json')
+      response.end(body)
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
+
+  try {
+    const address = server.address()
+    assert.ok(address && typeof address === 'object')
+    const client = new SlicerClient(`http://127.0.0.1:${address.port}`)
+    return await client.run({
+      jobId: 'job-refused',
+      sourceFileName: 'input.3mf',
+      sourcePath,
+      request: makeRequest(),
+      signal: new AbortController().signal
+    }).then(() => null, (error: unknown) => error)
+  } finally {
+    await closeEphemeralServer(server)
+  }
+}
+
+test('the slicer client words the refusals it phrases itself as catalog text', async () => {
+  // A failure with no reason of its own: the API words it, so the job's error translates.
+  const bare = await runAgainstFailingStub(502, '{}')
+  assert.ok(bare instanceof SlicerServiceError)
+  assert.deepEqual(bare.text, { key: 'error.slicing.service-returned-status', params: { status: 502 } })
+
+  // A raw loader failure becomes the host-runtime refusal, naming the missing versions.
+  const runtime = await runAgainstFailingStub(500, JSON.stringify({
+    error: "bambu-studio: /lib/libstdc++.so.6: version `GLIBCXX_3.4.30' not found\nbambu-studio: version `GLIBC_2.38' not found"
+  }))
+  assert.ok(runtime instanceof SlicerServiceError)
+  assert.deepEqual(runtime.text, {
+    key: 'error.slicing.runtime-incompatible-versions',
+    params: { versions: 'GLIBCXX_3.4.30, GLIBC_2.38' }
+  })
+
+  // The service's own reason is relayed as it came, with no catalog text.
+  const relayed = await runAgainstFailingStub(500, JSON.stringify({ error: 'Slicer CLI exited with code 251' }))
+  assert.ok(relayed instanceof SlicerServiceError)
+  assert.equal(relayed.text, null)
+  assert.equal(relayed.message, 'Slicer CLI exited with code 251')
+})
+
+test('the slicer client keeps the service\'s own catalog text beside its English reason', async () => {
+  const english = 'Bambu Studio can\'t slice this project as set up: filament preset X is not compatible with printer Y. Pick a filament and process preset made for the selected printer, then slice again.'
+  const worded = await runAgainstFailingStub(500, JSON.stringify({
+    error: english,
+    errorText: { key: 'slicer.error.preset-incompatible', params: { detail: 'filament preset X is not compatible with printer Y' } }
+  }))
+  assert.ok(worded instanceof SlicerServiceError)
+  // The message stays exactly what the service said, for the retry rule and the logs.
+  assert.equal(worded.message, english)
+  assert.deepEqual(worded.text, { key: 'slicer.error.preset-incompatible', params: { detail: 'filament preset X is not compatible with printer Y' } })
+
+  // Text this build cannot render (a newer service's key, or not text at all) falls back to the English.
+  for (const errorText of [{ key: 'slicer.error.from-a-newer-service' }, 'not text']) {
+    const relayed = await runAgainstFailingStub(500, JSON.stringify({ error: 'Some newer reason', errorText }))
+    assert.ok(relayed instanceof SlicerServiceError)
+    assert.equal(relayed.text, null)
+    assert.equal(relayed.message, 'Some newer reason')
+  }
+})
+
+test('an unconfigured slicer client refuses a slice with catalog text', async () => {
+  const client = new SlicerClient([])
+  await assert.rejects(
+    () => client.run({
+      jobId: 'job-unconfigured',
+      sourceFileName: 'input.3mf',
+      sourcePath: '/nonexistent/input.3mf',
+      request: makeRequest(),
+      signal: new AbortController().signal
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof HttpError)
+      assert.deepEqual(error.text, { key: 'error.slicing.slicer-service-not-configured' })
+      return true
+    }
+  )
 })
 
 test('slicer client spreads concurrent slices across instances and routes progress to the owning one', async () => {

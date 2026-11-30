@@ -6,7 +6,9 @@
  * only as an early refusal; every inflated byte is counted again while streaming.
  */
 import yauzl, { type Entry } from 'yauzl'
+import { text } from '@printstream/shared'
 import { openZip, readZipEntryBuffer } from './zip-io.js'
+import { SliceFailure } from './slice-failure.js'
 
 export interface SlicerInputArchiveLimits {
   maxEntries: number
@@ -21,7 +23,7 @@ export function validateSlicerInputArchive(
   return new Promise((resolve, reject) => {
     yauzl.open(filePath, { lazyEntries: true, validateEntrySizes: false }, (openError, zipFile) => {
       if (openError || !zipFile) {
-        reject(openError ?? new Error('Slice input is not a readable ZIP archive'))
+        reject(openError ?? new SliceFailure(text('slicer.error.input-not-zip')))
         return
       }
       let settled = false
@@ -46,12 +48,12 @@ export function validateSlicerInputArchive(
           .filter((segment) => segment !== '.')
           .join('/')
           .toLowerCase()
-        if (entryCount > limits.maxEntries) return finish(new Error('Slice input archive has too many entries'))
-        if (names.has(normalizedName)) return finish(new Error('Slice input archive contains duplicate entry names'))
+        if (entryCount > limits.maxEntries) return finish(new SliceFailure(text('slicer.error.input-too-many-entries')))
+        if (names.has(normalizedName)) return finish(new SliceFailure(text('slicer.error.input-duplicate-entries')))
         names.add(normalizedName)
 
         declaredBytes += entry.uncompressedSize
-        if (declaredBytes > limits.maxInflatedBytes) return finish(new Error('Slice input archive expands beyond the configured limit'))
+        if (declaredBytes > limits.maxInflatedBytes) return finish(new SliceFailure(text('slicer.error.input-expands-too-far')))
         if (entry.fileName.endsWith('/')) {
           zipFile.readEntry()
           return
@@ -62,7 +64,7 @@ export function validateSlicerInputArchive(
           stream.on('data', (chunk: Buffer) => {
             inflatedBytes += chunk.byteLength
             if (inflatedBytes > limits.maxInflatedBytes) {
-              stream.destroy(new Error('Slice input archive expands beyond the configured limit'))
+              stream.destroy(new SliceFailure(text('slicer.error.input-expands-too-far')))
             }
           })
           stream.on('end', () => {
@@ -94,7 +96,7 @@ export async function assertNoSlicerHostScripts(filePath: string): Promise<void>
         zipFile.readEntry()
         return
       }
-      if (entry.uncompressedSize > 8 * 1024 * 1024) return finish(new Error('Project settings exceed the configured limit'))
+      if (entry.uncompressedSize > 8 * 1024 * 1024) return finish(new SliceFailure(text('slicer.error.project-settings-too-large')))
       readZipEntryBuffer(zipFile, entry, 8 * 1024 * 1024).then((buffer) => {
         try {
           const parsed = JSON.parse(buffer.toString('utf8')) as { post_process?: unknown }
@@ -102,9 +104,9 @@ export async function assertNoSlicerHostScripts(filePath: string): Promise<void>
           const present = typeof value === 'string'
             ? value.trim().length > 0
             : Array.isArray(value) && value.some((item) => typeof item === 'string' && item.trim().length > 0)
-          finish(present ? new Error('Post-processing scripts cannot run on this slicer service') : undefined)
+          finish(present ? new SliceFailure(text('slicer.error.post-processing-scripts')) : undefined)
         } catch {
-          finish(new Error('Project settings are not valid JSON'))
+          finish(new SliceFailure(text('slicer.error.project-settings-invalid-json')))
         }
       }, (error) => finish(error instanceof Error ? error : new Error(String(error))))
     })

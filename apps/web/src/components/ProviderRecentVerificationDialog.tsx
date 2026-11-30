@@ -4,6 +4,7 @@ import type { AuthBootstrap } from '@printstream/shared'
 import React from 'react'
 import { BackAwareModal as Modal } from './BackAwareModal'
 import { StaticPluginSlot } from '../plugin/StaticPluginSlot'
+import { useTr } from '../localization/i18n'
 
 /**
  * Generic host for provider-owned recent-verification controls.
@@ -29,6 +30,7 @@ export function ProviderRecentVerificationDialog({
   onClose: () => void
   onVerified: () => void | Promise<void>
 }) {
+  const { tr } = useTr()
   const noProviderSupportsRecentVerification = authProviders.every(
     (provider) => (provider.capabilities.recentVerificationMethods?.length ?? 0) === 0
   )
@@ -63,10 +65,10 @@ export function ProviderRecentVerificationDialog({
         {noProviderSupportsRecentVerification && (
           <>
             <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
-              No enabled auth provider can re-verify this action yet.
+              {tr('access.recent-verification.no-provider')}
             </Alert>
             <DialogActions>
-              <Button variant="plain" color="neutral" onClick={onClose}>Close</Button>
+              <Button variant="plain" color="neutral" onClick={onClose}>{tr('common.close')}</Button>
             </DialogActions>
           </>
         )}

@@ -24,10 +24,10 @@ import {
   isBridgeFolderId,
   toBridgeFolderId
 } from '../lib/libraryNavigation'
-import { LIBRARY_GROUP_OPTIONS, type LibraryGroupBy } from '../lib/libraryDirectory'
+import { libraryGroupOptions, type LibraryGroupBy } from '../lib/libraryDirectory'
 import {
   LIBRARY_PAGE_SIZE_OPTIONS,
-  LIBRARY_SORT_OPTIONS,
+  librarySortOptions,
   parseLibraryGroup
 } from '../lib/libraryViewHelpers'
 import { parseLibrarySort, parseLibraryViewMode } from '../lib/printersViewHelpers'
@@ -42,6 +42,7 @@ import { LibraryMetadataFilters } from './library/LibraryMetadataFilters'
 import { PaginatedLibraryBrowser } from './library/PaginatedLibraryBrowser'
 import { libraryFacetsEmpty, useLibraryFilters } from '../hooks/useLibraryFilters'
 import { libraryGroupKey, librarySortKey, libraryViewModeKey } from '../lib/storageKeys'
+import { useTr } from '../localization/i18n'
 
 export function LibraryFilePickerDialog({
   title,
@@ -67,6 +68,7 @@ export function LibraryFilePickerDialog({
   onPick: (file: LibraryFile) => void
   onClose: () => void
 }) {
+  const { tr } = useTr()
   const [folderId, setFolderId] = useState<string | null>(null)
   const [bridgeId, setBridgeId] = useState<string | null>(initialBridgeId)
   const [search, setSearch] = useState('')
@@ -193,8 +195,8 @@ export function LibraryFilePickerDialog({
               pinnable={false}
               searchValue={search}
               onSearchChange={setSearch}
-              searchPlaceholder="Search files and folders"
-              searchAriaLabel="Search library"
+              searchPlaceholder={tr('library.toolbar.search-placeholder')}
+              searchAriaLabel={tr('library.toolbar.search-label')}
               filters={{
                 activeCount: filters.activeMetadataFilterCount,
                 onClear: filters.clearMetadataFilters,
@@ -202,18 +204,18 @@ export function LibraryFilePickerDialog({
                 disabled: libraryFacetsEmpty(filters),
                 children: <LibraryMetadataFilters filters={filters} />
               }}
-              grouping={{ value: group, options: LIBRARY_GROUP_OPTIONS, onChange: setGroup }}
+              grouping={{ value: group, options: libraryGroupOptions(), onChange: setGroup }}
               pageSizeValue={filters.pageSize}
-              pageSizeOptions={LIBRARY_PAGE_SIZE_OPTIONS.map((value) => ({ value, label: `${value} per page` }))}
+              pageSizeOptions={LIBRARY_PAGE_SIZE_OPTIONS.map((value) => ({ value, label: tr('common.per-page', { count: value }) }))}
               onPageSizeChange={(value) => filters.setPageSize(value as (typeof LIBRARY_PAGE_SIZE_OPTIONS)[number])}
-              pageSizeAriaLabel="Items per page"
-              pageSizeRenderValue={(value) => `${value} per page`}
+              pageSizeAriaLabel={tr('common.items-per-page')}
+              pageSizeRenderValue={(value) => tr('common.per-page', { count: value })}
               sortValue={sort.key}
-              sortOptions={LIBRARY_SORT_OPTIONS}
+              sortOptions={librarySortOptions()}
               onSortValueChange={(key) => setSort({ ...sort, key })}
               sortDirection={sort.dir}
               onSortDirectionChange={(dir) => setSort({ ...sort, dir })}
-              sortAriaLabel="Sort library by"
+              sortAriaLabel={tr('library.toolbar.sort-label')}
               viewMode={viewMode}
               onViewModeChange={setViewMode}
             />
@@ -224,7 +226,7 @@ export function LibraryFilePickerDialog({
             >
               {browseQuery.error ? (
                 <Alert color="danger" variant="soft">
-                  {browseQuery.error instanceof Error ? browseQuery.error.message : 'Unable to load the library.'}
+                  {browseQuery.error instanceof Error ? browseQuery.error.message : tr('library.load-failed')}
                 </Alert>
               ) : (
                 <PaginatedLibraryBrowser
@@ -232,7 +234,7 @@ export function LibraryFilePickerDialog({
                   loadingNode={
                     <Stack spacing={1} alignItems="center" sx={{ flex: 1, justifyContent: 'center', py: 4 }}>
                       <CircularProgress size="sm" />
-                      <Typography level="body-sm" textColor="text.tertiary">Loading library…</Typography>
+                      <Typography level="body-sm" textColor="text.tertiary">{tr('library.loading')}</Typography>
                     </Stack>
                   }
                   group={group}
@@ -256,7 +258,7 @@ export function LibraryFilePickerDialog({
           </Stack>
         </ScrollableDialogBody>
         <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
-          <Button variant="plain" onClick={onClose}>Cancel</Button>
+          <Button variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
         </Stack>
       </ScrollableModalDialog>
     </Modal>

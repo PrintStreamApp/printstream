@@ -44,7 +44,7 @@ import { isPluginActiveByName } from '../../lib/pluginSettings'
 import { usePlateClearingState } from '../../lib/plateClearing'
 import { computeFilamentRecoverySources } from '../../lib/printerFilamentRecovery'
 import { printerHistoryResultColor, dispatchStatusColor, dispatchStatusLabel, formatDispatchProgress, resolveFilamentChangeTargetTemp, formatPrinterAttentionSummaryText, formatRemaining, formatFinishedAgo, formatLayerSummary, formatEstimatedCompletionTime, formatWifiSignal, isActiveLightMode, lightModeForControl, isPrinterControlCommand, printerControlSuccessMessage, shouldPreferTrackedActiveJobName, printerCardAmsGridColumns, parseStoredBoolean, printerNozzles } from '../../lib/printersViewHelpers'
-import { DISPATCHED_START_WARNING_TIMEOUT_MS, PRINTER_SETTINGS_LABELS } from '../../lib/printerViewConstants'
+import { DISPATCHED_START_WARNING_TIMEOUT_MS, printerSettingsLabel } from '../../lib/printerViewConstants'
 import {
   type PrinterControlsDialogTab
 } from '../../lib/printerViewTypes'
@@ -60,6 +60,8 @@ import { useLayerSummaryFit } from './useLayerSummaryFit'
 import { PrinterCardName } from './PrinterCardName'
 import { PrinterCardHardwareChips } from './PrinterCardHardwareChips'
 import { PrinterAmsDialogs } from './PrinterAmsDialogs'
+import { availabilityReason } from './printerActionHelpers'
+import { useTr } from '../../localization/i18n'
 
 /**
  * PrinterCard: the per-printer status/control hub rendered on the
@@ -120,6 +122,7 @@ function PrinterCardComponent({
   onPrintLocal: (printer: Printer) => void
   onOpenDetails?: (printer: Printer) => void
 }) {
+  const { tr } = useTr()
   const { confirm } = usePromptDialog()
   const cardRef = useRef<HTMLDivElement | null>(null)
   const [storageDialogOpen, setStorageDialogOpen] = useState(false)
@@ -200,43 +203,43 @@ function PrinterCardComponent({
     onSuccess: (_data, command) => {
       if (command.type === 'calibrate') {
         setCalibrationDialogOpen(false)
-        toast.success('Calibration started')
+        toast.success(tr('printer.toast.calibration-started'))
       } else if (command.type === 'rescanAmsSlot') {
-        toast.success('Rescan requested')
+        toast.success(tr('printer.toast.rescan-requested'))
       } else if (command.type === 'resetAmsSlot') {
-        toast.success('Slot reset')
+        toast.success(tr('printer.toast.slot-reset'))
       } else if (command.type === 'loadAmsFilament') {
-        toast.success('Filament load requested')
+        toast.success(tr('printer.toast.filament-load-requested'))
       } else if (command.type === 'unloadAmsFilament') {
-        toast.success('Filament unload requested')
+        toast.success(tr('printer.toast.filament-unload-requested'))
       } else if (command.type === 'setPrintOption') {
-        toast.success(`${PRINTER_SETTINGS_LABELS[command.option]} updated`)
+        toast.success(tr('printer.toast.named-setting-updated', { setting: printerSettingsLabel(command.option) }))
       } else if (
         command.type === 'setPurifyAirAtPrintEnd'
         || command.type === 'setOpenDoorDetection'
         || command.type === 'setSmartNozzleBlobDetection'
         || command.type === 'setCameraResolution'
       ) {
-        toast.success('Printer setting updated')
+        toast.success(tr('printer.toast.setting-updated'))
       } else if (command.type === 'controlNozzleRack') {
-        toast.success(command.action === 'refreshAll' ? 'Hotend re-read requested' : 'Nozzle rack movement requested')
+        toast.success(command.action === 'refreshAll' ? tr('printer.control.hotend-reread-requested') : tr('printer.control.nozzle-rack-move-requested'))
       } else if (command.type === 'setAmsUserSettings') {
-        toast.success('AMS settings updated')
+        toast.success(tr('printer.toast.ams-settings-updated'))
       } else if (command.type === 'setAmsFilamentBackup') {
-        toast.success(command.enabled ? 'AMS filament backup enabled' : 'AMS filament backup disabled')
+        toast.success(command.enabled ? tr('printer.toast.ams-backup-enabled') : tr('printer.toast.ams-backup-disabled'))
       } else if (command.type === 'switchAmsFirmware') {
-        toast.success('AMS type switch requested')
+        toast.success(tr('printer.toast.ams-type-switch-requested'))
       } else if (command.type === 'resetAmsOrder') {
-        toast.success('AMS order reset requested')
+        toast.success(tr('printer.toast.ams-order-reset-requested'))
       } else if (command.type === 'startAmsDrying') {
         setAmsDryingUnitId(null)
-        toast.success('AMS drying started')
+        toast.success(tr('printer.toast.ams-drying-started'))
       } else if (command.type === 'stopAmsDrying') {
         setAmsDryingUnitId(null)
-        toast.success('AMS drying stop requested')
+        toast.success(tr('printer.toast.ams-drying-stop-requested'))
       } else if (command.type === 'skipObjects') {
         setSkipObjectDialogOpen(false)
-        toast.success(command.objectIds.length === 1 ? 'Object skip requested' : 'Object skips requested')
+        toast.success(tr('printer.toast.object-skips-requested', { count: command.objectIds.length }))
       } else if (isPrinterControlCommand(command)) {
         toast.success(printerControlSuccessMessage(command))
       }
@@ -420,8 +423,8 @@ function PrinterCardComponent({
   const canShowPrintAction = canDispatchPrints && isOnline && isIdleLikeStage
   const dispatchInProgress = dispatchJob != null && isActiveDispatchJob(dispatchJob)
   const printDisabledReason = plateCleared
-    ? (dispatchInProgress ? 'A print is already being dispatched to this printer. Wait for that transfer to finish or cancel it first.' : null)
-    : 'Plate has not been confirmed cleared. Confirm in PrintStream before printing again.'
+    ? (dispatchInProgress ? tr('printer.card.dispatch-in-progress-reason') : null)
+    : tr('printer.card.plate-not-cleared-reason')
   const canPrint = canShowPrintAction && plateCleared && !dispatchInProgress
   // Show Calibrate whenever the printer model supports it; keep it visible but disabled while the
   // printer is offline or busy (mid-print) rather than hiding the item, so its availability reads
@@ -591,7 +594,9 @@ function PrinterCardComponent({
   const cameraLightControls = status ? [
     {
       key: 'chamber',
-      label: 'Chamber',
+      label: tr('printer.media.light-chamber'),
+      turnOnLabel: tr('printer.media.turn-chamber-light-on'),
+      turnOffLabel: tr('printer.media.turn-chamber-light-off'),
       on: isActiveLightMode(lightModeForControl(status, 'chamber')),
       onToggle: () => {
         const lightOn = isActiveLightMode(lightModeForControl(status, 'chamber'))
@@ -791,9 +796,9 @@ function PrinterCardComponent({
             <Stack direction="row" spacing={1.25} alignItems="center" sx={{ minWidth: 0 }}>
               <Printer3dRoundedIcon color="disabled" fontSize="small" />
               <Stack spacing={0.25} sx={{ minWidth: 0 }}>
-                <Typography level="title-sm">Printer offline</Typography>
+                <Typography level="title-sm">{tr('printer.card.offline-title')}</Typography>
                 <Typography level="body-xs" textColor="text.tertiary">
-                  Live status is unavailable.
+                  {tr('printer.card.offline-description')}
                 </Typography>
               </Stack>
             </Stack>
@@ -860,8 +865,8 @@ function PrinterCardComponent({
                     footer={(
                       <Typography level="body-xs" textColor="text.tertiary" sx={{ textWrap: 'pretty' }}>
                         {pendingStartWarning
-                          ? 'The job was dispatched, but the printer still has not reported activity. Check the printer for any prompt, error, or start failure.'
-                          : 'Print dispatched. Waiting for printer...'}
+                          ? tr('printer.card.dispatched-no-activity')
+                          : tr('printer.card.dispatched-waiting')}
                       </Typography>
                     )}
                   />
@@ -940,7 +945,7 @@ function PrinterCardComponent({
                           sx={showCenteredLayerSummary
                             ? { minWidth: 0, textAlign: 'left' }
                             : { minWidth: 0, flex: 1, flexShrink: 0 }}
-                          text={`${formatRemaining(status.remainingMinutes)} left`}
+                          text={tr('printer.card.time-left', { time: formatRemaining(status.remainingMinutes) })}
                           observeRef={cardRef}
                           onMetricsChange={({ naturalWidth }) => setRemainingSummaryWidth(Math.round(naturalWidth))}
                         />
@@ -982,7 +987,7 @@ function PrinterCardComponent({
                       level="body-xs"
                       noWrap
                       sx={{ minWidth: 0, flex: 1, flexShrink: 1 }}
-                      text={activeDisplayJobName || historyDisplayJobName || status?.jobName || latestJob?.jobName || 'Last job'}
+                      text={activeDisplayJobName || historyDisplayJobName || status?.jobName || latestJob?.jobName || tr('printer.card.last-job')}
                       observeRef={cardRef}
                     />
                   )}
@@ -1000,8 +1005,8 @@ function PrinterCardComponent({
                           : 'var(--joy-palette-danger-300)'
                       }}
                       text={terminalJobWasCancelled
-                        ? 'This print was cancelled.'
-                        : printerAttentionSummaryText ?? 'Printer reported this job as failed.'}
+                        ? tr('printer.card.print-cancelled')
+                        : printerAttentionSummaryText ?? tr('printer.card.print-failed')}
                       observeRef={cardRef}
                     />
                   )}
@@ -1026,11 +1031,11 @@ function PrinterCardComponent({
                       <Typography level="body-xs" textColor="text.tertiary" noWrap>
                         {latestJob.result === 'success'
                           ? latestJobFinishedAgo
-                            ? `Print finished ${latestJobFinishedAgo}`
-                            : 'Print finished'
+                            ? tr('printer.card.print-finished-ago', { ago: latestJobFinishedAgo })
+                            : tr('printer.card.print-finished')
                           : latestJobProgressPercent != null
                             ? `${Math.round(latestJobProgressPercent)}%`
-                            : 'Last job'}
+                            : tr('printer.card.last-job')}
                       </Typography>
                       {showHistoryResultChip && (
                         <Chip
@@ -1047,7 +1052,7 @@ function PrinterCardComponent({
                 />
               )}
               {!showJobSummary && !showDispatchSummary && !showPendingDispatchSummary && !showHistoryJobSummary && !terminalJobSummaryVisible && cameraVisible && (
-                <Typography level="body-xs" textColor="text.tertiary">No active job</Typography>
+                <Typography level="body-xs" textColor="text.tertiary">{tr('printer.card.no-active-job')}</Typography>
               )}
             </> : null}
           </PrinterJobMediaStrip>
@@ -1103,11 +1108,11 @@ function PrinterCardComponent({
             onOpenDrying={canManagePrinter ? (unitId) => setAmsDryingUnitId(unitId) : undefined}
             onEditSlot={editAmsSlot}
             onLoadSlot={loadAmsSlotFilament}
-            loadSlotDisabledReason={loadAmsSlotFilament ? (unit, slot) => getAmsLoadFilamentAvailability(status, unit.unitId, slot.slot).reason : undefined}
+            loadSlotDisabledReason={loadAmsSlotFilament ? (unit, slot) => availabilityReason(getAmsLoadFilamentAvailability(status, unit.unitId, slot.slot)) : undefined}
             onUnloadSlot={unloadAmsSlotFilament}
-            unloadSlotDisabledReason={unloadAmsSlotFilament ? (unit, slot) => getAmsUnloadFilamentAvailability(status, unit.unitId, slot.slot).reason : undefined}
+            unloadSlotDisabledReason={unloadAmsSlotFilament ? (unit, slot) => availabilityReason(getAmsUnloadFilamentAvailability(status, unit.unitId, slot.slot)) : undefined}
             onRescanSlot={rescanAmsSlot}
-            rescanSlotDisabledReason={rescanAmsSlot ? (unit, slot) => getAmsRescanAvailability(status, unit.unitId, slot.slot).reason : undefined}
+            rescanSlotDisabledReason={rescanAmsSlot ? (unit, slot) => availabilityReason(getAmsRescanAvailability(status, unit.unitId, slot.slot)) : undefined}
             onResetSlot={resetAmsSlot}
             onEditExternalSpool={canManagePrinter ? (spool) => setEditingExternalSpool(spool) : undefined}
           />

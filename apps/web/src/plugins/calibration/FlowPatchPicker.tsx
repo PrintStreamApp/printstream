@@ -4,20 +4,22 @@
  */
 import { Box, Button, Stack, Typography } from '@mui/joy'
 import { flowCalibrationColumns } from '@printstream/shared'
+import { useTr } from '../../localization/i18n'
 
 export function FlowPatchPicker({ offsets, value, onChange }: {
   offsets: readonly number[]
   value: number
   onChange: (value: number) => void
 }) {
+  const { tr } = useTr()
   const columns = flowCalibrationColumns(offsets.length)
   return (
     <Stack spacing={1}>
       <Typography level="body-sm">
-        Face the printer and keep the patches in their printed positions. Tap the square with the smoothest top surface.
+        {tr('calibration.flow-patch.instructions')}
       </Typography>
-      <Typography level="body-xs" textAlign="center">Back of printer</Typography>
-      <Box role="group" aria-label="Best flow patch, viewed from the front of the printer"
+      <Typography level="body-xs" textAlign="center">{tr('calibration.flow-patch.back')}</Typography>
+      <Box role="group" aria-label={tr('calibration.flow-patch.group-label')}
         sx={{ display: 'grid', gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gap: 1 }}>
         {offsets.map((offset, index) => (
           <Button
@@ -25,7 +27,7 @@ export function FlowPatchPicker({ offsets, value, onChange }: {
             variant={value === offset ? 'solid' : 'outlined'}
             color={value === offset ? 'primary' : 'neutral'}
             aria-pressed={value === offset}
-            aria-label={`Row ${Math.floor(index / columns) + 1} from back, column ${index % columns + 1} from left: ${offset > 0 ? '+' : ''}${offset}%`}
+            aria-label={tr('calibration.flow-patch.patch-label', { row: Math.floor(index / columns) + 1, column: index % columns + 1, offset: `${offset > 0 ? '+' : ''}${offset}` })}
             onClick={() => onChange(offset)}
             sx={{ aspectRatio: '1', minWidth: 0 }}
           >
@@ -33,10 +35,9 @@ export function FlowPatchPicker({ offsets, value, onChange }: {
           </Button>
         ))}
       </Box>
-      <Typography level="title-sm" textAlign="center">Front of printer (you)</Typography>
+      <Typography level="title-sm" textAlign="center">{tr('calibration.flow-patch.front')}</Typography>
       <Typography level="body-xs">
-        The percentages identify positions in this diagram. They are not printed on the patches.
-        If the patches were moved or rotated, their positions must be known to choose the correct result.
+        {tr('calibration.flow-patch.positions-note')}
       </Typography>
     </Stack>
   )

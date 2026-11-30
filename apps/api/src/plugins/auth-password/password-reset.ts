@@ -15,21 +15,23 @@ import {
   passwordResetRequestResponseSchema,
   passwordResetRequestSchema,
   passwordResetVerifyRequestSchema,
-  passwordSignInResponseSchema
+  passwordSignInResponseSchema,
+  text
 } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../../lib/audit-logs.js'
 import { createUserSession, setAuthSessionCookie } from '../../lib/auth-session.js'
 import { readAuthSessionMaxAgeSeconds } from '../../lib/auth-policy.js'
 import { isEmailDeliveryConfigured, sendEmail } from '../../lib/email-delivery.js'
 import { emailCodePanel, emailParagraph } from '../../lib/email-template.js'
-import { badRequest, unauthorized } from '../../lib/http-error.js'
+import { unauthorized } from '../../lib/http-error.js'
 import { clearWorkspaceContextCookie, setWorkspaceContextCookie } from '../../lib/workspace-context.js'
 import type { ApiPluginContext } from '../../plugin/types.js'
 import { hashPassword } from './password-hash.js'
 import { resolvePostSignInWorkspaceId } from './sign-in.js'
+import { invalidRequest } from '../../lib/validation-error.js'
 
 const RESET_CODE_TTL_MS = 15 * 60_000
-const RESET_FAILED_MESSAGE = 'Reset code is invalid or expired.'
+const RESET_FAILED_TEXT = text('error.auth-password.reset-code-invalid')
 
 function hashResetCode(code: string): string {
   return crypto.createHash('sha256').update(code).digest('base64url')
@@ -43,7 +45,7 @@ export function registerAuthPasswordResetRoutes(context: ApiPluginContext): void
 
   context.router.post('/password-reset/request', async (request, response) => {
     const parsed = passwordResetRequestSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid password reset payload.')
+    if (!parsed.success) throw invalidRequest(parsed.error)
 
     annotateRequestAuditLog(request, {
       action: 'request-password-reset',
@@ -98,7 +100,7 @@ export function registerAuthPasswordResetRoutes(context: ApiPluginContext): void
 
   context.router.post('/password-reset/verify', async (request, response) => {
     const parsed = passwordResetVerifyRequestSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid password reset payload.')
+    if (!parsed.success) throw invalidRequest(parsed.error)
 
     const requestedEmail = parsed.data.email.trim()
     const user = await context.prisma.authUser.findFirst({
@@ -125,7 +127,7 @@ export function registerAuthPasswordResetRoutes(context: ApiPluginContext): void
     )
     const eligible = user && (user.isPlatformUser || user.workspaceMemberships.length > 0)
     if (!user || !eligible || !tokenValid) {
-      throw unauthorized(RESET_FAILED_MESSAGE)
+      throw unauthorized(RESET_FAILED_TEXT)
     }
 
     const passwordHash = await hashPassword(parsed.data.newPassword)

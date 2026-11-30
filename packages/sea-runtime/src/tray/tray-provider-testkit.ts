@@ -11,7 +11,11 @@ source, statuses = json.load(sys.stdin)
 tree = ast.parse(source)
 tray = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == 'Tray')
 method = next(node for node in tray.body if isinstance(node, ast.FunctionDef) and node.name == 'refresh')
-module = ast.Module(body=[method], type_ignores=[])
+# The module-level values the refresh reads (its wording table and the recorded language), exactly
+# as emitted.
+module_values = [node for node in tree.body if isinstance(node, ast.Assign) and
+                 any(isinstance(target, ast.Name) and target.id in ('TEXT', 'LOCALE_SOURCE') for target in node.targets)]
+module = ast.Module(body=[*module_values, method], type_ignores=[])
 
 class Item:
     def __init__(self):

@@ -16,7 +16,7 @@
  */
 import { Alert, Checkbox, Stack, Typography } from '@mui/joy'
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
-import { filamentTrackSwitchMismatchDetail } from '@printstream/shared'
+import { useTr } from '../localization/i18n'
 
 export interface FilamentTrackSwitchMismatchEntry {
   printerId: string
@@ -34,26 +34,29 @@ export function FilamentTrackSwitchMismatchAlert({
   confirmed: boolean
   onConfirmedChange: (next: boolean) => void
 }) {
+  const { tr } = useTr()
   if (entries.length === 0) return null
 
   return (
     <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
       <Stack spacing={1} sx={{ width: '100%' }}>
-        <Typography level="title-sm">Sliced for a different machine</Typography>
+        <Typography level="title-sm">{tr('filament.track-switch.mismatch-title')}</Typography>
         <Typography level="body-sm">
-          Slice this file again for the printer you are sending it to, or confirm below to print it
-          as it is.
+          {tr('filament.track-switch.mismatch-description')}
         </Typography>
         {entries.map((entry) => (
           <Stack key={entry.printerId} spacing={0.25}>
             <Typography level="body-sm" fontWeight="lg">{entry.printerName}</Typography>
             <Typography level="body-xs">
-              This file was {filamentTrackSwitchMismatchDetail(entry.printerHasSwitch)}.
+              {/* The first sentence of the shared refusal (`filamentTrackSwitchMismatchMessage`), whose test keeps the two in step. */}
+              {entry.printerHasSwitch
+                ? tr('filament.track-switch.mismatch-printer-has-switch')
+                : tr('filament.track-switch.mismatch-printer-lacks-switch')}
             </Typography>
           </Stack>
         ))}
         <Checkbox
-          label="Print anyway on a machine it was not sliced for"
+          label={tr('filament.track-switch.mismatch-print-anyway')}
           checked={confirmed}
           onChange={(event) => onConfirmedChange(event.target.checked)}
         />

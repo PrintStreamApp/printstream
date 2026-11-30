@@ -7,8 +7,10 @@ import { Box, IconButton, Sheet } from '@mui/joy'
 import React from 'react'
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded'
+import { useTr } from '../localization/i18n'
 
-export function CopyableCodeBlock({ text, copyAriaLabel = 'Copy' }: { text: string; copyAriaLabel?: string }) {
+export function CopyableCodeBlock({ text, copyAriaLabel }: { text: string; copyAriaLabel?: string }) {
+  const { tr } = useTr()
   const [copied, setCopied] = React.useState(false)
   const copy = () => {
     void navigator.clipboard?.writeText(text)
@@ -23,7 +25,7 @@ export function CopyableCodeBlock({ text, copyAriaLabel = 'Copy' }: { text: stri
       >
         {text}
       </Box>
-      <IconButton size="sm" variant="plain" color="neutral" onClick={copy} aria-label={copyAriaLabel}>
+      <IconButton size="sm" variant="plain" color="neutral" onClick={copy} aria-label={copyAriaLabel ?? tr('common.copy')}>
         {copied ? <CheckRoundedIcon /> : <ContentCopyRoundedIcon />}
       </IconButton>
     </Sheet>

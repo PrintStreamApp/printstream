@@ -17,10 +17,11 @@ import { ConnectivityGuideButton } from '../components/ConnectivityGuideButton'
 import { Printer3dRoundedIcon } from '../components/Printer3dRoundedIcon'
 import { usePromptDialog } from '../components/PromptDialogProvider'
 import { apiFetch } from '../lib/apiClient'
-import { PRINTER_CONNECTIVITY_INTRO } from '../lib/printerConnectivityGuide'
+import { printerConnectivityIntro } from '../lib/printerConnectivityGuide'
 import { useRuntimePolicy } from '../lib/runtimePolicy'
 import { buildWorkspacePath, buildWorkspaceSelectionPath, parseWorkspacePathname } from '../lib/workspaceRoute'
 import { ListSkeleton } from '../components/ListSkeleton'
+import { trTextOr, useTr } from '../localization/i18n'
 
 /**
  * Workspace onboarding page. Shows the quick-start checklist for a fresh
@@ -41,6 +42,7 @@ export function GetStartedView({
   canOpenSettings: boolean
   canManageSettings: boolean
 }) {
+  const { tr } = useTr()
   const location = useLocation()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -67,9 +69,9 @@ export function GetStartedView({
 
   const handleDismiss = async () => {
     const confirmed = await confirm({
-      title: 'Hide Get started?',
-      description: 'This hides the Get started page for everyone in this workspace and makes Printers the landing page.',
-      confirmLabel: 'Hide page'
+      title: tr('get-started.hide.title'),
+      description: tr('get-started.hide.description'),
+      confirmLabel: tr('get-started.hide.confirm')
     })
     if (confirmed) {
       dismissQuickStart.mutate()
@@ -82,9 +84,9 @@ export function GetStartedView({
   return (
     <Stack spacing={2}>
       <Stack spacing={0.75}>
-        <Typography level="h3" startDecorator={<ChecklistRoundedIcon />}>Get started</Typography>
+        <Typography level="h3" startDecorator={<ChecklistRoundedIcon />}>{tr('get-started.title')}</Typography>
         <Typography level="body-sm" textColor="text.tertiary">
-          Connect this workspace to your printers and send your first print.
+          {tr('get-started.description')}
         </Typography>
       </Stack>
 
@@ -97,14 +99,14 @@ export function GetStartedView({
           alignItems="center"
           sx={{ flex: 1 }}
         >
-          <Typography level="body-sm" sx={{ flex: '1 1 260px' }}>{PRINTER_CONNECTIVITY_INTRO}</Typography>
+          <Typography level="body-sm" sx={{ flex: '1 1 260px' }}>{printerConnectivityIntro()}</Typography>
           <ConnectivityGuideButton sx={{ ml: 'auto' }} />
         </Stack>
       </Alert>
 
       {statsQuery.isError ? (
         <Alert color="danger" variant="soft">
-          Setup progress could not be loaded right now.
+          {tr('get-started.load-failed')}
         </Alert>
       ) : stats == null ? (
         <ListSkeleton rows={2} />
@@ -112,44 +114,48 @@ export function GetStartedView({
         <Stack spacing={1.5}>
           {allComplete && (
             <Alert color="success" variant="soft" startDecorator={<CelebrationRoundedIcon />}>
-              This workspace is set up and ready to go.
+              {tr('get-started.all-complete')}
             </Alert>
           )}
           <Typography level="title-md" startDecorator={<ChecklistRoundedIcon />}>
-            Quick start ({stats.quickStartCompletedCount}/{stats.quickStartItems.length})
+            {tr('get-started.quick-start', { done: stats.quickStartCompletedCount, total: stats.quickStartItems.length })}
           </Typography>
-          {stats.quickStartItems.map((item) => (
-            <QuickStartCard
-              key={item.id}
-              icon={item.id === 'connect-bridge' ? <RouterRoundedIcon /> : <Printer3dRoundedIcon />}
-              title={item.complete ? `${item.title} complete` : item.title}
-              description={item.description}
-              actionTo={resolveQuickStartHref(item.id, canOpenSettings, item.complete, workspacePath)}
-            />
-          ))}
+          {stats.quickStartItems.map((item) => {
+            // The task's wording in the reader's language; an older server sends only English.
+            const title = trTextOr(item.titleText, item.title)
+            return (
+              <QuickStartCard
+                key={item.id}
+                icon={item.id === 'connect-bridge' ? <RouterRoundedIcon /> : <Printer3dRoundedIcon />}
+                title={item.complete ? tr('get-started.item-complete', { title }) : title}
+                description={trTextOr(item.descriptionText, item.description)}
+                actionTo={resolveQuickStartHref(item.id, canOpenSettings, item.complete, workspacePath)}
+              />
+            )
+          })}
           <Typography level="title-md" startDecorator={<TipsAndUpdatesRoundedIcon />} sx={{ pt: 1 }}>
-            Good to know
+            {tr('get-started.tips.title')}
           </Typography>
           {/* Links only for someone who can MANAGE settings: the plugins subview
               redirects to the settings root without that permission, so a link
               here would silently land them somewhere else. */}
           <QuickStartCard
             icon={<ExtensionRoundedIcon />}
-            title="Add more features"
-            description="Plugins cover the optional extras: print notifications, 3D model editing, filament and spool tracking, calibration, a print queue, and maintenance reminders. Turn on the ones you want in Plugin settings."
+            title={tr('get-started.tips.plugins-title')}
+            description={tr('get-started.tips.plugins-description')}
             actionTo={canManageSettings ? workspacePath('/settings/plugins') : undefined}
           />
           <QuickStartCard
             icon={<PaletteRoundedIcon />}
-            title="Make it yours"
-            description="Choose from several themes to change how the app looks. Set a shared theme for the whole workspace, or override it just for this device, in General settings."
+            title={tr('get-started.tips.theme-title')}
+            description={tr('get-started.tips.theme-description')}
             actionTo={canOpenSettings ? workspacePath('/settings/general') : undefined}
           />
           {!selfHosted && (
             <QuickStartCard
               icon={<SupportAgentRoundedIcon />}
-              title="Keep it private"
-              description="Support staff can enter this workspace to help when something goes wrong. If you do not need that, turn off support access in Authentication settings."
+              title={tr('get-started.tips.privacy-title')}
+              description={tr('get-started.tips.privacy-description')}
               actionTo={canOpenSettings ? workspacePath('/settings/authentication') : undefined}
             />
           )}
@@ -167,7 +173,7 @@ export function GetStartedView({
                 loading={dismissQuickStart.isPending}
                 onClick={() => { void handleDismiss() }}
               >
-                Hide this page
+                {tr('get-started.hide.button')}
               </Button>
             </Stack>
           )}

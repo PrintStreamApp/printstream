@@ -16,6 +16,7 @@ import RestartAltRoundedIcon from '@mui/icons-material/RestartAltRounded'
 import type { ProcessSettingsCatalog } from '@printstream/shared'
 import { SettingValueField, type SettingFilamentChoice } from './SettingValueField'
 import { isFieldChanged, type SettingsCatalogAdapter } from './settingsCatalogAdapter'
+import { useTr } from '../../localization/i18n'
 
 export interface SettingsCatalogLineRowProps {
   catalog: ProcessSettingsCatalog
@@ -34,6 +35,7 @@ export interface SettingsCatalogLineRowProps {
 
 export function SettingsCatalogLineRow(props: SettingsCatalogLineRowProps): JSX.Element | null {
   const { catalog, lineLabel, keys, code, fullWidth, adapter, filamentChoices } = props
+  const { tr } = useTr()
   if (keys.length === 0) return null
 
   const columns = keys.flatMap((key) => adapter.columnsFor(key))
@@ -137,12 +139,12 @@ export function SettingsCatalogLineRow(props: SettingsCatalogLineRowProps): JSX.
                   isCode={code}
                 />
                 {adapter.canReset(column.settingKey) && (
-                  <Tooltip title="Reset to preset default" variant="soft">
+                  <Tooltip title={tr('settings.catalog.reset-preset-default')} variant="soft">
                     <IconButton
                       size="sm"
                       variant="plain"
                       color="warning"
-                      aria-label={`Reset ${option.label} to default`}
+                      aria-label={tr('settings.catalog.reset-label', { label: option.label })}
                       onClick={() => adapter.onReset(column.settingKey)}
                       sx={{ '--IconButton-size': '1.75rem' }}
                     >

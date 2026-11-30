@@ -19,6 +19,7 @@
 import { Alert, Checkbox, Stack, Typography } from '@mui/joy'
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
 import { lowFilamentIssueSentence, type LowFilamentSlot } from '@printstream/shared'
+import { useTr } from '../localization/i18n'
 
 export interface LowFilamentEntry {
   printerId: string
@@ -38,16 +39,16 @@ export function LowFilamentAlert({
   confirmed: boolean
   onConfirmedChange: (next: boolean) => void
 }) {
+  const { tr, trText } = useTr()
   const withIssues = entries.filter((entry) => entry.issues.length > 0)
   if (withIssues.length === 0) return null
 
   return (
     <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
       <Stack spacing={1} sx={{ width: '100%' }}>
-        <Typography level="title-sm">Not enough filament to finish</Typography>
+        <Typography level="title-sm">{tr('filament.low.title')}</Typography>
         <Typography level="body-sm">
-          Load more filament, pick a fuller slot, or confirm below to start anyway. The printer
-          pauses and waits when a slot runs dry mid-print.
+          {tr('filament.low.description')}
         </Typography>
         {withIssues.map((entry) => (
           <Stack key={entry.printerId} spacing={0.25}>
@@ -56,13 +57,13 @@ export function LowFilamentAlert({
             ) : null}
             {entry.issues.map((issue) => (
               <Typography key={issue.filamentId} level="body-xs">
-                {lowFilamentIssueSentence(issue, entry.slotLabel(issue.trayIndex))}
+                {trText(lowFilamentIssueSentence(issue, entry.slotLabel(issue.trayIndex)))}
               </Typography>
             ))}
           </Stack>
         ))}
         <Checkbox
-          label="Start anyway with these slots"
+          label={tr('filament.low.start-anyway')}
           checked={confirmed}
           onChange={(event) => onConfirmedChange(event.target.checked)}
         />

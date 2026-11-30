@@ -12,6 +12,7 @@ import type { LibraryFolder } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
 import { BackAwareModal as Modal } from '../BackAwareModal'
 import { useNameInputProps } from '../../hooks/useNameInputProps'
+import { useTr } from '../../localization/i18n'
 
 /**
  * Flatten the folder tree into an indented option list for a parent-folder
@@ -53,6 +54,7 @@ export function CreateFolderModal({
   onClose: () => void
   onCreated: () => void
 }) {
+  const { tr } = useTr()
   const [name, setName] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -80,15 +82,15 @@ export function CreateFolderModal({
       <ModalDialog sx={{ maxWidth: 420, width: '100%' }}>
         <ModalClose />
         <Box component="form" onSubmit={handleSubmit} sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-          <Typography level="h4">New folder</Typography>
+          <Typography level="h4">{tr('library.folders.new-folder')}</Typography>
           <FormControl>
-            <FormLabel>Name</FormLabel>
+            <FormLabel>{tr('library.name')}</FormLabel>
             <Input {...nameInputProps} value={name} onChange={(event) => setName(event.target.value)} />
           </FormControl>
           {error && <Typography color="danger" level="body-sm">{error}</Typography>}
           <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
-            <Button type="button" variant="plain" onClick={onClose}>Cancel</Button>
-            <Button type="submit" loading={submitting} startDecorator={<CreateNewFolderRoundedIcon />} disabled={!canSubmit}>Create</Button>
+            <Button type="button" variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
+            <Button type="submit" loading={submitting} startDecorator={<CreateNewFolderRoundedIcon />} disabled={!canSubmit}>{tr('library.folders.create')}</Button>
           </Stack>
         </Box>
       </ModalDialog>
@@ -105,6 +107,7 @@ export function RenameFolderModal({
   onClose: () => void
   onSaved: () => void
 }) {
+  const { tr } = useTr()
   const [name, setName] = useState(folder.name)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -133,20 +136,20 @@ export function RenameFolderModal({
       <ModalDialog sx={{ maxWidth: 420, width: '100%' }}>
         <ModalClose />
         <Box component="form" onSubmit={handleSubmit} sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-          <Typography level="h4">Rename folder</Typography>
+          <Typography level="h4">{tr('library.folders.rename-folder')}</Typography>
           <FormControl>
-            <FormLabel>Name</FormLabel>
+            <FormLabel>{tr('library.name')}</FormLabel>
             <Input {...nameInputProps} value={name} onChange={(event) => setName(event.target.value)} />
           </FormControl>
           {error && <Typography color="danger" level="body-sm">{error}</Typography>}
           <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
-            <Button type="button" variant="plain" onClick={onClose}>Cancel</Button>
+            <Button type="button" variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
             <Button
               type="submit"
               loading={submitting}
               disabled={!canSubmit}
             >
-              Save
+              {tr('common.save')}
             </Button>
           </Stack>
         </Box>
@@ -170,7 +173,8 @@ export function MoveFolderModal({
   onClose: () => void
   onSaved: () => void
 }) {
-  const rootLabel = bridgeName ?? 'Bridge root'
+  const { tr } = useTr()
+  const rootLabel = bridgeName ?? tr('library.folders.bridge-root')
   const options = useMemo(() => flattenFoldersForSelect(folders, rootLabel, folder.id), [folder.id, folders, rootLabel])
   const [target, setTarget] = useState<string | null>(folder.parentId)
   const [error, setError] = useState<string | null>(null)
@@ -194,10 +198,10 @@ export function MoveFolderModal({
     <Modal open onClose={onClose}>
       <ModalDialog sx={{ maxWidth: 480, width: '100%' }}>
         <ModalClose />
-        <Typography level="h4">Move folder</Typography>
+        <Typography level="h4">{tr('library.folders.move-folder')}</Typography>
         <Typography level="body-sm" textColor="text.tertiary">{folder.name}</Typography>
         <FormControl>
-          <FormLabel>New parent</FormLabel>
+          <FormLabel>{tr('library.folders.new-parent')}</FormLabel>
           <Select
             value={target ?? '__root'}
             onChange={(_event, value) => setTarget(value === '__root' ? null : (value ?? null))}
@@ -209,8 +213,8 @@ export function MoveFolderModal({
         </FormControl>
         {error && <Typography color="danger" level="body-sm">{error}</Typography>}
         <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
-          <Button variant="plain" onClick={onClose}>Cancel</Button>
-          <Button loading={submitting} startDecorator={<DriveFileMoveRoundedIcon />} onClick={submit}>Move</Button>
+          <Button variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
+          <Button loading={submitting} startDecorator={<DriveFileMoveRoundedIcon />} onClick={submit}>{tr('library.folders.move')}</Button>
         </Stack>
       </ModalDialog>
     </Modal>

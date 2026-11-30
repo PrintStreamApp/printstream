@@ -6,6 +6,9 @@
  */
 import {
   PRINTERS_MANAGE_PERMISSION,
+  renderText,
+  text,
+  type LocalizedText,
   type Permission
 } from '@printstream/shared'
 import type { Request } from 'express'
@@ -13,10 +16,16 @@ import { forbidden } from './http-error.js'
 import { requestHasPermission } from './auth-context.js'
 import { isPublicDemoWorkspace } from './public-demo-policy.js'
 
-export const DEMO_PRINTER_MUTATION_MESSAGE = 'Printer setup changes are disabled in the public demo.'
-export const DEMO_FILE_UPLOAD_MESSAGE = 'File uploads are disabled in the public demo.'
-export const DEMO_SETTINGS_MUTATION_MESSAGE = 'Settings changes are disabled in the public demo.'
-export const DEMO_AUTH_MUTATION_MESSAGE = 'Auth changes are disabled in the public demo.'
+// The public demo's refusals, as catalog text. The English `*_MESSAGE` forms are what the API's
+// `error` field carries, which tests compare against.
+const DEMO_PRINTER_MUTATION_TEXT = text('error.demo.printer-setup-disabled')
+const DEMO_FILE_UPLOAD_TEXT = text('error.demo.file-uploads-disabled')
+const DEMO_SETTINGS_MUTATION_TEXT = text('error.demo.settings-disabled')
+const DEMO_AUTH_MUTATION_TEXT = text('error.demo.auth-disabled')
+export const DEMO_PRINTER_MUTATION_MESSAGE = renderText('en-US', DEMO_PRINTER_MUTATION_TEXT)
+export const DEMO_FILE_UPLOAD_MESSAGE = renderText('en-US', DEMO_FILE_UPLOAD_TEXT)
+export const DEMO_SETTINGS_MUTATION_MESSAGE = renderText('en-US', DEMO_SETTINGS_MUTATION_TEXT)
+export const DEMO_AUTH_MUTATION_MESSAGE = renderText('en-US', DEMO_AUTH_MUTATION_TEXT)
 export const DEMO_PRINTER_MUTATION_BYPASS_PERMISSION = PRINTERS_MANAGE_PERMISSION
 
 export function requestHasDemoModeRestrictions(request: Request): boolean {
@@ -24,7 +33,7 @@ export function requestHasDemoModeRestrictions(request: Request): boolean {
 }
 
 function assertDemoModeAllowsAction(request: Request, input: {
-  message: string
+  message: string | LocalizedText
   bypassPermission?: Permission
 }): void {
   if (!requestHasDemoModeRestrictions(request)) return
@@ -34,27 +43,27 @@ function assertDemoModeAllowsAction(request: Request, input: {
 
 export function assertPrinterMutationsAllowed(request: Request): void {
   assertDemoModeAllowsAction(request, {
-    message: DEMO_PRINTER_MUTATION_MESSAGE,
+    message: DEMO_PRINTER_MUTATION_TEXT,
     bypassPermission: DEMO_PRINTER_MUTATION_BYPASS_PERMISSION
   })
 }
 
 export function assertFileUploadsAllowed(request: Request, bypassPermission?: Permission): void {
   assertDemoModeAllowsAction(request, {
-    message: DEMO_FILE_UPLOAD_MESSAGE,
+    message: DEMO_FILE_UPLOAD_TEXT,
     bypassPermission
   })
 }
 
 export function assertSettingsMutationsAllowed(request: Request): void {
   if (requestHasDemoModeRestrictions(request)) {
-    throw forbidden(DEMO_SETTINGS_MUTATION_MESSAGE)
+    throw forbidden(DEMO_SETTINGS_MUTATION_TEXT)
   }
 }
 
 export function assertAuthMutationsAllowed(request: Request): void {
   if (requestHasDemoModeRestrictions(request)) {
-    throw forbidden(DEMO_AUTH_MUTATION_MESSAGE)
+    throw forbidden(DEMO_AUTH_MUTATION_TEXT)
   }
 }
 

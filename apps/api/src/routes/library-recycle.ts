@@ -12,15 +12,17 @@ import {
   deleteOperationResponseSchema,
   LIBRARY_MANAGE_PERMISSION,
   libraryRecycleBinResponseSchema,
-  type LibraryFile
+  type LibraryFile,
+  text
 } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
 import { deleteOperationDispatcher } from '../lib/delete-operation-dispatcher.js'
-import { badRequest, conflict, notFound } from '../lib/http-error.js'
+import { conflict, notFound } from '../lib/http-error.js'
 import { prisma } from '../lib/prisma.js'
 import { requireRequestPermission } from '../lib/authorization.js'
 import { requireRequestWorkspaceId } from '../lib/request-helpers.js'
 import { broadcastLibraryChanged } from '../lib/ws-resource-events.js'
+import { invalidRequest } from '../lib/validation-error.js'
 
 // ---- Recycle bin ------------------------------------------------------------
 // Soft-deleted files keep their bytes + version history and stay restorable
@@ -57,13 +59,13 @@ export function registerLibraryRecycleRoutes(
   /** Move files to the recycle bin (soft delete). */
   router.post('/recycle-bin/files', requireRequestPermission(LIBRARY_MANAGE_PERMISSION), async (request, response) => {
     const parsed = recycleFilesSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid recycle payload')
+    if (!parsed.success) throw invalidRequest(parsed.error)
     const workspaceId = requireRequestWorkspaceId(request)
     const rows = await prisma.libraryFile.findMany({
       where: { id: { in: parsed.data.fileIds }, workspaceId },
       select: { id: true, name: true, hidden: true, deletedAt: true }
     })
-    if (rows.length !== parsed.data.fileIds.length) throw notFound('One or more files were not found')
+    if (rows.length !== parsed.data.fileIds.length) throw notFound(text('error.library.files-not-found'))
     for (const row of rows) assertDemoLibraryFileMutationAllowed(request, row)
     const targetIds = rows.filter((row) => !row.hidden && !row.deletedAt).map((row) => row.id)
     if (targetIds.length > 0) {
@@ -84,13 +86,13 @@ export function registerLibraryRecycleRoutes(
   /** Restore recycled files back into the library (their folder if it still exists, else the root). */
   router.post('/recycle-bin/restore', requireRequestPermission(LIBRARY_MANAGE_PERMISSION), async (request, response) => {
     const parsed = recycleFilesSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid restore payload')
+    if (!parsed.success) throw invalidRequest(parsed.error)
     const workspaceId = requireRequestWorkspaceId(request)
     const rows = await prisma.libraryFile.findMany({
       where: { id: { in: parsed.data.fileIds }, workspaceId, deletedAt: { not: null } },
       select: { id: true, name: true }
     })
-    if (rows.length === 0) throw notFound('No recycled files to restore')
+    if (rows.length === 0) throw notFound(text('error.library.no-recycled-files'))
     await prisma.libraryFile.updateMany({
       where: { id: { in: rows.map((row) => row.id) } },
       data: { deletedAt: null }
@@ -114,7 +116,7 @@ export function registerLibraryRecycleRoutes(
       where: { workspaceId, deletedAt: { not: null } },
       select: { id: true, name: true, hidden: true }
     })
-    if (rows.length === 0) throw conflict('The recycle bin is already empty')
+    if (rows.length === 0) throw conflict(text('error.library.recycle-bin-empty'))
     for (const row of rows) assertDemoLibraryFileMutationAllowed(request, row)
     const job = await deleteOperationDispatcher.enqueueLibraryDelete(rows.map((row) => row.id))
     annotateRequestAuditLog(request, {

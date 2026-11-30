@@ -20,6 +20,8 @@ import { extractErrorMessage, slicerEngineListResponseSchema, type SlicerEngine 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '../lib/apiClient'
 import { ProgressBar } from '../components/ProgressBar'
+import { useTr } from '../localization/i18n'
+import { engineInstallFailureReason, engineInstallProgressLabel } from '../lib/engineInstallText'
 
 /** "1.7 GB", a byte count tells an operator nothing about whether it fits. */
 function formatSize(bytes: number): string {
@@ -28,6 +30,7 @@ function formatSize(bytes: number): string {
 }
 
 export function SlicerEnginesSection({ canManage }: { canManage: boolean }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
 
   const query = useQuery({
@@ -58,7 +61,7 @@ export function SlicerEnginesSection({ canManage }: { canManage: boolean }) {
   if (query.isError) {
     return (
       <Alert color="danger" variant="soft">
-        {extractErrorMessage(query.error, 'Could not load slicer engines.')}
+        {extractErrorMessage(query.error, tr('settings.engines.load-failed'))}
       </Alert>
     )
   }
@@ -66,8 +69,7 @@ export function SlicerEnginesSection({ canManage }: { canManage: boolean }) {
   if (data && !data.platformSupported) {
     return (
       <Alert color="warning" variant="soft">
-        Bambu Studio publishes x86-64 builds only, and this machine cannot run them. Point
-        SLICER_SERVICE_URL at a separate x86-64 slicer to slice here.
+        {tr('settings.engines.unsupported')}
       </Alert>
     )
   }
@@ -76,7 +78,7 @@ export function SlicerEnginesSection({ canManage }: { canManage: boolean }) {
     // "Cannot tell", never "nothing installed": see the response contract.
     return (
       <Alert color="neutral" variant="soft">
-        The slicer is not reachable right now, so its engines cannot be listed.
+        {tr('settings.engines.unreachable')}
       </Alert>
     )
   }
@@ -84,8 +86,7 @@ export function SlicerEnginesSection({ canManage }: { canManage: boolean }) {
   return (
     <Stack spacing={1.5}>
       <Typography level="body-sm" textColor="text.tertiary">
-        Projects are sliced by Bambu Studio. Keeping an older version lets you slice a project a
-        newer desktop build saved, which the current engine would refuse.
+        {tr('settings.engines.intro')}
       </Typography>
 
       {(data?.engines ?? []).map((engine) => (
@@ -101,7 +102,7 @@ export function SlicerEnginesSection({ canManage }: { canManage: boolean }) {
 
       {change.isError ? (
         <Alert color="danger" variant="soft">
-          {extractErrorMessage(change.error, 'That did not work.')}
+          {extractErrorMessage(change.error, tr('settings.engines.change-failed'))}
         </Alert>
       ) : null}
     </Stack>
@@ -115,6 +116,7 @@ function EngineCard({ engine, isDefault, canManage, busy, onChange }: {
   busy: boolean
   onChange: (action: 'install' | 'remove') => void
 }) {
+  const { tr } = useTr()
   const installing = engine.status?.state === 'installing'
   const failed = engine.status?.state === 'failed'
 
@@ -125,16 +127,16 @@ function EngineCard({ engine, isDefault, canManage, busy, onChange }: {
           <Stack spacing={0.25} sx={{ flex: 1, minWidth: 0 }}>
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
               <Typography level="title-sm">{engine.label}</Typography>
-              {isDefault ? <Chip size="sm" variant="soft" color="primary">Default</Chip> : null}
+              {isDefault ? <Chip size="sm" variant="soft" color="primary">{tr('settings.engines.default')}</Chip> : null}
               {/* Installable, never chosen automatically: Bambu ships these as
                   pre-releases and their own file-version refusal tells users a
                   project should come from a stable build. */}
-              {engine.prerelease ? <Chip size="sm" variant="soft" color="warning">Beta</Chip> : null}
+              {engine.prerelease ? <Chip size="sm" variant="soft" color="warning">{tr('settings.engines.beta')}</Chip> : null}
             </Stack>
             <Typography level="body-xs" textColor="text.tertiary">
               {engine.installed
-                ? `Installed: about ${formatSize(engine.installBytes)} on disk`
-                : `${formatSize(engine.downloadBytes)} download, about ${formatSize(engine.installBytes)} on disk`}
+                ? tr('settings.engines.installed-size', { size: formatSize(engine.installBytes) })
+                : tr('settings.engines.download-size', { download: formatSize(engine.downloadBytes), size: formatSize(engine.installBytes) })}
             </Typography>
           </Stack>
 
@@ -150,7 +152,7 @@ function EngineCard({ engine, isDefault, canManage, busy, onChange }: {
                   disabled={installing}
                   onClick={() => onChange('remove')}
                 >
-                  Remove
+                  {tr('common.remove')}
                 </Button>
               ) : (
                 <Button
@@ -161,7 +163,7 @@ function EngineCard({ engine, isDefault, canManage, busy, onChange }: {
                   disabled={installing}
                   onClick={() => onChange('install')}
                 >
-                  {installing ? 'Installing' : 'Install'}
+                  {installing ? tr('settings.engines.installing') : tr('settings.engines.install')}
                 </Button>
               )}
             </Box>
@@ -177,15 +179,14 @@ function EngineCard({ engine, isDefault, canManage, busy, onChange }: {
               value={engine.status?.fraction !== undefined ? engine.status.fraction * 100 : null}
             />
             <Typography level="body-xs" textColor="text.tertiary">
-              {engine.status?.label}
-              {engine.status?.fraction !== undefined ? `: ${Math.round(engine.status.fraction * 100)}%` : ''}
+              {engine.status ? engineInstallProgressLabel(engine.status) : null}
             </Typography>
           </Stack>
         ) : null}
 
         {failed ? (
           <Alert color="danger" variant="soft" sx={{ mt: 1 }}>
-            {engine.status?.error ?? 'The install failed.'}
+            {(engine.status ? engineInstallFailureReason(engine.status) : null) ?? tr('settings.engines.install-failed')}
           </Alert>
         ) : null}
       </CardContent>

@@ -52,7 +52,6 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { apiFetch } from '../lib/apiClient'
 import {
-  formatCount,
   orderGroupsForDisplay,
   type RevealedServiceAccountToken,
   samePermissions,
@@ -66,6 +65,7 @@ import {
   type PermissionPrerequisitePrompt,
   type PermissionSection,
   PermissionDependencyPopover,
+  permissionSectionLabel,
   PermissionTreeNode,
   resolveDependentRemovals,
   resolveMissingPrerequisites
@@ -76,6 +76,7 @@ import { DialogSection } from './DialogSection'
 import { StaticPluginSlot } from '../plugin/StaticPluginSlot'
 import { webPluginRegistry } from '../plugin/registry'
 import { ScrollableDialogBody, ScrollableModalDialog } from './ScrollableDialog'
+import { useTr } from '../localization/i18n'
 
 export function SupportAccessPermissionsDialog({
   open,
@@ -102,6 +103,7 @@ export function SupportAccessPermissionsDialog({
   onTogglePermission: (permission: Permission, checked: boolean) => void
   onSave: () => void
 }) {
+  const { tr } = useTr()
   const selectedCount = selectedPermissions.length
   const [prerequisitePrompt, setPrerequisitePrompt] = useState<PermissionPrerequisitePrompt | null>(null)
 
@@ -154,19 +156,19 @@ export function SupportAccessPermissionsDialog({
       <>
         <ScrollableModalDialog sx={{ width: 'min(880px, 100%)' }}>
           <ModalClose disabled={saving} />
-          <DialogTitle>Allowed support actions</DialogTitle>
+          <DialogTitle>{tr('access.support.title')}</DialogTitle>
           <DialogContent>
             <Stack spacing={0.75}>
               <Typography level="body-sm" textColor="text.tertiary">
-                Choose the actions support users can take while they are helping inside this workspace.
+                {tr('access.support.description')}
               </Typography>
               <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
                 <Chip size="sm" variant="soft" color={selectedCount > 0 ? 'primary' : 'neutral'}>
-                  {selectedCount} allowed
+                  {tr('access.support.allowed-count', { count: selectedCount })}
                 </Chip>
                 {!canManageSupportAccess && (
                   <Chip size="sm" variant="soft" color="warning">
-                    View only
+                    {tr('access.view-only')}
                   </Chip>
                 )}
               </Stack>
@@ -183,16 +185,16 @@ export function SupportAccessPermissionsDialog({
 
               {!supportAccessEnabled && (
                 <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
-                  Support access is currently disabled. These action choices will apply the next time you enable it.
+                  {tr('access.support.disabled-notice')}
                 </Alert>
               )}
 
               {permissionSections.length === 0 ? (
                 <Alert color="neutral" variant="soft" startDecorator={<InfoOutlinedIcon />}>
-                  No support-manageable actions are available in this workspace yet.
+                  {tr('access.support.none-available')}
                 </Alert>
               ) : permissionSections.map((section) => {
-                const isCollapsed = collapsedSections.has(section.title)
+                const isCollapsed = collapsedSections.has(section.id)
                 const selectedInSection = section.permissions.filter((permission) => selectedPermissions.includes(permission.key)).length
                 const tree = buildPermissionTree(section.permissions)
                 const sectionKeys = section.permissions.map((d) => d.key)
@@ -200,9 +202,9 @@ export function SupportAccessPermissionsDialog({
 
                 return (
                   <DialogSection
-                    key={section.title}
-                    title={section.title}
-                    description={`${selectedInSection} of ${section.permissions.length} action${section.permissions.length === 1 ? '' : 's'} allowed.${selectedInSection !== section.permissions.length ? ` ${selectedInSection} selected.` : ''}`}
+                    key={section.id}
+                    title={permissionSectionLabel(section.id)}
+                    description={tr('access.support.section-summary', { selected: selectedInSection, count: section.permissions.length })}
                   >
                     <Stack spacing={1.25}>
                       <Box sx={{ display: 'flex', justifyContent: 'flex-start' }}>
@@ -210,12 +212,12 @@ export function SupportAccessPermissionsDialog({
                           size="sm"
                           variant="plain"
                           color="neutral"
-                          onClick={() => setCollapsedSections((current) => toggleCollapsedSection(current, section.title))}
-                          aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} ${section.title} actions`}
+                          onClick={() => setCollapsedSections((current) => toggleCollapsedSection(current, section.id))}
+                          aria-label={isCollapsed ? tr('access.support.expand-section', { section: permissionSectionLabel(section.id) }) : tr('access.support.collapse-section', { section: permissionSectionLabel(section.id) })}
                           startDecorator={isCollapsed ? <KeyboardArrowRightRoundedIcon /> : <KeyboardArrowDownRoundedIcon />}
                           sx={{ px: 0, justifyContent: 'flex-start', minWidth: 0 }}
                         >
-                          {isCollapsed ? 'Show actions' : 'Hide actions'}
+                          {isCollapsed ? tr('access.support.show-actions') : tr('access.support.hide-actions')}
                         </Button>
                       </Box>
 
@@ -245,10 +247,10 @@ export function SupportAccessPermissionsDialog({
 
           <DialogActions>
             <Button variant="plain" color="neutral" onClick={onClose} disabled={saving}>
-              Cancel
+              {tr('common.cancel')}
             </Button>
             <Button onClick={onSave} loading={saving} disabled={!canManageSupportAccess || !changed}>
-              Save actions
+              {tr('access.support.save')}
             </Button>
           </DialogActions>
         </ScrollableModalDialog>
@@ -256,7 +258,7 @@ export function SupportAccessPermissionsDialog({
         <PermissionDependencyPopover
           prompt={prerequisitePrompt}
           permissionLabelMap={permissionLabelMap}
-          confirmLabel={prerequisitePrompt?.action === 'remove' ? 'Remove all' : 'Grant all'}
+          confirmLabel={prerequisitePrompt?.action === 'remove' ? tr('access.permissions.remove-all') : tr('access.permissions.grant-all')}
           onClose={() => setPrerequisitePrompt(null)}
           onConfirm={confirmPrerequisites}
         />
@@ -280,6 +282,7 @@ export function CreateAuthUserDialog({
   onClose: () => void
   onCreate: (body: CreateManagedAuthUserRequest) => void
 }) {
+  const { tr } = useTr()
   // Fetched here rather than passed in: this is the only place that needs it,
   // and threading it through every caller of the dialog would make the picker a
   // concern of screens that do not have one.
@@ -326,18 +329,18 @@ export function CreateAuthUserDialog({
     <Modal open onClose={() => !saving && onClose()}>
       <ScrollableModalDialog sx={{ width: 'min(720px, 100%)' }}>
         <ModalClose disabled={saving} />
-        <DialogTitle>Create user</DialogTitle>
+        <DialogTitle>{tr('access.users.create-title')}</DialogTitle>
         <DialogContent>
           <Stack spacing={0.75}>
             <Typography level="body-sm" textColor="text.tertiary">
-              Create an auth user account and assign its initial roles. Provider-specific setup actions are available after the user is created.
+              {tr('access.users.create-description')}
             </Typography>
           </Stack>
         </DialogContent>
 
         <ScrollableDialogBody>
           <Stack spacing={2}>
-            <DialogSection title="User details">
+            <DialogSection title={tr('access.users.details')}>
               <Stack spacing={1.25}>
                 {/*
                   People already in this organisation come first, because that
@@ -348,10 +351,10 @@ export function CreateAuthUserDialog({
                 */}
                 {candidates.length > 0 ? (
                   <FormControl>
-                    <FormLabel>Someone in your organisation</FormLabel>
+                    <FormLabel>{tr('access.users.organisation-member')}</FormLabel>
                     <Select
                       value={email}
-                      placeholder="Pick a person, or type an address below"
+                      placeholder={tr('access.users.organisation-placeholder')}
                       disabled={saving}
                       onChange={(_event, value) => setEmail(value ?? '')}
                     >
@@ -365,23 +368,23 @@ export function CreateAuthUserDialog({
                 ) : null}
 
                 <FormControl required>
-                  <FormLabel>{candidates.length > 0 ? 'Or an email address' : 'Email'}</FormLabel>
+                  <FormLabel>{candidates.length > 0 ? tr('access.users.or-email') : tr('access.users.email')}</FormLabel>
                   <Input
                     type="email"
                     value={email}
                     onChange={(event) => setEmail(event.target.value)}
                     disabled={saving}
-                    placeholder="name@example.com"
+                    placeholder={tr('access.users.email-placeholder')}
                   />
                 </FormControl>
 
                 <FormControl>
-                  <FormLabel>Display name</FormLabel>
+                  <FormLabel>{tr('access.users.display-name')}</FormLabel>
                   <Input
                     value={displayName}
                     onChange={(event) => setDisplayName(event.target.value)}
                     disabled={saving}
-                    placeholder="Optional"
+                    placeholder={tr('access.users.optional')}
                   />
                 </FormControl>
               </Stack>
@@ -395,16 +398,16 @@ export function CreateAuthUserDialog({
 
             {groups.length === 0 ? (
               <Alert color="warning" variant="soft">
-                No roles exist yet. This user will be created without any assigned access until you add roles.
+                {tr('access.users.no-roles-yet')}
               </Alert>
             ) : !canAssignUserRoles ? (
               <Alert color="neutral" variant="soft">
-                Assigning roles during user creation requires the Assign User Roles permission.
+                {tr('access.users.assign-needs-permission')}
               </Alert>
             ) : (
               <DialogSection
-                title="Initial roles"
-                description="Choose the roles this user should start with."
+                title={tr('access.users.initial-roles')}
+                description={tr('access.users.initial-roles-description')}
                 wrapInSheet={false}
               >
                 <Sheet variant="soft" sx={{ p: 1.5, borderRadius: 'lg' }}>
@@ -419,11 +422,11 @@ export function CreateAuthUserDialog({
                           <Stack spacing={0.25} sx={{ minWidth: 0 }}>
                             <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
                               <Typography level="title-sm">{group.name}</Typography>
-                              {group.isSystem && <Chip size="sm" variant="soft" color="primary">Built-in</Chip>}
-                              {!group.canManage && <Chip size="sm" variant="soft" color="warning">Higher access</Chip>}
+                              {group.isSystem && <Chip size="sm" variant="soft" color="primary">{tr('access.roles.built-in')}</Chip>}
+                              {!group.canManage && <Chip size="sm" variant="soft" color="warning">{tr('access.roles.higher-access')}</Chip>}
                             </Stack>
                             <Typography level="body-xs" textColor="text.tertiary">
-                              {group.description?.trim() || 'No description yet.'}
+                              {group.description?.trim() || tr('access.roles.no-description')}
                             </Typography>
                           </Stack>
                         )}
@@ -439,10 +442,10 @@ export function CreateAuthUserDialog({
 
         <DialogActions>
           <Button variant="plain" color="neutral" onClick={onClose} disabled={saving}>
-            Cancel
+            {tr('common.cancel')}
           </Button>
           <Button onClick={handleSubmit} loading={saving} disabled={normalizedEmail.length === 0}>
-            Create user
+            {tr('access.users.create')}
           </Button>
         </DialogActions>
       </ScrollableModalDialog>
@@ -475,6 +478,7 @@ export function AuthGroupEditorDialog({
   onCreate: (body: CreateAuthGroupRequest) => void
   onUpdate: (groupId: string, body: UpdateAuthGroupRequest) => void
 }) {
+  const { tr } = useTr()
   const permissionDefinitions = permissionSections.flatMap((section) => section.permissions)
   const permissionOrder = useMemo(
     () => new Map(permissionDefinitions.map((definition, index) => [definition.key, index] as const)),
@@ -587,28 +591,28 @@ export function AuthGroupEditorDialog({
           <ModalClose disabled={saving} />
           <DialogTitle>
             {creating
-              ? 'Create role'
+              ? tr('access.roles.create-title')
               : isEditable
-                ? `Edit role: ${group?.name ?? 'Role'}`
-                : `Role permissions: ${group?.name ?? 'Role'}`}
+                ? tr('access.roles.edit-title', { name: group?.name ?? tr('access.roles.fallback-name') })
+                : tr('access.roles.view-title', { name: group?.name ?? tr('access.roles.fallback-name') })}
           </DialogTitle>
           <DialogContent>
             <Stack spacing={1}>
               <Typography level="body-sm" textColor="text.tertiary">
-                Roles bundle reusable permissions so users and future service accounts can share the same access policy.
+                {tr('access.roles.editor-description')}
               </Typography>
               <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
                 <Chip size="sm" variant="soft" color="primary">
-                  {sortedPermissions.length} of {permissionDefinitions.length} selected
+                  {tr('access.roles.selected-count', { selected: sortedPermissions.length, total: permissionDefinitions.length })}
                 </Chip>
-                {group?.isSystem && <Chip size="sm" variant="soft" color="primary">Built-in</Chip>}
-                {!isEditable && <Chip size="sm" variant="soft" color="warning">Read-only</Chip>}
+                {group?.isSystem && <Chip size="sm" variant="soft" color="primary">{tr('access.roles.built-in')}</Chip>}
+                {!isEditable && <Chip size="sm" variant="soft" color="warning">{tr('access.roles.read-only')}</Chip>}
               </Stack>
               {!isEditable && (
                 <Alert color="warning" variant="soft">
                   {group?.canManage === false
-                    ? 'This role grants higher access than you can assign. You can review it here, but you cannot change it.'
-                    : 'This built-in role is fixed. You can review its permissions here, but it cannot be edited or removed.'}
+                    ? tr('access.roles.higher-than-yours')
+                    : tr('access.roles.built-in-fixed')}
                 </Alert>
               )}
             </Stack>
@@ -616,21 +620,21 @@ export function AuthGroupEditorDialog({
 
           <ScrollableDialogBody>
             <Stack spacing={2}>
-              <DialogSection title="Role details">
+              <DialogSection title={tr('access.roles.details')}>
                 <Stack spacing={1.25}>
                   <FormControl required>
-                    <FormLabel>Role name</FormLabel>
+                    <FormLabel>{tr('access.roles.name')}</FormLabel>
                     <Input value={name} onChange={(event) => setName(event.target.value)} disabled={!canEditMetadata || saving} />
                   </FormControl>
 
                   <FormControl>
-                    <FormLabel>Description</FormLabel>
+                    <FormLabel>{tr('access.roles.description')}</FormLabel>
                     <Textarea
                       minRows={3}
                       value={description}
                       onChange={(event) => setDescription(event.target.value)}
                       disabled={!canEditMetadata || saving}
-                      placeholder="Describe who should use this role and what it grants."
+                      placeholder={tr('access.roles.description-placeholder')}
                     />
                   </FormControl>
                 </Stack>
@@ -643,33 +647,33 @@ export function AuthGroupEditorDialog({
               )}
 
               <DialogSection
-                title="Permissions"
-                description="Choose the access this role grants. Related permissions still follow the existing prerequisite rules."
+                title={tr('access.roles.permissions')}
+                description={tr('access.roles.permissions-description')}
                 wrapInSheet={false}
               >
                 <Stack spacing={1.5}>
                   {permissionSections.map((section) => {
-                                      const isCollapsed = collapsedSections.has(section.title)
+                                      const isCollapsed = collapsedSections.has(section.id)
                     const selectedCount = section.permissions.filter((definition) => sortedPermissions.includes(definition.key)).length
                     const tree = buildPermissionTree(section.permissions)
                     const sectionKeys = section.permissions.map((definition) => definition.key)
                     return (
-                      <Sheet key={section.title} variant="soft" sx={{ p: 1.5, borderRadius: 'lg' }}>
+                      <Sheet key={section.id} variant="soft" sx={{ p: 1.5, borderRadius: 'lg' }}>
                         <Stack spacing={1.25}>
                           <Stack direction="row" spacing={1} justifyContent="space-between" alignItems="center" useFlexGap>
                             <Button
                               size="sm"
                               variant="plain"
                               color="neutral"
-                              onClick={() => setCollapsedSections((current) => toggleCollapsedSection(current, section.title))}
-                              aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} ${section.title} permissions`}
+                              onClick={() => setCollapsedSections((current) => toggleCollapsedSection(current, section.id))}
+                              aria-label={isCollapsed ? tr('access.roles.expand-section', { section: permissionSectionLabel(section.id) }) : tr('access.roles.collapse-section', { section: permissionSectionLabel(section.id) })}
                               startDecorator={isCollapsed ? <KeyboardArrowRightRoundedIcon /> : <KeyboardArrowDownRoundedIcon />}
                               sx={{ px: 0, justifyContent: 'flex-start', minWidth: 0 }}
                             >
                               <Box sx={{ minWidth: 0, textAlign: 'left' }}>
-                                <Typography level="title-sm">{section.title}</Typography>
+                                <Typography level="title-sm">{permissionSectionLabel(section.id)}</Typography>
                                 <Typography level="body-xs" textColor="text.tertiary">
-                                  {selectedCount} of {section.permissions.length} granted
+                                  {tr('access.roles.granted-count', { selected: selectedCount, total: section.permissions.length })}
                                 </Typography>
                               </Box>
                             </Button>
@@ -706,11 +710,11 @@ export function AuthGroupEditorDialog({
 
           <DialogActions>
             <Button variant="plain" color="neutral" onClick={onClose} disabled={saving}>
-              {isEditable ? 'Cancel' : 'Close'}
+              {isEditable ? tr('common.cancel') : tr('common.close')}
             </Button>
             {isEditable && (
               <Button onClick={handleSubmit} loading={saving} disabled={normalizedName.length === 0 || !hasChanges}>
-                {creating ? 'Create role' : 'Save changes'}
+                {creating ? tr('access.roles.create') : tr('common.save-changes')}
               </Button>
             )}
           </DialogActions>
@@ -719,7 +723,7 @@ export function AuthGroupEditorDialog({
         <PermissionDependencyPopover
           prompt={prerequisitePrompt}
           permissionLabelMap={permissionLabelMap}
-          confirmLabel={prerequisitePrompt?.action === 'remove' ? 'Remove all' : 'Grant all'}
+          confirmLabel={prerequisitePrompt?.action === 'remove' ? tr('access.permissions.remove-all') : tr('access.permissions.grant-all')}
           onClose={() => setPrerequisitePrompt(null)}
           onConfirm={confirmPrerequisites}
         />
@@ -741,19 +745,20 @@ export function DeleteAuthGroupDialog({
   onClose: () => void
   onConfirm: () => void
 }) {
+  const { tr } = useTr()
   return (
     <Modal open onClose={() => !deleting && onClose()}>
       <ScrollableModalDialog sx={{ width: 'min(520px, 100%)' }}>
         <ModalClose disabled={deleting} />
-        <DialogTitle>Delete role: {group.name}</DialogTitle>
+        <DialogTitle>{tr('access.roles.delete-title', { name: group.name })}</DialogTitle>
         <DialogContent>
           <Stack spacing={1}>
             <Typography level="body-sm" textColor="text.tertiary">
-              This removes the role definition. Existing members of this role will lose the access it granted.
+              {tr('access.roles.delete-description')}
             </Typography>
             <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-              <Chip size="sm" variant="soft" color="neutral">{formatCount(group.userCount, 'user')}</Chip>
-              <Chip size="sm" variant="soft" color="neutral">{formatCount(group.serviceAccountCount, 'service account')}</Chip>
+              <Chip size="sm" variant="soft" color="neutral">{tr('access.count.users', { count: group.userCount })}</Chip>
+              <Chip size="sm" variant="soft" color="neutral">{tr('access.count.service-accounts', { count: group.serviceAccountCount })}</Chip>
             </Stack>
             {error && (
               <Alert color="danger" variant="soft">
@@ -764,10 +769,10 @@ export function DeleteAuthGroupDialog({
         </DialogContent>
         <DialogActions>
           <Button variant="plain" color="neutral" onClick={onClose} disabled={deleting}>
-            Cancel
+            {tr('common.cancel')}
           </Button>
           <Button color="danger" onClick={onConfirm} loading={deleting}>
-            Delete role
+            {tr('access.roles.delete')}
           </Button>
         </DialogActions>
       </ScrollableModalDialog>
@@ -836,6 +841,7 @@ export function AuthUserManagementDialog({
   onRevokeSession: (sessionId: string) => void
   onDeleteRequest: () => void
 }) {
+  const { tr } = useTr()
   const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([])
 
   useEffect(() => {
@@ -874,7 +880,7 @@ export function AuthUserManagementDialog({
         disabled={mutatingLifecycle || (isOnlyEnabledAdmin && !user.loginDisabled)}
         onClick={() => onToggleLoginDisabled(!user.loginDisabled)}
       >
-        {user.loginDisabled ? 'Re-enable sign-in' : 'Disable sign-in'}
+        {user.loginDisabled ? tr('access.users.reenable-sign-in') : tr('access.users.disable-sign-in')}
       </Button>
     )
     : null
@@ -892,22 +898,22 @@ export function AuthUserManagementDialog({
     <Modal open onClose={() => !savingAccess && !mutatingLifecycle && onClose()}>
       <ScrollableModalDialog sx={{ width: 'min(720px, 100%)' }}>
         <ModalClose disabled={savingAccess || mutatingLifecycle} />
-        <DialogTitle>Manage user: {user.displayName?.trim() || user.email}</DialogTitle>
+        <DialogTitle>{tr('access.users.manage-title', { name: user.displayName?.trim() || user.email })}</DialogTitle>
         <DialogContent>
           <Stack spacing={0.75}>
             <Typography level="body-sm" textColor="text.tertiary">
-              Manage this user’s access policy, sign-in state, and provider-managed credentials.
+              {tr('access.users.manage-description')}
             </Typography>
             <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
               <Chip size="sm" variant="soft" color={user.loginDisabled ? 'warning' : 'success'}>
-                {user.loginDisabled ? 'Sign-in disabled' : 'Sign-in enabled'}
+                {user.loginDisabled ? tr('access.users.sign-in-disabled') : tr('access.users.sign-in-enabled')}
               </Chip>
               <Chip size="sm" variant="soft" color="neutral">
-                {sortedSelectedGroupIds.length} role{sortedSelectedGroupIds.length === 1 ? '' : 's'} selected
+                {tr('access.users.roles-selected', { count: sortedSelectedGroupIds.length })}
               </Chip>
               {localAuthManaged && (
                 <Chip size="sm" variant="soft" color="neutral">
-                  {user.passkeyCount} passkey{user.passkeyCount === 1 ? '' : 's'}
+                  {tr('access.users.passkey-count', { count: user.passkeyCount })}
                 </Chip>
               )}
             </Stack>
@@ -936,15 +942,15 @@ export function AuthUserManagementDialog({
 
             {canManageLifecycle && (
               <DialogSection
-                title="Account lifecycle"
-                description="Disable sign-in temporarily or remove the account entirely. Providers can contribute setup and recovery actions below."
+                title={tr('access.users.lifecycle')}
+                description={tr('access.users.lifecycle-description')}
                 wrapInSheet={false}
               >
                 <Sheet variant="soft" sx={{ p: 1.5, borderRadius: 'lg' }}>
                   <Stack spacing={1.25}>
                     {isOnlyEnabledAdmin && (
                       <Alert color="warning" variant="soft">
-                        This is the only enabled Admin user left. Keep at least one enabled Admin account to avoid locking the system out of auth management.
+                        {tr('access.users.only-admin')}
                       </Alert>
                     )}
                     <StaticPluginSlot
@@ -969,12 +975,12 @@ export function AuthUserManagementDialog({
 
             {canReviewOrAssignRoles && (groups.length === 0 ? (
               <Alert color="warning" variant="soft">
-                Create at least one role before assigning user access.
+                {tr('access.users.create-role-first')}
               </Alert>
             ) : (
               <DialogSection
-                title="Role assignments"
-                description="Roles determine what this user can access across the app."
+                title={tr('access.users.role-assignments')}
+                description={tr('access.users.role-assignments-description')}
                 wrapInSheet={false}
               >
                 <Sheet variant="soft" sx={{ p: 1.5, borderRadius: 'lg' }}>
@@ -989,11 +995,11 @@ export function AuthUserManagementDialog({
                           <Stack spacing={0.25} sx={{ minWidth: 0 }}>
                             <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
                               <Typography level="title-sm">{group.name}</Typography>
-                              {group.isSystem && <Chip size="sm" variant="soft" color="primary">Built-in</Chip>}
-                              {!group.canManage && <Chip size="sm" variant="soft" color="warning">Higher access</Chip>}
+                              {group.isSystem && <Chip size="sm" variant="soft" color="primary">{tr('access.roles.built-in')}</Chip>}
+                              {!group.canManage && <Chip size="sm" variant="soft" color="warning">{tr('access.roles.higher-access')}</Chip>}
                             </Stack>
                             <Typography level="body-xs" textColor="text.tertiary">
-                              {group.description?.trim() || 'No description yet.'}
+                              {group.description?.trim() || tr('access.roles.no-description')}
                             </Typography>
                           </Stack>
                         )}
@@ -1022,8 +1028,8 @@ export function AuthUserManagementDialog({
 
             {canReviewSessions && (
               <DialogSection
-                title="Sessions"
-                description="Review active browser sessions for this user and revoke any session that should no longer have access."
+                title={tr('access.users.sessions')}
+                description={tr('access.users.sessions-description')}
                 wrapInSheet={false}
               >
                 <Sheet variant="soft" sx={{ p: 1.5, borderRadius: 'lg' }}>
@@ -1036,12 +1042,12 @@ export function AuthUserManagementDialog({
 
                     {sessionsLoading ? (
                       <Typography level="body-sm" textColor="text.tertiary">
-                        Loading sessions…
+                        {tr('access.users.loading-sessions')}
                       </Typography>
                     ) : (
                       <AuthSessionList
                         sessions={sessions}
-                        emptyMessage="No active sessions found for this user."
+                        emptyMessage={tr('access.users.no-sessions')}
                         revokingSessionId={revokingSessionId}
                         onRevoke={canRevokeUserSessions ? onRevokeSession : undefined}
                         actionsDisabled={mutatingLifecycle || !canRevokeUserSessions}
@@ -1063,16 +1069,16 @@ export function AuthUserManagementDialog({
               onClick={onDeleteRequest}
               disabled={mutatingLifecycle || savingAccess || isOnlyEnabledAdmin}
             >
-              Delete user
+              {tr('access.users.delete')}
             </Button>
           ) : <span />}
           <Stack direction="row" spacing={1}>
             <Button variant="plain" color="neutral" onClick={onClose} disabled={savingAccess || mutatingLifecycle}>
-              Cancel
+              {tr('common.cancel')}
             </Button>
             {canAssignUserRoles && (
               <Button onClick={() => onSubmit(sortedSelectedGroupIds)} loading={savingAccess} disabled={!hasAccessChanges || mutatingLifecycle}>
-                Save access
+                {tr('access.users.save-access')}
               </Button>
             )}
           </Stack>
@@ -1095,15 +1101,16 @@ export function DeleteAuthUserDialog({
   onClose: () => void
   onConfirm: () => void
 }) {
+  const { tr } = useTr()
   return (
     <Modal open onClose={() => !deleting && onClose()}>
       <ScrollableModalDialog sx={{ width: 'min(520px, 100%)' }}>
         <ModalClose disabled={deleting} />
-        <DialogTitle>Delete user: {user.displayName?.trim() || user.email}</DialogTitle>
+        <DialogTitle>{tr('access.users.delete-title', { name: user.displayName?.trim() || user.email })}</DialogTitle>
         <DialogContent>
           <Stack spacing={1}>
             <Typography level="body-sm" textColor="text.tertiary">
-              This removes the user account, its sessions, any pending email codes, and all registered passkeys.
+              {tr('access.users.delete-description')}
             </Typography>
             {error && (
               <Alert color="danger" variant="soft">
@@ -1114,10 +1121,10 @@ export function DeleteAuthUserDialog({
         </DialogContent>
         <DialogActions>
           <Button variant="plain" color="neutral" onClick={onClose} disabled={deleting}>
-            Cancel
+            {tr('common.cancel')}
           </Button>
           <Button color="danger" onClick={onConfirm} loading={deleting}>
-            Delete user
+            {tr('access.users.delete')}
           </Button>
         </DialogActions>
       </ScrollableModalDialog>
@@ -1148,6 +1155,7 @@ export function AuthServiceAccountEditorDialog({
   onCreate: (body: CreateAuthServiceAccountRequest) => void
   onUpdate: (serviceAccountId: string, body: UpdateAuthServiceAccountRequest) => void
 }) {
+  const { tr } = useTr()
   const [name, setName] = useState('')
   const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([])
 
@@ -1217,22 +1225,22 @@ export function AuthServiceAccountEditorDialog({
         <ModalClose disabled={saving} />
         <DialogTitle>
           {creating
-            ? 'Create service account'
-            : `Edit service account: ${serviceAccount?.name ?? 'Service account'}`}
+            ? tr('access.service-accounts.create-title')
+            : tr('access.service-accounts.edit-title', { name: serviceAccount?.name ?? tr('access.service-accounts.fallback-name') })}
         </DialogTitle>
         <DialogContent>
           <Stack spacing={0.75}>
             <Typography level="body-sm" textColor="text.tertiary">
-              Service accounts provide role-based access for automation and external integrations.
+              {tr('access.service-accounts.description')}
             </Typography>
             {!creating && serviceAccount?.canManage === false && (
               <Alert color="warning" variant="soft">
-                This service account has higher access than you can manage. You can review it here, but you cannot change it.
+                {tr('access.service-accounts.higher-than-yours')}
               </Alert>
             )}
             {serviceAccount?.revokedAt && (
               <Alert color="warning" variant="soft">
-                This service account is revoked. You can still review or adjust its role assignments here.
+                {tr('access.service-accounts.revoked-notice')}
               </Alert>
             )}
           </Stack>
@@ -1240,10 +1248,10 @@ export function AuthServiceAccountEditorDialog({
 
         <ScrollableDialogBody>
           <Stack spacing={2}>
-            <DialogSection title="Service account details">
+            <DialogSection title={tr('access.service-accounts.details')}>
               <FormControl required>
-                <FormLabel>Name</FormLabel>
-                <Input value={name} onChange={(event) => setName(event.target.value)} disabled={!canEditName || saving} placeholder="CI deploy worker" />
+                <FormLabel>{tr('access.service-accounts.name')}</FormLabel>
+                <Input value={name} onChange={(event) => setName(event.target.value)} disabled={!canEditName || saving} placeholder={tr('access.service-accounts.name-placeholder')} />
               </FormControl>
             </DialogSection>
 
@@ -1255,12 +1263,12 @@ export function AuthServiceAccountEditorDialog({
 
             {groups.length === 0 ? (
               <Alert color="warning" variant="soft">
-                Create at least one role before creating a service account.
+                {tr('access.service-accounts.create-role-first')}
               </Alert>
             ) : (
               <DialogSection
-                title="Role assignments"
-                description="Choose the roles this service account should have in this workspace."
+                title={tr('access.users.role-assignments')}
+                description={tr('access.service-accounts.role-assignments-description')}
                 wrapInSheet={false}
               >
                 <Sheet variant="soft" sx={{ p: 1.5, borderRadius: 'lg' }}>
@@ -1275,11 +1283,11 @@ export function AuthServiceAccountEditorDialog({
                           <Stack spacing={0.25} sx={{ minWidth: 0 }}>
                             <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
                               <Typography level="title-sm">{group.name}</Typography>
-                              {group.isSystem && <Chip size="sm" variant="soft" color="primary">Built-in</Chip>}
-                              {!group.canManage && <Chip size="sm" variant="soft" color="warning">Higher access</Chip>}
+                              {group.isSystem && <Chip size="sm" variant="soft" color="primary">{tr('access.roles.built-in')}</Chip>}
+                              {!group.canManage && <Chip size="sm" variant="soft" color="warning">{tr('access.roles.higher-access')}</Chip>}
                             </Stack>
                             <Typography level="body-xs" textColor="text.tertiary">
-                              {group.description?.trim() || 'No description yet.'}
+                              {group.description?.trim() || tr('access.roles.no-description')}
                             </Typography>
                           </Stack>
                         )}
@@ -1295,11 +1303,11 @@ export function AuthServiceAccountEditorDialog({
 
         <DialogActions>
           <Button variant="plain" color="neutral" onClick={onClose} disabled={saving}>
-            {isEditable ? 'Cancel' : 'Close'}
+            {isEditable ? tr('common.cancel') : tr('common.close')}
           </Button>
           {isEditable && (
             <Button onClick={handleSubmit} loading={saving} disabled={normalizedName.length === 0 || !hasChanges}>
-              {creating ? 'Create service account' : 'Save changes'}
+              {creating ? tr('access.service-accounts.create') : tr('common.save-changes')}
             </Button>
           )}
         </DialogActions>
@@ -1315,6 +1323,7 @@ export function CreatedServiceAccountTokenDialog({
   revealedToken: RevealedServiceAccountToken
   onClose: () => void
 }) {
+  const { tr } = useTr()
   const [copied, setCopied] = useState(false)
 
   async function handleCopy() {
@@ -1330,11 +1339,11 @@ export function CreatedServiceAccountTokenDialog({
     <Modal open onClose={onClose}>
       <ScrollableModalDialog sx={{ width: 'min(680px, 100%)' }}>
         <ModalClose />
-        <DialogTitle>Service account token</DialogTitle>
+        <DialogTitle>{tr('access.service-accounts.token-title')}</DialogTitle>
         <DialogContent>
           <Stack spacing={1}>
             <Typography level="body-sm" textColor="text.tertiary">
-              Save this token now. It is only shown once after the service account is created.
+              {tr('access.service-accounts.token-description')}
             </Typography>
             <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
               <Chip size="sm" variant="soft" color="primary">{revealedToken.name}</Chip>
@@ -1346,12 +1355,12 @@ export function CreatedServiceAccountTokenDialog({
         <ScrollableDialogBody>
           <Stack spacing={1.5}>
             <FormControl>
-              <FormLabel>Token</FormLabel>
+              <FormLabel>{tr('access.service-accounts.token')}</FormLabel>
               <Textarea minRows={3} value={revealedToken.token} readOnly />
             </FormControl>
             {copied && (
               <Alert color="success" variant="soft">
-                Token copied to the clipboard.
+                {tr('access.service-accounts.token-copied')}
               </Alert>
             )}
           </Stack>
@@ -1359,10 +1368,10 @@ export function CreatedServiceAccountTokenDialog({
 
         <DialogActions>
           <Button variant="plain" color="neutral" onClick={onClose}>
-            Close
+            {tr('common.close')}
           </Button>
           <Button onClick={() => void handleCopy()}>
-            Copy token
+            {tr('access.service-accounts.copy-token')}
           </Button>
         </DialogActions>
       </ScrollableModalDialog>
@@ -1383,12 +1392,13 @@ export function AuthManagementOverviewCards({
   onOpenUsers?: () => void
   onOpenRoles?: () => void
 }) {
+  const { tr } = useTr()
   return (
     <Stack spacing={1.25}>
       <Box>
-        <Typography level="title-md">Access management</Typography>
+        <Typography level="title-md">{tr('access.overview.title')}</Typography>
         <Typography level="body-sm" textColor="text.tertiary">
-          Open a dedicated users or roles view when you need to manage auth access in detail.
+          {tr('access.overview.description')}
         </Typography>
       </Box>
 
@@ -1397,13 +1407,13 @@ export function AuthManagementOverviewCards({
           <CardContent>
             <Stack spacing={1.25}>
               <Box>
-                <Typography level="title-sm">Users</Typography>
+                <Typography level="title-sm">{tr('access.overview.users')}</Typography>
               </Box>
               <Chip size="sm" variant="soft" color="neutral" sx={{ alignSelf: 'flex-start' }}>
-                {userCount} user{userCount === 1 ? '' : 's'}
+                {tr('access.count.users', { count: userCount })}
               </Chip>
               <Button size="sm" variant="soft" color="primary" onClick={onOpenUsers} disabled={!onOpenUsers}>
-                Open users
+                {tr('access.overview.open-users')}
               </Button>
             </Stack>
           </CardContent>
@@ -1413,18 +1423,18 @@ export function AuthManagementOverviewCards({
           <CardContent>
             <Stack spacing={1.25}>
               <Box>
-                <Typography level="title-sm">Roles</Typography>
+                <Typography level="title-sm">{tr('access.overview.roles')}</Typography>
               </Box>
               <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
                 <Chip size="sm" variant="soft" color="primary">
-                  {roleCount} role{roleCount === 1 ? '' : 's'}
+                  {tr('access.count.roles', { count: roleCount })}
                 </Chip>
                 <Chip size="sm" variant="soft" color="neutral">
-                  {permissionCount} permission{permissionCount === 1 ? '' : 's'}
+                  {tr('access.count.permissions', { count: permissionCount })}
                 </Chip>
               </Stack>
               <Button size="sm" variant="soft" color="primary" onClick={onOpenRoles} disabled={!onOpenRoles}>
-                Open roles
+                {tr('access.overview.open-roles')}
               </Button>
             </Stack>
           </CardContent>

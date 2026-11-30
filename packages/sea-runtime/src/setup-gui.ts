@@ -32,6 +32,31 @@ import { closeSync, existsSync, mkdtempSync, openSync, renameSync, writeFileSync
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { trayIconIcoBuffer } from './tray/icons.js'
+import { POWERSHELL_SCRIPT_BOM, psSingleQuote } from './powershell-quote.js'
+
+/**
+ * The window's own wording, already in the language the host shows. Optional so a caller without
+ * catalogs gets English; the host's progress messages are passed through `phase`/`log`/`fail`.
+ */
+export interface SetupGuiText {
+  /** The phase line before the first update. */
+  starting: string
+  /** The phase line after `fail`. */
+  failed: string
+  close: string
+  /** The copy button after it copied. */
+  copied: string
+  viewLogs: string
+}
+
+/** The window's English wording, for a caller that passes none. */
+export const ENGLISH_SETUP_GUI_TEXT: SetupGuiText = {
+  starting: 'Starting…',
+  failed: 'This did not complete',
+  close: 'Close',
+  copied: 'Copied!',
+  viewLogs: 'View logs'
+}
 
 export interface SetupGuiOptions {
   /** App id (kebab): names the temp dir and the diagnostic log file. */
@@ -70,6 +95,8 @@ export interface SetupGuiOptions {
   showCopy?: boolean
   /** Label for the copy button (defaults to "Copy code"). */
   copyLabel?: string
+  /** The window's own wording (defaults to {@link ENGLISH_SETUP_GUI_TEXT}). */
+  text?: SetupGuiText
 }
 
 interface SetupProgress {
@@ -148,7 +175,8 @@ export function startSetupGui(options: SetupGuiOptions): SetupGui | null {
     }, 100)
   })
 
-  const state: SetupProgress = { status: 'running', phase: 'Starting…', highlight: '', copyText: '', lines: [], appUrl: '', logsDir: options.logsDir }
+  const text = options.text ?? ENGLISH_SETUP_GUI_TEXT
+  const state: SetupProgress = { status: 'running', phase: text.starting, highlight: '', copyText: '', lines: [], appUrl: '', logsDir: options.logsDir }
   const flush = (): void => {
     try {
       const tmp = `${progressFile}.tmp`
@@ -169,7 +197,7 @@ export function startSetupGui(options: SetupGuiOptions): SetupGui | null {
     writeFileSync(iconPath, options.logoIco ?? trayIconIcoBuffer())
     // Lead with a UTF-8 BOM (U+FEFF) so Windows PowerShell 5.1 decodes the
     // script's non-ASCII (…: ) as UTF-8 instead of the ANSI codepage.
-    writeFileSync(scriptPath, `${'\ufeff'}${generateSetupGuiScript({
+    writeFileSync(scriptPath, `${POWERSHELL_SCRIPT_BOM}${generateSetupGuiScript({
       ...options,
       progressFile,
       logoPath,
@@ -178,7 +206,8 @@ export function startSetupGui(options: SetupGuiOptions): SetupGui | null {
       readyFile,
       openLabel: options.openLabel ?? `Open ${options.appName}`,
       showCopy: options.showCopy ?? false,
-      copyLabel: options.copyLabel ?? 'Copy code'
+      copyLabel: options.copyLabel ?? 'Copy code',
+      text
     })}`, 'utf8')
     flush()
     let diagFd: number | undefined
@@ -228,7 +257,7 @@ export function startSetupGui(options: SetupGuiOptions): SetupGui | null {
     },
     fail(message) {
       state.status = 'error'
-      state.phase = 'This did not complete'
+      state.phase = text.failed
       state.lines.push(message)
       flush()
     },
@@ -263,8 +292,11 @@ export function generateSetupGuiScript(input: {
   openLabel: string
   showCopy: boolean
   copyLabel: string
+  /** The window's own wording; English when omitted. */
+  text?: SetupGuiText
 }): string {
-  const q = (value: string): string => value.replaceAll("'", "''")
+  const q = psSingleQuote
+  const text = input.text ?? ENGLISH_SETUP_GUI_TEXT
   return `$ErrorActionPreference = 'Stop'
 $appUserModelId = '${q(input.appUserModelId)}'
 # Win32 surface: System DPI awareness (which WinForms scales against) and
@@ -338,7 +370,7 @@ $titleLabel.AutoSize = $true
 $form.Controls.Add($titleLabel)
 
 $phase = New-Object System.Windows.Forms.Label
-$phase.Text = 'Starting…'
+$phase.Text = '${q(text.starting)}'
 $phase.AutoSize = $false
 $phase.AutoEllipsis = $true
 $phase.Location = New-Object System.Drawing.Point(20, 64)
@@ -399,7 +431,7 @@ $buttonBar.Size = New-Object System.Drawing.Size(560, 48)
 $form.Controls.Add($buttonBar)
 
 $close = New-Object System.Windows.Forms.Button
-$close.Text = 'Close'
+$close.Text = '${q(text.close)}'
 $close.AutoSize = $true
 $close.Padding = New-Object System.Windows.Forms.Padding(10, 6, 10, 6)
 $close.add_Click({ $form.Close() })
@@ -428,14 +460,14 @@ if ($showCopy) {
   $copy.Enabled = $false
   $copy.add_Click({
     if ($script:copyText) {
-      try { [System.Windows.Forms.Clipboard]::SetText($script:copyText); $copy.Text = 'Copied!' } catch {}
+      try { [System.Windows.Forms.Clipboard]::SetText($script:copyText); $copy.Text = '${q(text.copied)}' } catch {}
     }
   })
   $buttonBar.Controls.Add($copy)
 }
 
 $logsBtn = New-Object System.Windows.Forms.Button
-$logsBtn.Text = 'View logs'
+$logsBtn.Text = '${q(text.viewLogs)}'
 $logsBtn.AutoSize = $true
 $logsBtn.Padding = New-Object System.Windows.Forms.Padding(10, 6, 10, 6)
 $logsBtn.Visible = $false

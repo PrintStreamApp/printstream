@@ -37,11 +37,11 @@ import type {
 } from '@printstream/shared'
 import { createSlicingJobSchema } from '@printstream/shared'
 import {
+  externalSpoolLabelText,
   amsTrayIndex,
   effectiveAmsNozzleId,
   expandMixedFilamentIds,
   formatNozzleDiameterLabel,
-  formatNozzleLabel,
   getPrinterControlCapabilities,
   isDualReachableAmsUnit,
   mappingNeedsExternalSpoolChangeAssist,
@@ -50,25 +50,34 @@ import {
 } from '@printstream/shared'
 import { hasLoadedFilament } from './filamentColor'
 import { readTabSessionId } from './tabSession'
-import { LIBRARY_GROUP_OPTIONS, type LibraryGroupBy } from './libraryDirectory'
+import { LIBRARY_GROUP_VALUES, type LibraryGroupBy } from './libraryDirectory'
 import { amsUnitLetter, type PrinterTrayGroup as PrinterTrayGroupBase } from './printerTrayMapping'
 import { type LibrarySort, type LibraryViewMode } from '../components/LibraryBrowser'
+import { joinClauses, tr, trText } from '../localization/i18n'
+import { localizedNozzleLabel } from './nozzleLabel'
+import { plateTypeDisplayLabel } from './slicingPresetMatching'
 
 export const LIBRARY_PAGE_SIZE_OPTIONS = [25, 50, 100] as const
-export const LIBRARY_SORT_OPTIONS = [
-  { value: 'name', label: 'Name' },
-  { value: 'date', label: 'Date' },
-  { value: 'size', label: 'Size' },
-  { value: 'mostPrinted', label: 'Most printed' },
-  { value: 'lastPrinted', label: 'Last printed' }
-] as const
+/** The library's sort options, in display order, labeled in the current language. */
+export function librarySortOptions() {
+  return [
+    { value: 'name', label: tr('library.sort.name') },
+    { value: 'date', label: tr('library.sort.date') },
+    { value: 'size', label: tr('library.sort.size') },
+    { value: 'mostPrinted', label: tr('library.sort.most-printed') },
+    { value: 'lastPrinted', label: tr('library.sort.last-printed') }
+  ] as const
+}
 export function parseLibraryGroup(raw: string): LibraryGroupBy | null {
-  return LIBRARY_GROUP_OPTIONS.some((option) => option.value === raw) ? (raw as LibraryGroupBy) : null
+  return (LIBRARY_GROUP_VALUES as readonly string[]).includes(raw) ? (raw as LibraryGroupBy) : null
 }
 export const VIRTUAL_TRAY_MAIN_ID = 255
 export const VIRTUAL_TRAY_DEPUTY_ID = 254
 export const AVAILABLE_PRINT_STAGES = new Set<PrinterStatus['stage']>(['idle', 'finished', 'failed', 'unknown'])
-export const PUBLIC_DEMO_LIBRARY_UPLOAD_NOTICE = 'This is a public demo. Curated library files stay read-only. Uploads are private temporary files, limited to 15 MB, and removed within 12 hours.'
+/** The public demo's notice above the library, in the current language. */
+export function publicDemoLibraryUploadNotice(): string {
+  return tr('library.demo.upload-notice')
+}
 export const EMPTY_SLICER_TARGETS: SlicingCapabilities['targets'] = []
 export const EMPTY_SLICING_PRESETS: SlicingPresetSummary[] = []
 
@@ -156,7 +165,7 @@ export function buildSlicedPlateLabel(
   const normalized = plateName?.trim().replace(/\s+/g, ' ')
   if (normalized) return normalizeFallbackPlateLabel(normalized)
   if (plateCount === 1) return null
-  if (plateNumber != null && plateNumber > 0) return `Plate ${plateNumber}`
+  if (plateNumber != null && plateNumber > 0) return tr('library.plate.number', { number: plateNumber })
   return null
 }
 
@@ -190,6 +199,18 @@ export function stopEventPropagation(event: { stopPropagation(): void }): void {
   event.stopPropagation()
 }
 
+/** The printer-status chip's lower-case stage names. `finished` reads as idle once available. */
+const PRINT_CHIP_STAGE_LABELS: Record<PrinterStatus['stage'], () => string> = {
+  idle: () => tr('library.print.chip-idle'),
+  preparing: () => tr('library.print.chip-preparing'),
+  heating: () => tr('library.print.chip-heating'),
+  printing: () => tr('library.print.chip-printing'),
+  paused: () => tr('library.print.chip-paused'),
+  finished: () => tr('library.print.chip-idle'),
+  failed: () => tr('library.print.chip-failed'),
+  unknown: () => tr('library.print.chip-unknown')
+}
+
 /**
  * Short label shown in the printer-status chip on the print dialog's
  * printer rows. Mirrors the wording used in the previous inline text:
@@ -201,11 +222,10 @@ export function printerStatusChipLabel(
   status: PrinterStatus | undefined,
   available: boolean
 ): string {
-  if (!status?.online) return 'offline'
-  if (!available) return `${status.stage} · busy`
-  return status.stage === 'finished' ? 'idle' : status.stage
+  if (!status?.online) return tr('library.print.chip-offline')
+  const stage = PRINT_CHIP_STAGE_LABELS[status.stage]()
+  return available ? stage : tr('library.print.chip-busy', { stage })
 }
-
 /**
  * Joy palette for the printer-status chip. Picks the most attention-worthy
  * tone for the printer's current state so the row reads at a glance.
@@ -236,19 +256,19 @@ export function printerStatusChipColor(
 
 export function formatPlateTypeIssue(issue: PlateTypeMismatchIssue): string {
   if (!issue.selectedPlateType) {
-    return `This file was sliced for ${issue.requiredPlateType}. Set the printer's current plate type on the Printers page or confirm the mismatch.`
+    return tr('library.print.plate-issue-unset', { required: plateTypeDisplayLabel(issue.requiredPlateType) })
   }
-  return `This file was sliced for ${issue.requiredPlateType}, but the printer is set to ${issue.selectedPlateType}.`
+  return tr('library.print.plate-issue', { required: plateTypeDisplayLabel(issue.requiredPlateType), selected: plateTypeDisplayLabel(issue.selectedPlateType) })
 }
 
 export function formatNozzleDiameterIssue(issue: NozzleDiameterCompatibilityIssue, nozzleCount?: number | null): string {
-  const nozzleLabel = formatNozzleLabel(issue.extruderId, 'long', nozzleCount) ?? 'Required nozzle'
+  const nozzleLabel = localizedNozzleLabel(issue.extruderId, 'long', nozzleCount) ?? tr('library.print.required-nozzle')
   const required = formatNozzleDiameterLabel(issue.requiredDiameter) ?? issue.requiredDiameter
   if (!issue.selectedDiameter) {
-    return `${nozzleLabel}: installed size unknown (sliced for ${required})`
+    return tr('library.print.nozzle-issue-unknown', { nozzle: nozzleLabel, required })
   }
   const selected = formatNozzleDiameterLabel(issue.selectedDiameter) ?? issue.selectedDiameter
-  return `${nozzleLabel}: sliced for ${required}, printer is set to ${selected}`
+  return tr('library.print.nozzle-issue', { nozzle: nozzleLabel, required, selected })
 }
 
 export function filamentsForMapping(
@@ -310,14 +330,14 @@ export function buildPrinterTrayGroups(status: PrinterStatus | undefined): Print
   if (status.externalSpools.length > 0) {
     groups.push({
       key: 'external',
-      label: 'External Spool',
+      label: tr('spools.location.external'),
       trays: status.externalSpools.map((spool) => ({
         mappingValue: spool.amsId,
         key: `external-${spool.amsId}`,
         kind: 'external',
         label: externalSpoolLabel(spool, status.externalSpools.length),
         badgeLabel: externalSpoolLabel(spool, status.externalSpools.length),
-        groupLabel: 'External Spool',
+        groupLabel: tr('spools.location.external'),
         color: spool.color,
         colors: spool.colors,
         filamentType: spool.filamentType,
@@ -340,14 +360,14 @@ export function buildPrinterTrayGroups(status: PrinterStatus | undefined): Print
       label: [
         groupLabel,
         isDualReachableAmsUnit(unit)
-          ? `Track switch ${unit.switchInput}`
-          : formatNozzleLabel(unitNozzleId, 'long', nozzleCount)
+          ? tr('library.print.track-switch-input', { input: String(unit.switchInput) })
+          : localizedNozzleLabel(unitNozzleId, 'long', nozzleCount)
       ].filter(Boolean).join(' · '),
       trays: unit.slots.map((slot) => ({
         mappingValue: amsTrayIndex(unit.type, unit.unitId, slot.slot),
         key: `ams-${unit.unitId}-${slot.slot}`,
         kind: 'ams',
-        label: `Slot ${slot.slot + 1}`,
+        label: tr('library.print.slot-numbered', { number: slot.slot + 1 }),
         badgeLabel: `${amsUnitLetter(unit.unitId)}${slot.slot + 1}`,
         groupLabel,
         color: slot.color,
@@ -365,6 +385,16 @@ export function buildPrinterTrayGroups(status: PrinterStatus | undefined): Print
     })
   }
   return groups
+}
+
+/**
+ * How a print dialog names the tray a filament is mapped to in a compatibility problem: the
+ * external spool's own label, or the AMS group and slot together ("AMS A Slot 2"), joined the way
+ * the shown language writes them.
+ */
+export function mappedTrayLabel(tray: PrinterTrayOption): string {
+  if (tray.kind === 'external') return tray.label
+  return tr('library.print.slot-label', { group: tray.groupLabel ?? 'AMS', slot: tray.label })
 }
 
 export function buildPrinterTrayMap(status: PrinterStatus | undefined): Map<number, PrinterTrayOption> {
@@ -401,26 +431,35 @@ export function plateMappingNeedsExternalSpoolChangeAssist(
   )
 }
 
+/** The short name of an external spool holder in the shown language ("Ext", "Ext-L", "Ext-R"). */
 export function externalSpoolLabel(spool: ExternalSpool, spoolCount: number): string {
-  if (spoolCount > 1) {
-    return spool.amsId === VIRTUAL_TRAY_MAIN_ID ? 'Ext-R' : 'Ext-L'
-  }
-  return 'Ext'
+  return trText(externalSpoolLabelText(spool.amsId, spoolCount))
 }
 
 export function formatCompatibilityIssue(issue: FilamentCompatibilityIssue, nozzleCount?: number | null): string {
-  const subject = `#${issue.filamentId} ${issue.requiredFilamentName ?? issue.requiredFilamentType ?? 'filament'}`
-  const trayLabel = issue.trayLabel ?? 'selected tray'
+  const subject = tr('library.print.issue-subject', { id: issue.filamentId, filament: issue.requiredFilamentName ?? issue.requiredFilamentType ?? tr('library.print.issue-subject-fallback') })
+  // The web's own trays carry the picker's label; catalog text (from shared code) renders here.
+  const trayLabel = issue.trayLabel == null
+    ? tr('library.print.selected-tray')
+    : typeof issue.trayLabel === 'string' ? issue.trayLabel : trText(issue.trayLabel)
   const parts: string[] = []
 
   if (issue.typeMismatch) {
-    parts.push(`${trayLabel} has ${issue.selectedFilamentType ?? 'an unknown material'}, expected ${issue.requiredFilamentType ?? 'the sliced material'}`)
+    parts.push(tr('library.print.issue-type', {
+      tray: trayLabel,
+      selected: issue.selectedFilamentType ?? tr('library.print.issue-unknown-material'),
+      required: issue.requiredFilamentType ?? tr('library.print.issue-sliced-material')
+    }))
   }
   if (issue.nozzleMismatch) {
-    parts.push(`${trayLabel} feeds ${formatNozzleLabel(issue.trayNozzleId, 'long', nozzleCount) ?? 'the wrong nozzle'}, expected ${formatNozzleLabel(issue.nozzleId, 'long', nozzleCount) ?? 'the target nozzle'}`)
+    parts.push(tr('library.print.issue-nozzle', {
+      tray: trayLabel,
+      selected: localizedNozzleLabel(issue.trayNozzleId, 'long', nozzleCount) ?? tr('library.print.issue-wrong-nozzle'),
+      required: localizedNozzleLabel(issue.nozzleId, 'long', nozzleCount) ?? tr('library.print.the-target-nozzle')
+    }))
   }
 
-  return `${subject}: ${parts.join('; ')}`
+  return tr('library.print.issue', { subject, problems: joinClauses(parts) })
 }
 
 export function getSelectedTrayWarningMessages(input: {
@@ -441,19 +480,19 @@ export function getSelectedTrayWarningMessages(input: {
     hasAms = hasAms || tray.kind === 'ams'
     hasExternal = hasExternal || tray.kind === 'external'
     if (!tray.filamentType && !tray.trayInfoIdx) {
-      warnings.add('One or more selected trays have unknown filament details. Check the printer before starting the print.')
+      warnings.add(tr('library.print.unknown-tray-details'))
     }
   }
 
   if (hasAms && hasExternal) {
-    warnings.add('This tray assignment mixes AMS slots and external spools. Review the mapping before printing.')
+    warnings.add(tr('library.print.mixed-trays'))
   }
   if (input.status?.sdCardPresent === false) {
     // Without storage the FTPS upload fails after a long, opaque "Dispatch failed",
     // so surface it while the user is still choosing the printer. Subsumes the
     // former timelapse-specific storage note (no storage blocks the whole print,
     // not just timelapse).
-    warnings.add('This printer reports no storage (SD card or USB drive). The print cannot be uploaded until storage is inserted.')
+    warnings.add(tr('library.print.no-storage'))
   }
 
   return Array.from(warnings)

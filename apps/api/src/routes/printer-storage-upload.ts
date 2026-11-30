@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { Router } from 'express'
 import multer from 'multer'
-import { PRINTERS_MANAGE_STORAGE_UPLOAD_SCOPE } from '@printstream/shared'
+import { PRINTERS_MANAGE_STORAGE_UPLOAD_SCOPE, text } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
 import { requireRequestPermission } from '../lib/authorization.js'
 import { assertPrinterMutationsAllowed } from '../lib/demo-mode.js'
@@ -41,14 +41,14 @@ function uploadSinglePrinterStorageFile(field: string) {
     field,
     maxBytes: MAX_PRINTER_STORAGE_UPLOAD_BYTES,
     onLimitExceeded: (maxBytes) =>
-      badRequest(`File exceeds ${Math.round(maxBytes / (1024 * 1024))} MB upload limit`),
+      badRequest(text('error.uploads.file-too-large', { limit: Math.round(maxBytes / (1024 * 1024)) })),
     onMulterError: (error) => badRequest(error.message)
   })
 }
 
 function sanitizePrinterStorageUploadFileName(raw: string): string {
   const safe = path.posix.basename(raw.replace(/\\/g, '/')).replace(/[^\w.-]+/g, '_')
-  if (!safe || safe === '.' || safe === '..') throw badRequest('Invalid filename')
+  if (!safe || safe === '.' || safe === '..') throw badRequest(text('error.printer-storage.invalid-filename'))
   return safe
 }
 
@@ -62,9 +62,9 @@ export function registerPrinterStorageUploadRoute(router: Router): void {
     async (request, response) => {
       assertPrinterMutationsAllowed(request)
       const printerId = typeof request.params.id === 'string' ? request.params.id : request.params.id?.[0]
-      if (!printerId) throw badRequest('Printer id is required')
+      if (!printerId) throw badRequest(text('error.printer-storage.printer-id-required'))
       const printer = await requireWorkspaceOwnedConnectedPrinter(printerId)
-      if (!request.file) throw badRequest('File is required')
+      if (!request.file) throw badRequest(text('error.printer-storage.file-required'))
 
       const dirPath = normalizePrinterPath(request.query.path)
       const fileName = sanitizePrinterStorageUploadFileName(request.file.originalname)
@@ -88,7 +88,7 @@ export function registerPrinterStorageUploadRoute(router: Router): void {
         broadcastPrinterStorageChanged(printer.id)
         response.status(201).json({ path: uploadedPath })
       } catch (error) {
-        throw badRequest((error as Error).message || 'Failed to upload file')
+        throw badRequest((error as Error).message || text('error.printer-storage.could-not-upload'))
       } finally {
         await unlink(request.file.path).catch(() => undefined)
       }

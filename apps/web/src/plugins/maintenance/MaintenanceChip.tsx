@@ -13,8 +13,10 @@ import BuildRoundedIcon from '@mui/icons-material/BuildRounded'
 import { Chip, Tooltip } from '@mui/joy'
 import { useQuery } from '@tanstack/react-query'
 import { fetchMaintenanceSummary, maintenanceKeys, useMaintenanceSync } from './api'
+import { useTr } from '../../localization/i18n'
 
 export function MaintenanceChip(props: Record<string, unknown>) {
+  const { tr } = useTr()
   const printerId = typeof props.printerId === 'string' ? props.printerId : null
   useMaintenanceSync()
 
@@ -32,10 +34,10 @@ export function MaintenanceChip(props: Record<string, unknown>) {
 
   const due = entry.dueCount > 0
   const count = due ? entry.dueCount : entry.dueSoonCount
-  const label = due ? `${count} due` : `${count} due soon`
+  const label = due ? tr('maintenance.chip.due', { count }) : tr('maintenance.chip.due-soon', { count })
   const tooltip = entry.printerRequested
-    ? 'The printer is asking for maintenance. Open the printer to see what.'
-    : `${label} on this printer. Open the printer to see what.`
+    ? tr('maintenance.chip.printer-asking')
+    : due ? tr('maintenance.chip.due-tooltip', { count }) : tr('maintenance.chip.due-soon-tooltip', { count })
 
   return (
     <Tooltip title={tooltip}>

@@ -24,6 +24,7 @@ import {
 } from '@printstream/shared'
 import type { SlotFilamentIdentityLookup } from './slotFilamentIdentity'
 import { printerSlotLabeller } from './lowFilament'
+import { trText } from '../localization/i18n'
 
 /** One tray, named the way this dialog names trays, and what the rules said about it. */
 export interface FilamentBlacklistSlotEntry {
@@ -80,7 +81,7 @@ export function findPrinterFilamentBlacklist(
     supportFilamentIds
   }).map((entry) => ({
     trayIndex: entry.trayIndex,
-    slotLabel: labelFor(entry.trayIndex) || entry.fallbackLabel,
+    slotLabel: labelFor(entry.trayIndex) || trText(entry.fallbackLabel),
     prohibitions: blacklistProhibitions(entry.findings),
     warnings: blacklistWarnings(entry.findings)
   }))

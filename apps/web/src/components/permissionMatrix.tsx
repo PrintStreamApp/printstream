@@ -38,14 +38,30 @@ import React from 'react'
 import { useMemo, useState } from 'react'
 import { orderGroupsForDisplay, summarizeRoleFlags, toggleCollapsedSection } from './authAccessHelpers'
 import { HorizontalOverflowScroller } from './HorizontalOverflowScroller'
+import { tr, useTr } from '../localization/i18n'
+
+/**
+ * A permission section's stable id: the grouping, ordering and collapse-state identifier. What the
+ * user reads is {@link permissionSectionLabel}, in the shown language.
+ */
+export type PermissionSectionId =
+  | 'platform'
+  | 'accounts-licensing'
+  | 'authentication'
+  | 'printers-devices'
+  | 'library'
+  | 'jobs'
+  | 'plugins'
+  | 'settings'
+  | 'other'
 
 export type PermissionSection = {
-  title: string
+  id: PermissionSectionId
   permissions: PermissionDefinition[]
 }
 
 export type PermissionSectionRows = {
-  title: string
+  id: PermissionSectionId
   rows: FlattenedPermissionTreeRow[]
 }
 
@@ -83,6 +99,7 @@ export function RolePermissionsMatrix({
   onOpenRole: (groupId: string) => void
   onDeleteRole: (group: AuthGroup) => void
 }) {
+  const { tr } = useTr()
   const [showBuiltInRoles, setShowBuiltInRoles] = useState(true)
     const [collapsedSections, setCollapsedSections] = useState<Set<string>>(() => new Set())
   const permissionColumnMinWidth = 176
@@ -94,7 +111,7 @@ export function RolePermissionsMatrix({
   )
   const permissionRowsBySection = useMemo<PermissionSectionRows[]>(
     () => permissionSections.map((section) => ({
-      title: section.title,
+      id: section.id,
       rows: flattenPermissionTree(buildPermissionTree(section.permissions))
     })),
     [permissionSections]
@@ -106,12 +123,12 @@ export function RolePermissionsMatrix({
       <Stack spacing={1}>
         <Stack direction="row" justifyContent="flex-end">
           <Button size="sm" variant="soft" color="neutral" onClick={() => setShowBuiltInRoles(true)}>
-            Show built-in roles
+            {tr('access.matrix.show-built-in')}
           </Button>
         </Stack>
         <Sheet variant="outlined" sx={{ borderRadius: 'md', p: 2 }}>
           <Typography level="body-sm" textColor="text.tertiary">
-            Built-in roles are hidden. Show them again to compare their permissions.
+            {tr('access.matrix.built-in-hidden')}
           </Typography>
         </Sheet>
       </Stack>
@@ -127,7 +144,7 @@ export function RolePermissionsMatrix({
         alignItems={{ xs: 'flex-start', sm: 'center' }}
       >
         <Typography level="body-xs" textColor="text.tertiary">
-          Built-in roles stay grouped first. Custom roles follow after them.
+          {tr('access.matrix.built-in-first')}
         </Typography>
         <Button
           size="sm"
@@ -135,7 +152,7 @@ export function RolePermissionsMatrix({
           color="neutral"
           onClick={() => setShowBuiltInRoles((current) => !current)}
         >
-          {showBuiltInRoles ? 'Hide built-in roles' : 'Show built-in roles'}
+          {showBuiltInRoles ? tr('access.matrix.hide-built-in') : tr('access.matrix.show-built-in')}
         </Button>
       </Stack>
 
@@ -159,7 +176,7 @@ export function RolePermissionsMatrix({
             >
             <thead>
               <tr>
-                <th style={{ minWidth: `${permissionColumnMinWidth}px` }}>Permission</th>
+                <th style={{ minWidth: `${permissionColumnMinWidth}px` }}>{tr('access.matrix.permission')}</th>
                 {visibleGroups.map((group) => (
                   <th key={group.id} style={{ width: `${roleColumnWidth}px`, verticalAlign: 'top' }}>
                     <Stack spacing={0.75} sx={{ py: 0.5 }}>
@@ -174,7 +191,7 @@ export function RolePermissionsMatrix({
                             <Stack spacing={0.5} sx={{ py: 0.25, maxWidth: 240 }}>
                               <Typography level="title-sm">{group.name}</Typography>
                               <Typography level="body-xs">
-                                {group.description?.trim() || 'No description yet.'}
+                                {group.description?.trim() || tr('access.roles.no-description')}
                               </Typography>
                               <Typography level="body-xs" textColor="text.tertiary">
                                 {summarizeRoleFlags(group)}
@@ -186,7 +203,7 @@ export function RolePermissionsMatrix({
                             size="sm"
                             variant="plain"
                             color="neutral"
-                            aria-label={`About ${group.name} role`}
+                            aria-label={tr('access.matrix.about-role', { name: group.name })}
                             sx={{ flexShrink: 0 }}
                           >
                             <InfoOutlinedIcon />
@@ -195,31 +212,31 @@ export function RolePermissionsMatrix({
                       </Stack>
                       <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'flex-start' }}>
                         <Chip size="sm" variant="soft" color="neutral">
-                          {group.permissions.length} perm{group.permissions.length === 1 ? '' : 's'}
+                          {tr('access.matrix.perm-count', { count: group.permissions.length })}
                         </Chip>
                         <Chip size="sm" variant="soft" color="neutral">
-                          {group.userCount} user{group.userCount === 1 ? '' : 's'}
+                          {tr('access.count.users', { count: group.userCount })}
                         </Chip>
                       </Stack>
                       <Stack direction="row" spacing={0.25} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                        <Tooltip title={group.isEditable ? `Edit ${group.name}` : `View ${group.name}`} arrow placement="top">
+                        <Tooltip title={group.isEditable ? tr('access.matrix.edit-role', { name: group.name }) : tr('access.matrix.view-role', { name: group.name })} arrow placement="top">
                           <IconButton
                             size="sm"
                             variant="plain"
                             color="neutral"
-                            aria-label={group.isEditable && group.canManage ? `Edit ${group.name}` : `View ${group.name}`}
+                            aria-label={group.isEditable && group.canManage ? tr('access.matrix.edit-role', { name: group.name }) : tr('access.matrix.view-role', { name: group.name })}
                             onClick={() => onOpenRole(group.id)}
                           >
                             {group.isEditable && group.canManage ? <EditRoundedIcon /> : <VisibilityRoundedIcon />}
                           </IconButton>
                         </Tooltip>
                         {group.isRemovable && canDeleteRoles && group.canManage && (
-                          <Tooltip title={`Delete ${group.name}`} arrow placement="top">
+                          <Tooltip title={tr('access.matrix.delete-role', { name: group.name })} arrow placement="top">
                             <IconButton
                               size="sm"
                               variant="plain"
                               color="danger"
-                              aria-label={`Delete ${group.name}`}
+                              aria-label={tr('access.matrix.delete-role', { name: group.name })}
                               onClick={() => onDeleteRole(group)}
                             >
                               <DeleteRoundedIcon />
@@ -234,7 +251,7 @@ export function RolePermissionsMatrix({
             </thead>
             <tbody>
               {permissionRowsBySection.map((section) => (
-                <React.Fragment key={section.title}>
+                <React.Fragment key={section.id}>
                   <tr>
                     <th colSpan={visibleGroups.length + 1} style={{ background: 'var(--joy-palette-background-level1)' }}>
                       <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1} useFlexGap>
@@ -242,12 +259,12 @@ export function RolePermissionsMatrix({
                           size="sm"
                           variant="plain"
                           color="neutral"
-                          onClick={() => setCollapsedSections((current) => toggleCollapsedSection(current, section.title))}
-                          aria-label={`${collapsedSections.has(section.title) ? 'Expand' : 'Collapse'} ${section.title} group`}
-                          startDecorator={collapsedSections.has(section.title) ? <KeyboardArrowRightRoundedIcon /> : <KeyboardArrowDownRoundedIcon />}
+                          onClick={() => setCollapsedSections((current) => toggleCollapsedSection(current, section.id))}
+                          aria-label={collapsedSections.has(section.id) ? tr('access.matrix.expand-group', { section: permissionSectionLabel(section.id) }) : tr('access.matrix.collapse-group', { section: permissionSectionLabel(section.id) })}
+                          startDecorator={collapsedSections.has(section.id) ? <KeyboardArrowRightRoundedIcon /> : <KeyboardArrowDownRoundedIcon />}
                           sx={{ px: 0, justifyContent: 'flex-start' }}
                         >
-                          {section.title}
+                          {permissionSectionLabel(section.id)}
                         </Button>
                         <Chip size="sm" variant="soft" color="neutral">
                           {section.rows.length}
@@ -255,7 +272,7 @@ export function RolePermissionsMatrix({
                       </Stack>
                     </th>
                   </tr>
-                  {!collapsedSections.has(section.title) && section.rows.map(({ definition, depth }) => (
+                  {!collapsedSections.has(section.id) && section.rows.map(({ definition, depth }) => (
                     <tr key={definition.key}>
                       <th scope="row" style={{ minWidth: `${permissionColumnMinWidth}px` }}>
                         <Stack
@@ -284,7 +301,7 @@ export function RolePermissionsMatrix({
                               size="sm"
                               variant="plain"
                               color="neutral"
-                              aria-label={`About ${permissionLabelByKey.get(definition.key) ?? definition.label} permission`}
+                              aria-label={tr('access.matrix.about-permission', { name: permissionLabelByKey.get(definition.key) ?? definition.label })}
                               sx={{ flexShrink: 0 }}
                             >
                               <InfoOutlinedIcon />
@@ -297,7 +314,7 @@ export function RolePermissionsMatrix({
                         return (
                           <td key={`${group.id}:${definition.key}`}>
                             <Chip size="sm" variant={granted ? 'soft' : 'outlined'} color={granted ? 'success' : 'neutral'}>
-                              {granted ? 'Yes' : '--'}
+                              {granted ? tr('common.yes') : '--'}
                             </Chip>
                           </td>
                         )
@@ -380,6 +397,7 @@ export function PermissionTreeNode({
   sectionKeys: Permission[]
   onToggle: (permission: Permission, checked: boolean, anchorEl: PermissionPromptAnchor | null) => void
 }) {
+  const { tr } = useTr()
   const { definition } = node
   const prerequisites = getPermissionPrerequisites(definition.key)
   const crossSectionPrereqs = prerequisites.filter((p) => !sectionKeys.includes(p))
@@ -396,11 +414,11 @@ export function PermissionTreeNode({
             <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
               <Typography level="title-sm">{definition.label}</Typography>
               {!assignablePermissionSet.has(definition.key) && (
-                <Chip size="sm" variant="soft" color="warning">Higher access</Chip>
+                <Chip size="sm" variant="soft" color="warning">{tr('access.roles.higher-access')}</Chip>
               )}
               {crossSectionPrereqs.map((prereq) => (
                 <Chip key={prereq} size="sm" variant="soft" color="neutral">
-                  Requires {permissionLabelMap.get(prereq) ?? prereq}
+                  {tr('access.matrix.requires', { name: permissionLabelMap.get(prereq) ?? prereq })}
                 </Chip>
               ))}
             </Stack>
@@ -483,6 +501,7 @@ export function PermissionDependencyPopover({
   onClose: () => void
   onConfirm: () => void
 }) {
+  const { tr } = useTr()
   const [arrowEl, setArrowEl] = useState<HTMLSpanElement | null>(null)
 
   if (!prompt) return null
@@ -549,15 +568,15 @@ export function PermissionDependencyPopover({
         <Sheet variant="outlined" sx={{ p: 1.25, borderRadius: 'md', boxShadow: 'lg', maxWidth: 320, position: 'relative', zIndex: 1 }}>
           <Stack spacing={1}>
             <Typography level="title-sm">
-              {prompt.action === 'add' ? 'Grant required permissions?' : 'Remove dependent permissions?'}
+              {prompt.action === 'add' ? tr('access.matrix.prompt-grant-title') : tr('access.matrix.prompt-remove-title')}
             </Typography>
             <Typography level="body-sm">
               {permissionLabelMap.get(prompt.permission) ?? prompt.permission}
             </Typography>
             <Typography level="body-xs" textColor="text.tertiary">
               {prompt.action === 'add'
-                ? 'This selection also requires permissions in other sections.'
-                : 'Removing this permission also removes dependent permissions that no longer have their required parents.'}
+                ? tr('access.matrix.prompt-grant-body')
+                : tr('access.matrix.prompt-remove-body')}
             </Typography>
             <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap' }}>
               {prompt.affectedPermissions.map((permission) => (
@@ -568,7 +587,7 @@ export function PermissionDependencyPopover({
             </Stack>
             <Stack direction="row" spacing={1} justifyContent="flex-end">
               <Button size="sm" variant="plain" color="neutral" onClick={onClose}>
-                Cancel
+                {tr('common.cancel')}
               </Button>
               <Button size="sm" onClick={onConfirm}>{confirmLabel}</Button>
             </Stack>
@@ -580,37 +599,56 @@ export function PermissionDependencyPopover({
 }
 
 export function buildPermissionSections(definitions: PermissionDefinition[]): PermissionSection[] {
-  const order = [
-    'Platform',
-    'Accounts & Licensing',
-    'Authentication',
-    'Printers & Devices',
-    'Library',
-    'Jobs',
-    'Plugins',
-    'Settings',
-    'Other'
-  ] as const
-  const grouped = new Map<string, PermissionDefinition[]>()
+  const order: readonly PermissionSectionId[] = [
+    'platform',
+    'accounts-licensing',
+    'authentication',
+    'printers-devices',
+    'library',
+    'jobs',
+    'plugins',
+    'settings',
+    'other'
+  ]
+  const grouped = new Map<PermissionSectionId, PermissionDefinition[]>()
 
   for (const definition of definitions) {
-    const title = permissionSectionTitle(definition.key)
-    const existing = grouped.get(title)
+    const id = permissionSectionId(definition.key)
+    const existing = grouped.get(id)
     if (existing) {
       existing.push(definition)
       continue
     }
-    grouped.set(title, [definition])
+    grouped.set(id, [definition])
   }
 
-  return order.flatMap((title) => {
-    const permissions = grouped.get(title)
-    return permissions ? [{ title, permissions }] : []
+  return order.flatMap((id) => {
+    const permissions = grouped.get(id)
+    return permissions ? [{ id, permissions }] : []
   })
 }
 
-export function permissionSectionTitle(permission: Permission): string {
-  if (permission === 'workspaces.manage' || permission === 'workspaces.disable') return 'Platform'
+/** The shown name of each permission section, in the shown language. */
+const PERMISSION_SECTION_LABELS: Record<PermissionSectionId, () => string> = {
+  'platform': () => tr('access.matrix.section.platform'),
+  'accounts-licensing': () => tr('access.matrix.section.accounts-licensing'),
+  'authentication': () => tr('access.matrix.section.authentication'),
+  'printers-devices': () => tr('access.matrix.section.printers-devices'),
+  'library': () => tr('access.matrix.section.library'),
+  'jobs': () => tr('access.matrix.section.jobs'),
+  'plugins': () => tr('access.matrix.section.plugins'),
+  'settings': () => tr('access.matrix.section.settings'),
+  'other': () => tr('access.matrix.section.ungrouped')
+}
+
+/** The shown name of a permission section. */
+export function permissionSectionLabel(id: PermissionSectionId): string {
+  return PERMISSION_SECTION_LABELS[id]()
+}
+
+/** Which section a permission is listed under in the role and access editors. */
+export function permissionSectionId(permission: Permission): PermissionSectionId {
+  if (permission === 'workspaces.manage' || permission === 'workspaces.disable') return 'platform'
   // Customer accounts, their licences, and the money on them. `billing.*` joins
   // them rather than staying in "Other", where it had been sitting alone: what
   // a comp gives away is exactly what these other permissions govern, so an
@@ -621,20 +659,20 @@ export function permissionSectionTitle(permission: Permission): string {
     || permission.startsWith('licenses.')
     || permission.startsWith('billing.')
   ) {
-    return 'Accounts & Licensing'
+    return 'accounts-licensing'
   }
-  if (permission.startsWith('auth.')) return 'Authentication'
+  if (permission.startsWith('auth.')) return 'authentication'
   if (
     permission.startsWith('camera.')
     || permission.startsWith('printerStorage.')
     || permission.startsWith('printers.')
     || permission.startsWith('prints.dispatch')
   ) {
-    return 'Printers & Devices'
+    return 'printers-devices'
   }
-  if (permission.startsWith('library.')) return 'Library'
-  if (permission.startsWith('jobs.')) return 'Jobs'
-  if (permission.startsWith('plugins.')) return 'Plugins'
-  if (permission.startsWith('settings.')) return 'Settings'
-  return 'Other'
+  if (permission.startsWith('library.')) return 'library'
+  if (permission.startsWith('jobs.')) return 'jobs'
+  if (permission.startsWith('plugins.')) return 'plugins'
+  if (permission.startsWith('settings.')) return 'settings'
+  return 'other'
 }

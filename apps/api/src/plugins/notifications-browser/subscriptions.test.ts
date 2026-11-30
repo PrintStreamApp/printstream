@@ -76,6 +76,6 @@ test('subscription lookup validates its payload', async () => {
       body: JSON.stringify({ endpoint: 'not-a-url' })
     })
     assert.equal(response.status, 400)
-    assert.deepEqual(await response.json(), { error: 'Invalid lookup payload' })
+    assert.deepEqual(await response.json(), { error: 'The request was not valid.' })
   })
 })

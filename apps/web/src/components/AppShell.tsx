@@ -12,10 +12,11 @@ import { HorizontalOverflowScroller } from './HorizontalOverflowScroller'
 import { appShellDesktopSecondaryNavHostId } from './AppShell.constants'
 import { navDensitySx, sectionTabSx } from '../theme/theme'
 import { useShellTabBadges } from '../lib/shellBadges'
-import { WORKSPACE_CHOOSER_LABEL } from '../lib/workspaceRoute'
+import { workspaceChooserLabel as defaultWorkspaceChooserLabel } from '../lib/workspaceRoute'
 import { tabTooltip } from './tabTooltip'
 import { useFittedNavDensity } from '../hooks/useFittedNavDensity'
 import { AppNavigationMenu } from './AppNavigationMenu'
+import { useTr } from '../localization/i18n'
 
 const ambientOverlayBase = [
   'var(--printstream-shell-ambient-overlay-base)',
@@ -114,7 +115,8 @@ export function AppShell<TValue extends string>({
   const showsNavigationFrame = showNavigationFrame || hasTabs
   const canOpenWorkspaceChooser = workspaceChooserAvailable && typeof onOpenWorkspaceChooser === 'function'
   const badgedTabs = useShellTabBadges()
-  const workspaceChooserAction = workspaceChooserActionLabel ?? WORKSPACE_CHOOSER_LABEL
+  const { tr } = useTr()
+  const workspaceChooserAction = workspaceChooserActionLabel ?? defaultWorkspaceChooserLabel()
   const shouldNavigateToTab = (tabValue: TValue) => {
     if (currentPath === tabValue) return false
     if (currentPath.startsWith(`${tabValue}/`)) return true
@@ -396,7 +398,7 @@ export function AppShell<TValue extends string>({
                 <Box
                   component="button"
                   type="button"
-                  aria-label="PrintStream home"
+                  aria-label={tr('app.home-link')}
                   onClick={handleLogoClick}
                   sx={{
                     display: 'flex',

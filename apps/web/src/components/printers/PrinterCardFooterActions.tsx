@@ -18,6 +18,7 @@ import { MoreVertIcon } from './PrinterGlyphs'
 import { PluginSlot } from '../../plugin/PluginSlot'
 import { SplitButton } from '../SplitButton'
 import type { PrinterCardFooterAction } from './useFooterActionOverflow'
+import { useTr } from '../../localization/i18n'
 
 export interface PrinterCardFooterActionsProps {
   printer: Printer
@@ -50,6 +51,7 @@ export function PrinterCardFooterActions({
   onPrint,
   onPrintLocal
 }: PrinterCardFooterActionsProps) {
+  const { tr } = useTr()
   return (
     <CardOverflow variant="plain">
       <Divider sx={{ mb: 0.5 }} inset="context" />
@@ -84,7 +86,7 @@ export function PrinterCardFooterActions({
               {action.inline}
             </Box>
           ))}
-          <IconButton ref={footerOverflowMenuMeasureRef} size="sm" variant="soft" color="neutral" aria-label="Measure footer actions menu">
+          <IconButton ref={footerOverflowMenuMeasureRef} size="sm" variant="soft" color="neutral" aria-label={tr('printer.card.measure-footer-menu')}>
             <MoreVertIcon />
           </IconButton>
         </Box>
@@ -121,10 +123,10 @@ export function PrinterCardFooterActions({
         >
           {canShowPrintAction && (
             <SplitButton
-              label="Print"
+              label={tr('printer.print.button')}
               onClick={() => onPrint(printer)}
-              ariaLabel="print"
-              menuAriaLabel="More print options"
+              ariaLabel={tr('printer.print.button-aria')}
+              menuAriaLabel={tr('printer.print.more-options')}
               startDecorator={<PrintRoundedIcon />}
               size="sm"
               // Both halves gate together: every print path needs the plate clear
@@ -137,11 +139,11 @@ export function PrinterCardFooterActions({
                   the icon gutter the contributions line up against. */}
               <MenuItem onClick={() => onPrint(printer)}>
                 <ListItemDecorator><FolderCopyRoundedIcon /></ListItemDecorator>
-                Print from library…
+                {tr('printer.print.from-library')}
               </MenuItem>
               <MenuItem onClick={() => onPrintLocal(printer)}>
                 <ListItemDecorator><UploadFileRoundedIcon /></ListItemDecorator>
-                Print from local file…
+                {tr('printer.print.from-local-file')}
               </MenuItem>
               <PluginSlot name="printers.print.menu" context={{ printerId: printer.id }} />
             </SplitButton>
@@ -159,7 +161,7 @@ export function PrinterCardFooterActions({
             <Dropdown>
               <MenuButton
                 slots={{ root: IconButton }}
-                slotProps={{ root: { size: 'sm', variant: 'soft', color: 'neutral', 'aria-label': 'More footer actions' } }}
+                slotProps={{ root: { size: 'sm', variant: 'soft', color: 'neutral', 'aria-label': tr('printer.card.more-footer-actions') } }}
               >
                 <MoreVertIcon />
               </MenuButton>

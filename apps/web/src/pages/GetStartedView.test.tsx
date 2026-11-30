@@ -26,9 +26,19 @@ globalThis.fetch = async (input: RequestInfo | URL) => {
       quickStartItems: [
         {
           id: 'connect-bridge',
-          title: 'Connect a bridge',
-          description: 'Connect a bridge so this workspace can discover printers and relay printer activity.',
+          // The English fields differ from the catalog here so the test can tell which one rendered.
+          title: 'Server English title',
+          description: 'Server English description.',
+          titleText: { key: 'get-started.task.connect-bridge.title' },
+          descriptionText: { key: 'get-started.task.connect-bridge.description' },
           complete: false
+        },
+        {
+          id: 'add-printer',
+          // An older server sends only English, which is shown as it is.
+          title: 'Add a printer',
+          description: 'Add your first printer so this workspace can track status, jobs, and dispatch activity.',
+          complete: true
         }
       ]
     }), { status: 200, headers: { 'Content-Type': 'application/json' } })
@@ -104,4 +114,14 @@ test('GetStartedView renders the tips without links when the viewer cannot open 
   // Still shown, just not actionable: the card explains what plugins are for
   // even to someone who cannot turn one on.
   assert.equal(view.getByText('Add more features').closest('a'), null)
+})
+
+test('GetStartedView shows the quick-start tasks from their catalog text', async () => {
+  const view = renderView({ selfHosted: false })
+
+  await view.findByText('Connect a bridge')
+  view.getByText('Connect a bridge so this workspace can discover printers and relay printer activity.')
+  assert.equal(view.queryByText('Server English title'), null)
+  // A completed task's title goes into the completion sentence.
+  view.getByText('Add a printer complete')
 })

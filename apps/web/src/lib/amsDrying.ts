@@ -5,39 +5,40 @@
  * the API's command validation and lives in `@printstream/shared/ams-drying`.
  */
 import type { AmsUnit } from '@printstream/shared'
+import { tr } from '../localization/i18n'
 
 export function formatAmsDryingPhaseLabel(unit: AmsUnit): string {
   switch (unit.dryingPhase) {
     case 'starting':
-      return 'Starting'
+      return tr('ams.drying.phase.starting')
     case 'drying':
-      return 'Drying'
+      return tr('ams.drying.phase.drying')
     case 'cooling':
-      return 'Cooling down'
+      return tr('ams.drying.phase.cooling')
     case 'finishing':
-      return 'Finishing'
+      return tr('ams.drying.phase.finishing')
     case 'unknown':
-      return unit.dryingActive ? 'Drying active' : 'Idle'
+      return unit.dryingActive ? tr('ams.drying.phase.active') : tr('ams.drying.phase.idle')
     case 'idle':
     default:
-      return unit.dryingActive ? 'Drying active' : 'Idle'
+      return unit.dryingActive ? tr('ams.drying.phase.active') : tr('ams.drying.phase.idle')
   }
 }
 
 export function formatAmsDryingPhaseDescription(unit: AmsUnit): string {
   switch (unit.dryingPhase) {
     case 'starting':
-      return 'The AMS is warming up and preparing the drying cycle.'
+      return tr('ams.drying.phase-description.starting')
     case 'drying':
-      return 'The drying cycle is actively removing moisture from the loaded filament.'
+      return tr('ams.drying.phase-description.drying')
     case 'cooling':
-      return 'The AMS is cooling down before it returns to idle.'
+      return tr('ams.drying.phase-description.cooling')
     case 'finishing':
-      return 'The drying cycle is wrapping up and the AMS will return to idle shortly.'
+      return tr('ams.drying.phase-description.finishing')
     case 'unknown':
-      return 'The AMS reports an active drying cycle.'
+      return tr('ams.drying.phase-description.unknown')
     case 'idle':
     default:
-      return 'The AMS is idle and ready for a new drying cycle.'
+      return tr('ams.drying.phase-description.idle')
   }
 }

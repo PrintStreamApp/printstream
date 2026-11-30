@@ -59,6 +59,10 @@ import type { FlushDatasets } from '../../lib/flushVolumesModel'
 import { BackAwareModal } from '../BackAwareModal'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../ScrollableDialog'
 import { FlushVolumesGrid, type FlushGridFilament } from './FlushVolumesGrid'
+import { useTr } from '../../localization/i18n'
+
+/** A translator, as `useTr` returns. */
+type Translate = ReturnType<typeof useTr>['tr']
 import {
   FLUSH_PROVENANCE_NOTE,
   isPreviewingFlushVolumes,
@@ -102,6 +106,7 @@ export function FlushVolumesDialog({
   onApply,
   onRepair
 }: FlushVolumesDialogProps): JSX.Element {
+  const { tr } = useTr()
   // What BambuStudio's "Re-calculate" would produce, per extruder, for the SESSION's materials:
   // through the shared composer, so the dialog cannot pair "read the project" with "calculate"
   // differently from the calibration check that verifies the pairing against the real engine.
@@ -184,17 +189,16 @@ export function FlushVolumesDialog({
     <BackAwareModal open={open} onClose={onClose}>
       <ScrollableModalDialog sx={{ maxWidth: 760, width: '100%' }}>
         <ModalClose />
-        <Typography level="h4">Flushing volumes</Typography>
+        <Typography level="h4">{tr('library.flush.title')}</Typography>
         <ScrollableDialogBody sx={{ mt: 1.5, px: 0 }}>
           <Stack spacing={1.5}>
             <Typography level="body-sm" textColor="text.tertiary">
-              How much filament (mm³) to purge when swapping each material for another. Rows are the material
-              being swapped out, columns the one being swapped in.
+              {tr('library.flush.description')}
             </Typography>
 
             {availableModes.length > 1 && (
               <FormControl sx={{ maxWidth: 280 }}>
-                <FormLabel>Purge mode</FormLabel>
+                <FormLabel>{tr('library.flush.purge-mode')}</FormLabel>
                 <Select<PrimeVolumeMode>
                   size="sm"
                   value={primeVolumeMode}
@@ -209,12 +213,12 @@ export function FlushVolumesDialog({
                 >
                   {availableModes.map((mode) => (
                     <Option key={mode} value={mode}>
-                      {purgeModeLabel(mode)}
+                      {purgeModeLabel(tr, mode)}
                     </Option>
                   ))}
                 </Select>
                 <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
-                  {purgeModeDescription(primeVolumeMode)}
+                  {purgeModeDescription(tr, primeVolumeMode)}
                 </Typography>
               </FormControl>
             )}
@@ -222,15 +226,14 @@ export function FlushVolumesDialog({
             {context.matrixInconsistent && (
               <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
                 <Stack spacing={0.5} sx={{ minWidth: 0 }}>
-                  <Typography level="title-sm">These purge volumes don’t match this printer</Typography>
+                  <Typography level="title-sm">{tr('library.flush.mismatch-title')}</Typography>
                   <Typography level="body-sm">
-                    The project was saved for a different printer and its purge volumes weren’t fully updated,
-                    which can make slicing fail. Repairing rebuilds them for this machine.
+                    {tr('library.flush.mismatch-detail')}
                   </Typography>
                   {onRepair && (
                     <Box>
                       <Button type="button" size="sm" variant="soft" color="warning" onClick={onRepair}>
-                        Repair
+                        {tr('library.flush.repair')}
                       </Button>
                     </Box>
                   )}
@@ -241,8 +244,7 @@ export function FlushVolumesDialog({
             {previewing && (
               <Alert color="neutral" variant="soft" startDecorator={<InfoOutlinedIcon />}>
                 <Typography level="body-sm">
-                  This project doesn’t set its own purge volumes, so Bambu Studio works them out when it slices.
-                  These are the values it would use. Change any of them to set them for this project instead.
+                  {tr('library.flush.preview-note')}
                 </Typography>
               </Alert>
             )}
@@ -251,7 +253,7 @@ export function FlushVolumesDialog({
               <Tabs value={extruderTab} onChange={(_event, next) => setExtruderTab(Number(next ?? 0))}>
                 <TabList size="sm">
                   {Array.from({ length: context.extruderCount }, (_unused, index) => (
-                    <Tab key={index} value={index}>{extruderLabels[index] ?? `Nozzle ${index + 1}`}</Tab>
+                    <Tab key={index} value={index}>{extruderLabels[index] ?? tr('library.flush.nozzle-numbered', { number: index + 1 })}</Tab>
                   ))}
                 </TabList>
                 {Array.from({ length: context.extruderCount }, (_unused, index) => (
@@ -285,7 +287,7 @@ export function FlushVolumesDialog({
           </Stack>
         </ScrollableDialogBody>
         <DialogActions>
-          <Button type="button" variant="plain" color="neutral" onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="plain" color="neutral" onClick={onClose}>{tr('common.cancel')}</Button>
           <Button
             type="button"
             // A purge-mode or multiplier edit may be saved while the grid is still a preview. Its
@@ -298,7 +300,7 @@ export function FlushVolumesDialog({
               primeVolumeMode
             })}
           >
-            Save
+            {tr('common.save')}
           </Button>
         </DialogActions>
       </ScrollableModalDialog>
@@ -315,13 +317,14 @@ function ExtruderPanel({ filaments, values, multiplier, onCellChange, onMultipli
   onMultiplierChange: (value: number) => void
   onRecalculate: () => void
 }): JSX.Element {
+  const { tr } = useTr()
   return (
     <Stack spacing={1.5}>
       <FlushVolumesGrid filaments={filaments} values={values} onChange={onCellChange} />
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'stretch', sm: 'flex-end' }}>
         <FormControl sx={{ maxWidth: { sm: 180 } }}>
-          <FormLabel>Multiplier</FormLabel>
-          <Tooltip title={`Scales every volume above. ${FLUSH_MULTIPLIER_RANGE.min} to ${FLUSH_MULTIPLIER_RANGE.max}.`} variant="soft">
+          <FormLabel>{tr('library.flush.multiplier')}</FormLabel>
+          <Tooltip title={tr('library.flush.multiplier-help', { min: FLUSH_MULTIPLIER_RANGE.min, max: FLUSH_MULTIPLIER_RANGE.max })} variant="soft">
             <Input
               size="sm"
               type="number"
@@ -331,7 +334,7 @@ function ExtruderPanel({ filaments, values, multiplier, onCellChange, onMultipli
                   min: FLUSH_MULTIPLIER_RANGE.min,
                   max: FLUSH_MULTIPLIER_RANGE.max,
                   step: 0.1,
-                  'aria-label': 'Purge volume multiplier'
+                  'aria-label': tr('library.flush.multiplier-label')
                 }
               }}
               onChange={(event) => {
@@ -350,7 +353,7 @@ function ExtruderPanel({ filaments, values, multiplier, onCellChange, onMultipli
             startDecorator={<CalculateRoundedIcon />}
             onClick={onRecalculate}
           >
-            Calculate from colours
+            {tr('library.flush.calculate')}
           </Button>
         </Box>
       </Stack>
@@ -409,27 +412,27 @@ function updateMultiplier(
 }
 
 /** Returns the user-facing name for Bambu's persisted purge-mode value. */
-function purgeModeLabel(mode: PrimeVolumeMode): string {
+function purgeModeLabel(tr: Translate, mode: PrimeVolumeMode): string {
   if (mode === 'Saving') {
-    return 'Prime Saving'
+    return tr('library.flush.mode-saving')
   }
 
   if (mode === 'Fast') {
-    return 'Fast'
+    return tr('library.flush.mode-fast')
   }
 
-  return 'Standard'
+  return tr('library.flush.mode-standard')
 }
 
 /** Summarizes the print-quality trade-off for the selected purge mode. */
-function purgeModeDescription(mode: PrimeVolumeMode): string {
+function purgeModeDescription(tr: Translate, mode: PrimeVolumeMode): string {
   if (mode === 'Saving') {
-    return 'Uses less purge material and prints faster, with some risk of colour mixing or small surface defects.'
+    return tr('library.flush.mode-saving-description')
   }
 
   if (mode === 'Fast') {
-    return 'Uses faster purging tuned for this printer, with some risk of slight colour mixing.'
+    return tr('library.flush.mode-fast-description')
   }
 
-  return 'Performs a full purge for the best print quality.'
+  return tr('library.flush.mode-standard-description')
 }

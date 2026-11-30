@@ -5,6 +5,7 @@
  * Every multi-object gesture records one checkpoint and writes each member back in selection order.
  * Alignment may deliberately lift an object; resting remains an explicit caller choice.
  */
+import { tr } from '../../localization/i18n'
 import { useCallback, type MutableRefObject } from 'react'
 import * as THREE from 'three'
 import { MODEL_UNIT_MILLIMETRES, type ConvertibleModelUnit } from '@printstream/shared/three-mf'
@@ -103,7 +104,7 @@ export function useEditorObjectPlacement({
     // none, because the user has been told otherwise.
     const activePlate = stateRef.current?.plates.find((entry) => entry.index === activePlateIndex)
     if (activePlate?.locked) {
-      toast.error('This plate is locked. Unlock it in plate settings to auto-orient.')
+      toast.error(tr('editor.arrange.plate-locked-orient'))
       return
     }
     const group = groupByKeyRef.current.get(selectedKey)
@@ -229,7 +230,7 @@ export function useEditorObjectPlacement({
     const plate = stateRef.current?.plates.find((entry) => entry.index === activePlateIndex)
     if (!plate) return
     if (plate.bed.maxZ == null) {
-      toast.error('This project does not say how tall the printer is, so it cannot be scaled to the print volume.')
+      toast.error(tr('editor.arrange.no-printer-height'))
       return
     }
     const keys = allSelectedKeysRef.current()

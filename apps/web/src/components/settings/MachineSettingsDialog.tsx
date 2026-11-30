@@ -53,6 +53,7 @@ import { useEffectiveSlicerDeveloperMode } from '../../lib/slicerDeveloperMode'
 import { usePromptDialog } from '../PromptDialogProvider'
 import { SettingsCatalogDialog } from './SettingsCatalogDialog'
 import { MachineBuildVolumeDialog } from './MachineBuildVolumeDialog'
+import { trText, useTr } from '../../localization/i18n'
 import type { SettingsCatalogAdapter, SettingsFieldColumn } from './settingsCatalogAdapter'
 
 export interface MachineSettingsDialogProps {
@@ -93,6 +94,7 @@ const PAGE_ID_BY_KEY: ReadonlyMap<string, string> = new Map(
 
 export default function MachineSettingsDialog(props: MachineSettingsDialogProps): JSX.Element {
   const { open, onClose, slicerTargetId, machineProfileId, machineProfileName, canEditOriginal, applyScope = 'preset', initialOverrides, initialQuery, onApply } = props
+  const { tr } = useTr()
   const saveSlicingPreset = useSaveSlicingPreset(props.onPresetSaved)
   // Content-keyed, not identity-keyed: hosts build this map inline, so keying the load effect on
   // the object itself would refetch and reset the form on every parent render (see apps/web/the development notes).
@@ -142,7 +144,7 @@ export default function MachineSettingsDialog(props: MachineSettingsDialogProps)
       })
       .catch((err: unknown) => {
         if (cancelled) return
-        setError(err instanceof Error ? err.message : 'Failed to load printer settings')
+        setError(err instanceof Error ? err.message : tr('settings.machine.load-failed'))
       })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
@@ -162,7 +164,7 @@ export default function MachineSettingsDialog(props: MachineSettingsDialogProps)
     return machineColumnsForPage(key, pageId, config).map((column) => ({
       id: `${key}#${column.index}`,
       settingKey: key,
-      label: column.label,
+      label: column.label ? trText(column.label) : undefined,
       value: machineColumnValue(config[key], column.index),
       onChange: (value) => setConfig((prev) => ({
         ...prev,
@@ -199,11 +201,11 @@ export default function MachineSettingsDialog(props: MachineSettingsDialogProps)
     }
     if (isChanged(key)) {
       const value = asText(baseConfig?.[key])
-      return value === null ? null : { value, label: 'Preset value' }
+      return value === null ? null : { value, label: tr('library.materials.preset-value') }
     }
     if (isPresetOverride(key)) {
       const value = asText(parentBaseline?.[key])
-      return value === null ? null : { value, label: 'Inherited value' }
+      return value === null ? null : { value, label: tr('library.materials.inherited-value') }
     }
     return null
   }
@@ -281,7 +283,7 @@ export default function MachineSettingsDialog(props: MachineSettingsDialogProps)
       })
       await saveSlicingPreset({ kind: 'machine', name, overwrite, config: presetConfig }, onClose)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save preset')
+      setError(err instanceof Error ? err.message : tr('library.presets.save-failed'))
     } finally {
       setSaving(false)
     }
@@ -290,10 +292,10 @@ export default function MachineSettingsDialog(props: MachineSettingsDialogProps)
   const handleSaveAsPreset = async () => {
     if (!baseConfig) return
     const name = await promptText({
-      title: 'Save as custom printer preset',
-      label: 'Preset name',
-      initialValue: `${machineProfileName} (custom)`,
-      confirmLabel: 'Save preset'
+      title: tr('settings.machine.save-as-title'),
+      label: tr('library.presets.preset-name'),
+      initialValue: tr('library.presets.custom-name', { name: machineProfileName }),
+      confirmLabel: tr('library.presets.save-preset')
     })
     if (!name || !name.trim()) return
     await savePreset(name.trim(), false)
@@ -306,10 +308,10 @@ export default function MachineSettingsDialog(props: MachineSettingsDialogProps)
         onClose={onClose}
         catalog={machineSettingsCatalog}
         initialQuery={initialQuery}
-        titlePrefix="Printer settings"
+        titlePrefix={tr('settings.machine.title-prefix')}
         presetName={machineProfileName}
         loading={loading}
-        loadingLabel="Loading printer settings…"
+        loadingLabel={tr('settings.machine.loading')}
         error={error}
         ready={baseConfig !== null}
         showDeveloperOptions={showDeveloperOptions}
@@ -319,7 +321,7 @@ export default function MachineSettingsDialog(props: MachineSettingsDialogProps)
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
             <Tooltip
               title={buildVolumeUnavailable
-                ? 'This profile has independent toolhead reach limits, which must be edited together.'
+                ? tr('settings.machine.toolhead-limits')
                 : ''}
             >
               <span>
@@ -330,17 +332,17 @@ export default function MachineSettingsDialog(props: MachineSettingsDialogProps)
                   onClick={() => setBuildVolumeOpen(true)}
                   disabled={buildVolumeUnavailable}
                 >
-                  Bed and build volume
+                  {tr('settings.build-volume.title')}
                 </Button>
               </span>
             </Tooltip>
             <Typography level="body-xs" textColor="text.tertiary">
-              {buildVolume.volume.width} x {buildVolume.volume.depth} x {buildVolume.volume.height} mm
+              {tr('settings.machine.dimensions', { width: buildVolume.volume.width, depth: buildVolume.volume.depth, height: buildVolume.volume.height })}
             </Typography>
-            {buildVolumeChanged && <Chip size="sm" variant="soft" color="warning">Changed</Chip>}
+            {buildVolumeChanged && <Chip size="sm" variant="soft" color="warning">{tr('settings.machine.changed')}</Chip>}
             {buildVolumeUnavailable && (
               <Typography level="body-xs" textColor="text.tertiary">
-                Per-toolhead build volumes are not editable yet.
+                {tr('settings.machine.per-toolhead')}
               </Typography>
             )}
           </Stack>
@@ -355,7 +357,7 @@ export default function MachineSettingsDialog(props: MachineSettingsDialogProps)
           // apply to); present in a project, where it saves the edit INTO the project instead.
           apply: applyScope === 'preset'
             ? undefined
-            : { label: applyScope === 'project' ? 'Apply to this project' : 'Apply to this slice', onApply: handleApply }
+            : { label: applyScope === 'project' ? tr('library.presets.apply-to-project') : tr('library.presets.apply-to-slice'), onApply: handleApply }
         }}
       />
       {buildVolumeOpen && (

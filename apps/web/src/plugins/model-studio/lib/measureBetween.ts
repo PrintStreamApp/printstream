@@ -25,6 +25,7 @@
  */
 import * as THREE from 'three'
 import type { MeasureFeature, MeshCircle } from './measureFeatures'
+import { tr } from '../../../localization/i18n'
 
 /** Studio's `EPSILON` (`libslic3r.h:52`), used for every parallel/perpendicular/coplanar test. */
 const EPSILON = 1e-4
@@ -666,7 +667,7 @@ export function measurementRows(
   // An angle is always PRESENT for some pairs and zero when it means nothing -- Studio's `Dummy` goes
   // into the optional rather than replacing it -- so the value decides, not the field.
   if (result.angle && result.angle.angle > 1e-6) {
-    rows.push({ label: 'Angle', value: ((result.angle.angle * 180) / Math.PI).toFixed(2), unit: '°' })
+    rows.push({ label: tr('editor.measure.angle'), value: ((result.angle.angle * 180) / Math.PI).toFixed(2), unit: '°' })
   }
   const strict = result.distanceStrict
   const infinite = result.distanceInfinite
@@ -674,10 +675,10 @@ export function measurementRows(
   // two separate measurements.
   const showBoth = Boolean(strict && infinite && Math.abs(strict.dist - infinite.dist) > 1e-4)
   if (infinite) {
-    rows.push({ label: showBoth ? 'Perpendicular' : 'Distance', value: infinite.dist.toFixed(2), unit: ' mm' })
+    rows.push({ label: showBoth ? tr('editor.measure.perpendicular') : tr('editor.measure.distance'), value: infinite.dist.toFixed(2), unit: ' mm' })
   }
   if (strict && (showBoth || !infinite)) {
-    rows.push({ label: showBoth ? 'Direct' : 'Distance', value: strict.dist.toFixed(2), unit: ' mm' })
+    rows.push({ label: showBoth ? tr('editor.measure.direct') : tr('editor.measure.distance'), value: strict.dist.toFixed(2), unit: ' mm' })
   }
   // The per-axis breakdown appears only where the PAIR offers one and the delta says something.
   const delta = canSetXyzDistance(first, second) ? measurementXyzDelta(result) : null

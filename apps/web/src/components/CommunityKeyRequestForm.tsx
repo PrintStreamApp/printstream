@@ -24,8 +24,10 @@ import type { CommunityLicenseResponse } from '@printstream/shared'
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { apiFetch } from '../lib/apiClient'
+import { useTr } from '../localization/i18n'
 
 export function CommunityKeyRequestForm() {
+  const { tr } = useTr()
   const [email, setEmail] = useState('')
   const [agreed, setAgreed] = useState(false)
   const [sentTo, setSentTo] = useState<string | null>(null)
@@ -42,11 +44,9 @@ export function CommunityKeyRequestForm() {
     return (
       <Alert color="success" variant="soft">
         <Stack spacing={0.5}>
-          <Typography level="body-sm">{`Sent to ${sentTo}.`}</Typography>
+          <Typography level="body-sm">{tr('license.community-request.sent', { email: sentTo })}</Typography>
           <Typography level="body-xs" textColor="text.tertiary">
-            Paste the key above when it arrives. We also kept it on an account for that address, so
-            you can sign in at printstream.app later to find it again or upgrade, there is no
-            password to set and nothing else to do.
+            {tr('license.community-request.sent-detail')}
           </Typography>
         </Stack>
       </Alert>
@@ -57,15 +57,14 @@ export function CommunityKeyRequestForm() {
   return (
     <Stack spacing={1}>
       <Typography level="body-sm" textColor="text.tertiary">
-        No key yet? A community key is free and perpetual for personal, non-commercial use. It never
-        phones home, so this install keeps working offline.
+        {tr('license.community-request.intro')}
       </Typography>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'flex-end' }}>
         <Input
           type="email"
           value={email}
           onChange={(event) => setEmail(event.target.value)}
-          placeholder="you@example.com"
+          placeholder={tr('license.community-request.email-placeholder')}
           sx={{ flex: 1 }}
         />
         <Button
@@ -74,7 +73,7 @@ export function CommunityKeyRequestForm() {
           disabled={!trimmed || !agreed || request.isPending}
           loading={request.isPending}
         >
-          Email me a key
+          {tr('license.community-request.submit')}
         </Button>
       </Stack>
       {/* The same agreement the vendor's own form takes, asked here because
@@ -84,11 +83,11 @@ export function CommunityKeyRequestForm() {
         size="sm"
         checked={agreed}
         onChange={(event) => setAgreed(event.target.checked)}
-        label="I will use this install for personal, non-commercial purposes."
+        label={tr('license.community-request.agree')}
       />
       {request.isError ? (
         <Alert color="danger" variant="soft">
-          {extractErrorMessage(request.error, 'Could not request a key.')}
+          {extractErrorMessage(request.error, tr('license.community-request.failed'))}
         </Alert>
       ) : null}
     </Stack>

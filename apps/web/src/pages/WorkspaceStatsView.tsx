@@ -16,6 +16,8 @@ import { PageSectionHeading, pageSectionStackSpacing } from '../components/dashb
 import { StatsDateRangePicker } from '../components/StatsDateRangePicker'
 import { recentStatsDateRange, statsDateRangeSearch, type StatsDateRangeSelection } from '../lib/statsDateRange'
 import { readCurrentWorkspaceScopeKey } from '../lib/workspaceScope'
+import { currentDisplayLocale, useTr } from '../localization/i18n'
+import { withSymbolUnit } from '../lib/units'
 
 const SUCCESS_COLOR = 'var(--joy-palette-success-500)'
 const FAILED_COLOR = 'var(--joy-palette-danger-500)'
@@ -35,6 +37,7 @@ const STATS_CARD_GRID_SX = {
  * Workspace onboarding lives on the Get started page (`GetStartedView`).
  */
 export function WorkspaceStatsView({ canViewPrinters }: { canViewPrinters: boolean }) {
+  const { tr } = useTr()
   const [dateRange, setDateRange] = useState<StatsDateRangeSelection>(() => recentStatsDateRange(30))
   const scopeKey = readCurrentWorkspaceScopeKey()
   const rangeSearch = statsDateRangeSearch(dateRange)
@@ -47,7 +50,7 @@ export function WorkspaceStatsView({ canViewPrinters }: { canViewPrinters: boole
     return (
       <Stack spacing={2}>
         <Stack direction="row" justifyContent="space-between" alignItems="center" useFlexGap sx={{ flexWrap: 'wrap', gap: 1 }}>
-          <Typography level="h3" startDecorator={<QueryStatsRoundedIcon />}>Stats</Typography>
+          <Typography level="h3" startDecorator={<QueryStatsRoundedIcon />}>{tr('stats.title')}</Typography>
           <StatsDateRangePicker value={dateRange} onChange={setDateRange} />
         </Stack>
         <ListSkeleton rows={3} />
@@ -59,11 +62,11 @@ export function WorkspaceStatsView({ canViewPrinters }: { canViewPrinters: boole
     return (
       <Stack spacing={2}>
         <Stack direction="row" justifyContent="space-between" alignItems="center" useFlexGap sx={{ flexWrap: 'wrap', gap: 1 }}>
-          <Typography level="h3" startDecorator={<QueryStatsRoundedIcon />}>Stats</Typography>
+          <Typography level="h3" startDecorator={<QueryStatsRoundedIcon />}>{tr('stats.title')}</Typography>
           <StatsDateRangePicker value={dateRange} onChange={setDateRange} />
         </Stack>
         <Alert color="danger" variant="soft">
-          Workspace stats could not be loaded right now.
+          {tr('stats.load-failed')}
         </Alert>
       </Stack>
     )
@@ -74,7 +77,7 @@ export function WorkspaceStatsView({ canViewPrinters }: { canViewPrinters: boole
   return (
     <Stack spacing={2}>
       <Stack direction="row" justifyContent="space-between" alignItems="center" useFlexGap sx={{ flexWrap: 'wrap', gap: 1 }}>
-        <Typography level="h3" startDecorator={<QueryStatsRoundedIcon />}>Stats</Typography>
+        <Typography level="h3" startDecorator={<QueryStatsRoundedIcon />}>{tr('stats.title')}</Typography>
         <StatsDateRangePicker value={dateRange} onChange={setDateRange} />
       </Stack>
 
@@ -82,24 +85,24 @@ export function WorkspaceStatsView({ canViewPrinters }: { canViewPrinters: boole
         <Stack spacing={1.25}>
           <PageSectionHeading
             icon={<Printer3dRoundedIcon />}
-            title="Activity and capacity"
+            title={tr('stats.activity.title')}
             description={dateRange
-              ? 'Printer activity and available printing time in the selected period.'
-              : 'Daily activity shows the last 30 days; outcome and filament totals below cover all time.'}
+              ? tr('stats.activity.description-range')
+              : tr('stats.activity.description-all-time')}
           />
           <Box sx={STATS_CARD_GRID_SX}>
             <ActivityTrendStatCard
               icon={<Printer3dRoundedIcon />}
-              label="Printer activity"
+              label={tr('stats.activity.printer-activity')}
               activePrintersValue={dateRange
-                ? `${formatWholeNumber(lastPeriodActivity?.activePrinterCount ?? 0)} of ${formatWholeNumber(lastPeriodActivity?.totalPrinterCount ?? 0)}`
-                : `${formatWholeNumber(stats.stats.printsInProgress)} of ${formatWholeNumber(stats.stats.printerCount)}`}
+                ? tr('stats.value-of-total', { value: formatWholeNumber(lastPeriodActivity?.activePrinterCount ?? 0), total: formatWholeNumber(lastPeriodActivity?.totalPrinterCount ?? 0) })
+                : tr('stats.value-of-total', { value: formatWholeNumber(stats.stats.printsInProgress), total: formatWholeNumber(stats.stats.printerCount) })}
               activityLast30Days={stats.stats.activityLast30Days}
             />
             <CapacityTrendStatCard
               icon={<AccessTimeRoundedIcon />}
-              label="Print capacity"
-              capacityValue={`${formatDecimal(lastPeriodActivity?.usedPrintHours ?? 0)} of ${formatDecimal(lastPeriodActivity?.capacityPrintHours ?? 0)} h`}
+              label={tr('stats.activity.print-capacity')}
+              capacityValue={tr('stats.activity.capacity-hours', { used: formatDecimal(lastPeriodActivity?.usedPrintHours ?? 0), capacity: formatDecimal(lastPeriodActivity?.capacityPrintHours ?? 0) })}
               activityLast30Days={stats.stats.activityLast30Days}
             />
           </Box>
@@ -108,32 +111,32 @@ export function WorkspaceStatsView({ canViewPrinters }: { canViewPrinters: boole
         <Stack spacing={1.25}>
           <PageSectionHeading
             icon={<QueryStatsRoundedIcon />}
-            title="Print outcomes"
-            description="Recorded jobs, print time, and reliability by printer, model, and material."
+            title={tr('stats.outcomes.title')}
+            description={tr('stats.outcomes.description')}
           />
           <Box sx={STATS_CARD_GRID_SX}>
             <BreakdownStatCard
               icon={<QueryStatsRoundedIcon />}
-              label="Total prints"
+              label={tr('stats.outcomes.total-prints')}
               primaryValue={formatWholeNumber(stats.stats.totalPrints)}
               description={dateRange
-                ? 'Retained jobs finished in the selected period.'
-                : 'Lifetime totals, including deleted job history.'}
+                ? tr('stats.outcomes.total-description-range')
+                : tr('stats.outcomes.total-description-all-time')}
               items={[
                 {
-                  label: 'Successful',
+                  label: tr('stats.outcome.successful'),
                   value: formatWholeNumber(stats.stats.successfulPrints),
                   amount: stats.stats.successfulPrints,
                   color: SUCCESS_COLOR
                 },
                 {
-                  label: 'Failed',
+                  label: tr('stats.outcome.failed'),
                   value: formatWholeNumber(stats.stats.failedPrints),
                   amount: stats.stats.failedPrints,
                   color: FAILED_COLOR
                 },
                 {
-                  label: 'Cancelled',
+                  label: tr('stats.outcome.cancelled'),
                   value: formatWholeNumber(stats.stats.cancelledPrints),
                   amount: stats.stats.cancelledPrints,
                   color: CANCELLED_COLOR
@@ -142,24 +145,24 @@ export function WorkspaceStatsView({ canViewPrinters }: { canViewPrinters: boole
             />
             <BreakdownStatCard
               icon={<AccessTimeRoundedIcon />}
-              label="Print hours"
+              label={tr('stats.outcomes.print-hours')}
               primaryValue={`${formatDecimal(stats.stats.totalPrintHours)} h`}
-              description="Printer runtime."
+              description={tr('stats.outcomes.print-hours-description')}
               items={[
                 {
-                  label: 'Successful',
+                  label: tr('stats.outcome.successful'),
                   value: `${formatDecimal(stats.stats.successfulPrintHours)} h`,
                   amount: stats.stats.successfulPrintHours,
                   color: SUCCESS_COLOR
                 },
                 {
-                  label: 'Failed',
+                  label: tr('stats.outcome.failed'),
                   value: `${formatDecimal(stats.stats.failedPrintHours)} h`,
                   amount: stats.stats.failedPrintHours,
                   color: FAILED_COLOR
                 },
                 {
-                  label: 'Cancelled',
+                  label: tr('stats.outcome.cancelled'),
                   value: `${formatDecimal(stats.stats.cancelledPrintHours)} h`,
                   amount: stats.stats.cancelledPrintHours,
                   color: CANCELLED_COLOR
@@ -179,31 +182,31 @@ export function WorkspaceStatsView({ canViewPrinters }: { canViewPrinters: boole
         <Stack spacing={1.25}>
           <PageSectionHeading
             icon={<ScaleRoundedIcon />}
-            title="Filament usage"
-            description="How much filament was used and which materials were printed."
+            title={tr('stats.filament.title')}
+            description={tr('stats.filament.description')}
           />
           <Box sx={STATS_CARD_GRID_SX}>
             <BreakdownStatCard
               icon={<ScaleRoundedIcon />}
-              label="Filament printed"
-              primaryValue={stats.stats.filamentKilogramsPrinted == null ? 'Not tracked yet' : `${formatDecimal(stats.stats.filamentKilogramsPrinted)} kg`}
-              description="Tracked filament mass."
+              label={tr('stats.filament.printed')}
+              primaryValue={stats.stats.filamentKilogramsPrinted == null ? tr('stats.filament.not-tracked-yet') : withSymbolUnit(formatDecimal(stats.stats.filamentKilogramsPrinted), 'kg', currentDisplayLocale())}
+              description={tr('stats.filament.printed-description')}
               items={[
                 {
-                  label: 'Successful',
-                  value: stats.stats.successfulFilamentKilogramsPrinted == null ? 'Not tracked' : `${formatDecimal(stats.stats.successfulFilamentKilogramsPrinted)} kg`,
+                  label: tr('stats.outcome.successful'),
+                  value: stats.stats.successfulFilamentKilogramsPrinted == null ? tr('stats.filament.not-tracked') : withSymbolUnit(formatDecimal(stats.stats.successfulFilamentKilogramsPrinted), 'kg', currentDisplayLocale()),
                   amount: stats.stats.successfulFilamentKilogramsPrinted ?? 0,
                   color: SUCCESS_COLOR
                 },
                 {
-                  label: 'Failed',
-                  value: stats.stats.failedFilamentKilogramsPrinted == null ? 'Not tracked' : `${formatDecimal(stats.stats.failedFilamentKilogramsPrinted)} kg`,
+                  label: tr('stats.outcome.failed'),
+                  value: stats.stats.failedFilamentKilogramsPrinted == null ? tr('stats.filament.not-tracked') : withSymbolUnit(formatDecimal(stats.stats.failedFilamentKilogramsPrinted), 'kg', currentDisplayLocale()),
                   amount: stats.stats.failedFilamentKilogramsPrinted ?? 0,
                   color: FAILED_COLOR
                 },
                 {
-                  label: 'Cancelled',
-                  value: stats.stats.cancelledFilamentKilogramsPrinted == null ? 'Not tracked' : `${formatDecimal(stats.stats.cancelledFilamentKilogramsPrinted)} kg`,
+                  label: tr('stats.outcome.cancelled'),
+                  value: stats.stats.cancelledFilamentKilogramsPrinted == null ? tr('stats.filament.not-tracked') : withSymbolUnit(formatDecimal(stats.stats.cancelledFilamentKilogramsPrinted), 'kg', currentDisplayLocale()),
                   amount: stats.stats.cancelledFilamentKilogramsPrinted ?? 0,
                   color: CANCELLED_COLOR
                 }
@@ -211,25 +214,25 @@ export function WorkspaceStatsView({ canViewPrinters }: { canViewPrinters: boole
             />
             <BreakdownStatCard
               icon={<StraightenRoundedIcon />}
-              label="Filament length"
-              primaryValue={stats.stats.filamentMetersPrinted == null ? 'Not tracked yet' : `${formatDecimal(stats.stats.filamentMetersPrinted)} m`}
-              description={stats.stats.filamentFeetPrinted == null ? 'Linear filament usage.' : `${formatDecimal(stats.stats.filamentFeetPrinted)} ft total tracked.`}
+              label={tr('stats.filament.length')}
+              primaryValue={stats.stats.filamentMetersPrinted == null ? tr('stats.filament.not-tracked-yet') : `${formatDecimal(stats.stats.filamentMetersPrinted)} m`}
+              description={stats.stats.filamentFeetPrinted == null ? tr('stats.filament.length-description') : tr('stats.filament.length-feet-total', { feet: formatDecimal(stats.stats.filamentFeetPrinted) })}
               items={[
                 {
-                  label: 'Successful',
-                  value: stats.stats.successfulFilamentMetersPrinted == null || stats.stats.successfulFilamentFeetPrinted == null ? 'Not tracked' : `${formatDecimal(stats.stats.successfulFilamentMetersPrinted)} m / ${formatDecimal(stats.stats.successfulFilamentFeetPrinted)} ft`,
+                  label: tr('stats.outcome.successful'),
+                  value: stats.stats.successfulFilamentMetersPrinted == null || stats.stats.successfulFilamentFeetPrinted == null ? tr('stats.filament.not-tracked') : `${formatDecimal(stats.stats.successfulFilamentMetersPrinted)} m / ${formatDecimal(stats.stats.successfulFilamentFeetPrinted)} ft`,
                   amount: stats.stats.successfulFilamentMetersPrinted ?? 0,
                   color: SUCCESS_COLOR
                 },
                 {
-                  label: 'Failed',
-                  value: stats.stats.failedFilamentMetersPrinted == null || stats.stats.failedFilamentFeetPrinted == null ? 'Not tracked' : `${formatDecimal(stats.stats.failedFilamentMetersPrinted)} m / ${formatDecimal(stats.stats.failedFilamentFeetPrinted)} ft`,
+                  label: tr('stats.outcome.failed'),
+                  value: stats.stats.failedFilamentMetersPrinted == null || stats.stats.failedFilamentFeetPrinted == null ? tr('stats.filament.not-tracked') : `${formatDecimal(stats.stats.failedFilamentMetersPrinted)} m / ${formatDecimal(stats.stats.failedFilamentFeetPrinted)} ft`,
                   amount: stats.stats.failedFilamentMetersPrinted ?? 0,
                   color: FAILED_COLOR
                 },
                 {
-                  label: 'Cancelled',
-                  value: stats.stats.cancelledFilamentMetersPrinted == null || stats.stats.cancelledFilamentFeetPrinted == null ? 'Not tracked' : `${formatDecimal(stats.stats.cancelledFilamentMetersPrinted)} m / ${formatDecimal(stats.stats.cancelledFilamentFeetPrinted)} ft`,
+                  label: tr('stats.outcome.cancelled'),
+                  value: stats.stats.cancelledFilamentMetersPrinted == null || stats.stats.cancelledFilamentFeetPrinted == null ? tr('stats.filament.not-tracked') : `${formatDecimal(stats.stats.cancelledFilamentMetersPrinted)} m / ${formatDecimal(stats.stats.cancelledFilamentFeetPrinted)} ft`,
                   amount: stats.stats.cancelledFilamentMetersPrinted ?? 0,
                   color: CANCELLED_COLOR
                 }

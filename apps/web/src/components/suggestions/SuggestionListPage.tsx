@@ -12,7 +12,6 @@ import EmojiObjectsOutlinedIcon from '@mui/icons-material/EmojiObjectsOutlined'
 import EmojiObjectsRoundedIcon from '@mui/icons-material/EmojiObjectsRounded'
 import {
   extractErrorMessage,
-  suggestionStatusLabels,
   suggestionStatusSchema,
   type Suggestion,
   type SuggestionListResponse,
@@ -26,6 +25,19 @@ import { PaginationFooter } from '../PaginationFooter'
 import { NewSuggestionDialog } from './NewSuggestionDialog'
 import { SuggestionStatusChip } from './SuggestionStatusChip'
 import { VoteButtons } from './VoteButtons'
+import { suggestionStatusLabel } from './suggestionStatusColors'
+import { tr, useTr } from '../../localization/i18n'
+
+/** The empty board's title when filtered to one status, one whole sentence per status. */
+const EMPTY_STATUS_TITLES: Record<SuggestionStatus, () => string> = {
+  open: () => tr('suggestions.empty.open'),
+  investigating: () => tr('suggestions.empty.investigating'),
+  planned: () => tr('suggestions.empty.planned'),
+  'in-progress': () => tr('suggestions.empty.in-progress'),
+  completed: () => tr('suggestions.empty.completed'),
+  declined: () => tr('suggestions.empty.declined'),
+  'not-possible': () => tr('suggestions.empty.not-possible')
+}
 
 const PAGE_SIZE = 25
 
@@ -36,6 +48,7 @@ export function SuggestionListPage({
   apiBase?: string
   onOpenSuggestion: (id: string) => void
 }) {
+  const { tr } = useTr()
   const [sort, setSort] = useState<SuggestionSort>('top')
   const [status, setStatus] = useState<SuggestionStatus | null>(null)
   const [page, setPage] = useState(1)
@@ -77,11 +90,11 @@ export function SuggestionListPage({
           alignItems="center"
           sx={{ flexWrap: 'wrap' }}
         >
-          <Typography level="h3" startDecorator={<EmojiObjectsOutlinedIcon />}>Suggestions</Typography>
+          <Typography level="h3" startDecorator={<EmojiObjectsOutlinedIcon />}>{tr('suggestions.title')}</Typography>
           <Stack direction="row" spacing={1} useFlexGap alignItems="center" sx={{ flexWrap: 'wrap' }}>
             <Select
               size="sm"
-              placeholder="All statuses"
+              placeholder={tr('suggestions.all-statuses')}
               value={status}
               // Size the listbox to its content instead of the trigger width
               // so no status label truncates.
@@ -96,9 +109,9 @@ export function SuggestionListPage({
                 setPage(1)
               }}
             >
-              <Option value={null}>All statuses</Option>
+              <Option value={null}>{tr('suggestions.all-statuses')}</Option>
               {suggestionStatusSchema.options.map((option) => (
-                <Option key={option} value={option}>{suggestionStatusLabels[option]}</Option>
+                <Option key={option} value={option}>{suggestionStatusLabel(option)}</Option>
               ))}
             </Select>
             <ToggleButtonGroup
@@ -110,16 +123,16 @@ export function SuggestionListPage({
                 setPage(1)
               }}
             >
-              <Button value="top">Top</Button>
-              <Button value="new">New</Button>
+              <Button value="top">{tr('suggestions.sort.top')}</Button>
+              <Button value="new">{tr('suggestions.sort.new')}</Button>
             </ToggleButtonGroup>
             <Button size="sm" startDecorator={<AddRoundedIcon />} onClick={() => setComposerOpen(true)}>
-              New suggestion
+              {tr('suggestions.new')}
             </Button>
           </Stack>
         </Stack>
         <Typography level="body-sm" textColor="text.tertiary">
-          Ideas for PrintStream from the whole community. Vote for the ones you want, or add your own.
+          {tr('suggestions.board-description')}
         </Typography>
       </Stack>
 
@@ -129,11 +142,11 @@ export function SuggestionListPage({
         error={loadError}
         emptyIcon={<EmojiObjectsRoundedIcon />}
         emptyTitle={status
-          ? `No ${suggestionStatusLabels[status].toLowerCase()} suggestions`
-          : 'No suggestions yet'}
+          ? EMPTY_STATUS_TITLES[status]()
+          : tr('suggestions.empty.none')}
         emptyDescription={status
-          ? 'Nothing has this status right now. Clear the filter to see the whole board.'
-          : 'Be the first: post an idea and let others vote on it.'}
+          ? tr('suggestions.empty.filtered-description')
+          : tr('suggestions.empty.description')}
       >
         <Stack spacing={1.5}>
           {suggestions.map((suggestion) => (
@@ -150,7 +163,7 @@ export function SuggestionListPage({
 
       {total > PAGE_SIZE && (
         <PaginationFooter
-          showingLabel={`Showing ${(page - 1) * PAGE_SIZE + 1}–${Math.min(page * PAGE_SIZE, total)} of ${total}`}
+          showingLabel={tr('suggestions.showing-range', { start: (page - 1) * PAGE_SIZE + 1, end: Math.min(page * PAGE_SIZE, total), total })}
           previousDisabled={page <= 1}
           nextDisabled={page >= lastPage}
           onPrevious={() => setPage((current) => Math.max(1, current - 1))}

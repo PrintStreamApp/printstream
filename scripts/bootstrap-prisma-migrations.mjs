@@ -23,9 +23,10 @@ import {
   isPreSquashMigrationName,
   isRecoverableFreshInstallBaselineGap,
   isAlreadyExistsError,
-  isMountPoint,
+  isOnMountedVolume,
   lastCreatedObject,
   replayableMigrationSql,
+  runsInContainer,
   isRollbackDamagedHistory,
   listCheckedInMigrationNames
 } from './lib/bootstrap-prisma-migrations.mjs'
@@ -245,7 +246,7 @@ function backUpBeforeHistoryRepair() {
   }
   // In a container, a folder that is not a mounted volume vanishes with the container, and the
   // image creates /backups whether or not a volume is attached.
-  if (existsSync('/.dockerenv') && !isMountPoint(readFileSync('/proc/self/mountinfo', 'utf8'), directory)) {
+  if (runsInContainer(existsSync, process.env) && !isOnMountedVolume(readFileSync('/proc/self/mountinfo', 'utf8'), path.resolve(directory))) {
     process.stdout.write(`[history-repair] The backups folder ${directory} is not a mounted volume, so a backup there would not survive the container; not repairing without a backup.\n`)
     return null
   }

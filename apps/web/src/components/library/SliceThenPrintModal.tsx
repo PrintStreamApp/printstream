@@ -37,6 +37,7 @@ import { PluginSlot } from '../../plugin/PluginSlot'
 import { formatLibraryFileName, splitLibraryFileNameForRename } from '../../lib/libraryDisplay'
 import { LibraryDestinationDialog } from '../LibraryDestinationDialog'
 import {
+  formatSlicingJobError,
   formatSlicingProgress,
   getLatestSlicingProgressFrame,
   getSlicingProgressPercent,
@@ -52,6 +53,7 @@ import { useRetrySlicingJob } from '../../hooks/useRetrySlicingJob'
 import { useSlicingJob } from '../../hooks/useSlicingJob'
 import { PrintModal } from './PrintModal'
 import { ProgressBar } from '../ProgressBar'
+import { useTr } from '../../localization/i18n'
 
 /** A slicing job is still running (and therefore cancellable) until a terminal state. */
 function isSlicingInProgress(status: string): boolean {
@@ -138,6 +140,7 @@ export function SliceThenPrintModal({
   onBack?: () => void
   onClose: () => void
 }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   // The job's own record, not the list: the list carries only active/recent jobs now, and a
   // dialog left open after its slice settles must keep seeing the job (seeded by seedSlicingJob).
@@ -253,31 +256,31 @@ export function SliceThenPrintModal({
   const loadingOutputFile = job?.status === 'ready' && outputFileQuery.isLoading
   const jobError = outputFileQuery.error instanceof Error
     ? outputFileQuery.error.message
-    : job?.error ?? null
+    : (job ? formatSlicingJobError(job) : null)
 
   return (
     <Modal open onClose={handleDismiss}>
       <ScrollableModalDialog sx={{ maxWidth: 520, width: '100%' }}>
         <ModalClose />
-        <Typography level="h4">{trackingCopy?.title ?? 'Print now'}</Typography>
+        <Typography level="h4">{trackingCopy?.title ?? tr('library.slice.print-now')}</Typography>
         <ScrollableDialogBody sx={{ mt: 1 }}>
           <Stack spacing={1.25}>
             {job?.status !== 'cancelled' && <Typography level="body-sm" textColor="text.tertiary">
               {job && (job.status === 'ready'
-                ? (trackingCopy?.readyText ?? 'Slicing finished. Loading the print setup…')
-                : (trackingCopy?.pendingText ?? 'Once slicing is complete, you will be taken to print setup.'))}
+                ? (trackingCopy?.readyText ?? tr('library.slice.finished-loading-print'))
+                : (trackingCopy?.pendingText ?? tr('library.slice.pending-print')))}
             </Typography>}
 
             {slicingJobQuery.isLoading && !job && (
               <Stack direction="row" spacing={1} alignItems="center">
                 <CircularProgress size="sm" />
-                <Typography level="body-sm" textColor="text.secondary">Loading slicing job…</Typography>
+                <Typography level="body-sm" textColor="text.secondary">{tr('library.slice.loading-job')}</Typography>
               </Stack>
             )}
 
             {!slicingJobQuery.isLoading && !job && (
               <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
-                The slicing job is no longer available. If it already finished, you can find it in Jobs.
+                {tr('library.slice.job-gone')}
               </Alert>
             )}
 
@@ -297,11 +300,11 @@ export function SliceThenPrintModal({
                     color={slicingStatusColor(job.status)}
                   />}
                   {job.status !== 'cancelled' && <Typography level="body-sm" textColor="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-                    {loadingOutputFile ? 'Loading sliced file…' : formatSlicingProgress(job, progressFrame)}
+                    {loadingOutputFile ? tr('library.slice.loading-sliced-file') : formatSlicingProgress(job, progressFrame)}
                   </Typography>}
                   {job.status === 'cancelled' && (
                     <Alert color="warning" variant="soft" startDecorator={<ErrorOutlineRoundedIcon />}>
-                      Slicing was cancelled. No sliced file was saved.
+                      {tr('library.slice.cancelled')}
                     </Alert>
                   )}
                   {jobError && job.status !== 'cancelled' && (
@@ -322,11 +325,11 @@ export function SliceThenPrintModal({
             // No plain "Close" while slicing runs: dismissing would orphan the job and
             // could hand off a half-finished slice, so the only exit cancels the slice.
             <Button type="button" variant="plain" color="danger" onClick={handleDismiss}>
-              Cancel slicing
+              {tr('library.slice.cancel-slicing')}
             </Button>
           ) : (
             <>
-              <Button type="button" variant="plain" color="neutral" onClick={handleDismiss}>Close</Button>
+              <Button type="button" variant="plain" color="neutral" onClick={handleDismiss}>{tr('common.close')}</Button>
               {/* An open slice dialog suppresses this job's toast (`dialogToastSuppression`), so
                   while the user is here this is the ONLY place the retry exists. */}
               {job?.status === 'failed' && (
@@ -338,7 +341,7 @@ export function SliceThenPrintModal({
                   loading={retrySlicing.isPending}
                   onClick={() => retrySlicing.mutate(job.id)}
                 >
-                  Retry
+                  {tr('common.retry')}
                 </Button>
               )}
             </>
@@ -384,6 +387,7 @@ export function SliceResultModal({
   retainReadyResultOnClose?: boolean
   onClose: (result: { retained: boolean }) => void
 }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   // The job's own record, not the list: see the sibling dialog above.
   const slicingJobQuery = useSlicingJob(jobId)
@@ -451,14 +455,14 @@ export function SliceResultModal({
     onSuccess: async (response) => {
       setSaved(true)
       setSaveDestinationOpen(false)
-      toast.success(`Saved ${formatLibraryFileName(response.file.name)} to the library`)
+      toast.success(tr('library.slice.saved-to-library', { name: formatLibraryFileName(response.file.name) }))
       // The sliced output is a brand-new library file; the open editor's own source scene is
       // unchanged, so invalidate only the LIST (not editor scene caches, which would force a
       // mid-edit viewport rebuild). The editor's own save uses the full variant.
       await invalidateLibraryListQueries(queryClient)
     },
     onError: (error: unknown) => {
-      toast.error(error instanceof Error ? error.message : 'Unable to save the sliced file.')
+      toast.error(error instanceof Error ? error.message : tr('library.slice.save-failed'))
     }
   })
   const outputFileQuery = useQuery({
@@ -492,7 +496,7 @@ export function SliceResultModal({
   const progressFrame = job ? getLatestSlicingProgressFrame(job) : null
   const progressPercent = job ? getSlicingProgressPercent(job, progressFrame) : null
   const displayName = formatLibraryFileName(job?.outputFileName ?? sourceFile.name)
-  const jobError = job?.error ?? null
+  const jobError = job ? formatSlicingJobError(job) : null
   const outputNameParts = splitLibraryFileNameForRename(job?.outputFileName ?? sourceFile.name)
   return (
     <>
@@ -503,18 +507,18 @@ export function SliceResultModal({
             click outside, which no longer closes a dialog (see `BackAwareModal`). Routed through
             `handleClose` like Escape and Back, so leaving still cancels rather than orphaning. */}
         <ModalClose />
-        <Typography level="h4">Slice results</Typography>
+        <Typography level="h4">{tr('library.slice.results-title')}</Typography>
         <ScrollableDialogBody sx={{ mt: 1 }}>
           <Stack spacing={1.25}>
             {slicingJobQuery.isLoading && !job && (
               <Stack direction="row" spacing={1} alignItems="center">
                 <CircularProgress size="sm" />
-                <Typography level="body-sm" textColor="text.secondary">Loading slicing job…</Typography>
+                <Typography level="body-sm" textColor="text.secondary">{tr('library.slice.loading-job')}</Typography>
               </Stack>
             )}
             {!slicingJobQuery.isLoading && !job && (
               <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
-                The slicing job is no longer available. If it already finished, you can find it in Jobs.
+                {tr('library.slice.job-gone')}
               </Alert>
             )}
             {job && (
@@ -541,7 +545,7 @@ export function SliceResultModal({
                 )}
                 {job.status === 'cancelled' && (
                   <Alert color="warning" variant="soft" startDecorator={<ErrorOutlineRoundedIcon />}>
-                    Slicing was cancelled. No sliced file was saved.
+                    {tr('library.slice.cancelled')}
                   </Alert>
                 )}
                 {jobError && job.status !== 'cancelled' && (
@@ -560,10 +564,10 @@ export function SliceResultModal({
             // explicit exit cancels. Unlike the X, Escape and Back (all `handleClose`), this one
             // cancels IN PLACE and leaves the dialog up on the cancelled result.
             <Button type="button" variant="plain" color="danger" loading={cancelSlicing.isPending} onClick={() => cancelSlicing.mutate()}>
-              Cancel slicing
+              {tr('library.slice.cancel-slicing')}
             </Button>
           ) : (
-            <Button type="button" size="sm" variant="plain" color="neutral" onClick={handleClose}>Close</Button>
+            <Button type="button" size="sm" variant="plain" color="neutral" onClick={handleClose}>{tr('common.close')}</Button>
           )}
           {ready && job.outputFileId && (
             <Button
@@ -574,7 +578,7 @@ export function SliceResultModal({
               startDecorator={<VisibilityRoundedIcon />}
               onClick={() => setPreviewPlateIndex(job.metadata?.plates?.[0]?.index ?? (job.plate > 0 ? job.plate : 1))}
             >
-              Preview
+              {tr('library.slice.preview')}
             </Button>
           )}
           {ready && (
@@ -583,15 +587,15 @@ export function SliceResultModal({
               size="sm"
               variant="outlined"
               color="neutral"
-              aria-label={saved ? 'Saved' : 'Save to library'}
+              aria-label={saved ? tr('library.slice.saved') : tr('library.slice.save-to-library')}
               loading={saveToLibrary.isPending}
               disabled={saved}
               onClick={() => setSaveDestinationOpen(true)}
             >
-              {saved ? 'Saved' : (
+              {saved ? tr('library.slice.saved') : (
                 <>
-                  <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>Save</Box>
-                  <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>Save to library</Box>
+                  <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>{tr('common.save')}</Box>
+                  <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>{tr('library.slice.save-to-library')}</Box>
                 </>
               )}
             </Button>
@@ -605,7 +609,7 @@ export function SliceResultModal({
               loading={retrySlicing.isPending}
               onClick={() => retrySlicing.mutate(job.id)}
             >
-              Retry
+              {tr('common.retry')}
             </Button>
           )}
           {ready && canPrint && (
@@ -615,7 +619,7 @@ export function SliceResultModal({
               startDecorator={<PrintRoundedIcon />}
               onClick={() => setPrintPlateIndex(job.metadata?.plates?.[0]?.index ?? (job.plate > 0 ? job.plate : 1))}
             >
-              Print
+              {tr('library.slice.print')}
             </Button>
           )}
         </DialogActions>
@@ -623,10 +627,10 @@ export function SliceResultModal({
     </Modal>
     {saveDestinationOpen && (
       <LibraryDestinationDialog
-        title="Save sliced file"
-        description="Choose where to save the sliced file, then confirm the file name. Saving with an existing file's name replaces it."
+        title={tr('library.slice.save-sliced-file')}
+        description={tr('library.slice.save-sliced-file-description')}
         showFiles
-        fileNameField={{ label: 'File name', initialValue: outputNameParts.baseName, extension: outputNameParts.extension || '.gcode.3mf' }}
+        fileNameField={{ label: tr('library.slice.file-name'), initialValue: outputNameParts.baseName, extension: outputNameParts.extension || '.gcode.3mf' }}
         initialFolderId={sourceFile.folderId ?? null}
         folders={folders}
         bridgeId={bridgeId}
@@ -635,7 +639,7 @@ export function SliceResultModal({
         dialogWidth={720}
         submitting={saveToLibrary.isPending}
         error={saveToLibrary.error instanceof Error ? saveToLibrary.error.message : null}
-        confirmActionLabel={({ outputFolderId, rootDestinationLabel }) => outputFolderId ? 'Save here' : `Save to ${rootDestinationLabel}`}
+        confirmActionLabel={({ outputFolderId, rootDestinationLabel }) => outputFolderId ? tr('library.slice.save-here') : tr('library.slice.save-to-root', { destination: rootDestinationLabel })}
         onClose={() => setSaveDestinationOpen(false)}
         onSubmit={({ outputFileName, outputFolderId }) => saveToLibrary.mutate({
           outputFolderId,

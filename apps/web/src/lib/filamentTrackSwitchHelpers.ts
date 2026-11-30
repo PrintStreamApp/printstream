@@ -10,12 +10,13 @@
  */
 import {
   extruderIdForSwitchInput,
-  formatNozzleLabel,
   type FilamentTrackSwitch,
   type FilamentTrackSwitchInput,
   type FilamentTrackSwitchSummary
 } from '@printstream/shared'
 import { amsUnitLetter } from './printerTrayMapping'
+import { tr } from '../localization/i18n'
+import { localizedNozzleLabel } from './nozzleLabel'
 
 /**
  * Where an input's filament comes from, e.g. `AMS B · Slot 3`. `null` when
@@ -24,7 +25,7 @@ import { amsUnitLetter } from './printerTrayMapping'
  */
 export function formatSwitchInputSource(slot: { amsId: number; slotId: number } | null): string | null {
   if (!slot) return null
-  return `AMS ${amsUnitLetter(slot.amsId)} · Slot ${slot.slotId + 1}`
+  return tr('filament.track-switch.source-slot', { unit: amsUnitLetter(slot.amsId), slot: slot.slotId + 1 })
 }
 
 /**
@@ -36,19 +37,34 @@ export function formatSwitchOutputTarget(
   input: FilamentTrackSwitchInput,
   nozzleCount?: number | null
 ): string | null {
-  return formatNozzleLabel(extruderIdForSwitchInput(trackSwitch, input), 'long', nozzleCount)
+  return localizedNozzleLabel(extruderIdForSwitchInput(trackSwitch, input), 'long', nozzleCount)
 }
 
+/** The switch's state as a code, for callers that word each state themselves. */
+export type FilamentTrackSwitchState = 'calibrating' | 'not-fitted' | 'not-set-up' | 'ready'
+
 /**
- * Compact state label for the card chip and the section header. Ordered by what
- * the user most needs to act on: a switch mid-calibration is busy, an installed
- * switch that is not set up is the state that blocks loading and printing.
+ * The switch's state, ordered by what the user most needs to act on: a switch mid-calibration is
+ * busy, an installed switch that is not set up is the state that blocks loading and printing.
  */
+export function filamentTrackSwitchState(summary: FilamentTrackSwitchSummary): FilamentTrackSwitchState {
+  if (summary.calibrating) return 'calibrating'
+  if (!summary.installed) return 'not-fitted'
+  if (!summary.ready) return 'not-set-up'
+  return 'ready'
+}
+
+/** The state word for each {@link FilamentTrackSwitchState}. */
+const FILAMENT_TRACK_SWITCH_STATE_LABELS: Record<FilamentTrackSwitchState, () => string> = {
+  calibrating: () => tr('filament.track-switch.state.calibrating'),
+  'not-fitted': () => tr('filament.track-switch.state.not-fitted'),
+  'not-set-up': () => tr('filament.track-switch.state.not-set-up'),
+  ready: () => tr('filament.track-switch.state.ready')
+}
+
+/** Compact state label for the card chip's accessible name and the section header. */
 export function formatFilamentTrackSwitchState(summary: FilamentTrackSwitchSummary): string {
-  if (summary.calibrating) return 'Calibrating'
-  if (!summary.installed) return 'Not fitted'
-  if (!summary.ready) return 'Not set up'
-  return 'Ready'
+  return FILAMENT_TRACK_SWITCH_STATE_LABELS[filamentTrackSwitchState(summary)]()
 }
 
 /** Tone for the state chip: the "not set up" state is a warning, not a failure. */

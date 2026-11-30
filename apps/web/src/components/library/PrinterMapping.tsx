@@ -11,13 +11,12 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { Box, Button, Option, Select, Stack, Tooltip, Typography } from '@mui/joy'
 import {
   findFilamentCompatibilityIssues,
-  formatNozzleLabel,
   type FilamentCompatibilityIssue,
   type Printer,
   type PrinterStatus,
   type ThreeMfProjectFilament
 } from '@printstream/shared'
-import { filamentBackground, filamentIdentityLabel, filamentTextColor, resolveFilamentIdentity, resolveProjectFilamentColorName } from '../../lib/filamentColor'
+import { filamentBackground, filamentColorDisplayName, filamentIdentityLabel, filamentTextColor, resolveFilamentIdentity, resolveProjectFilamentColorName } from '../../lib/filamentColor'
 import { useSlotFilamentIdentityLookup } from '../../lib/slotFilamentIdentity'
 import { formatFilamentRemaining } from '../../lib/filamentSufficiency'
 import { getSlotRemainingState } from '../../lib/slotRemaining'
@@ -34,6 +33,9 @@ import { filterTrayGroupsForFilament } from '../../lib/printerTrayMapping'
 import { OverflowTooltipText } from '../OverflowTooltipText'
 import { PresetNameWithBrandMark } from '../BambuBrandMark'
 import { AmsSpoolSetupDialog, type AmsSpoolSetupTarget } from '../AmsSpoolSetupDialog'
+import { currentDisplayLocale, useTr } from '../../localization/i18n'
+import { formatGrams } from '../../lib/units'
+import { localizedNozzleLabel } from '../../lib/nozzleLabel'
 
 /**
  * A tray option carrying the tracked spool's remaining grams, which the printer
@@ -87,6 +89,7 @@ export function PrinterMapping({
   autoSelectedFilamentIds?: ReadonlySet<number>
   onChange: (filamentId: number, tray: number) => void
 }) {
+  const { tr } = useTr()
   const resolveSlotFilament = useSlotFilamentIdentityLookup()
   // Tracked grams are attached to EVERY tray, not just the one being labelled: an
   // auto-refill pool is graded on its combined remaining, so a mate whose figure was
@@ -113,7 +116,7 @@ export function PrinterMapping({
   if (trayGroups.length === 0) {
     return (
       <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 1 }}>
-        {printer.name} has no reported printer trays yet: using printer default.
+        {tr('library.print.no-trays', { printer: printer.name })}
       </Typography>
     )
   }
@@ -127,20 +130,20 @@ export function PrinterMapping({
         const selectedTray = printerTrays.find((tray) => tray.mappingValue === value)
         const selectedUnknownTray = selectedTray && trayHasUnknownSpool(selectedTray) ? selectedTray : null
         const grams = usedGramsById.get(filament.id)
-        const colorLabel = resolveProjectFilamentColorName({
+        const colorLabel = filamentColorDisplayName(resolveProjectFilamentColorName({
           color: filament.color,
           filamentName: filament.filamentName,
           filamentType: filament.filamentType
-        })
+        }))
         const issue = issueByFilamentId.get(filament.id)
-        const nozzleLabel = formatNozzleLabel(filament.nozzleId ?? null, 'short', nozzleCount)
+        const nozzleLabel = localizedNozzleLabel(filament.nozzleId ?? null, 'short', nozzleCount)
         const filamentPrimaryLabel = [
           filament.filamentName ?? filament.filamentType ?? 'filament',
           colorLabel
         ].filter(Boolean).join(' · ')
         const filamentMetaLabel = [
           nozzleLabel,
-          grams != null ? `${grams.toFixed(grams < 10 ? 1 : 0)}g` : null
+          grams != null ? formatGrams(grams, currentDisplayLocale(), { fractionDigits: grams < 10 ? 1 : 0 }) : null
         ].filter(Boolean).join(' · ')
         const allowedTrayByValue = new Map(
           allowedTrayGroups.flatMap((group) => group.trays.map((tray) => [tray.mappingValue, tray] as const))
@@ -186,13 +189,13 @@ export function PrinterMapping({
               <Select
                 size="sm"
                 value={value === -1 ? null : value}
-                placeholder="Choose slot…"
+                placeholder={tr('library.print.choose-slot')}
                 color={value === -1 || issue ? 'warning' : 'neutral'}
                 onChange={(_event, next) => next != null && onChange(filament.id, next)}
                 renderValue={(option) => {
-                  if (!option) return <Typography level="body-xs">Choose slot…</Typography>
+                  if (!option) return <Typography level="body-xs">{tr('library.print.choose-slot')}</Typography>
                   const tray = allowedTrayByValue.get(option.value as number)
-                  if (!tray) return <Typography level="body-xs">Choose slot…</Typography>
+                  if (!tray) return <Typography level="body-xs">{tr('library.print.choose-slot')}</Typography>
                   return (
                     <SlotOptionLabel
                       tray={tray}
@@ -275,7 +278,7 @@ export function PrinterMapping({
             {selectedUnknownTray && (
               <Stack direction="row" spacing={1} alignItems="center" sx={{ pl: 'calc(14px + 8px)' }}>
                 <Typography level="body-xs" color="warning">
-                  This slot holds an unrecognized spool.
+                  {tr('library.print.unrecognized-spool')}
                 </Typography>
                 <Button
                   size="sm"
@@ -286,7 +289,7 @@ export function PrinterMapping({
                     kind: selectedUnknownTray.kind,
                     amsId: selectedUnknownTray.kind === 'ams' ? selectedUnknownTray.amsUnitId ?? 0 : selectedUnknownTray.mappingValue,
                     ...(selectedUnknownTray.kind === 'ams' ? { slotId: selectedUnknownTray.amsSlotId ?? 0 } : {}),
-                    label: `${selectedUnknownTray.groupLabel ?? 'Slot'} ${selectedUnknownTray.badgeLabel}`,
+                    label: tr('library.print.slot-label', { group: selectedUnknownTray.groupLabel ?? tr('library.print.slot'), slot: selectedUnknownTray.badgeLabel }),
                     initial: {
                       filamentType: selectedUnknownTray.filamentType,
                       color: selectedUnknownTray.color,
@@ -294,7 +297,7 @@ export function PrinterMapping({
                     }
                   })}
                 >
-                  Set up spool…
+                  {tr('library.print.set-up-spool')}
                 </Button>
               </Stack>
             )}
@@ -331,6 +334,7 @@ export function SlotOptionLabel({
   /** Render the auto-selected marker (the rendered value of a matcher-filled row; never dropdown options). */
   autoSelected?: boolean
 }) {
+  const { tr } = useTr()
   const hasFilament = trayHasLoadedFilament(tray)
   const unknownSpool = trayHasUnknownSpool(tray)
   // Canonical identity label: a tracked spool names the slot as itself
@@ -341,8 +345,9 @@ export function SlotOptionLabel({
   const spool = resolveSlotFilament(printerId, trayAmsId(tray), traySlotId(tray))
   const identity = resolveFilamentIdentity({ ...tray, spool })
   const filamentDetail = unknownSpool
-    ? 'Unknown spool'
-    : filamentIdentityLabel(identity) ?? 'Empty'
+    ? tr('library.print.unknown-spool')
+    // The colour part is shown in the shown language; the identity itself stays English.
+    : filamentIdentityLabel({ ...identity, colorName: filamentColorDisplayName(identity.colorName) }) ?? tr('filament.tooltip.empty')
   const remainingState = getSlotRemainingState({
     tray,
     trays,
@@ -378,9 +383,13 @@ export function SlotOptionLabel({
     && (tray.nozzleId == null || requiredNozzleId !== tray.nozzleId)
   )
   const incompatibilityLabel = typeMismatch
-    ? `Incompatible material: requires ${requiredFilamentType ?? 'the selected material'}${tray.filamentType ? `, slot has ${tray.filamentType}` : ''}.`
+    ? (tray.filamentType
+      ? tr('library.print.incompatible-material-slot', { required: requiredFilamentType ?? tr('library.print.the-selected-material'), slot: tray.filamentType })
+      : tr('library.print.incompatible-material', { required: requiredFilamentType ?? tr('library.print.the-selected-material') }))
     : nozzleMismatch
-      ? `Incompatible nozzle: requires ${formatNozzleLabel(requiredNozzleId ?? null, 'short', nozzleCount) ?? 'the target nozzle'}${tray.nozzleId != null ? `, slot is ${formatNozzleLabel(tray.nozzleId, 'short', nozzleCount)}` : ''}.`
+      ? (tray.nozzleId != null
+        ? tr('library.print.incompatible-nozzle-slot', { required: localizedNozzleLabel(requiredNozzleId ?? null, 'short', nozzleCount) ?? tr('library.print.the-target-nozzle'), slot: localizedNozzleLabel(tray.nozzleId, 'short', nozzleCount) ?? '' })
+        : tr('library.print.incompatible-nozzle', { required: localizedNozzleLabel(requiredNozzleId ?? null, 'short', nozzleCount) ?? tr('library.print.the-target-nozzle') }))
       : null
   const badgeBackground = filamentBackground(identity.colors, tray.color, 'var(--joy-palette-neutral-800)')
   const badgeForeground = filamentTextColor(identity.colors, tray.color, 'var(--joy-palette-text-primary)')
@@ -450,10 +459,10 @@ export function SlotOptionLabel({
               </Typography>
             )}
             {remainingState.usesAutoRefill && (
-              <Tooltip title="AMS auto-refill can continue this filament from another matching AMS slot." variant="soft" size="sm">
+              <Tooltip title={tr('library.print.auto-refill-help')} variant="soft" size="sm">
                 <Box
                   component="span"
-                  aria-label="Backed by AMS auto-refill"
+                  aria-label={tr('library.print.auto-refill')}
                   sx={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -474,15 +483,16 @@ export function SlotOptionLabel({
 
 /** Marks a row the matcher filled in: visible (never a silent pre-fill), with the "still yours to change" affordance in the tooltip. */
 function AutoSelectedGlyph() {
+  const { tr } = useTr()
   return (
     <Tooltip
-      title="Auto-selected, this slot holds an exact match for the material. Pick another slot to change it."
+      title={tr('library.print.auto-selected-help')}
       variant="soft"
       size="sm"
     >
       <Box
         component="span"
-        aria-label="Auto-selected slot"
+        aria-label={tr('library.print.auto-selected')}
         sx={{
           display: 'inline-flex',
           alignItems: 'center',

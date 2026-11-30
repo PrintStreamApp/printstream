@@ -40,6 +40,8 @@ import { PrismaClient } from '@prisma/client'
 import { env } from './env.js'
 import { badRequest, notFound } from './http-error.js'
 import { getCurrentWorkspace, hasWorkspaceRequestContext } from './workspace-context.js'
+import { workspaceRecordNotFoundText } from './workspace-record-not-found.js'
+import { text } from '@printstream/shared'
 
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient }
 
@@ -295,7 +297,7 @@ export const prisma: PrismaClient = basePrisma.$extends({
 
         const workspace = getCurrentWorkspace()
         if (!workspace) {
-          throw badRequest('Workspace context is required for this operation.')
+          throw badRequest(text('error.database.workspace-context-required-operation'))
         }
 
         if (operation === 'create') {
@@ -321,7 +323,7 @@ export const prisma: PrismaClient = basePrisma.$extends({
           const existing = await findWorkspaceOwnedRow(model, (args as unknown as { where?: Record<string, unknown> }).where)
           const decision = decideOwnershipCheck(operation, existing, workspace.id)
           if (decision === 'return-null') return null
-          if (decision === 'not-found') throw notFound(`${model} not found.`)
+          if (decision === 'not-found') throw notFound(workspaceRecordNotFoundText(model))
 
           if (operation === 'upsert') {
             return query(scopeUpsertArgs(args as unknown as {
@@ -363,7 +365,7 @@ export function mergeWorkspaceWhere(where: Record<string, unknown> | undefined, 
 
 async function findWorkspaceOwnedRow(model: string, where: Record<string, unknown> | undefined): Promise<{ workspaceId: string } | null> {
   if (!where) {
-    throw badRequest(`Missing unique selector for ${model}.`)
+    throw badRequest(text('error.database.missing-unique-selector', { model }))
   }
 
   const delegate = (basePrisma as unknown as Record<string, unknown>)[model.charAt(0).toLowerCase() + model.slice(1)] as {
@@ -371,7 +373,7 @@ async function findWorkspaceOwnedRow(model: string, where: Record<string, unknow
   } | undefined
 
   if (!delegate?.findUnique) {
-    throw badRequest(`Workspace ownership checks are not supported for ${model}.`)
+    throw badRequest(text('error.database.workspace-ownership-checks-not-supported', { model }))
   }
 
   return delegate.findUnique({

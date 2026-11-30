@@ -7,6 +7,7 @@ import { PER_OBJECT_PROCESS_KEYS } from '@printstream/shared'
 import type { ProcessSettingsDialogProps } from '../../components/ProcessSettingsDialog'
 import type { SliceSettingsController } from '../../components/library/SliceSettingsPanel'
 import { LazyProcessSettingsDialog } from './LazyProcessSettingsDialog'
+import { useTr } from '../../localization/i18n'
 import type { EditorState } from './lib/editorModel'
 import {
   applyEditorPartProcessOverrides,
@@ -26,6 +27,7 @@ interface EditorPartProcessSettingsDialogProps {
 
 /** Apply one dialog result to every selected part in one history step. */
 export function EditorPartProcessSettingsDialog(props: EditorPartProcessSettingsDialogProps) {
+  const { tr } = useTr()
   const { target, perObject, stateRef, setState, recordHistory, resolveConfig, onClose } = props
   const memberOverrides = readEditorPartProcessOverrides(stateRef.current, target)
   const objectOverrides = perObject.value[String(target.objectId)] ?? {}
@@ -45,7 +47,7 @@ export function EditorPartProcessSettingsDialog(props: EditorPartProcessSettings
       allowedKeys={PER_OBJECT_PROCESS_KEYS}
       baseOverlay={{ ...perObject.globalOverrides, ...objectOverrides }}
       resolveConfig={resolveConfig}
-      titlePrefix="Part settings"
+      titlePrefix={tr('editor.dialogs.process-settings.part-title')}
       onApply={(overrides, { clearedKeys }) => {
         recordHistory()
         setState((current) => current

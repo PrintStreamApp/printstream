@@ -5,6 +5,7 @@
  * scope-to-permission fallback map.
  */
 import { z } from 'zod'
+import { renderText, text, type LocalizedText } from './messages/catalogs.js'
 
 export const permissionValues = [
   'accounts.create',
@@ -372,270 +373,126 @@ export function getPermissionDependents(permission: Permission): Permission[] {
   return dependents
 }
 
+/**
+ * Each permission's label and description as catalog text, so the role and permission screens show
+ * them in the reader's language. Keys follow the permission id in kebab case.
+ */
+export const PERMISSION_TEXT: Readonly<Partial<Record<Permission, { label: LocalizedText; description: LocalizedText }>>> = {
+  [ACCOUNTS_VIEW_PERMISSION]: { label: text('permission.accounts.view.label'), description: text('permission.accounts.view.description') },
+  [ACCOUNTS_CREATE_PERMISSION]: { label: text('permission.accounts.create.label'), description: text('permission.accounts.create.description') },
+  [ACCOUNTS_PEOPLE_MANAGE_PERMISSION]: { label: text('permission.accounts.people.manage.label'), description: text('permission.accounts.people.manage.description') },
+  [LICENSES_VIEW_PERMISSION]: { label: text('permission.licenses.view.label'), description: text('permission.licenses.view.description') },
+  [LICENSES_REVEAL_KEY_PERMISSION]: { label: text('permission.licenses.reveal-key.label'), description: text('permission.licenses.reveal-key.description') },
+  [LICENSES_ISSUE_PERMISSION]: { label: text('permission.licenses.issue.label'), description: text('permission.licenses.issue.description') },
+  [LICENSES_REVOKE_PERMISSION]: { label: text('permission.licenses.revoke.label'), description: text('permission.licenses.revoke.description') },
+  [AUTH_ACCESS_VIEW_PERMISSION]: { label: text('permission.auth.access.view.label'), description: text('permission.auth.access.view.description') },
+  [AUTH_BYPASS_SUPPORT_ACCESS_PERMISSION]: { label: text('permission.auth.bypass-support-access.label'), description: text('permission.auth.bypass-support-access.description') },
+  [AUTH_PROVIDERS_MANAGE_PERMISSION]: { label: text('permission.auth.providers.manage.label'), description: text('permission.auth.providers.manage.description') },
+  [AUTH_MANAGE_SUPPORT_ACCESS_PERMISSION]: { label: text('permission.auth.manage-support-access.label'), description: text('permission.auth.manage-support-access.description') },
+  [AUTH_PASSKEYS_VIEW_PERMISSION]: { label: text('permission.auth.passkeys.view.label'), description: text('permission.auth.passkeys.view.description') },
+  [AUTH_PASSKEYS_EDIT_PERMISSION]: { label: text('permission.auth.passkeys.edit.label'), description: text('permission.auth.passkeys.edit.description') },
+  [AUTH_PASSKEYS_REVOKE_PERMISSION]: { label: text('permission.auth.passkeys.revoke.label'), description: text('permission.auth.passkeys.revoke.description') },
+  [AUTH_ROLES_VIEW_PERMISSION]: { label: text('permission.auth.roles.view.label'), description: text('permission.auth.roles.view.description') },
+  [AUTH_ROLES_CREATE_PERMISSION]: { label: text('permission.auth.roles.create.label'), description: text('permission.auth.roles.create.description') },
+  [AUTH_ROLES_EDIT_PERMISSION]: { label: text('permission.auth.roles.edit.label'), description: text('permission.auth.roles.edit.description') },
+  [AUTH_ROLES_DELETE_PERMISSION]: { label: text('permission.auth.roles.delete.label'), description: text('permission.auth.roles.delete.description') },
+  [AUTH_ROLES_ASSIGN_PERMISSION]: { label: text('permission.auth.roles.assign.label'), description: text('permission.auth.roles.assign.description') },
+  [AUTH_USERS_VIEW_PERMISSION]: { label: text('permission.auth.users.view.label'), description: text('permission.auth.users.view.description') },
+  [AUTH_USERS_CREATE_PERMISSION]: { label: text('permission.auth.users.create.label'), description: text('permission.auth.users.create.description') },
+  [AUTH_USERS_EDIT_PERMISSION]: { label: text('permission.auth.users.edit.label'), description: text('permission.auth.users.edit.description') },
+  [AUTH_USERS_ASSIGN_ROLES_PERMISSION]: { label: text('permission.auth.users.assign-roles.label'), description: text('permission.auth.users.assign-roles.description') },
+  [AUTH_USERS_DISABLE_SIGN_IN_PERMISSION]: { label: text('permission.auth.users.disable-sign-in.label'), description: text('permission.auth.users.disable-sign-in.description') },
+  [AUTH_USERS_DELETE_PERMISSION]: { label: text('permission.auth.users.delete.label'), description: text('permission.auth.users.delete.description') },
+  [AUTH_USERS_VIEW_SESSIONS_PERMISSION]: { label: text('permission.auth.users.view-sessions.label'), description: text('permission.auth.users.view-sessions.description') },
+  [AUTH_USERS_REVOKE_SESSIONS_PERMISSION]: { label: text('permission.auth.users.revoke-sessions.label'), description: text('permission.auth.users.revoke-sessions.description') },
+  [AUTH_SERVICE_ACCOUNTS_VIEW_PERMISSION]: { label: text('permission.auth.service-accounts.view.label'), description: text('permission.auth.service-accounts.view.description') },
+  [AUTH_SERVICE_ACCOUNTS_CREATE_PERMISSION]: { label: text('permission.auth.service-accounts.create.label'), description: text('permission.auth.service-accounts.create.description') },
+  [AUTH_SERVICE_ACCOUNTS_EDIT_PERMISSION]: { label: text('permission.auth.service-accounts.edit.label'), description: text('permission.auth.service-accounts.edit.description') },
+  [AUTH_SERVICE_ACCOUNTS_ASSIGN_ROLES_PERMISSION]: { label: text('permission.auth.service-accounts.assign-roles.label'), description: text('permission.auth.service-accounts.assign-roles.description') },
+  [AUTH_SERVICE_ACCOUNTS_REVOKE_PERMISSION]: { label: text('permission.auth.service-accounts.revoke.label'), description: text('permission.auth.service-accounts.revoke.description') },
+  [AUTH_SESSION_POLICY_MANAGE_PERMISSION]: { label: text('permission.auth.session-policy.manage.label'), description: text('permission.auth.session-policy.manage.description') },
+  [CAMERA_VIEW_PERMISSION]: { label: text('permission.camera.view.label'), description: text('permission.camera.view.description') },
+  [JOBS_DELETE_PERMISSION]: { label: text('permission.jobs.delete.label'), description: text('permission.jobs.delete.description') },
+  [JOBS_VIEW_PERMISSION]: { label: text('permission.jobs.view.label'), description: text('permission.jobs.view.description') },
+  [LIBRARY_DOWNLOAD_PERMISSION]: { label: text('permission.library.download.label'), description: text('permission.library.download.description') },
+  [LIBRARY_MANAGE_PERMISSION]: { label: text('permission.library.manage.label'), description: text('permission.library.manage.description') },
+  [LIBRARY_UPLOAD_PERMISSION]: { label: text('permission.library.upload.label'), description: text('permission.library.upload.description') },
+  [LIBRARY_VIEW_PERMISSION]: { label: text('permission.library.view.label'), description: text('permission.library.view.description') },
+  [PLUGINS_MANAGE_PERMISSION]: { label: text('permission.plugins.manage.label'), description: text('permission.plugins.manage.description') },
+  [PRINTER_STORAGE_DOWNLOAD_PERMISSION]: { label: text('permission.printer-storage.download.label'), description: text('permission.printer-storage.download.description') },
+  [PRINTER_STORAGE_VIEW_PERMISSION]: { label: text('permission.printer-storage.view.label'), description: text('permission.printer-storage.view.description') },
+  [PRINTERS_CLEAR_PLATE_PERMISSION]: { label: text('permission.printers.clear-plate.label'), description: text('permission.printers.clear-plate.description') },
+  [PRINTERS_CONTROL_PERMISSION]: { label: text('permission.printers.control.label'), description: text('permission.printers.control.description') },
+  [PRINTERS_MANAGE_PERMISSION]: { label: text('permission.printers.manage.label'), description: text('permission.printers.manage.description') },
+  [PRINTERS_VIEW_PERMISSION]: { label: text('permission.printers.view.label'), description: text('permission.printers.view.description') },
+  [PRINTS_DISPATCH_PERMISSION]: { label: text('permission.prints.dispatch.label'), description: text('permission.prints.dispatch.description') },
+  [SETTINGS_MANAGE_PERMISSION]: { label: text('permission.settings.manage.label'), description: text('permission.settings.manage.description') },
+  [WORKSPACES_DISABLE_PERMISSION]: { label: text('permission.workspaces.disable.label'), description: text('permission.workspaces.disable.description') },
+  [WORKSPACES_MANAGE_PERMISSION]: { label: text('permission.workspaces.manage.label'), description: text('permission.workspaces.manage.description') },
+  [BILLING_MANAGE_PERMISSION]: { label: text('permission.billing.manage.label'), description: text('permission.billing.manage.description') },
+  [BILLING_MANAGE_OWN_PERMISSION]: { label: text('permission.billing.manage-own.label'), description: text('permission.billing.manage-own.description') }
+}
+
+/**
+ * The permission catalog the API sends, in display order. Its `label` and `description` are the
+ * English text, kept for older clients; the web shows {@link PERMISSION_TEXT} in the reader's language.
+ */
 export const permissionDefinitions: PermissionDefinition[] = [
-  {
-    key: ACCOUNTS_VIEW_PERMISSION,
-    label: 'View Customer Accounts',
-    description: 'See customer accounts, who owns them, and the people on them.'
-  },
-  {
-    key: ACCOUNTS_CREATE_PERMISSION,
-    label: 'Create Customer Accounts',
-    description: 'Create an account on a customer\'s behalf, including a sign-in for its owner.'
-  },
-  {
-    key: ACCOUNTS_PEOPLE_MANAGE_PERMISSION,
-    label: 'Manage Account People',
-    description: 'Add or remove people on a customer account and change who holds billing.'
-  },
-  {
-    key: LICENSES_VIEW_PERMISSION,
-    label: 'View Licenses',
-    description: 'See issued self-hosted license keys, who holds them, and their status.'
-  },
-  {
-    key: LICENSES_REVEAL_KEY_PERMISSION,
-    label: 'Reveal License Keys',
-    description: 'Show the full signed key for an issued license. The key is a credential.'
-  },
-  {
-    key: LICENSES_ISSUE_PERMISSION,
-    label: 'Issue Licenses',
-    description: 'Grant a self-hosted license with no payment behind it, and re-send an issued key.'
-  },
-  {
-    key: LICENSES_REVOKE_PERMISSION,
-    label: 'Revoke Licenses',
-    description: 'Mark an issued license revoked so it is not re-signed or re-sent.'
-  },
-  {
-    key: AUTH_ACCESS_VIEW_PERMISSION,
-    label: 'View Access Management',
-    description: 'View auth management status, users, roles, service accounts, and access controls.'
-  },
-  {
-    key: AUTH_BYPASS_SUPPORT_ACCESS_PERMISSION,
-    label: 'Bypass Support Access Policy',
-    description: 'Enter workspaces for support even when workspace support access is disabled.'
-  },
-  {
-    key: AUTH_PROVIDERS_MANAGE_PERMISSION,
-    label: 'Manage Auth Providers',
-    description: 'Enable, disable, and configure sign-in providers.'
-  },
-  {
-    key: AUTH_MANAGE_SUPPORT_ACCESS_PERMISSION,
-    label: 'Manage Support Access',
-    description: 'Choose whether support users can enter this workspace and what they can do while helping.'
-  },
-  {
-    key: AUTH_PASSKEYS_VIEW_PERMISSION,
-    label: 'View User Passkeys',
-    description: 'View registered passkeys for managed users.'
-  },
-  {
-    key: AUTH_PASSKEYS_EDIT_PERMISSION,
-    label: 'Edit User Passkeys',
-    description: 'Rename passkeys registered to managed users.'
-  },
-  {
-    key: AUTH_PASSKEYS_REVOKE_PERMISSION,
-    label: 'Revoke User Passkeys',
-    description: 'Disable passkeys registered to managed users.'
-  },
-  {
-    key: AUTH_ROLES_VIEW_PERMISSION,
-    label: 'View Roles',
-    description: 'View roles and their assigned permissions.'
-  },
-  {
-    key: AUTH_ROLES_CREATE_PERMISSION,
-    label: 'Create Roles',
-    description: 'Create custom roles in the active context.'
-  },
-  {
-    key: AUTH_ROLES_EDIT_PERMISSION,
-    label: 'Edit Roles',
-    description: 'Rename roles and change their permission sets.'
-  },
-  {
-    key: AUTH_ROLES_DELETE_PERMISSION,
-    label: 'Delete Roles',
-    description: 'Delete removable custom roles.'
-  },
-  {
-    key: AUTH_ROLES_ASSIGN_PERMISSION,
-    label: 'Assign Roles',
-    description: 'Assign roles to users or automation tokens.'
-  },
-  {
-    key: AUTH_USERS_VIEW_PERMISSION,
-    label: 'View Users',
-    description: 'View users and their role assignments.'
-  },
-  {
-    key: AUTH_USERS_CREATE_PERMISSION,
-    label: 'Create Users',
-    description: 'Create users or add existing accounts to the active context.'
-  },
-  {
-    key: AUTH_USERS_EDIT_PERMISSION,
-    label: 'Edit Users',
-    description: 'Send setup and recovery actions for managed users.'
-  },
-  {
-    key: AUTH_USERS_ASSIGN_ROLES_PERMISSION,
-    label: 'Assign User Roles',
-    description: 'Change role assignments for managed users.'
-  },
-  {
-    key: AUTH_USERS_DISABLE_SIGN_IN_PERMISSION,
-    label: 'Disable User Sign-In',
-    description: 'Enable or disable sign-in for managed users in the active context.'
-  },
-  {
-    key: AUTH_USERS_DELETE_PERMISSION,
-    label: 'Delete Users',
-    description: 'Remove users from the active context.'
-  },
-  {
-    key: AUTH_USERS_VIEW_SESSIONS_PERMISSION,
-    label: 'View User Sessions',
-    description: 'View active browser sessions for managed users.'
-  },
-  {
-    key: AUTH_USERS_REVOKE_SESSIONS_PERMISSION,
-    label: 'Revoke User Sessions',
-    description: 'Revoke active browser sessions for managed users.'
-  },
-  {
-    key: AUTH_SERVICE_ACCOUNTS_VIEW_PERMISSION,
-    label: 'View Service Accounts',
-    description: 'View automation tokens and their role assignments.'
-  },
-  {
-    key: AUTH_SERVICE_ACCOUNTS_CREATE_PERMISSION,
-    label: 'Create Service Accounts',
-    description: 'Create automation tokens in the active workspace.'
-  },
-  {
-    key: AUTH_SERVICE_ACCOUNTS_EDIT_PERMISSION,
-    label: 'Edit Service Accounts',
-    description: 'Rename automation tokens.'
-  },
-  {
-    key: AUTH_SERVICE_ACCOUNTS_ASSIGN_ROLES_PERMISSION,
-    label: 'Assign Service Account Roles',
-    description: 'Change role assignments for automation tokens.'
-  },
-  {
-    key: AUTH_SERVICE_ACCOUNTS_REVOKE_PERMISSION,
-    label: 'Revoke Service Accounts',
-    description: 'Revoke automation tokens.'
-  },
-  {
-    key: AUTH_SESSION_POLICY_MANAGE_PERMISSION,
-    label: 'Manage Session Policy',
-    description: 'View and change browser session duration policy.'
-  },
-  {
-    key: CAMERA_VIEW_PERMISSION,
-    label: 'View Cameras',
-    description: 'View printer camera streams and snapshots.'
-  },
-  {
-    key: JOBS_DELETE_PERMISSION,
-    label: 'Delete Job History',
-    description: 'Delete finished jobs from print history.'
-  },
-  {
-    key: JOBS_VIEW_PERMISSION,
-    label: 'View Jobs',
-    description: 'View job history, progress, and job details.'
-  },
-  {
-    key: LIBRARY_DOWNLOAD_PERMISSION,
-    label: 'Download Library Files',
-    description: 'Download library files and raw print assets.'
-  },
-  {
-    key: LIBRARY_MANAGE_PERMISSION,
-    label: 'Manage Library',
-    description: 'Rename, move, and delete library files and folders.'
-  },
-  {
-    key: LIBRARY_UPLOAD_PERMISSION,
-    label: 'Upload Library Files',
-    description: 'Upload new files into the shared print library.'
-  },
-  {
-    key: LIBRARY_VIEW_PERMISSION,
-    label: 'View Library',
-    description: 'Browse library metadata, listings, and non-raw file details.'
-  },
-  {
-    key: PLUGINS_MANAGE_PERMISSION,
-    label: 'Manage Plugins',
-    description: 'Install, configure, enable, disable, and remove plugins.'
-  },
-  {
-    key: PRINTER_STORAGE_DOWNLOAD_PERMISSION,
-    label: 'Download Printer Storage Files',
-    description: 'Download raw files directly from printer storage.'
-  },
-  {
-    key: PRINTER_STORAGE_VIEW_PERMISSION,
-    label: 'Browse Printer Storage',
-    description: 'Browse SD card and printer storage listings and metadata.'
-  },
-  {
-    key: PRINTERS_CLEAR_PLATE_PERMISSION,
-    label: 'Clear Printer Plates',
-    description: 'Confirm that a printer build plate has been cleared so the next job can start.'
-  },
-  {
-    key: PRINTERS_CONTROL_PERMISSION,
-    label: 'Control Printers',
-    description: 'Send printer commands and interact with live printers.'
-  },
-  {
-    key: PRINTERS_MANAGE_PERMISSION,
-    label: 'Manage Printers',
-    description: 'Add, edit, reorder, and remove printer records.'
-  },
-  {
-    key: PRINTERS_VIEW_PERMISSION,
-    label: 'View Printers',
-    description: 'View printer status, health, and current activity.'
-  },
-  {
-    key: PRINTS_DISPATCH_PERMISSION,
-    label: 'Dispatch Prints',
-    description: 'Start prints from library files or printer-hosted files.'
-  },
-  {
-    key: SETTINGS_MANAGE_PERMISSION,
-    label: 'Manage Settings',
-    description: 'Change global application settings and administrative configuration.'
-  },
-  {
-    key: WORKSPACES_DISABLE_PERMISSION,
-    label: 'Disable Workspaces',
-    description: 'Disable or re-enable workspaces so they cannot be entered until restored.'
-  },
-  {
-    key: WORKSPACES_MANAGE_PERMISSION,
-    label: 'Manage Workspaces',
-    description: 'Create, update, and administer workspaces and their cloud-hosted routing.'
-  },
-  {
-    key: BILLING_MANAGE_PERMISSION,
-    label: 'Manage Billing',
-    description: 'View every workspace\'s subscription and plan, and comp or override a plan.'
-  },
-  {
-    key: BILLING_MANAGE_OWN_PERMISSION,
-    label: 'Manage Workspace Billing',
-    description: 'Start, upgrade, and manage this workspace\'s own subscription and payment method.'
-  }
-]
+  ACCOUNTS_VIEW_PERMISSION,
+  ACCOUNTS_CREATE_PERMISSION,
+  ACCOUNTS_PEOPLE_MANAGE_PERMISSION,
+  LICENSES_VIEW_PERMISSION,
+  LICENSES_REVEAL_KEY_PERMISSION,
+  LICENSES_ISSUE_PERMISSION,
+  LICENSES_REVOKE_PERMISSION,
+  AUTH_ACCESS_VIEW_PERMISSION,
+  AUTH_BYPASS_SUPPORT_ACCESS_PERMISSION,
+  AUTH_PROVIDERS_MANAGE_PERMISSION,
+  AUTH_MANAGE_SUPPORT_ACCESS_PERMISSION,
+  AUTH_PASSKEYS_VIEW_PERMISSION,
+  AUTH_PASSKEYS_EDIT_PERMISSION,
+  AUTH_PASSKEYS_REVOKE_PERMISSION,
+  AUTH_ROLES_VIEW_PERMISSION,
+  AUTH_ROLES_CREATE_PERMISSION,
+  AUTH_ROLES_EDIT_PERMISSION,
+  AUTH_ROLES_DELETE_PERMISSION,
+  AUTH_ROLES_ASSIGN_PERMISSION,
+  AUTH_USERS_VIEW_PERMISSION,
+  AUTH_USERS_CREATE_PERMISSION,
+  AUTH_USERS_EDIT_PERMISSION,
+  AUTH_USERS_ASSIGN_ROLES_PERMISSION,
+  AUTH_USERS_DISABLE_SIGN_IN_PERMISSION,
+  AUTH_USERS_DELETE_PERMISSION,
+  AUTH_USERS_VIEW_SESSIONS_PERMISSION,
+  AUTH_USERS_REVOKE_SESSIONS_PERMISSION,
+  AUTH_SERVICE_ACCOUNTS_VIEW_PERMISSION,
+  AUTH_SERVICE_ACCOUNTS_CREATE_PERMISSION,
+  AUTH_SERVICE_ACCOUNTS_EDIT_PERMISSION,
+  AUTH_SERVICE_ACCOUNTS_ASSIGN_ROLES_PERMISSION,
+  AUTH_SERVICE_ACCOUNTS_REVOKE_PERMISSION,
+  AUTH_SESSION_POLICY_MANAGE_PERMISSION,
+  CAMERA_VIEW_PERMISSION,
+  JOBS_DELETE_PERMISSION,
+  JOBS_VIEW_PERMISSION,
+  LIBRARY_DOWNLOAD_PERMISSION,
+  LIBRARY_MANAGE_PERMISSION,
+  LIBRARY_UPLOAD_PERMISSION,
+  LIBRARY_VIEW_PERMISSION,
+  PLUGINS_MANAGE_PERMISSION,
+  PRINTER_STORAGE_DOWNLOAD_PERMISSION,
+  PRINTER_STORAGE_VIEW_PERMISSION,
+  PRINTERS_CLEAR_PLATE_PERMISSION,
+  PRINTERS_CONTROL_PERMISSION,
+  PRINTERS_MANAGE_PERMISSION,
+  PRINTERS_VIEW_PERMISSION,
+  PRINTS_DISPATCH_PERMISSION,
+  SETTINGS_MANAGE_PERMISSION,
+  WORKSPACES_DISABLE_PERMISSION,
+  WORKSPACES_MANAGE_PERMISSION,
+  BILLING_MANAGE_PERMISSION,
+  BILLING_MANAGE_OWN_PERMISSION
+].map((key) => {
+  const wording = PERMISSION_TEXT[key]
+  if (!wording) throw new Error(`Permission ${key} has no catalog text`)
+  return { key, label: renderText('en-US', wording.label), description: renderText('en-US', wording.description) }
+})

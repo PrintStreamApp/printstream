@@ -6,7 +6,7 @@
  * The parent registers this route before cover and storage media paths.
  */
 import type { Router } from 'express'
-import { PRINTERS_VIEW_PERMISSION, printerActivePrintObjectsSchema } from '@printstream/shared'
+import { PRINTERS_VIEW_PERMISSION, printerActivePrintObjectsSchema, text } from '@printstream/shared'
 import { getActivePrintJobAssets } from '../lib/active-print-job-assets.js'
 import {
   getCachedActivePrintObjects,
@@ -24,7 +24,7 @@ import { requireRouteParam } from '../lib/request-helpers.js'
 export function registerPrinterActiveObjectsRoute(router: Router): void {
   router.get('/:id/active-print-objects', requireRequestPermission(PRINTERS_VIEW_PERMISSION), async (request, response) => {
     const printer = await requireWorkspaceOwnedConnectedPrinter(requireRouteParam(request.params.id, 'Printer id'))
-    if (!printer) throw notFound('Printer not found or not connected')
+    if (!printer) throw notFound(text('error.printers.not-found-or-offline'))
 
     const status = printerManager.getStatus(printer.id)
     const jobName = status?.jobName ?? printerManager.getLastJobName(printer.id)

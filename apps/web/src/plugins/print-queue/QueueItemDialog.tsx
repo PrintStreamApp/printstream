@@ -65,6 +65,7 @@ import {
 } from '../../lib/printStartOptions'
 import { readCurrentWorkspaceScopeKey, workspaceQueryKeys } from '../../lib/workspaceScope'
 import { toast } from '../../lib/toast'
+import { useTr } from '../../localization/i18n'
 import { useAddQueueItem, useUpdateQueueItem } from './api'
 import { QueueMaterialEditor } from './QueueMaterialEditor'
 import { QueueSpecificMaterials } from './QueueSpecificMaterials'
@@ -131,6 +132,7 @@ function toProjectFilament(filament: ThreeMfIndex['plates'][number]['filaments']
 }
 
 export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate, orderLink, item }: QueueItemDialogProps) {
+  const { tr } = useTr()
   const isEdit = Boolean(item)
   const initialFile: SelectedFile | null = item
     ? (item.libraryFileId ? { id: item.libraryFileId, name: item.fileName } : null)
@@ -378,7 +380,7 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
             ...(materialsOverride ? { requiredFilaments: materialsOverride } : {})
           }
         })
-        toast.success('Queued print updated')
+        toast.success(tr('queue.dialog.updated'))
       } else {
         await addItem.mutateAsync({
           libraryFileId: selectedFile.id,
@@ -393,11 +395,11 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
           ...(orderLink ? { orderLink } : {}),
           label: null
         })
-        toast.success(`Added "${selectedFile.name}" to the queue`)
+        toast.success(tr('queue.dialog.added', { name: selectedFile.name }))
       }
       onClose()
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not save the queued print')
+      toast.error(error instanceof Error ? error.message : tr('queue.dialog.save-failed'))
     }
   }
 
@@ -407,16 +409,16 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
     <BackAwareModal open={open} onClose={onClose}>
       <ScrollableModalDialog sx={{ maxWidth: 560, width: '100%' }}>
         <ModalClose />
-        <DialogTitle>{isEdit ? 'Edit queued print' : 'Add to queue'}</DialogTitle>
+        <DialogTitle>{isEdit ? tr('queue.dialog.edit-title') : tr('queue.add-to-queue')}</DialogTitle>
         <ScrollableDialogBody>
           <Stack spacing={2} sx={{ pt: 1 }}>
               <FormControl>
-                <FormLabel>File</FormLabel>
+                <FormLabel>{tr('queue.dialog.file')}</FormLabel>
                 <Typography level="body-sm" noWrap>{selectedFile?.name ?? '–'}</Typography>
               </FormControl>
 
               {isThreeMf && plates.length > 0 ? (
-                <DialogSection title="Plate">
+                <DialogSection title={tr('library.plate.label')}>
                   <LibraryPlateCardPicker
                     fileId={selectedFile!.id}
                     resourceBasePath={resourceBasePath ?? undefined}
@@ -433,7 +435,7 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
                 {/* An order-linked item maps to one order print, so copies are fixed at 1. */}
                 {!orderLink && (
                   <FormControl sx={{ width: 120 }}>
-                    <FormLabel>Copies</FormLabel>
+                    <FormLabel>{tr('queue.dialog.copies')}</FormLabel>
                     <Input
                       type="number"
                       slotProps={{ input: { min: 1, max: 999 } }}
@@ -443,7 +445,7 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
                   </FormControl>
                 )}
                 <FormControl sx={{ flex: 1 }}>
-                  <FormLabel>Target printer</FormLabel>
+                  <FormLabel>{tr('queue.dialog.target-printer')}</FormLabel>
                   <TargetSelect printers={compatiblePrinters} value={targetValue} onChange={changeTarget} />
                 </FormControl>
               </Stack>
@@ -452,13 +454,13 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
                 <Checkbox
                   checked={pinned}
                   onChange={(event) => setPinned(event.target.checked)}
-                  label="Keep in queue after printing"
+                  label={tr('queue.dialog.keep-after-printing')}
                   size="sm"
                 />
               ) : null}
 
               {fileFilaments.length > 0 ? (
-                <DialogSection title="Materials">
+                <DialogSection title={tr('library.materials.section')}>
                   {target.kind === 'printer' ? (
                     targetPrinter ? (
                       <QueueSpecificMaterials
@@ -474,7 +476,7 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
                         onMaterialsChange={setMaterialsOverride}
                       />
                     ) : (
-                      <Typography level="body-xs" textColor="text.tertiary">Choose a connected printer to map its AMS slots.</Typography>
+                      <Typography level="body-xs" textColor="text.tertiary">{tr('queue.dialog.choose-printer-for-slots')}</Typography>
                     )
                   ) : (
                     <QueueMaterialEditor fileFilaments={fileFilaments} value={effectiveMaterials} usedGramsById={usedGramsById} onChange={setMaterialsOverride} />
@@ -490,7 +492,7 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
                 />
               )}
 
-              <DialogSection title="Print settings">
+              <DialogSection title={tr('library.print.print-settings')}>
                 <PrintStartOptionsFields
                   timelapse={options.timelapse}
                   onTimelapseChange={(value) => setOptions({ ...options, timelapse: value })}
@@ -519,13 +521,13 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
               onClick={onBack}
               disabled={busy}
             >
-              Back
+              {tr('common.back')}
             </Button>
           )}
           <Stack direction="row" spacing={1}>
-            <Button variant="plain" color="neutral" onClick={onClose}>Cancel</Button>
+            <Button variant="plain" color="neutral" onClick={onClose}>{tr('common.cancel')}</Button>
             <Button variant="solid" loading={busy} disabled={!selectedFile || !hasValidPrintOptions} onClick={submit}>
-              {isEdit ? 'Save' : 'Add to queue'}
+              {isEdit ? tr('common.save') : tr('queue.add-to-queue')}
             </Button>
           </Stack>
         </DialogActions>

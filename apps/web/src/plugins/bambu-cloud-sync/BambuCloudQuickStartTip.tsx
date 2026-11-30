@@ -17,6 +17,7 @@ import CloudSyncRoundedIcon from '@mui/icons-material/CloudSyncRounded'
 import { QuickStartCard } from '../../components/QuickStartCard'
 import { apiFetch } from '../../lib/apiClient'
 import { BAMBU_CLOUD_ACCOUNT_SETTINGS_PATH } from './settings-route'
+import { useTr } from '../../localization/i18n'
 
 /** Only what this card needs; the real response carries the rest of the sync state. */
 interface QuickStartStatusResponse {
@@ -30,6 +31,7 @@ export function BambuCloudQuickStartTip({
   workspacePath?: (path: string) => string
   canOpenSettings?: boolean
 }): JSX.Element | null {
+  const { tr } = useTr()
   // Same key the sync card uses, so linking an account there updates this card without a refetch.
   const statusQuery = useQuery({
     queryKey: ['bambu-cloud-sync', 'status'],
@@ -48,12 +50,12 @@ export function BambuCloudQuickStartTip({
   return (
     <QuickStartCard
       icon={<CloudSyncRoundedIcon />}
-      title={linked ? 'Bambu account linked' : expired ? 'Reconnect your Bambu account' : 'Link your Bambu account'}
+      title={linked ? tr('bambu-cloud.quick-start.linked-title') : expired ? tr('bambu-cloud.quick-start.expired-title') : tr('bambu-cloud.quick-start.link-title')}
       description={linked
-        ? 'This workspace can import from MakerWorld with your Bambu Lab account and sync the slicing presets you tuned in Bambu Studio.'
+        ? tr('bambu-cloud.quick-start.linked-description')
         : expired
-          ? 'The link to your Bambu Lab account has expired, so MakerWorld imports and preset sync are unavailable. Reconnect it in Bambu account settings.'
-          : 'Link a Bambu Lab account to import models from MakerWorld and sync your slicing presets both ways.'}
+          ? tr('bambu-cloud.quick-start.expired-description')
+          : tr('bambu-cloud.quick-start.link-description')}
       // A linked account still links through: unlike a setup step there is nothing to "complete",
       // and the panel is where you sync, review held presets, or disconnect.
       actionTo={workspacePath(BAMBU_CLOUD_ACCOUNT_SETTINGS_PATH)}

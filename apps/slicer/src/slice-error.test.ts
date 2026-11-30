@@ -1,11 +1,20 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { renderText, type LocalizedText } from '@printstream/shared'
 import {
   classifyCliFailure,
+  formatRuntimeCompatibilityError,
   formatSliceEngineCrashError,
   formatSliceFileVersionError,
-  formatSlicePresetIncompatibilityError
+  formatSlicePresetIncompatibilityError,
+  formatSliceToolpathConflictError
 } from './slice-error.js'
+
+/** A classifier result as the English the API's logs and retry rule read. */
+function english(value: LocalizedText | null): string {
+  assert.ok(value, 'should produce a message')
+  return renderText('en-US', value)
+}
 
 /**
  * The run's ALL-CHANNEL text: the `total_percent` frames only ever arrive over `--pipe`, so this
@@ -31,10 +40,10 @@ const ABORT_STDERR = 'free(): invalid pointer\nAborted'
 test('formatSliceEngineCrashError names the crash stage for a post-load segfault', () => {
   const message = formatSliceEngineCrashError(OVERHANG_CRASH_OUTPUT, 139)
   assert.ok(message, 'should produce a message')
-  assert.match(message, /Detect overhangs for auto-lift/)
-  assert.match(message, /engine exit 139/)
+  assert.match(english(message), /Detect overhangs for auto-lift/)
+  assert.match(english(message), /engine exit 139/)
   // Must NOT contain the transient-crash text the API retry predicate keys on.
-  assert.doesNotMatch(message, /exited with code 13[4-9]/i)
+  assert.doesNotMatch(english(message), /exited with code 13[4-9]/i)
 })
 
 test('formatSliceEngineCrashError returns null for a load/teardown crash (stays retryable)', () => {
@@ -57,9 +66,9 @@ test('classifyCliFailure grades a signal death on the pipe channel, not on stdou
     stderrText: ABORT_STDERR,
     exitCode: 134
   })
-  assert.match(message, /Detect overhangs for auto-lift/)
-  assert.match(message, /engine exit 134/)
-  assert.doesNotMatch(message, /exited with code 13[4-9]/i, 'must not match the API crash-retry predicate')
+  assert.match(english(message), /Detect overhangs for auto-lift/)
+  assert.match(english(message), /engine exit 134/)
+  assert.doesNotMatch(english(message), /exited with code 13[4-9]/i, 'must not match the API crash-retry predicate')
 })
 
 test('classifyCliFailure keeps a load-stage signal death retryable', () => {
@@ -71,7 +80,7 @@ test('classifyCliFailure keeps a load-stage signal death retryable', () => {
     stderrText: 'Segmentation fault',
     exitCode: 139
   })
-  assert.match(message, /Slicer CLI exited with code 139/)
+  assert.match(english(message), /Slicer CLI exited with code 139/)
 })
 
 test('classifyCliFailure prefers the CLI\'s own reason over the crash grader', () => {
@@ -83,7 +92,7 @@ test('classifyCliFailure prefers the CLI\'s own reason over the crash grader', (
     stderrText: '',
     exitCode: 251
   })
-  assert.match(message, /Bambu Lab A1 mini 0\.4 nozzle/)
+  assert.match(english(message), /Bambu Lab A1 mini 0\.4 nozzle/)
 })
 
 test('classifyCliFailure names the two models whose toolpaths collide', () => {
@@ -99,10 +108,10 @@ test('classifyCliFailure names the two models whose toolpaths collide', () => {
     stderrText: '',
     exitCode: 155
   })
-  assert.match(message, /Mast Bottom/)
-  assert.match(message, /Mount/)
-  assert.match(message, /support/i, 'names the usual invisible cause')
-  assert.doesNotMatch(message, /prime tower/i, 'must not blame the tower when the engine named two models')
+  assert.match(english(message), /Mast Bottom/)
+  assert.match(english(message), /Mount/)
+  assert.match(english(message), /support/i, 'names the usual invisible cause')
+  assert.doesNotMatch(english(message), /prime tower/i, 'must not blame the tower when the engine named two models')
 })
 
 test('classifyCliFailure keeps the prime-tower advice when the tower IS the conflict', () => {
@@ -114,11 +123,11 @@ test('classifyCliFailure keeps the prime-tower advice when the tower IS the conf
     stderrText: '',
     exitCode: 155
   })
-  assert.match(message, /purge tower/i)
-  assert.match(message, /Mount/)
-  assert.match(message, /supports/i, 'a clear model mesh does not rule out generated support collisions')
-  assert.match(message, /brim/i, 'the rendered tower does not include its generated brim')
-  assert.doesNotMatch(message, /WipeTower/, 'the internal name is not shown to the user')
+  assert.match(english(message), /purge tower/i)
+  assert.match(english(message), /Mount/)
+  assert.match(english(message), /supports/i, 'a clear model mesh does not rule out generated support collisions')
+  assert.match(english(message), /brim/i, 'the rendered tower does not include its generated brim')
+  assert.doesNotMatch(english(message), /WipeTower/, 'the internal name is not shown to the user')
 })
 
 test('a run that logged a conflict but died of something else reports its own reason', () => {
@@ -135,8 +144,8 @@ test('a run that logged a conflict but died of something else reports its own re
     stderrText: '',
     exitCode: 156
   })
-  assert.doesNotMatch(message, /Two models collide/, 'the stale conflict line must not become the verdict')
-  assert.match(message, /Slicer CLI exited with code 156/)
+  assert.doesNotMatch(english(message), /Two models collide/, 'the stale conflict line must not become the verdict')
+  assert.match(english(message), /Slicer CLI exited with code 156/)
 })
 
 test('a toolpath conflict with no engine detail still explains itself', () => {
@@ -147,8 +156,8 @@ test('a toolpath conflict with no engine detail still explains itself', () => {
     stderrText: '',
     exitCode: 155
   })
-  assert.match(message, /Slicer CLI exited with code 155/)
-  assert.match(message, /support/i)
+  assert.match(english(message), /Slicer CLI exited with code 155/)
+  assert.match(english(message), /support/i)
 })
 
 test('classifyCliFailure reports a host-runtime mismatch as a host problem', () => {
@@ -158,8 +167,8 @@ test('classifyCliFailure reports a host-runtime mismatch as a host problem', () 
     stderrText: "bambu-studio: /lib/x86_64-linux-gnu/libstdc++.so.6: version `GLIBCXX_3.4.32' not found",
     exitCode: 127
   })
-  assert.match(message, /incompatible with this host runtime/)
-  assert.match(message, /GLIBCXX_3\.4\.32/)
+  assert.match(english(message), /incompatible with this host runtime/)
+  assert.match(english(message), /GLIBCXX_3\.4\.32/)
 })
 
 test('lifts a filament/printer incompatibility from BambuStudio stdout', () => {
@@ -171,9 +180,9 @@ test('lifts a filament/printer incompatibility from BambuStudio stdout', () => {
   ].join('\n')
   const message = formatSlicePresetIncompatibilityError(output)
   assert.ok(message, 'should produce a message')
-  assert.match(message, /Bambu PLA Basic @BBL A1/)
-  assert.match(message, /Bambu Lab A1 mini 0\.4 nozzle/)
-  assert.doesNotMatch(message, /run 3008|\[error\]|exit\.\.\./)
+  assert.match(english(message), /Bambu PLA Basic @BBL A1/)
+  assert.match(english(message), /Bambu Lab A1 mini 0\.4 nozzle/)
+  assert.doesNotMatch(english(message), /run 3008|\[error\]|exit\.\.\./)
 })
 
 test('returns null when there is no incompatibility line', () => {
@@ -192,9 +201,9 @@ test('formatSliceFileVersionError names both versions and what to do about it', 
   const message = formatSliceFileVersionError(output)
   assert.ok(message)
   // The CLI version is zero-padded in the log; users know it as 2.7.1.62.
-  assert.match(message, /Bambu Studio 2\.8\.0\.50/)
-  assert.match(message, /2\.7\.1\.62/)
-  assert.doesNotMatch(message, /02\.07\.01\.62/)
+  assert.match(english(message), /Bambu Studio 2\.8\.0\.50/)
+  assert.match(english(message), /2\.7\.1\.62/)
+  assert.doesNotMatch(english(message), /02\.07\.01\.62/)
 })
 
 test('formatSliceFileVersionError ignores unrelated output', () => {
@@ -219,9 +228,9 @@ test('a generic engine failure carries the engine\'s own last words', async () =
   ].join('\n')
 
   const message = formatSliceCliExitError(output, 156)
-  assert.match(message, /^Slicer CLI exited with code 156/, 'the API retry classifier matches this prefix')
-  assert.match(message, /engine failed on this model/, 'keeps our explanation of -100')
-  assert.match(message, /Flush volumes matrix do not match to the correct size!/, 'and the real reason')
+  assert.match(english(message), /^Slicer CLI exited with code 156/, 'the API retry classifier matches this prefix')
+  assert.match(english(message), /engine failed on this model/, 'keeps our explanation of -100')
+  assert.match(english(message), /Flush volumes matrix do not match to the correct size!/, 'and the real reason')
 })
 
 test('prefers the engine\'s own words even when they land on the other stream', async () => {
@@ -234,8 +243,8 @@ test('prefers the engine\'s own words even when they land on the other stream', 
     'Flush volumes matrix do not match to the correct size!'
   ].join('\n')
   const message = formatSliceCliExitError(output, 156)
-  assert.match(message, /Flush volumes matrix do not match to the correct size!/)
-  assert.doesNotMatch(message, /found slicing or export error/, 'the vague line loses to the specific one')
+  assert.match(english(message), /Flush volumes matrix do not match to the correct size!/)
+  assert.doesNotMatch(english(message), /found slicing or export error/, 'the vague line loses to the specific one')
 })
 
 test('engine detail is omitted when the log carries only noise', async () => {
@@ -246,5 +255,19 @@ test('engine detail is omitted when the log carries only noise', async () => {
     'run found error, return -100, exit...'
   ].join('\n')
   const message = formatSliceCliExitError(output, 156)
-  assert.doesNotMatch(message, /\(engine:/, 'no invented detail from progress or warnings')
+  assert.doesNotMatch(english(message), /\(engine:/, 'no invented detail from progress or warnings')
+})
+
+// The English is a contract: the API's logs, its crash-retry rule and older clients read it, so
+// moving the sentences into the catalog must not change a byte of what they render.
+test('the shaped explanations render the same English as before they became catalog text', () => {
+  assert.equal(english(formatSliceToolpathConflictError('[error]   gcode path conflicts found between WipeTower and Mount\n[error]   plate 2: found slicing result conflict!')), "The purge tower collides with \"Mount\" on plate 2. Generated supports and the tower's brim can extend beyond the shapes shown in the editor. Move the tower farther clear of the model and its supports, or move that model.")
+  assert.equal(english(formatSliceToolpathConflictError('gcode path conflicts found between Mount and WipeTower')), "The purge tower collides with \"Mount\". Generated supports and the tower's brim can extend beyond the shapes shown in the editor. Move the tower farther clear of the model and its supports, or move that model.")
+  assert.equal(english(formatSliceToolpathConflictError('gcode path conflicts found between Mast Bottom and Mount\nplate 3: found slicing result conflict')), "Two models collide on plate 3: the engine found overlapping toolpaths between Mast Bottom and Mount. Supports and brim print as part of a model and neither shows in the plate preview, so check those before moving anything apart.")
+  assert.equal(english(formatSliceToolpathConflictError('gcode path conflicts found between Tracks and Cams and Mount')), "Two models collide: the engine found overlapping toolpaths between Tracks and Cams and Mount. Supports and brim print as part of a model and neither shows in the plate preview, so check those before moving anything apart.")
+  assert.equal(english(formatRuntimeCompatibilityError("bambu: /lib/libstdc++.so.6: version `GLIBCXX_3.4.30' not found\nversion `GLIBC_2.38' not found")), "The selected slicer binary is incompatible with this host runtime (GLIBCXX_3.4.30, GLIBC_2.38). Choose another slicer target or install a build compiled for this OS image.")
+  assert.equal(english(formatSliceEngineCrashError(OVERHANG_CRASH_OUTPUT, 139)), "The slicing engine crashed while processing \"Detect overhangs for auto-lift\" on this model (engine exit 139). This is an engine limitation on the model's geometry, not a print-setting problem. It will fail the same way on a retry. Try repairing or simplifying the model, re-exporting it from your CAD tool, or slicing a different plate.")
+  assert.equal(english(formatSliceEngineCrashError(OVERHANG_CRASH_OUTPUT, null)), "The slicing engine crashed while processing \"Detect overhangs for auto-lift\" on this model (engine exit signal). This is an engine limitation on the model's geometry, not a print-setting problem. It will fail the same way on a retry. Try repairing or simplifying the model, re-exporting it from your CAD tool, or slicing a different plate.")
+  assert.equal(english(formatSliceFileVersionError('[error]   Version Check: File Version 2.8.0.50 not supported by current cli version 02.07.01.62')), "This project was saved by Bambu Studio 2.8.0.50, which is newer than the slicer engine (2.7.1.62). Bambu Studio refuses to open a project from a newer version, so it can't be sliced as-is. Pick a newer slicer version if one is available, or re-save the project from Bambu Studio 2.7.1.62 or older and upload it again.")
+  assert.equal(english(formatSlicePresetIncompatibilityError('[error]   run 3008: filament preset Bambu PLA Basic @BBL A1 (slot 1) is not compatible with printer Bambu Lab A1 mini 0.4 nozzle.')), "Bambu Studio can't slice this project as set up: filament preset Bambu PLA Basic @BBL A1 (slot 1) is not compatible with printer Bambu Lab A1 mini 0.4 nozzle. Pick a filament and process preset made for the selected printer, then slice again.")
 })

@@ -14,7 +14,7 @@ import { HttpError } from '../../lib/http-error.js'
 import { PrinterEventBus } from '../../lib/printer-events.js'
 import { prisma } from '../../lib/prisma.js'
 import { installWorkspaceContext } from '../../lib/workspace-context.js'
-import { createOrdersPlugin } from './index.js'
+import { createOrdersPlugin, resolveDefaultVariantFlags } from './index.js'
 
 const testRoot = mkdtempSync(path.join(tmpdir(), 'bambu-orders-plugin-test-'))
 
@@ -331,6 +331,189 @@ test('orders create only the selected template variants and multiplies their req
   })
 })
 
+test('a template default variant is kept on the template and copied onto the order snapshot', async () => {
+  const state = createOrdersState()
+  const plugin = createVariantTestPlugin()
+
+  await withRegisteredPluginApp({ plugin, prisma: createPrismaStub(state) }, async ({ baseUrl }) => {
+    const templateResponse = await fetch(`${baseUrl}/api/plugins/orders/templates`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Widget family',
+        variants: [
+          { name: 'Standard', isDefault: true, items: [{ libraryFileId: 'file-1', plate: 1, quantity: 1 }] },
+          { name: 'Large', isDefault: false, items: [{ libraryFileId: 'file-1', plate: 1, quantity: 2 }] }
+        ]
+      })
+    })
+    assert.equal(templateResponse.status, 201)
+    const { template } = await templateResponse.json() as {
+      template: { id: string; variants: Array<{ id: string; name: string; isDefault: boolean }> }
+    }
+    assert.deepEqual(template.variants.map(({ name, isDefault }) => ({ name, isDefault })), [
+      { name: 'Standard', isDefault: true },
+      { name: 'Large', isDefault: false }
+    ])
+
+    const defaultVariantId = template.variants.find((variant) => variant.isDefault)?.id
+    assert.ok(defaultVariantId)
+    const orderResponse = await fetch(`${baseUrl}/api/plugins/orders/orders`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ templateId: template.id, name: 'One standard', variants: [{ variantId: defaultVariantId, quantity: 1 }] })
+    })
+    assert.equal(orderResponse.status, 201)
+    const { order } = await orderResponse.json() as {
+      order: { selectedVariants: Array<{ templateVariantName: string; templateVariantIsDefault: boolean }> }
+    }
+    assert.deepEqual(
+      order.selectedVariants.map(({ templateVariantName, templateVariantIsDefault }) => ({ templateVariantName, templateVariantIsDefault })),
+      [{ templateVariantName: 'Standard', templateVariantIsDefault: true }]
+    )
+    assert.equal(state.orderVariantSelections[0]?.templateVariantIsDefault, true)
+  })
+})
+
+test('a template with two default variants is refused', async () => {
+  const state = createOrdersState()
+  const plugin = createVariantTestPlugin()
+
+  await withRegisteredPluginApp({ plugin, prisma: createPrismaStub(state) }, async ({ baseUrl }) => {
+    const response = await fetch(`${baseUrl}/api/plugins/orders/templates`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Widget family',
+        variants: [
+          { name: 'Small', isDefault: true, items: [{ libraryFileId: 'file-1', plate: 1, quantity: 1 }] },
+          { name: 'Large', isDefault: true, items: [{ libraryFileId: 'file-1', plate: 1, quantity: 2 }] }
+        ]
+      })
+    })
+    assert.equal(response.status, 400)
+    const body = await response.json() as { error: string; code?: string }
+    assert.equal(body.error, 'A template can have only one default variant.')
+    assert.equal(state.orderTemplates.length, 0)
+  })
+})
+
+test('updating a template stores the default flag it sends, keeps the stored default for an older client, and refuses two defaults', async () => {
+  const state = createOrdersState()
+  const plugin = createVariantTestPlugin()
+
+  await withRegisteredPluginApp({ plugin, prisma: createPrismaStub(state) }, async ({ baseUrl }) => {
+    const created = await fetch(`${baseUrl}/api/plugins/orders/templates`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Widget family',
+        variants: [
+          { name: 'Standard', isDefault: true, items: [{ libraryFileId: 'file-1', plate: 1, quantity: 1 }] },
+          { name: 'Large', isDefault: false, items: [{ libraryFileId: 'file-1', plate: 1, quantity: 2 }] }
+        ]
+      })
+    })
+    assert.equal(created.status, 201)
+    const { template } = await created.json() as { template: { id: string } }
+
+    /** Sends one PATCH with these variants and returns the status and the stored flags by name. */
+    const patchVariants = async (variants: Array<Record<string, unknown>>) => {
+      const response = await fetch(`${baseUrl}/api/plugins/orders/templates/${template.id}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ variants })
+      })
+      const stored = state.orderTemplateVariants
+        .filter((variant) => variant.templateId === template.id)
+        .sort((left, right) => left.position - right.position)
+        .map(({ name, isDefault }) => ({ name, isDefault }))
+      return { response, stored }
+    }
+
+    // A current client moves the default to another variant.
+    const moved = await patchVariants([
+      { name: 'Standard', isDefault: false, items: [{ libraryFileId: 'file-1', plate: 1, quantity: 1 }] },
+      { name: 'Large', isDefault: true, items: [{ libraryFileId: 'file-1', plate: 1, quantity: 2 }] }
+    ])
+    assert.equal(moved.response.status, 200)
+    assert.deepEqual(moved.stored, [
+      { name: 'Standard', isDefault: false },
+      { name: 'Large', isDefault: true }
+    ])
+
+    // A current client moves the default back to a variant with a localized name.
+    const localized = await patchVariants([
+      { name: 'Standard', isDefault: true, items: [{ libraryFileId: 'file-1', plate: 1, quantity: 1 }] },
+      { name: 'Large', isDefault: false, items: [{ libraryFileId: 'file-1', plate: 1, quantity: 2 }] }
+    ])
+    assert.equal(localized.response.status, 200)
+
+    // An older client sends no flags: the stored default keeps its flag by name, even reordered.
+    const olderKeeps = await patchVariants([
+      { name: 'Large', items: [{ libraryFileId: 'file-1', plate: 1, quantity: 2 }] },
+      { name: 'Standard', items: [{ libraryFileId: 'file-1', plate: 1, quantity: 1 }] }
+    ])
+    assert.equal(olderKeeps.response.status, 200)
+    assert.deepEqual(olderKeeps.stored, [
+      { name: 'Large', isDefault: false },
+      { name: 'Standard', isDefault: true }
+    ])
+
+    // An older client that renamed the default away: a first variant named exactly "Default" is it.
+    const older = await patchVariants([
+      { name: 'Default', items: [{ libraryFileId: 'file-1', plate: 1, quantity: 1 }] },
+      { name: 'Large', items: [{ libraryFileId: 'file-1', plate: 1, quantity: 2 }] }
+    ])
+    assert.equal(older.response.status, 200)
+    assert.deepEqual(older.stored, [
+      { name: 'Default', isDefault: true },
+      { name: 'Large', isDefault: false }
+    ])
+
+    // Two defaults are refused, and the stored variants are left as they were.
+    const refused = await patchVariants([
+      { name: 'Small', isDefault: true, items: [{ libraryFileId: 'file-1', plate: 1, quantity: 1 }] },
+      { name: 'Large', isDefault: true, items: [{ libraryFileId: 'file-1', plate: 1, quantity: 2 }] }
+    ])
+    assert.equal(refused.response.status, 400)
+    const body = await refused.response.json() as { error: string }
+    assert.equal(body.error, 'A template can have only one default variant.')
+    assert.deepEqual(refused.stored, older.stored)
+  })
+})
+
+test('a request that never sends the flag keeps a first variant named Default as the default, as older clients meant', () => {
+  assert.deepEqual(
+    resolveDefaultVariantFlags([{ name: 'Default' }, { name: 'Large' }]),
+    [true, false]
+  )
+  // Not first, or renamed: not the default.
+  assert.deepEqual(resolveDefaultVariantFlags([{ name: 'Small' }, { name: 'Default' }]), [false, false])
+  assert.deepEqual(resolveDefaultVariantFlags([{ name: 'Standard' }]), [false])
+  // Editing: the stored default's name wins over the legacy rule, in any language and position.
+  assert.deepEqual(resolveDefaultVariantFlags([{ name: 'Default' }, { name: 'Standard ' }], 'Standard'), [false, true])
+  assert.deepEqual(resolveDefaultVariantFlags([{ name: 'Default' }, { name: 'Large' }], 'Standard'), [true, false])
+  // A client that sends the flag is taken at its word, whatever the names are.
+  assert.deepEqual(resolveDefaultVariantFlags([{ name: 'Default', isDefault: false }, { name: 'Par défaut', isDefault: true }]), [false, true])
+  assert.throws(
+    () => resolveDefaultVariantFlags([{ name: 'A', isDefault: true }, { name: 'B', isDefault: true }]),
+    (error: unknown) => error instanceof HttpError && error.statusCode === 400
+  )
+})
+
+/** An orders plugin for the variant tests, whose library and dispatch dependencies are never reached. */
+function createVariantTestPlugin() {
+  return createOrdersPlugin({
+    enqueueLibraryPrint: async () => {
+      throw new Error('not used in variant tests')
+    },
+    inspectBridgeLibraryThreeMf: async () => ({ plates: [], projectFilaments: [], compatiblePrinterModels: [], supportFilamentIds: [], printerProfileName: null, printerProfileInherits: null, processProfileName: null, processProfileInherits: null, geometryOnly: false, objectExport: false, needsSettingsRepair: false, settingsRepairReasons: [], projectVersion: null, slicedWithFilamentTrackSwitch: false }),
+    resolveLibraryFileToLocalPath: async (file) => path.join(testRoot, file.storedPath),
+    readPlateIndex: async () => ({ plates: [] }) as never
+  })
+}
+
 test('orders confirmation rejects prints that have not finished successfully yet', async () => {
   const state = createOrdersState({
     orders: [{
@@ -599,6 +782,7 @@ type OrdersState = {
     templateId: string
     name: string
     position: number
+    isDefault: boolean
     createdAt: Date
     updatedAt: Date
   }>
@@ -630,6 +814,7 @@ type OrdersState = {
     orderId: string
     templateVariantId: string | null
     templateVariantName: string
+    templateVariantIsDefault: boolean
     quantity: number
     position: number
     createdAt: Date
@@ -790,6 +975,7 @@ function createPrismaStub(state: OrdersState) {
             templateId: template.id,
             name: String(variant.name),
             position: Number(variant.position),
+            isDefault: variant.isDefault === true,
             createdAt: timestamp,
             updatedAt: timestamp
           })
@@ -825,6 +1011,7 @@ function createPrismaStub(state: OrdersState) {
             templateId: template.id,
             name: String(variant.name),
             position: Number(variant.position),
+            isDefault: variant.isDefault === true,
             createdAt: now(),
             updatedAt: now()
           })
@@ -858,6 +1045,11 @@ function createPrismaStub(state: OrdersState) {
       }
     },
     orderTemplateVariant: {
+      async findFirst({ where }: { where: { templateId: string; isDefault?: boolean } }) {
+        return state.orderTemplateVariants.find((row) =>
+          row.templateId === where.templateId && (where.isDefault === undefined || row.isDefault === where.isDefault)
+        ) ?? null
+      },
       async deleteMany({ where }: { where: { templateId: string } }) {
         const variantIds = new Set(
           state.orderTemplateVariants
@@ -906,6 +1098,7 @@ function createPrismaStub(state: OrdersState) {
             orderId: order.id,
             templateVariantId: (selection.templateVariantId as string | null | undefined) ?? null,
             templateVariantName: String(selection.templateVariantName),
+            templateVariantIsDefault: selection.templateVariantIsDefault === true,
             quantity: Number(selection.quantity),
             position: Number(selection.position),
             createdAt: timestamp,

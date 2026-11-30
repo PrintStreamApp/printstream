@@ -376,7 +376,7 @@ test('resolveSliceDisabledReason names the material rows with unavailable filame
       missingFilamentProfile: true,
       staleFilamentSlotNumbers: [2, 4]
     })),
-    'Material 2, Material 4: the selected filament is unavailable. Choose a filament in the rows marked "Choose filament".'
+    'Material 2, Material 4: the selected filament is unavailable. Choose a filament in the rows marked “Choose filament”.'
   )
 })
 

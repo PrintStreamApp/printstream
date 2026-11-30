@@ -18,6 +18,7 @@
  * rather than instead of it: the two protect different people for different
  * reasons and either can be the one that fires.
  */
+import type { LocalizedText } from '@printstream/shared'
 
 /**
  * Answers whether a user is protected in a workspace, and why.
@@ -29,7 +30,7 @@
 export type ProtectedWorkspaceMemberResolver = (
   workspaceId: string,
   userId: string
-) => Promise<string | null>
+) => Promise<string | LocalizedText | null>
 
 let resolver: ProtectedWorkspaceMemberResolver | null = null
 
@@ -52,7 +53,7 @@ export function __resetProtectedWorkspaceMemberResolverForTests(): void {
 export async function protectedWorkspaceMemberReason(
   workspaceId: string | null,
   userId: string
-): Promise<string | null> {
+): Promise<string | LocalizedText | null> {
   if (!workspaceId || !resolver) return null
   try {
     return await resolver(workspaceId, userId)

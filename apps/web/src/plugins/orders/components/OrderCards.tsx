@@ -35,6 +35,7 @@ import type { LibraryFile, Order, OrderTemplate } from '@printstream/shared'
 import { PluginSlot } from '../../../plugin/PluginSlot'
 import { formatLibraryFileName } from '../../../lib/libraryDisplay'
 import { formatDateTime } from '../../../lib/time'
+import { useTr } from '../../../localization/i18n'
 import {
   countTemplateCopies,
   countTemplateFiles,
@@ -84,6 +85,7 @@ export function OrderListCard({
   canManageOrders: boolean
   canStartOrderPrint: boolean
 }) {
+  const { tr } = useTr()
   const groupedPrints = useMemo(() => groupOrderPrints(order.prints), [order.prints])
 
   return (
@@ -95,16 +97,16 @@ export function OrderListCard({
               <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
                 <Typography level="title-lg">{order.name}</Typography>
                 <Chip size="sm" color={order.status === 'completed' ? 'success' : 'primary'} variant="soft">
-                  {order.status === 'completed' ? 'Completed' : 'Active'}
+                  {order.status === 'completed' ? tr('orders.cards.status-completed') : tr('orders.cards.status-active')}
                 </Chip>
                 {order.templateCode && <Chip size="sm" variant="soft">{order.templateCode}</Chip>}
               </Stack>
-              <Typography level="body-sm" textColor="text.secondary">From template: {order.templateName}</Typography>
+              <Typography level="body-sm" textColor="text.secondary">{tr('orders.routes.from-template', { name: order.templateName })}</Typography>
               {order.notes && <Typography level="body-sm" textColor="text.tertiary">{order.notes}</Typography>}
             </Box>
             <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} alignItems="center">
               <Button size="sm" startDecorator={<FolderOpenRoundedIcon />} onClick={() => onOpenOrder(order.id)}>
-                Open order
+                {tr('orders.cards.open-order')}
               </Button>
               <OrderRowMenu
                 order={order}
@@ -122,7 +124,7 @@ export function OrderListCard({
           <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap' }}>
             <OrderProgressChips order={order} compact />
             <OrderSelectedVariantChips order={order} compact />
-            <Chip size="sm" variant="soft">Updated {formatDateTime(order.updatedAt)}</Chip>
+            <Chip size="sm" variant="soft">{tr('orders.routes.updated-at', { date: formatDateTime(order.updatedAt) })}</Chip>
           </Stack>
 
           <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
@@ -168,6 +170,7 @@ export function OrderListPrintCard({
   canManageOrders: boolean
   canStartOrderPrint: boolean
 }) {
+  const { tr } = useTr()
   const fileLabel = formatLibraryFileName(group.libraryFileName)
 
   return (
@@ -198,35 +201,35 @@ export function OrderListPrintCard({
               fileAvailable={group.fileAvailable}
             />
             <Typography level="body-xs" textColor="text.tertiary">
-              {group.total === 1 ? '1 copy required' : `${group.total} copies required`}
+              {tr('orders.cards.copies-required', { count: group.total })}
             </Typography>
             {group.notes && <Typography level="body-xs" sx={{ mt: 0.25 }}>{group.notes}</Typography>}
           </Box>
         </Stack>
 
         <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }}>
-          <Chip size="sm" variant="soft">{group.completed}/{group.total} done</Chip>
+          <Chip size="sm" variant="soft">{tr('orders.shared.progress-done', { completed: group.completed, total: group.total })}</Chip>
           {group.awaitingConfirmation > 0 && (
-            <Chip size="sm" color="warning" variant="soft">{group.awaitingConfirmation} awaiting confirmation</Chip>
+            <Chip size="sm" color="warning" variant="soft">{tr('orders.cards.awaiting-confirmation', { count: group.awaitingConfirmation })}</Chip>
           )}
           {group.active > 0 && (
-            <Chip size="sm" color="primary" variant="soft">{group.active} active</Chip>
+            <Chip size="sm" color="primary" variant="soft">{tr('orders.shared.progress-active', { count: group.active })}</Chip>
           )}
           {group.pending > 0 && (
-            <Chip size="sm" color="neutral" variant="soft">{group.pending} remaining</Chip>
+            <Chip size="sm" color="neutral" variant="soft">{tr('orders.cards.remaining', { count: group.pending })}</Chip>
           )}
-          {!group.fileAvailable && <Chip size="sm" color="danger" variant="soft">Missing file</Chip>}
+          {!group.fileAvailable && <Chip size="sm" color="danger" variant="soft">{tr('orders.shared.missing-file')}</Chip>}
         </Stack>
 
         <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', mt: 'auto', justifyContent: 'flex-start' }}>
           {group.startablePrint && orderIsActive && (
-            <Tooltip title="Start print">
+            <Tooltip title={tr('orders.cards.start-print')}>
               <span>
                 <IconButton
                   size="sm"
                   variant="soft"
                   color="primary"
-                  aria-label="Start print"
+                  aria-label={tr('orders.cards.start-print')}
                   disabled={!canStartOrderPrint || !file || !group.fileAvailable}
                   onClick={() => {
                     if (!file || !group.startablePrint) return
@@ -254,13 +257,13 @@ export function OrderListPrintCard({
             />
           )}
           {group.manuallyCompletablePrint && orderIsActive && (
-            <Tooltip title={group.total > 1 ? 'Mark one done' : 'Mark done manually'}>
+            <Tooltip title={group.total > 1 ? tr('orders.cards.mark-one-done') : tr('orders.cards.mark-done-manually')}>
               <span>
                 <IconButton
                   size="sm"
                   variant="soft"
                   color="warning"
-                  aria-label={group.total > 1 ? 'Mark one done' : 'Mark done manually'}
+                  aria-label={group.total > 1 ? tr('orders.cards.mark-one-done') : tr('orders.cards.mark-done-manually')}
                   disabled={!canManageOrders}
                   loading={pendingManualPrintId === group.manuallyCompletablePrint.id}
                   onClick={() => {
@@ -294,6 +297,7 @@ export function TemplateDetailCard({
   pendingDelete: boolean
   canManageOrders: boolean
 }) {
+  const { tr } = useTr()
   return (
     <Card variant="outlined">
       <CardContent>
@@ -307,18 +311,18 @@ export function TemplateDetailCard({
               {template.description && <Typography level="body-sm" textColor="text.secondary">{template.description}</Typography>}
             </Box>
             <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }} onClick={stopEventPropagation} onKeyDown={stopEventPropagation}>
-              <Button size="sm" startDecorator={<PlaylistAddRoundedIcon />} disabled={!canManageOrders} onClick={onCreateOrder}>Create order</Button>
-              <Button size="sm" variant="soft" startDecorator={<EditRoundedIcon />} disabled={!canManageOrders} onClick={onEdit}>Edit</Button>
-              <Button size="sm" variant="plain" color="danger" disabled={!canManageOrders} loading={pendingDelete} onClick={onDelete}>Delete</Button>
+              <Button size="sm" startDecorator={<PlaylistAddRoundedIcon />} disabled={!canManageOrders} onClick={onCreateOrder}>{tr('orders.cards.create-order')}</Button>
+              <Button size="sm" variant="soft" startDecorator={<EditRoundedIcon />} disabled={!canManageOrders} onClick={onEdit}>{tr('common.edit')}</Button>
+              <Button size="sm" variant="plain" color="danger" disabled={!canManageOrders} loading={pendingDelete} onClick={onDelete}>{tr('common.delete')}</Button>
             </Stack>
           </Stack>
 
           <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap' }}>
-            <Chip size="sm" variant="soft">{template.variants.length} variant{template.variants.length === 1 ? '' : 's'}</Chip>
-            <Chip size="sm" variant="soft">{template.items.length} plates</Chip>
-            <Chip size="sm" variant="soft">{countTemplateCopies(template)} copies</Chip>
-            <Chip size="sm" variant="soft">{countTemplateFiles(template)} files</Chip>
-            <Chip size="sm" variant="soft">Updated {formatDateTime(template.updatedAt)}</Chip>
+            <Chip size="sm" variant="soft">{tr('orders.cards.variant-count', { count: template.variants.length })}</Chip>
+            <Chip size="sm" variant="soft">{tr('orders.cards.plate-count', { count: template.items.length })}</Chip>
+            <Chip size="sm" variant="soft">{tr('orders.cards.copy-count', { count: countTemplateCopies(template) })}</Chip>
+            <Chip size="sm" variant="soft">{tr('orders.cards.file-count', { count: countTemplateFiles(template) })}</Chip>
+            <Chip size="sm" variant="soft">{tr('orders.routes.updated-at', { date: formatDateTime(template.updatedAt) })}</Chip>
           </Stack>
 
           <Stack spacing={1}>
@@ -328,8 +332,8 @@ export function TemplateDetailCard({
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }}>
                     <Typography level="title-sm">{variant.name}</Typography>
                     <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap' }}>
-                      <Chip size="sm" variant="soft">{variant.items.length} plates</Chip>
-                      <Chip size="sm" variant="soft">{countTemplateVariantCopies(variant)} copies</Chip>
+                      <Chip size="sm" variant="soft">{tr('orders.cards.plate-count', { count: variant.items.length })}</Chip>
+                      <Chip size="sm" variant="soft">{tr('orders.cards.copy-count', { count: countTemplateVariantCopies(variant) })}</Chip>
                     </Stack>
                   </Stack>
                   <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
@@ -344,7 +348,7 @@ export function TemplateDetailCard({
 
           {template.notesTemplate && (
             <Sheet variant="soft" sx={{ p: 1.25, borderRadius: 'md' }}>
-              <Typography level="body-xs" textColor="text.tertiary">Default order notes</Typography>
+              <Typography level="body-xs" textColor="text.tertiary">{tr('orders.cards.default-notes')}</Typography>
               <Typography level="body-sm">{template.notesTemplate}</Typography>
             </Sheet>
           )}
@@ -393,6 +397,7 @@ export function OrderCard({
   canStartOrderPrint: boolean
   hideIdentityHeading?: boolean
 }) {
+  const { tr } = useTr()
   const groupedPrints = useMemo(() => groupOrderPrints(order.prints), [order.prints])
 
   return (
@@ -406,19 +411,19 @@ export function OrderCard({
                   <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
                     <Typography level="title-lg">{order.name}</Typography>
                     <Chip size="sm" color={order.status === 'completed' ? 'success' : 'primary'} variant="soft">
-                      {order.status === 'completed' ? 'Completed' : 'Active'}
+                      {order.status === 'completed' ? tr('orders.cards.status-completed') : tr('orders.cards.status-active')}
                     </Chip>
                     {order.templateCode && <Chip size="sm" variant="outlined">{order.templateCode}</Chip>}
                   </Stack>
                   <Typography level="body-sm" textColor="text.secondary">
-                    From template: {order.templateName}
+                    {tr('orders.routes.from-template', { name: order.templateName })}
                   </Typography>
                 </>
               )}
               {hideIdentityHeading && (
                 <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
                   <Chip size="sm" color={order.status === 'completed' ? 'success' : 'primary'} variant="soft">
-                    {order.status === 'completed' ? 'Completed' : 'Active'}
+                    {order.status === 'completed' ? tr('orders.cards.status-completed') : tr('orders.cards.status-active')}
                   </Chip>
                   {order.templateCode && <Chip size="sm" variant="outlined">{order.templateCode}</Chip>}
                 </Stack>
@@ -426,7 +431,7 @@ export function OrderCard({
               {order.notes && <Typography level="body-sm" sx={{ mt: hideIdentityHeading ? 0 : 0.5 }}>{order.notes}</Typography>}
             </Box>
             <Stack direction="row" spacing={0.5} alignItems="flex-start">
-              <Tooltip title="Edit order details">
+              <Tooltip title={tr('orders.cards.edit-details')}>
                 <IconButton
                   size="sm"
                   variant="plain"
@@ -437,7 +442,7 @@ export function OrderCard({
                   <EditRoundedIcon />
                 </IconButton>
               </Tooltip>
-              <Tooltip title="Delete order">
+              <Tooltip title={tr('orders.view.delete-order')}>
                 <IconButton
                   size="sm"
                   variant="plain"
@@ -458,27 +463,27 @@ export function OrderCard({
                   loading={pendingOrderId === order.id}
                   onClick={() => onToggleComplete('completed')}
                 >
-                  Mark complete
+                  {tr('orders.shared.mark-complete')}
                 </Button>
               ) : (
                 <Button size="sm" variant="plain" disabled={!canManageOrders} loading={pendingOrderId === order.id} onClick={() => onToggleComplete('active')}>
-                  Reopen
+                  {tr('orders.shared.reopen')}
                 </Button>
               )}
             </Stack>
           </Stack>
 
           <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap' }}>
-            <Chip size="sm" variant="soft">{order.progress.completed}/{order.progress.total} done</Chip>
+            <Chip size="sm" variant="soft">{tr('orders.shared.progress-done', { completed: order.progress.completed, total: order.progress.total })}</Chip>
             <OrderSelectedVariantChips order={order} compact />
             {order.progress.awaitingConfirmation > 0 && (
-              <Chip size="sm" color="warning" variant="soft">{order.progress.awaitingConfirmation} awaiting confirmation</Chip>
+              <Chip size="sm" color="warning" variant="soft">{tr('orders.cards.awaiting-confirmation', { count: order.progress.awaitingConfirmation })}</Chip>
             )}
             {order.progress.active > 0 && (
-              <Chip size="sm" color="primary" variant="soft">{order.progress.active} active</Chip>
+              <Chip size="sm" color="primary" variant="soft">{tr('orders.shared.progress-active', { count: order.progress.active })}</Chip>
             )}
             {order.progress.pending > 0 && (
-              <Chip size="sm" color="neutral" variant="soft">{order.progress.pending} remaining</Chip>
+              <Chip size="sm" color="neutral" variant="soft">{tr('orders.cards.remaining', { count: order.progress.pending })}</Chip>
             )}
           </Stack>
 
@@ -506,30 +511,34 @@ export function OrderCard({
                             fileAvailable={group.fileAvailable}
                           />
                           <Typography level="body-xs" textColor="text.tertiary">
-                            {group.total === 1 ? '1 copy required' : `${group.total} copies required`}
+                            {tr('orders.cards.copies-required', { count: group.total })}
                           </Typography>
                           {group.notes && <Typography level="body-xs" sx={{ mt: 0.25 }}>{group.notes}</Typography>}
                         </Box>
                       </Stack>
                       <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                        <Chip size="sm" variant="soft">{group.completed}/{group.total} done</Chip>
+                        <Chip size="sm" variant="soft">{tr('orders.shared.progress-done', { completed: group.completed, total: group.total })}</Chip>
                         {group.awaitingConfirmation > 0 && (
-                          <Chip size="sm" color="warning" variant="soft">{group.awaitingConfirmation} awaiting confirmation</Chip>
+                          <Chip size="sm" color="warning" variant="soft">{tr('orders.cards.awaiting-confirmation', { count: group.awaitingConfirmation })}</Chip>
                         )}
                         {group.active > 0 && (
-                          <Chip size="sm" color="primary" variant="soft">{group.active} active</Chip>
+                          <Chip size="sm" color="primary" variant="soft">{tr('orders.shared.progress-active', { count: group.active })}</Chip>
                         )}
                         {group.pending > 0 && (
-                          <Chip size="sm" color="neutral" variant="soft">{group.pending} remaining</Chip>
+                          <Chip size="sm" color="neutral" variant="soft">{tr('orders.cards.remaining', { count: group.pending })}</Chip>
                         )}
-                        {!group.fileAvailable && <Chip size="sm" color="danger" variant="soft">Missing file</Chip>}
+                        {!group.fileAvailable && <Chip size="sm" color="danger" variant="soft">{tr('orders.shared.missing-file')}</Chip>}
                       </Stack>
                     </Stack>
 
                     {(group.latestStartedPrinterName || group.latestFinishedAt) && (
                       <Typography level="body-xs" textColor="text.tertiary">
-                        {group.latestStartedPrinterName ? `Printer: ${group.latestStartedPrinterName}` : 'Printer not recorded'}
-                        {group.latestFinishedAt ? ` • Last finish: ${formatDateTime(group.latestFinishedAt)}` : ''}
+                        {/* One whole line per case, so translators can order printer and finish freely. */}
+                        {group.latestFinishedAt
+                          ? (group.latestStartedPrinterName
+                              ? tr('orders.cards.printer-last-finish', { printer: group.latestStartedPrinterName, date: formatDateTime(group.latestFinishedAt) })
+                              : tr('orders.cards.printer-not-recorded-last-finish', { date: formatDateTime(group.latestFinishedAt) }))
+                          : (group.latestStartedPrinterName ? tr('orders.cards.printer', { printer: group.latestStartedPrinterName }) : tr('orders.cards.printer-not-recorded'))}
                       </Typography>
                     )}
 
@@ -544,7 +553,7 @@ export function OrderCard({
                             onStartPrint(file, group.startablePrint.id, group.plate, group.startablePrint.projectFilamentOverrides)
                           }}
                         >
-                          Start print
+                          {tr('orders.cards.start-print')}
                         </Button>
                       )}
                       {/* Optional "Add to queue" (print-queue plugin), linked to this order. */}
@@ -574,7 +583,7 @@ export function OrderCard({
                             onConfirmPrint(group.confirmablePrint.id)
                           }}
                         >
-                          {group.awaitingConfirmation > 1 ? 'Confirm one good' : 'Confirm good'}
+                          {group.awaitingConfirmation > 1 ? tr('orders.cards.confirm-one-good') : tr('orders.cards.confirm-good')}
                         </Button>
                       )}
                       {group.manuallyCompletablePrint && (
@@ -590,7 +599,7 @@ export function OrderCard({
                             onManualComplete(group.manuallyCompletablePrint.id)
                           }}
                         >
-                          {group.total > 1 ? 'Mark one done' : 'Mark done manually'}
+                          {group.total > 1 ? tr('orders.cards.mark-one-done') : tr('orders.cards.mark-done-manually')}
                         </Button>
                       )}
                       {group.reopenablePrint && (
@@ -606,7 +615,7 @@ export function OrderCard({
                             onReopenPrint(group.reopenablePrint.id)
                           }}
                         >
-                          {group.total > 1 ? 'Unmark one done' : 'Unmark done'}
+                          {group.total > 1 ? tr('orders.cards.unmark-one-done') : tr('orders.cards.unmark-done')}
                         </Button>
                       )}
                     </Stack>

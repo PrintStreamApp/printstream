@@ -7,7 +7,8 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { Box, Tooltip } from '@mui/joy'
-import { isPrinterIdleCompatibleStage, type PrinterStatus } from '@printstream/shared'
+import { isPrinterIdleCompatibleStage, type LocalizedText, type PrinterActionAvailability, type PrinterStatus } from '@printstream/shared'
+import { trText } from '../../localization/i18n'
 
 export function usePendingFilamentActionLabel(status: PrinterStatus | undefined) {
   const [pendingActionLabel, setPendingActionLabelState] = useState<string | null>(null)
@@ -47,8 +48,21 @@ export function usePendingFilamentActionLabel(status: PrinterStatus | undefined)
   return [pendingActionLabel, setPendingActionLabel] as const
 }
 
-export function withDisabledActionReason(content: JSX.Element, reason: string | null, options?: { fill?: boolean }): JSX.Element {
-  if (!reason) return content
+/**
+ * A blocked printer action's reason in the shown language, or null when the action is allowed. The
+ * shared availability checks return catalog text; this is the one place the printer screens render it.
+ */
+export function availabilityReason(availability: PrinterActionAvailability): string | null {
+  return availability.reason ? trText(availability.reason) : null
+}
+
+/**
+ * Wraps a disabled control with a tooltip naming why. `reason` may be shown text or the catalog text
+ * a shared availability check returns.
+ */
+export function withDisabledActionReason(content: JSX.Element, reasonOrText: string | LocalizedText | null, options?: { fill?: boolean }): JSX.Element {
+  if (!reasonOrText) return content
+  const reason = typeof reasonOrText === 'string' ? reasonOrText : trText(reasonOrText)
 
   const fill = options?.fill ?? false
 

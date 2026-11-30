@@ -518,7 +518,7 @@ test('a targeted completion 404s on a file the workspace cannot see, without sto
     })
 
     assert.equal(status, 404)
-    assert.equal(body.error, 'File not found')
+    assert.equal(body.error, 'File not found.')
     assert.deepEqual(bridge.writtenToBridgeIds, [])
   })
 })

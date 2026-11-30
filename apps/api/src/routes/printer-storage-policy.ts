@@ -7,6 +7,7 @@
  */
 import path from 'node:path'
 import { badRequest } from '../lib/http-error.js'
+import { text } from '@printstream/shared'
 
 /**
  * Normalise a user-supplied path to a printer-absolute POSIX path. We
@@ -17,7 +18,7 @@ export function normalizePrinterPath(raw: unknown): string {
   if (typeof raw !== 'string' || raw.length === 0) return '/'
   const segments = raw.split('/').filter((segment) => segment.length > 0)
   if (segments.some((segment) => segment === '..' || segment === '.')) {
-    throw badRequest('Invalid path')
+    throw badRequest(text('error.printer-storage.invalid-path'))
   }
   return '/' + segments.join('/')
 }

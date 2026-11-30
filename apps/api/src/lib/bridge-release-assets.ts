@@ -7,6 +7,7 @@
 import { stat } from 'node:fs/promises'
 import path from 'node:path'
 import { badRequest, notFound } from './http-error.js'
+import { text } from '@printstream/shared'
 
 export interface BridgeReleaseAsset {
   filePath: string
@@ -18,18 +19,18 @@ export async function resolveBridgeReleaseAsset(input: {
   fileName: string
 }): Promise<BridgeReleaseAsset> {
   if (!isServableBridgeReleaseAssetName(input.fileName)) {
-    throw badRequest('Bridge release asset name is invalid.')
+    throw badRequest(text('error.bridges.bridge-release-asset-name-invalid'))
   }
 
   const releasesDir = path.resolve(input.releasesDir)
   const resolvedPath = path.resolve(releasesDir, input.fileName)
   if (resolvedPath !== path.join(releasesDir, input.fileName)) {
-    throw badRequest('Bridge release asset name is invalid.')
+    throw badRequest(text('error.bridges.bridge-release-asset-name-invalid'))
   }
 
   const info = await stat(resolvedPath).catch(() => null)
   if (!info?.isFile()) {
-    throw notFound('Bridge release asset was not found.')
+    throw notFound(text('error.bridges.bridge-release-asset-was-not'))
   }
   return {
     filePath: resolvedPath,

@@ -14,6 +14,7 @@ import { pageSectionStackSpacing } from '../dashboard/PageSectionHeading'
 import { PluginSlot } from '../../plugin/PluginSlot'
 import type { LinkedDispatchJob } from '../../lib/trackedPrintJobs'
 import type { StatsDateRangeSelection } from '../../lib/statsDateRange'
+import { useTr } from '../../localization/i18n'
 import { PrinterCard } from './PrinterCard'
 import { PrinterDetailStatsSection } from './PrinterDetailStatsSection'
 import { PrinterDetailHistorySection } from './PrinterDetailHistorySection'
@@ -53,16 +54,17 @@ export function PrinterDetailContent({
   historyProps,
   onBack
 }: PrinterDetailContentProps) {
+  const { tr } = useTr()
   return (
     <Stack spacing={pageSectionStackSpacing}>
       {!printersLoading && !hasPrintersError && !printer && (
         <EmptyState
           icon={<Printer3dRoundedIcon />}
-          title="Printer not found"
-          description="This printer does not exist or is no longer configured."
+          title={tr('printer.detail.not-found-title')}
+          description={tr('printer.detail.not-found-description')}
           action={
             <Button size="sm" variant="soft" color="neutral" onClick={onBack}>
-              Back to printers
+              {tr('printer.detail.back-to-printers')}
             </Button>
           }
         />

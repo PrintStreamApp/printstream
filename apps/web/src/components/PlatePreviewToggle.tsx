@@ -5,6 +5,7 @@
 import { IconButton, Tooltip } from '@mui/joy'
 import UnfoldLessRoundedIcon from '@mui/icons-material/UnfoldLessRounded'
 import UnfoldMoreRoundedIcon from '@mui/icons-material/UnfoldMoreRounded'
+import { useTr } from '../localization/i18n'
 
 /** Callers own visibility state and pass the orientation of the containing flex strip. */
 export function PlatePreviewToggle({
@@ -16,7 +17,8 @@ export function PlatePreviewToggle({
   orientation: 'horizontal' | 'vertical'
   onToggle: () => void
 }) {
-  const label = collapsed ? 'Show plate previews' : 'Hide plate previews'
+  const { tr } = useTr()
+  const label = collapsed ? tr('library.plates.show-previews') : tr('library.plates.hide-previews')
 
   return (
     <Tooltip title={label}>

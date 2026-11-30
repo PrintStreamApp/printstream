@@ -88,7 +88,7 @@ test('orders print start reaches the handler for prints.dispatch callers', async
     })
 
     assert.equal(response.status, 404)
-    assert.deepEqual(await response.json(), { error: 'Order not found' })
+    assert.deepEqual(await response.json(), { error: 'Order not found.' })
   })
 })
 

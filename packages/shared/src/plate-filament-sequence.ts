@@ -6,6 +6,7 @@
  * is `[start layer, end layer, ...filament ids]`. The engine's open-ended range uses INT_MAX-1.
  */
 import { z } from 'zod'
+import { validationMessage } from './messages/validation.js'
 
 export const plateLayerFilamentSequenceSchema = z.object({
   startLayer: z.number().int().min(2),
@@ -13,7 +14,7 @@ export const plateLayerFilamentSequenceSchema = z.object({
   endLayer: z.number().int().min(2).nullable(),
   filamentIds: z.array(z.number().int().positive()).min(1).max(64)
 }).refine((range) => range.endLayer == null || range.endLayer >= range.startLayer, {
-  message: 'endLayer must be at or after startLayer'
+  message: validationMessage('validation.slicing.layer-range')
 })
 export type PlateLayerFilamentSequence = z.infer<typeof plateLayerFilamentSequenceSchema>
 

@@ -13,7 +13,8 @@ import {
   printFromLibrarySchema,
   printStartOptionSelectionSchema,
   type LibraryFile,
-  type PrinterStatus
+  type PrinterStatus,
+  text
 } from '@printstream/shared'
 import type { ThreeMfIndex as ParsedThreeMfIndex } from '../lib/three-mf.js'
 import { annotateRequestAuditLog, printOverrideAuditMetadata } from '../lib/audit-logs.js'
@@ -33,6 +34,7 @@ import { startTrackedPrintJob } from '../lib/print-job-recorder.js'
 import { printerManager } from '../lib/printer-manager.js'
 import { prisma } from '../lib/prisma.js'
 import { requireRequestWorkspaceId, requireRouteParam } from '../lib/request-helpers.js'
+import { invalidRequest } from '../lib/validation-error.js'
 
 function resolvePrinterFirstLayerInspectionDefault(
   model: LibraryFile['compatiblePrinterModels'][number],
@@ -82,19 +84,19 @@ export function registerLibraryReprintRoute(
       amsMapping: true
     }).safeParse(request.body)
     if (!parsed.success) {
-      throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid re-print payload')
+      throw invalidRequest(parsed.error)
     }
     const file = await prisma.libraryFile.findUnique({ where: { id: fileId } })
-    if (!file) throw notFound('File not found')
+    if (!file) throw notFound(text('error.library.file-not-found'))
     // Resolve the target printer through the workspace gate: getPrinter() alone is keyed by
     // id only, which would let a workspace start a print on another workspace's printer.
     const printer = await requireWorkspaceOwnedConnectedPrinter(parsed.data.printerId)
 
     if (!isDirectPrintableFileName(file.name)) {
-      throw badRequest('Only .gcode or .gcode.3mf files can be printed directly')
+      throw badRequest(text('error.printing.only-gcode-printable'))
     }
     const blocked = printGuards.evaluate({ printerId: printer.id, source: 'reprint' })
-    if (blocked) throw conflict(blocked.reason ?? 'Print blocked by a plugin')
+    if (blocked) throw conflict(blocked.reason ?? text('error.printing.blocked-by-plugin'))
     printDispatcher.assertNoActiveDispatchForPrinter(printer.id)
 
     const sourceKind = getPrintSourceKind(file.name)
@@ -103,7 +105,7 @@ export function registerLibraryReprintRoute(
       try {
         index = await readLibraryThreeMfIndex(file)
       } catch {
-        throw notFound('File missing on bridge')
+        throw notFound(text('error.library.file-missing-on-bridge'))
       }
 
       await assertLibraryPrintCompatibilityForIndex(index, {
@@ -184,7 +186,7 @@ export function registerLibraryReprintRoute(
       },
       publish: () => printerManager.publishCommand(printer.id, { print: printPayload })
     })
-    if (!trackedJobId) throw badRequest('Printer is not connected: command was not delivered')
+    if (!trackedJobId) throw badRequest(text('error.printers.command-not-delivered'))
     annotateRequestAuditLog(request, {
       action: 'reprint-print',
       resource: 'print job',

@@ -13,7 +13,8 @@ import {
   LIBRARY_MANAGE_PERMISSION,
   LIBRARY_VIEW_PERMISSION,
   startLibraryDeleteJobSchema,
-  type LibraryFile as LibraryFileDto
+  type LibraryFile as LibraryFileDto,
+  text
 } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
 import { requireRequestPermission } from '../lib/authorization.js'
@@ -26,6 +27,8 @@ import { prisma } from '../lib/prisma.js'
 import { isUniqueConstraintError } from '../lib/prisma-errors.js'
 import { requireRequestWorkspaceId, requireRouteParam } from '../lib/request-helpers.js'
 import { broadcastLibraryChanged } from '../lib/ws-resource-events.js'
+import { validationMessage } from '@printstream/shared'
+import { invalidRequest } from '../lib/validation-error.js'
 
 /** Register file mutation routes using the parent's DTO and demo-mode policies. */
 export function registerLibraryFileMutationRoutes(
@@ -49,7 +52,7 @@ export function registerLibraryFileMutationRoutes(
         }
       }
     })
-    if (!row?.ownerBridgeId) throw notFound('File not found')
+    if (!row?.ownerBridgeId) throw notFound(text('error.library.file-not-found'))
     assertDemoMutationAllowed(request, row)
     annotateRequestAuditLog(request, {
       action: 'delete',
@@ -75,7 +78,7 @@ export function registerLibraryFileMutationRoutes(
 
   router.post('/delete-jobs', requireRequestPermission(LIBRARY_MANAGE_PERMISSION), async (request, response) => {
     const parsed = startLibraryDeleteJobSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid delete payload')
+    if (!parsed.success) throw invalidRequest(parsed.error)
     const rows = await prisma.libraryFile.findMany({
       where: { id: { in: parsed.data.fileIds } },
       select: { hidden: true }
@@ -107,16 +110,16 @@ export function registerLibraryFileMutationRoutes(
       folderId: z.string().nullable().optional()
     })
     .refine((data) => data.name !== undefined || data.folderId !== undefined || data.bridgeId !== undefined, {
-      message: 'Provide name, folderId, or bridgeId'
+      message: validationMessage('validation.library.file-update-empty')
     })
 
   /** Rename and/or move a library file between folders. */
   router.patch('/:id', requireRequestPermission(LIBRARY_MANAGE_PERMISSION), async (request, response) => {
     const fileId = requireRouteParam(request.params.id, 'File id')
     const parsed = updateFileSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid file payload')
+    if (!parsed.success) throw invalidRequest(parsed.error)
     const row = await prisma.libraryFile.findUnique({ where: { id: fileId } })
-    if (!row?.ownerBridgeId) throw notFound('File not found')
+    if (!row?.ownerBridgeId) throw notFound(text('error.library.file-not-found'))
     assertDemoMutationAllowed(request, row)
 
     const data: { name?: string; folderId?: string | null; ownerBridgeId?: string | null } = {}
@@ -124,18 +127,18 @@ export function registerLibraryFileMutationRoutes(
     if (parsed.data.folderId !== undefined) {
       if (parsed.data.folderId) {
         const parent = await prisma.libraryFolder.findUnique({ where: { id: parsed.data.folderId } })
-        if (!parent?.ownerBridgeId) throw notFound('Folder not found')
+        if (!parent?.ownerBridgeId) throw notFound(text('error.library.folder-not-found'))
         data.ownerBridgeId = parent.ownerBridgeId
       } else {
         const targetBridgeId = parsed.data.bridgeId ?? row.ownerBridgeId
-        if (!targetBridgeId) throw badRequest('Select a bridge before moving a library file')
+        if (!targetBridgeId) throw badRequest(text('error.library.select-bridge-before-moving-file'))
         data.ownerBridgeId = targetBridgeId
       }
       data.folderId = parsed.data.folderId
     }
     if (parsed.data.bridgeId !== undefined && parsed.data.folderId == null) {
       const targetBridgeId = parsed.data.bridgeId ?? null
-      if (!targetBridgeId) throw badRequest('Select a bridge before moving a library file')
+      if (!targetBridgeId) throw badRequest(text('error.library.select-bridge-before-moving-file'))
       data.ownerBridgeId = targetBridgeId
     }
 
@@ -178,10 +181,10 @@ export function registerLibraryFileMutationRoutes(
     const fileId = requireRouteParam(request.params.id, 'File id')
     const ownerKey = resolveFavoriteOwnerKey(request)
     const parsed = toggleFavoriteSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid favorite payload')
+    if (!parsed.success) throw invalidRequest(parsed.error)
 
     const row = await prisma.libraryFile.findFirst({ where: visibleLibraryFilesWhere({ id: fileId, workspaceId }) })
-    if (!row?.ownerBridgeId) throw notFound('File not found')
+    if (!row?.ownerBridgeId) throw notFound(text('error.library.file-not-found'))
 
     if (parsed.data.favorite) {
       // A favorite has nothing to update, so this is create-or-ignore: a duplicate

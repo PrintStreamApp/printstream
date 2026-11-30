@@ -67,7 +67,9 @@ test('firmware upload status is visible to printers.view callers', async () => {
       status: 'idle',
       progress: 0,
       message: '',
+      messageText: null,
       error: null,
+      errorText: null,
       firmwareFilename: null,
       firmwareVersion: null
     })
@@ -108,7 +110,7 @@ test('firmware upload reaches the handler for printers.manage callers', async ()
     })
 
     assert.equal(response.status, 404)
-    assert.deepEqual(await response.json(), { error: 'Printer not found or not connected' })
+    assert.deepEqual(await response.json(), { error: 'Printer not found or not connected.' })
   })
 })
 
@@ -128,7 +130,9 @@ test('firmware upload cancel reaches the handler for printers.manage callers', a
       status: 'idle',
       progress: 0,
       message: '',
+      messageText: null,
       error: null,
+      errorText: null,
       firmwareFilename: null,
       firmwareVersion: null
     })

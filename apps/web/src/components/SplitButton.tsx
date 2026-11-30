@@ -2,6 +2,7 @@ import { Box, Button, ButtonGroup, Dropdown, IconButton, Menu, MenuButton, Toolt
 import type { SxProps } from '@mui/joy/styles/types'
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown'
 import type { ReactNode } from 'react'
+import { tr } from '../localization/i18n'
 
 /**
  * Shared split button: one primary action, with its related variants behind a caret.
@@ -29,7 +30,7 @@ export function SplitButton({
   onClick,
   children,
   ariaLabel,
-  menuAriaLabel = 'More options',
+  menuAriaLabel,
   startDecorator,
   loading = false,
   disabled = false,
@@ -84,7 +85,7 @@ export function SplitButton({
         <Button loading={loading} disabled={disabled || primaryDisabled} startDecorator={startDecorator} onClick={onClick}>{label}</Button>
         {/* IconButton root so the caret inherits the group's variant/color (a default MenuButton
             renders as its own Button and reads as a detached control). */}
-        <MenuButton slots={{ root: IconButton }} aria-label={menuAriaLabel}>
+        <MenuButton slots={{ root: IconButton }} aria-label={menuAriaLabel ?? tr('common.more-options')}>
           <ArrowDropDownIcon />
         </MenuButton>
       </ButtonGroup>

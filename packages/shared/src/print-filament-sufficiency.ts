@@ -22,6 +22,7 @@
  */
 import { refillCandidateSlots, type QueueLoadedSlot, type QueueRequiredFilament } from './print-queue.js'
 import { gradeSlotSufficiency } from './slot-remaining.js'
+import { text, type LocalizedText } from './messages/catalogs.js'
 
 /** A mapped slot that cannot finish what the plate asks of it. */
 export interface LowFilamentSlot {
@@ -109,13 +110,28 @@ export function findLowFilamentSlots({
  * warning. `slotLabel` comes from the caller because only it knows how that
  * surface names a slot ("AMS A · 2", "External spool").
  */
-export function lowFilamentIssueSentence(issue: LowFilamentSlot, slotLabel: string): string {
-  const material = issue.filamentType ? `${issue.filamentType} ` : ''
-  const backup = issue.pooled ? ' (with its auto-refill backup)' : ''
-  const remaining = Math.round(issue.remainGrams)
-  const needed = Math.round(issue.requiredGrams)
-  return remaining < needed
-    ? `${slotLabel}${backup} has about ${remaining}g of ${material}left, and this plate needs ${needed}g.`
-    : `${slotLabel}${backup} has about ${remaining}g of ${material}left: barely over the ${needed}g`
-      + ' this plate needs, with nothing spare for purging.'
+export function lowFilamentIssueSentence(issue: LowFilamentSlot, slotLabel: string | LocalizedText): LocalizedText {
+  const params = {
+    slot: slotLabel,
+    remaining: Math.round(issue.remainGrams),
+    needed: Math.round(issue.requiredGrams),
+    ...(issue.filamentType ? { material: issue.filamentType } : {})
+  }
+  const short = params.remaining < params.needed
+  // One whole sentence per case (short or barely over, auto-refill backup or not, material known
+  // or not), so no language has to assemble it from pieces.
+  if (short) {
+    if (issue.pooled) {
+      return issue.filamentType
+        ? text('filament.low-slot.short-backup-material', params)
+        : text('filament.low-slot.short-backup', params)
+    }
+    return issue.filamentType ? text('filament.low-slot.short-material', params) : text('filament.low-slot.short', params)
+  }
+  if (issue.pooled) {
+    return issue.filamentType
+      ? text('filament.low-slot.barely-backup-material', params)
+      : text('filament.low-slot.barely-backup', params)
+  }
+  return issue.filamentType ? text('filament.low-slot.barely-material', params) : text('filament.low-slot.barely', params)
 }

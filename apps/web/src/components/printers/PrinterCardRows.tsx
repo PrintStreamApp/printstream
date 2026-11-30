@@ -18,12 +18,13 @@ import { AmsSlotTooltipBody, ExternalSpoolTooltipBody } from './FilamentTooltipB
 import { useControlledMenuClickAway } from '../../hooks/useControlledMenuClickAway'
 import {
   filamentBackground,
+  filamentColorDisplayName,
   filamentTextColor,
   hasLoadedFilament,
-  EMPTY_FILAMENT_SLOT_LABEL,
+  emptyFilamentSlotLabel,
   resolveCompactFilamentTypeLabel,
   resolveFilamentDisplay,
-  UNKNOWN_FILAMENT_TYPE_LABEL
+  unknownFilamentTypeLabel
 } from '../../lib/filamentColor'
 import { amsUnitLetter } from '../../lib/printerTrayMapping'
 import { withDisabledActionReason } from './printerActionHelpers'
@@ -35,6 +36,7 @@ import {
   humidityLevelLabel
 } from '../../lib/printersViewHelpers'
 import { ProgressSpinner } from '../ProgressSpinner'
+import { useTr } from '../../localization/i18n'
 
 export function AmsUnitRow({
   unit,
@@ -69,6 +71,7 @@ export function AmsUnitRow({
   onResetSlot?: (slot: AmsSlot) => void
   slotActionsDisabled?: boolean
 }) {
+  const { tr } = useTr()
   const contextMenuAnchorRef = useRef<HTMLDivElement | null>(null)
   const tooltipOpenTimerRef = useRef<number | null>(null)
   const tooltipSuppressionTimerRef = useRef<number | null>(null)
@@ -170,7 +173,7 @@ export function AmsUnitRow({
         <Stack direction="row" spacing={0.5} alignItems="center" sx={{ minWidth: 0 }}>
           {/* Truncate the unit label rather than letting it wrap under the
               readouts: narrow (single-slot) unit cards have no vertical room. */}
-          <Typography level="body-xs" textColor="text.tertiary" noWrap>AMS {amsUnitLetter(unit.unitId)}</Typography>
+          <Typography level="body-xs" textColor="text.tertiary" noWrap>{tr('printer.ams.unit-name', { letter: amsUnitLetter(unit.unitId) })}</Typography>
         </Stack>
         <Stack direction="row" spacing={0.75} alignItems="center" sx={{ minHeight: '1rem', flexShrink: 0 }}>
           {unit.temperature != null && (
@@ -180,31 +183,31 @@ export function AmsUnitRow({
           )}
           {unit.humidityPercent != null ? (
             <Typography level="body-xs" textColor="text.tertiary" noWrap>
-              {`${Math.round(unit.humidityPercent)}% RH`}
+              {tr('printer.ams.humidity-percent', { percent: Math.round(unit.humidityPercent) })}
             </Typography>
           ) : unit.humidityLevel != null ? (
             <Tooltip
               variant="outlined"
               size="sm"
-              title={`Humidity level ${unit.humidityLevel}/5: ${humidityLevelLabel(unit.humidityLevel)} (older AMS units do not report a percentage).`}
+              title={tr('printer.ams.humidity-level-tooltip', { level: unit.humidityLevel, label: humidityLevelLabel(unit.humidityLevel) })}
             >
               <Typography level="body-xs" textColor="text.tertiary" noWrap>
-                {`Lv ${unit.humidityLevel}/5`}
+                {tr('printer.ams.humidity-level-short', { level: unit.humidityLevel })}
               </Typography>
             </Tooltip>
           ) : null}
           {unit.dryingActive && unit.dryTimeRemainingMinutes != null && unit.dryTimeRemainingMinutes > 0 && (
             <Typography level="body-xs" textColor="warning.plainColor" noWrap>
-              {`${formatRemaining(unit.dryTimeRemainingMinutes)} left`}
+              {tr('printer.ams.drying-time-left', { time: formatRemaining(unit.dryTimeRemainingMinutes) })}
             </Typography>
           )}
           {unit.supportDrying && onOpenDrying && (
-            <Tooltip title={unit.dryingActive ? 'View AMS drying' : 'Start AMS drying'} variant="soft" size="sm">
+            <Tooltip title={unit.dryingActive ? tr('printer.ams.view-drying') : tr('printer.ams.start-drying')} variant="soft" size="sm">
               <IconButton
                 size="sm"
                 variant="plain"
                 onClick={onOpenDrying}
-                aria-label={unit.dryingActive ? `View AMS ${amsUnitLetter(unit.unitId)} drying` : `Start AMS ${amsUnitLetter(unit.unitId)} drying`}
+                aria-label={unit.dryingActive ? tr('printer.ams.view-unit-drying', { letter: amsUnitLetter(unit.unitId) }) : tr('printer.ams.start-unit-drying', { letter: amsUnitLetter(unit.unitId) })}
                 color={unit.dryingActive ? 'warning' : 'neutral'}
                 sx={{ minHeight: 0, minWidth: 0, p: 0.25, fontSize: '0.95rem' }}
               >
@@ -213,12 +216,12 @@ export function AmsUnitRow({
             </Tooltip>
           )}
           {onRefresh && (
-            <Tooltip title={`Refresh AMS ${amsUnitLetter(unit.unitId)}`} variant="soft" size="sm">
+            <Tooltip title={tr('printer.ams.refresh-unit', { letter: amsUnitLetter(unit.unitId) })} variant="soft" size="sm">
               <IconButton
                 size="sm"
                 variant="plain"
                 onClick={onRefresh}
-                aria-label={`Refresh AMS ${amsUnitLetter(unit.unitId)}`}
+                aria-label={tr('printer.ams.refresh-unit', { letter: amsUnitLetter(unit.unitId) })}
                 sx={{ minHeight: 0, minWidth: 0, p: 0.25 }}
               >
                 <Box component="span" aria-hidden sx={{ fontSize: '0.85rem' }}>↻</Box>
@@ -242,10 +245,10 @@ export function AmsUnitRow({
             ?? filament.material
           )
           const textColor = filamentTextColor(filament.colors, slot.color, 'var(--joy-palette-neutral-400)')
-          const slotColorName = filament.name
+          const slotColorName = filamentColorDisplayName(filament.name)
           const hasColorName = Boolean(slotColorName)
           const centerFilamentType = !hasColorName
-          const filamentTypeLabel = compactFilamentType ?? UNKNOWN_FILAMENT_TYPE_LABEL
+          const filamentTypeLabel = compactFilamentType ?? unknownFilamentTypeLabel()
           const filamentTypeLabelColor = compactFilamentType ? textColor : 'var(--joy-palette-warning-300)'
           const hasFilament = hasLoadedFilament(slot.filamentType, slot.color, slot.colors, {
             trayInfoIdx: slot.trayInfoIdx,
@@ -441,14 +444,14 @@ export function AmsUnitRow({
                   // sweep that removed em dashes from prose turned it into a bare comma on screen.
                   // A word cannot be mangled that way, says the same thing the slot's tooltip and
                   // its edit dialog already say, and reads as "A1 Empty" rather than "A1 comma" to
-                  // a screen reader. Distinct from UNKNOWN_FILAMENT_TYPE_LABEL, which is the OTHER
+                  // a screen reader. Distinct from unknownFilamentTypeLabel(), which is the OTHER
                   // state: a tray that holds something we could not name.
                   <Typography
                     level="body-xs"
                     noWrap
                     sx={{ color: textColor, fontWeight: 'md', opacity: 0.6, px: 0.75, maxWidth: '100%' }}
                   >
-                    {EMPTY_FILAMENT_SLOT_LABEL}
+                    {emptyFilamentSlotLabel()}
                   </Typography>
                 )}
                 {/* Thin rounded remaining bar across the bottom; the fill
@@ -505,7 +508,7 @@ export function AmsUnitRow({
               }}
             >
               <ListItemDecorator><EditRoundedIcon /></ListItemDecorator>
-              Edit
+              {tr('common.edit')}
             </MenuItem>
           )}
           {onLoadSlot && withDisabledActionReason(
@@ -518,7 +521,7 @@ export function AmsUnitRow({
               }}
             >
               <ListItemDecorator><DownloadRoundedIcon /></ListItemDecorator>
-              Load filament
+              {tr('printer.actions.load-filament')}
             </MenuItem>,
             slotActionsDisabled ? null : loadSlotDisabledReason?.(contextMenu.slot) ?? null
           )}
@@ -532,7 +535,7 @@ export function AmsUnitRow({
               }}
             >
               <ListItemDecorator><EjectRoundedIcon /></ListItemDecorator>
-              Unload filament
+              {tr('printer.actions.unload-filament')}
             </MenuItem>,
             slotActionsDisabled ? null : unloadSlotDisabledReason?.(contextMenu.slot) ?? null
           )}
@@ -546,7 +549,7 @@ export function AmsUnitRow({
               }}
             >
               <ListItemDecorator><RefreshRoundedIcon /></ListItemDecorator>
-              Rescan
+              {tr('printer.ams.rescan')}
             </MenuItem>,
             slotActionsDisabled ? null : rescanSlotDisabledReason?.(contextMenu.slot) ?? null
           )}
@@ -560,7 +563,7 @@ export function AmsUnitRow({
               }}
             >
               <ListItemDecorator><RestartAltRoundedIcon /></ListItemDecorator>
-              Reset
+              {tr('common.reset')}
             </MenuItem>
           )}
           {printerId && (
@@ -573,7 +576,9 @@ export function AmsUnitRow({
                 slotId: contextMenu.slot.slot,
                 filamentType: contextMenu.slot.filamentType,
                 trayInfoIdx: contextMenu.slot.trayInfoIdx,
-                label: `AMS ${amsUnitLetter(unit.unitId)} slot ${contextMenu.slot.slot + 1}${contextMenu.slot.filamentType ? ` (${contextMenu.slot.filamentType})` : ''}`,
+                label: contextMenu.slot.filamentType
+                  ? tr('printer.ams.slot-label-with-type', { letter: amsUnitLetter(unit.unitId), slot: contextMenu.slot.slot + 1, type: contextMenu.slot.filamentType })
+                  : tr('printer.ams.slot-label', { letter: amsUnitLetter(unit.unitId), slot: contextMenu.slot.slot + 1 }),
                 onSelected: closeContextMenu
               }}
             />
@@ -605,7 +610,7 @@ export function ExternalSpoolRow({
     ?? filament.material
   )
   const textColor = filamentTextColor(filament.colors, spool.color, 'var(--joy-palette-neutral-400)')
-  const filamentTypeLabel = compactFilamentType ?? UNKNOWN_FILAMENT_TYPE_LABEL
+  const filamentTypeLabel = compactFilamentType ?? unknownFilamentTypeLabel()
   const filamentTypeLabelColor = compactFilamentType ? textColor : 'var(--joy-palette-warning-300)'
   const hasFilament = hasLoadedFilament(spool.filamentType, spool.color, spool.colors, {
     trayInfoIdx: spool.trayInfoIdx,
@@ -699,7 +704,7 @@ export function ExternalSpoolRow({
               ? { color: filamentTypeLabelColor, fontWeight: compactFilamentType ? 'md' : 'lg', maxWidth: '100%' }
               : { color: textColor, fontWeight: 'md', opacity: 0.6, px: 0.75, maxWidth: '100%' }}
           >
-            {hasFilament ? filamentTypeLabel : EMPTY_FILAMENT_SLOT_LABEL}
+            {hasFilament ? filamentTypeLabel : emptyFilamentSlotLabel()}
           </Typography>
           {remaining != null && remainingFill != null && (
             <Box

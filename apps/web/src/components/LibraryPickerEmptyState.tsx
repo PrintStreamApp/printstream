@@ -8,6 +8,7 @@ import InventoryRoundedIcon from '@mui/icons-material/Inventory2Rounded'
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded'
 import StarBorderRoundedIcon from '@mui/icons-material/StarBorderRounded'
 import { EmptyState } from './EmptyState'
+import { useTr } from '../localization/i18n'
 
 export function LibraryPickerEmptyState({
   favoritesOnly = false,
@@ -16,12 +17,13 @@ export function LibraryPickerEmptyState({
   favoritesOnly?: boolean
   searching?: boolean
 }) {
+  const { tr } = useTr()
   if (favoritesOnly) {
     return (
       <EmptyState
         icon={<StarBorderRoundedIcon />}
-        title="No favorite files yet"
-        description="Choose Favorite from a file's menu to keep it here."
+        title={tr('library.picker.no-favorites-title')}
+        description={tr('library.picker.no-favorites-description')}
       />
     )
   }
@@ -29,16 +31,16 @@ export function LibraryPickerEmptyState({
     return (
       <EmptyState
         icon={<SearchRoundedIcon />}
-        title="No matching files"
-        description="Try another search or folder."
+        title={tr('library.picker.no-matches-title')}
+        description={tr('library.picker.no-matches-description')}
       />
     )
   }
   return (
     <EmptyState
       icon={<InventoryRoundedIcon />}
-      title="No files here"
-      description="Open another folder to find a file."
+      title={tr('library.picker.no-files-title')}
+      description={tr('library.picker.no-files-description')}
     />
   )
 }

@@ -29,6 +29,8 @@ export { trayIconIcoBuffer, trayIconPngBuffer, writeTrayIconFiles } from './tray
 export type { TrayIconFiles } from './tray/icons.js'
 export { generateWindowsTrayScript } from './tray/windows-tray.js'
 export { generateLinuxTrayScript } from './tray/linux-tray.js'
+export { englishTrayText, TRAY_RELAUNCH_EXIT_CODE } from './tray/tray-text.js'
+export type { TrayText } from './tray/tray-text.js'
 export { runTray } from './tray/runner.js'
 export type { RunTrayInput, TrayRunResult } from './tray/runner.js'
 export {
@@ -40,6 +42,10 @@ export {
 } from './tray/launcher.js'
 export type { TrayLauncherEntry } from './tray/launcher.js'
 export { installTrayAutostart, uninstallTrayAutostart } from './tray/autostart.js'
+
+// The operating system's language preferences, for host text shown before a web app can say.
+export { osLanguagePreferences, posixLocaleToTag } from './os-language.js'
+export { psSingleQuote, POWERSHELL_SCRIPT_BOM } from './powershell-quote.js'
 
 // Bundled ffmpeg for camera relay, shared by both standalone builds.
 export { ensureFfmpeg } from './ffmpeg.js'
@@ -72,11 +78,13 @@ export {
   relaunchSelfElevatedWindows,
   scheduleWindowsInstallDirCleanup
 } from './windows-elevation.js'
-export type { UninstallChoice } from './windows-elevation.js'
+export { englishUninstallPromptText } from './windows-elevation.js'
+export type { UninstallChoice, UninstallPromptText } from './windows-elevation.js'
 
 // Windows guided install/uninstall window, shared by the server and the bridge.
 export { startSetupGui, setupGuiDiagnosticLogPath } from './setup-gui.js'
-export type { SetupGui, SetupGuiOptions } from './setup-gui.js'
+export { ENGLISH_SETUP_GUI_TEXT } from './setup-gui.js'
+export type { SetupGui, SetupGuiOptions, SetupGuiText } from './setup-gui.js'
 
 // Windows Add/Remove Programs (Settings → Apps) entry, shared by both apps.
 export { registerWindowsUninstallEntry, removeWindowsUninstallEntry } from './windows-uninstall.js'

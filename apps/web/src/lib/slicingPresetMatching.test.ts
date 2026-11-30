@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { LibraryFile, SlicingPresetSummary, ThreeMfFilament, ThreeMfIndex, ThreeMfProjectFilament } from '@printstream/shared'
-import { resolveInitialManualPrinterModel, isProcessProfileCompatible, buildFilamentMappings, buildBakedFilamentProfileSelection, buildProcessFilamentChoices, buildProjectSlicingPresets, buildSliceDialogProjectFilaments, plateModelFilamentIds, buildProfileMaterialOptionId, buildRedundantProjectPresetCandidates, buildSliceMaterialOptions, buildInventoryMaterialOptions, filterSliceMaterialOptions, isFilamentProfileCompatible, repointMaterialOptionToCompatibleAlias, resolvableMaterialProfileId, narrowMaterialOptions, resolveProfileMaterialType, slicingPresetsResponseIsUsable, declaredCompatiblePrintersAccept, type SliceMaterialOption } from './slicingPresetMatching'
+import { resolveInitialManualPrinterModel, isProcessProfileCompatible, buildFilamentMappings, buildBakedFilamentProfileSelection, buildProcessFilamentChoices, buildProjectSlicingPresets, buildSliceDialogProjectFilaments, plateModelFilamentIds, buildProfileMaterialOptionId, buildRedundantProjectPresetCandidates, buildSliceMaterialOptions, buildInventoryMaterialOptions, filterSliceMaterialOptions, isFilamentProfileCompatible, repointMaterialOptionToCompatibleAlias, resolvableMaterialProfileId, narrowMaterialOptions, resolveProfileMaterialType, slicingPresetsResponseIsUsable, declaredCompatiblePrintersAccept, formatSlicingPresetMetadata, isSourceOnlyPresetMetadata, slicingPresetSourceGroupLabel, type SliceMaterialOption } from './slicingPresetMatching'
 import { formatSlicingPresetBrandedName, formatSlicingPresetDisplayName } from './slicingPresetSelection'
 
 function materialOption(overrides: Partial<SliceMaterialOption> & { id: string }): SliceMaterialOption {
@@ -1331,3 +1331,12 @@ test('a project machine with a blank slot is judged by its own name', () => {
   const [otherMachine] = buildProjectSlicingPresets({ ...index, printerProfileName: 'Bambu Lab P1S 0.4 nozzle' }, 'machine')
   assert.equal(isProcessProfileCompatible(process!, otherMachine!, 'P1S', [0.4], '', [strengthP1p]), false)
 })
+
+test('source-only preset metadata is recognized in the shown language, and other metadata is not', () => {
+  const custom = { id: 'custom:1', name: 'Mine', source: 'custom' } as unknown as SlicingPresetSummary
+  assert.equal(formatSlicingPresetMetadata(custom), 'User preset')
+  assert.equal(isSourceOnlyPresetMetadata(formatSlicingPresetMetadata(custom)), true)
+  assert.equal(isSourceOnlyPresetMetadata('Nozzle 0.4 mm'), false)
+  assert.equal(slicingPresetSourceGroupLabel('system'), 'System presets')
+})
+

@@ -40,12 +40,13 @@ import {
   type ImportedMesh
 } from '@printstream/shared/three-mf'
 import { parseFbxMesh } from './fbxImport'
-import type { ImportNormalization, StagedImportFormat } from '@printstream/shared'
+import type { ImportNormalization, LocalizedText, StagedImportFormat } from '@printstream/shared'
 import { ThreeMfArchiveError, assertThreeMfSizeWithinLimit, threeMfArchiveFromEntries } from './threeMfArchive'
 import { readZippedAmfDocument } from './localAmfImport'
 import { threeMfArchiveImportSource } from './localThreeMfImport'
 import { loadOcctReader } from './occtLoader'
 import { decodeTextureImage } from './textureImage'
+import { errorWire, text, withText } from '../../../localization/textError'
 
 export interface ImportStagingRequest {
   id: number
@@ -76,7 +77,8 @@ export type ImportStagingResponse =
        */
       partStls: Uint8Array[]
     }
-  | { id: number; ok: false; error: string; dataError: boolean }
+  /** `error` is the message for logs; `text`, when present, is what the page shows (`textError.ts`). */
+  | { id: number; ok: false; error: string; text?: LocalizedText; dataError: boolean }
 
 const ctx = self as unknown as DedicatedWorkerGlobalScope
 
@@ -92,15 +94,13 @@ const ctx = self as unknown as DedicatedWorkerGlobalScope
  * browser is not even `instanceof Error`) escaped entirely. Those now surface as `ModelImportError`
  * at the point they are raised.
  *
- * The pattern survives for the one thing we do not throw ourselves: the OpenCASCADE WASM's own
- * failures on a malformed STEP.
+ * A STEP the OpenCASCADE WASM cannot tessellate, or that tessellates to nothing, is refused by the
+ * shared `stepMeshFromOcctResult` as a `ModelImportError` too, so the last message pattern (which
+ * matched those English sentences, and would have stopped matching once they became catalog text)
+ * is gone. An exception OCCT throws itself is a MECHANISM failure and is retried on the main thread.
  */
 function isDataError(error: unknown): boolean {
-  if (error instanceof ModelImportError || error instanceof ThreeMfImportError || error instanceof ThreeMfArchiveError) {
-    return true
-  }
-  if (!(error instanceof Error)) return false
-  return /could not be tessellated|produced no geometry|too large to import/i.test(error.message)
+  return error instanceof ModelImportError || error instanceof ThreeMfImportError || error instanceof ThreeMfArchiveError
 }
 
 /**
@@ -138,7 +138,7 @@ async function parseImportMesh(
       return await parseFbxMesh(bytes)
     case 'amf':
       if (!isZippedAmf(bytes) && bytes.byteLength > MAX_AMF_SOURCE_BYTES) {
-        throw new ModelImportError('AMF is too large to import')
+        throw withText(new ModelImportError(), text('editor.import.amf-too-large'))
       }
       return parseAmfMesh(isZippedAmf(bytes) ? readZippedAmfDocument(bytes) : new TextDecoder().decode(bytes))
   }
@@ -171,10 +171,13 @@ ctx.onmessage = (event: MessageEvent<ImportStagingRequest>) => {
       const transfer = [stl.buffer as ArrayBuffer, ...partStls.map((part) => part.buffer as ArrayBuffer)]
       ctx.postMessage({ id, ok: true, mesh, stl, partStls } satisfies ImportStagingResponse, transfer)
     } catch (error) {
+      // Plain fields: an Error's attached catalog text would not survive the structured clone.
+      const wire = errorWire(error, text('editor.import.file-failed'))
       ctx.postMessage({
         id,
         ok: false,
-        error: error instanceof Error ? error.message : 'Import failed',
+        error: wire.message,
+        text: wire.text,
         dataError: isDataError(error)
       } satisfies ImportStagingResponse)
     }

@@ -14,6 +14,7 @@ import NotificationsActiveRoundedIcon from '@mui/icons-material/NotificationsAct
 import NotificationsOffRoundedIcon from '@mui/icons-material/NotificationsOffRounded'
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
 import { useAuthBootstrapQuery } from '../../lib/authQuery'
+import { useTr } from '../../localization/i18n'
 import {
   detectBrowserNotificationsSupport,
   disableBrowserNotificationsInCurrentWorkspace,
@@ -23,6 +24,7 @@ import {
 } from './subscription'
 
 export function BrowserNotificationsPanel() {
+  const { tr } = useTr()
   // The panel renders on both surfaces. At the platform workspace there is no
   // workspace to name, so the copy and the button say what is actually being
   // enabled, matching how `EmailNotificationsPanel` handles the same split.
@@ -78,9 +80,7 @@ export function BrowserNotificationsPanel() {
   if (!support.secureContext) {
     return (
       <Alert color="warning" variant="soft" size="sm" startDecorator={<WarningAmberRoundedIcon />}>
-        Browser notifications need a secure (HTTPS) connection. This page is loaded over HTTP, so your
-        browser blocks the Service Worker and Push APIs they rely on. Serve PrintStream over HTTPS (or
-        reach it via localhost) to enable them.
+        {tr('notifications.browser.insecure-context')}
       </Alert>
     )
   }
@@ -88,8 +88,7 @@ export function BrowserNotificationsPanel() {
   if (!fullySupported) {
     return (
       <Alert color="warning" variant="soft" size="sm" startDecorator={<WarningAmberRoundedIcon />}>
-        This browser does not support background push notifications (requires Notification API,
-        Service Workers, and PushManager).
+        {tr('notifications.browser.unsupported')}
       </Alert>
     )
   }
@@ -101,32 +100,28 @@ export function BrowserNotificationsPanel() {
     <Stack spacing={1}>
       <Typography level="body-sm" textColor="text.tertiary">
         {isPlatformScope
-          ? `Receive OS notifications on this device for platform events, even when the app is
-             closed. This setting applies per browser/device, separately from any workspace.`
-          : `Receive OS notifications on this device for this workspace's enabled events, even when
-             the app is closed. Enable notifications separately in each workspace you want them for;
-             the setting applies per browser/device.`}
+          ? tr('notifications.browser.description-platform')
+          : tr('notifications.browser.description-workspace')}
       </Typography>
       {permission === 'denied' && (
         <Alert color="danger" variant="soft" size="sm" startDecorator={<ErrorOutlineRoundedIcon />}>
-          Notifications are blocked for this site. Allow them in your browser settings, then reload.
+          {tr('notifications.browser.blocked')}
         </Alert>
       )}
       {enabledElsewhereOnly && (
         <Typography level="body-sm" textColor="text.tertiary">
-          This device already receives notifications for another workspace. Enabling here adds
-          {isPlatformScope ? ' platform events' : ' this workspace'} without affecting the others.
+          {isPlatformScope ? tr('notifications.browser.elsewhere-platform') : tr('notifications.browser.elsewhere-workspace')}
         </Typography>
       )}
       {error && <Alert color="danger" variant="soft" size="sm" startDecorator={<ErrorOutlineRoundedIcon />}>{error}</Alert>}
       <Stack direction="row" spacing={1}>
         {enabledHere ? (
           <Button size="sm" color="neutral" variant="outlined" startDecorator={<NotificationsOffRoundedIcon />} loading={busy} onClick={disable}>
-            {isPlatformScope ? 'Disable for platform events' : 'Disable in this workspace'}
+            {isPlatformScope ? tr('notifications.browser.disable-platform') : tr('notifications.browser.disable-workspace')}
           </Button>
         ) : (
           <Button size="sm" loading={busy} startDecorator={<NotificationsActiveRoundedIcon />} onClick={enable} disabled={permission === 'denied'}>
-            {isPlatformScope ? 'Enable for platform events' : 'Enable in this workspace'}
+            {isPlatformScope ? tr('notifications.browser.enable-platform') : tr('notifications.browser.enable-workspace')}
           </Button>
         )}
       </Stack>

@@ -17,7 +17,7 @@ test('reports checking, latest, and an unknown check in the kit wording', () => 
   assert.equal(describeAboutUpdateStatus(undefined, current, false).message, 'Checking for updates\u2026')
   assert.deepEqual(describeAboutUpdateStatus(server(null), current, false), { message: 'You have the latest version.', attention: false })
   assert.deepEqual(describeAboutUpdateStatus(server(info('current')), current, false), { message: 'You have the latest version.', attention: false })
-  assert.equal(describeAboutUpdateStatus(server(info('unknown')), current, false).message, 'Couldn’t check for updates. Try again later.')
+  assert.equal(describeAboutUpdateStatus(server(info('unknown')), current, false).message, 'Could not check for updates. Try again later.')
 })
 
 test('an available update points at the footer only when this viewer can apply it', () => {

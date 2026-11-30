@@ -31,6 +31,7 @@ import {
 } from '@printstream/shared'
 import type { ProgressBarMarker } from '../components/ProgressBarMarkers'
 import { formatRemaining } from './printersViewHelpers'
+import { tr } from '../localization/i18n'
 
 /**
  * How many ticks are worth drawing. BambuStudio caps its own gauge at five
@@ -105,8 +106,8 @@ export function buildPrintPauseMarkerView(
  */
 function describePause(layer: number, minutesAway: number | null): string {
   return minutesAway == null
-    ? `Pause at layer ${layer}`
-    : `Pause at layer ${layer}, ${formatRemaining(minutesAway)} away`
+    ? tr('printer.pause-markers.pause-at-layer', { layer })
+    : tr('printer.pause-markers.pause-at-layer-away', { layer, remaining: formatRemaining(minutesAway) })
 }
 
 function buildReadout(
@@ -119,7 +120,7 @@ function buildReadout(
   // says "Paused", so this does not repeat the word.
   if (stage === 'paused') {
     const at = currentPrintPauseNumber(schedule, progress)
-    if (at != null) return `Pause ${at} of ${schedule.total}`
+    if (at != null) return tr('printer.pause-markers.pause-of', { current: at, total: schedule.total })
   }
 
   const next = nextPrintPause(schedule, progress)
@@ -129,6 +130,6 @@ function buildReadout(
   // Same "X away" phrasing as the tick tooltip: the two sit within a few pixels of each other
   // under one bar, so wording the identical quantity two ways reads as two quantities.
   return minutesAway == null
-    ? `Next pause: layer ${next.layer}`
-    : `Next pause: layer ${next.layer}, ${formatRemaining(minutesAway)} away`
+    ? tr('printer.pause-markers.next-pause', { layer: next.layer })
+    : tr('printer.pause-markers.next-pause-away', { layer: next.layer, remaining: formatRemaining(minutesAway) })
 }

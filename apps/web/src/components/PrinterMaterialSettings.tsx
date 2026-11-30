@@ -2,6 +2,7 @@
 import { useState, type ReactNode } from 'react'
 import { Button, DialogActions, DialogContent, DialogTitle, ModalClose, ModalDialog, Stack, Typography } from '@mui/joy'
 import { BackAwareModal } from './BackAwareModal'
+import { useTr } from '../localization/i18n'
 
 /** Edits the parent draft only; the slot dialog's Save sends the settings to the printer. */
 export function PrinterMaterialSettings({ error, children, libraryAction }: {
@@ -10,6 +11,7 @@ export function PrinterMaterialSettings({ error, children, libraryAction }: {
   libraryAction?: ReactNode
 }) {
   const [open, setOpen] = useState(false)
+  const { tr } = useTr()
   return (
     <Stack spacing={0.5}>
       <Stack direction="row" alignItems="stretch" sx={{
@@ -23,25 +25,25 @@ export function PrinterMaterialSettings({ error, children, libraryAction }: {
       }}>
         {libraryAction}
         <Button variant="plain" size="sm" color={error ? 'danger' : 'primary'} aria-haspopup="dialog" onClick={() => setOpen(true)}>
-          Advanced
+          {tr('printer.material.advanced')}
         </Button>
       </Stack>
-      {error && <Typography level="body-xs" color="danger">Choose a compatible printer material in Advanced.</Typography>}
+      {error && <Typography level="body-xs" color="danger">{tr('printer.material.choose-compatible')}</Typography>}
       <BackAwareModal open={open} onClose={() => setOpen(false)}>
         <ModalDialog variant="outlined" sx={{ width: 'min(440px, 100%)' }}>
           <ModalClose />
-          <DialogTitle>Printer material settings</DialogTitle>
+          <DialogTitle>{tr('printer.material.settings-title')}</DialogTitle>
           <DialogContent>
             <Stack spacing={2}>
               <Typography level="body-sm">
-                This is the material your printer understands. PrintStream chooses it automatically to set suitable temperatures. You can change it here without changing your filament details.
+                {tr('printer.material.settings-explainer')}
               </Typography>
               {children}
-              <Typography level="body-xs" textColor="text.tertiary">Use Save in the filament dialog to send these settings to the printer.</Typography>
+              <Typography level="body-xs" textColor="text.tertiary">{tr('printer.material.save-hint')}</Typography>
             </Stack>
           </DialogContent>
           <DialogActions>
-            <Button onClick={() => setOpen(false)}>Done</Button>
+            <Button onClick={() => setOpen(false)}>{tr('common.done')}</Button>
           </DialogActions>
         </ModalDialog>
       </BackAwareModal>

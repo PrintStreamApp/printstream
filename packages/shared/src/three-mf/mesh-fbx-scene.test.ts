@@ -46,7 +46,7 @@ test('FBX scene conversion reverses mirrored triangle winding', () => {
 test('FBX scene conversion refuses skinned meshes instead of baking the wrong pose', () => {
   assert.throws(
     () => importedMeshFromFbxScene({ ...triangle(), isSkinnedMesh: true }),
-    /apply the model pose/
+    { text: { key: 'editor.import.fbx-skinned' } }
   )
 })
 
@@ -101,7 +101,7 @@ test('FBX scene conversion retains explicit flat material colours without colour
   assert.equal(importedMeshFromFbxScene(fallback, 0.1).sourceColorMode, undefined)
 
   explicit.material = { name: 'Broken', color: { r: Number.NaN, g: 0, b: 0 } }
-  assert.throws(() => importedMeshFromFbxScene(explicit, 0.1), /invalid diffuse material colour/)
+  assert.throws(() => importedMeshFromFbxScene(explicit, 0.1), { text: { key: 'editor.import.fbx-diffuse-color-invalid' } })
 })
 
 test('FBX texture references are deduplicated and decoded textures require UVs', () => {
@@ -117,7 +117,7 @@ test('FBX texture references are deduplicated and decoded textures require UVs',
     () => importedMeshFromFbxScene(textured, 0.1, {
       decodedTextures: new Map([[texture, { width: 1, height: 1, rgba: Uint8Array.from([0, 0, 0, 255]) }]])
     }),
-    /missing texture coordinates/
+    { text: { key: 'editor.import.fbx-texture-coordinates-missing' } }
   )
 })
 

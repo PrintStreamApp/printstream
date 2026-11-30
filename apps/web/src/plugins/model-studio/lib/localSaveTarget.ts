@@ -15,6 +15,7 @@
  * `lib/browserMachineRetarget.ts`. Without it a printer switch was simply lost on save: the bake
  * preserves the project's embedded machine, so reopening showed the original printer again.
  */
+import { tr } from '../../../localization/i18n'
 import type { ProcessConfigResolver } from '../../../components/ProcessSettingsDialog'
 import type { ExportArrangedThreeMf, SaveArrangedThreeMf, SlicingPresetSummary } from '@printstream/shared'
 import { bakeClientThreeMf, bakeCompleteProjectThreeMf } from './clientThreeMfBake'
@@ -115,7 +116,7 @@ export function createLocalSaveTarget(options: LocalSaveTargetOptions): EditorSa
     async stageSnapshot(input, signal) {
       signal?.throwIfAborted()
       const archive = options.archive()
-      if (!archive) throw new Error('The open project is no longer available; reopen it and slice again.')
+      if (!archive) throw new Error(tr('editor.save.open-project-unavailable'))
       input.onPhase?.('applying')
       const { bytes } = await bakeCompleteProjectThreeMf(
         archive,

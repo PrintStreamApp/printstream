@@ -21,11 +21,13 @@ import { Alert, Option, Select } from '@mui/joy'
 import { useSlicerDeveloperModeOverride } from '../../lib/slicerDeveloperMode'
 import { DeviceOverrideNotice, GeneralSettingCard, GeneralSettingSelectRow } from './GeneralSettingControls'
 import { useGeneralSettingsEditor } from './useGeneralSettingsEditor'
+import { useTr } from '../../localization/i18n'
 
 type SharedValue = 'on' | 'off'
 type DeviceValue = 'follow-default' | 'on' | 'off'
 
 export function SlicerDeveloperModeCard() {
+  const { tr } = useTr()
   const { canManageSettings, settings, save: updateGeneralSettings, saveError } = useGeneralSettingsEditor()
   const sharedEnabled = settings?.slicerDeveloperMode ?? false
   const [deviceOverride, setDeviceOverride] = useSlicerDeveloperModeOverride()
@@ -35,15 +37,15 @@ export function SlicerDeveloperModeCard() {
 
   return (
     <GeneralSettingCard
-      title="Developer slicer settings"
-      description="Show advanced slicer options. Incorrect values can cause failed or unsafe prints."
+      title={tr('settings.developer.title')}
+      description={tr('settings.developer.description')}
       resetDisabled={deviceOverride == null && !(canManageSettings && sharedEnabled)}
       onReset={() => {
         if (canManageSettings) updateGeneralSettings.mutate({ slicerDeveloperMode: false })
         setDeviceOverride(null)
       }}
     >
-      <GeneralSettingSelectRow label="Default setting">
+      <GeneralSettingSelectRow label={tr('settings.general.default-setting')}>
         <Select<SharedValue>
           value={sharedSelectValue}
           disabled={!canManageSettings || updateGeneralSettings.isPending}
@@ -52,12 +54,12 @@ export function SlicerDeveloperModeCard() {
             updateGeneralSettings.mutate({ slicerDeveloperMode: value === 'on' })
           }}
         >
-          <Option value="off">Hidden</Option>
-          <Option value="on">Shown</Option>
+          <Option value="off">{tr('settings.editor.hidden')}</Option>
+          <Option value="on">{tr('settings.editor.shown')}</Option>
         </Select>
       </GeneralSettingSelectRow>
 
-      <GeneralSettingSelectRow label="This device">
+      <GeneralSettingSelectRow label={tr('settings.general.this-device')}>
         <Select<DeviceValue>
           value={deviceSelectValue}
           onChange={(_event, value) => {
@@ -69,15 +71,15 @@ export function SlicerDeveloperModeCard() {
             setDeviceOverride(value === 'on')
           }}
         >
-          <Option value="follow-default">Follow default setting</Option>
-          <Option value="off">Hidden on this device</Option>
-          <Option value="on">Shown on this device</Option>
+          <Option value="follow-default">{tr('settings.general.follow-default')}</Option>
+          <Option value="off">{tr('settings.editor.hidden-device')}</Option>
+          <Option value="on">{tr('settings.editor.shown-device')}</Option>
         </Select>
       </GeneralSettingSelectRow>
 
       {deviceOverride != null && (
         <DeviceOverrideNotice
-          message="This device is currently using its own developer-settings preference instead of the shared default."
+          message={tr('settings.developer.override')}
           onClear={() => setDeviceOverride(null)}
         />
       )}

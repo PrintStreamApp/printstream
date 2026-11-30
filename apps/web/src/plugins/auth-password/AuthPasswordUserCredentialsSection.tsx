@@ -11,6 +11,7 @@ import { useMutation } from '@tanstack/react-query'
 import React, { useState } from 'react'
 import { apiFetch } from '../../lib/apiClient'
 import { DialogSection } from '../../components/DialogSection'
+import { useTr } from '../../localization/i18n'
 
 /** Admin set/reset/remove of a managed user's password (the OSS provider). */
 export function AuthPasswordUserCredentialsSection({
@@ -24,6 +25,7 @@ export function AuthPasswordUserCredentialsSection({
   mutatingLifecycle?: boolean
   canEditUser?: boolean
 }) {
+  const { tr } = useTr()
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
 
@@ -64,8 +66,8 @@ export function AuthPasswordUserCredentialsSection({
 
   return (
     <DialogSection
-      title="Password"
-      description="Set or reset this user's password. They will be prompted to choose a new one on next sign-in."
+      title={tr('auth.password')}
+      description={tr('auth-password.user.description')}
       wrapInSheet={false}
     >
       <Sheet variant="soft" sx={{ p: 1.5, borderRadius: 'lg' }}>
@@ -85,29 +87,29 @@ export function AuthPasswordUserCredentialsSection({
 
           {setPasswordMutation.isSuccess && (
             <Alert color="success" variant="soft" startDecorator={<CheckCircleOutlineRoundedIcon />}>
-              Password set. Share it securely; the user will be asked to change it on next sign-in.
+              {tr('auth-password.user.set-done')}
             </Alert>
           )}
 
           {removePasswordMutation.isSuccess && (
             <Alert color="success" variant="soft" startDecorator={<CheckCircleOutlineRoundedIcon />}>
-              Password removed.
+              {tr('auth-password.user.removed')}
             </Alert>
           )}
 
           <FormControl required error={password.length > 0 && !passwordLongEnough}>
-            <FormLabel>New password</FormLabel>
+            <FormLabel>{tr('auth.new-password')}</FormLabel>
             <Input
               type="password"
               autoComplete="new-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
             />
-            <FormHelperText>Use at least {PASSWORD_MIN_LENGTH} characters.</FormHelperText>
+            <FormHelperText>{tr('auth.password-min-length', { count: PASSWORD_MIN_LENGTH })}</FormHelperText>
           </FormControl>
 
           <FormControl required error={confirmPassword.length > 0 && !passwordsMatch}>
-            <FormLabel>Confirm password</FormLabel>
+            <FormLabel>{tr('auth.confirm-password')}</FormLabel>
             <Input
               type="password"
               autoComplete="new-password"
@@ -115,7 +117,7 @@ export function AuthPasswordUserCredentialsSection({
               onChange={(event) => setConfirmPassword(event.target.value)}
             />
             {confirmPassword.length > 0 && !passwordsMatch && (
-              <FormHelperText>Passwords do not match.</FormHelperText>
+              <FormHelperText>{tr('auth.passwords-do-not-match')}</FormHelperText>
             )}
           </FormControl>
 
@@ -128,10 +130,10 @@ export function AuthPasswordUserCredentialsSection({
               disabled={setPasswordMutation.isPending || mutatingLifecycle}
               onClick={() => removePasswordMutation.mutate(user.id)}
             >
-              Remove password
+              {tr('auth-password.user.remove')}
             </Button>
             <Button type="submit" loading={setPasswordMutation.isPending} disabled={!canSubmit}>
-              Set password
+              {tr('auth-password.user.set')}
             </Button>
           </Stack>
         </Stack>

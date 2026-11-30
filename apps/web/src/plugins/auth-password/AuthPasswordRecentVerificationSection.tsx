@@ -8,6 +8,7 @@ import {
 import { useMutation } from '@tanstack/react-query'
 import React, { useState } from 'react'
 import { apiFetch } from '../../lib/apiClient'
+import { useTr } from '../../localization/i18n'
 
 /**
  * Password implementation of the generic recent-verification slot. Re-entering
@@ -24,6 +25,7 @@ export function AuthPasswordRecentVerificationSection({
   onClose?: () => void
   onVerified?: () => void | Promise<void>
 }) {
+  const { tr } = useTr()
   const [password, setPassword] = useState('')
   const passwordProvider = authProviders.find(
     (provider) => provider.id === 'auth-password' && provider.enabled && (provider.capabilities.recentVerificationMethods?.length ?? 0) > 0
@@ -65,7 +67,7 @@ export function AuthPasswordRecentVerificationSection({
           )}
 
           <FormControl required>
-            <FormLabel>Password</FormLabel>
+            <FormLabel>{tr('auth.password')}</FormLabel>
             <Input
               type="password"
               autoComplete="current-password"
@@ -85,10 +87,10 @@ export function AuthPasswordRecentVerificationSection({
         }}
       >
         <Button variant="plain" color="neutral" onClick={onClose} disabled={verifyMutation.isPending}>
-          Cancel
+          {tr('common.cancel')}
         </Button>
         <Button loading={verifyMutation.isPending} disabled={!canVerify} onClick={() => verifyMutation.mutate()}>
-          Verify password
+          {tr('auth-password.recent-verification.verify')}
         </Button>
       </DialogActions>
     </>

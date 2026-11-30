@@ -28,8 +28,9 @@ import {
 import { useMemo, useState } from 'react'
 import { BackAwareModal } from '../BackAwareModal'
 import { EmptyState } from '../EmptyState'
+import { useTr } from '../../localization/i18n'
 import {
-  SETTINGS_CATALOG_KIND_LABELS,
+  settingsCatalogKindLabel,
   searchAllSettings,
   type SettingsCatalogKind
 } from './settingsSearch'
@@ -54,6 +55,7 @@ export function SettingsSearchDialog({
   onSelect: (kind: SettingsCatalogKind, key: string) => void
   onClose: () => void
 }) {
+  const { tr } = useTr()
   const [query, setQuery] = useState('')
   const results = useMemo(
     () => searchAllSettings(query, { showDeveloperOptions }),
@@ -65,7 +67,7 @@ export function SettingsSearchDialog({
     <BackAwareModal open onClose={onClose}>
       <ModalDialog variant="outlined" sx={{ width: 'min(720px, 100%)' }}>
         <ModalClose />
-        <DialogTitle>Search settings</DialogTitle>
+        <DialogTitle>{tr('settings.search.title')}</DialogTitle>
         <DialogContent>
           <Stack spacing={1.5}>
             <Input
@@ -73,19 +75,19 @@ export function SettingsSearchDialog({
               size="sm"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search process, filament and printer settings…"
+              placeholder={tr('settings.search.placeholder')}
               startDecorator={<SearchRoundedIcon fontSize="small" />}
             />
             {!trimmed ? (
               <Typography level="body-sm" textColor="text.tertiary">
-                Search by name, by setting key, or by anything in a setting's description.
+                {tr('settings.search.hint')}
               </Typography>
             ) : results.length === 0 ? (
               <EmptyState
                 compact
                 icon={<SearchRoundedIcon />}
-                title="No matching settings"
-                description={`Nothing in the process, filament or printer catalogs matches “${trimmed}”.`}
+                title={tr('settings.search.no-match')}
+                description={tr('settings.search.no-match-description', { query: trimmed })}
               />
             ) : (
               <List size="sm" sx={{ '--ListItem-paddingY': '0.5rem' }}>
@@ -101,7 +103,7 @@ export function SettingsSearchDialog({
                       <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
                         <Typography level="title-sm" noWrap sx={{ minWidth: 0 }}>{result.label}</Typography>
                         <Chip size="sm" variant="soft" color="neutral">
-                          {SETTINGS_CATALOG_KIND_LABELS[result.kind]}
+                          {settingsCatalogKindLabel(result.kind)}
                         </Chip>
                       </Stack>
                       <Typography level="body-xs" textColor="text.tertiary" noWrap>
@@ -127,7 +129,7 @@ export function SettingsSearchDialog({
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button variant="plain" color="neutral" onClick={onClose}>Close</Button>
+          <Button variant="plain" color="neutral" onClick={onClose}>{tr('common.close')}</Button>
         </DialogActions>
       </ModalDialog>
     </BackAwareModal>

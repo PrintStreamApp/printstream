@@ -30,6 +30,8 @@ import { readCurrentWorkspaceScopeKey } from '../../lib/workspaceScope'
 import { useBambuCloudSyncCheck } from './useBambuCloudSyncCheck'
 import { invalidateBambuCloudSyncQueries } from './syncQueryInvalidation'
 import { BambuCloudSyncNotice } from './BambuCloudSyncNotice'
+import { joinSentences, useTr } from '../../localization/i18n'
+import { RichText } from '../../localization/RichText'
 
 interface SyncOutcome {
   name: string
@@ -75,6 +77,7 @@ interface StatusResponse {
 const STATUS_QUERY_KEY = ['bambu-cloud-sync', 'status']
 
 export function BambuCloudSyncCard(): JSX.Element {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const [connecting, setConnecting] = useState(false)
   const [lastResult, setLastResult] = useState<SyncResult | null>(null)
@@ -121,18 +124,16 @@ export function BambuCloudSyncCard(): JSX.Element {
       <Stack spacing={1.5}>
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
           <CloudSyncRoundedIcon fontSize="small" />
-          <Typography level="title-md">Bambu Lab account</Typography>
+          <Typography level="title-md">{tr('bambu-cloud.card.title')}</Typography>
           {connection ? (
             <Chip size="sm" variant="soft" color={connection.status === 'expired' ? 'warning' : 'success'}>
-              {connection.status === 'expired' ? 'Sign-in expired' : 'Connected'}
+              {connection.status === 'expired' ? tr('bambu-cloud.card.sign-in-expired') : tr('bambu-cloud.card.connected')}
             </Chip>
           ) : null}
         </Stack>
 
         <Typography level="body-sm" textColor="text.tertiary">
-          Lets this workspace import models from pasted MakerWorld links and keeps your presets and the ones in
-          Bambu Studio in step, both ways. Whichever preset copy was edited most recently wins. This
-          does not connect your printers to Bambu&apos;s cloud or sign in the separate MakerWorld browser.
+          {tr('bambu-cloud.card.description')}
         </Typography>
 
         {connection ? (
@@ -140,14 +141,16 @@ export function BambuCloudSyncCard(): JSX.Element {
             <Divider />
             <Stack spacing={0.5}>
               <Typography level="body-sm">
-                Connected as <strong>{connection.account}</strong>
-                {connection.region === 'china' ? ' (China)' : ''}
+                <RichText
+                  i18nKey={connection.region === 'china' ? 'bambu-cloud.card.connected-as-china' : 'bambu-cloud.card.connected-as'}
+                  values={{ account: connection.account }}
+                  tags={{ strong: (children) => <strong>{children}</strong> }}
+                />
               </Typography>
               <Typography level="body-xs" textColor="text.tertiary">
-                {statusQuery.data?.syncedPresetCount ?? 0} preset{(statusQuery.data?.syncedPresetCount ?? 0) === 1 ? '' : 's'} linked
                 {connection.lastSyncedAt
-                  ? ` · last synced ${formatDateTime(connection.lastSyncedAt)}`
-                  : ' · not synced yet'}
+                  ? tr('bambu-cloud.card.linked-last-synced', { count: statusQuery.data?.syncedPresetCount ?? 0, time: formatDateTime(connection.lastSyncedAt) })
+                  : tr('bambu-cloud.card.linked-not-synced', { count: statusQuery.data?.syncedPresetCount ?? 0 })}
               </Typography>
             </Stack>
 
@@ -162,14 +165,13 @@ export function BambuCloudSyncCard(): JSX.Element {
 
             {connection.status === 'expired' ? (
               <Alert color="warning" variant="soft">
-                Bambu Lab no longer accepts the stored sign-in. Reconnect the account to keep syncing.
+                {tr('bambu-cloud.card.expired')}
               </Alert>
             ) : null}
 
             {connection.quotaBlockedKinds.length > 0 ? (
               <Alert color="warning" variant="soft">
-                This Bambu Lab account has reached its limit for stored presets, so new ones are not
-                being uploaded. Remove some in Bambu Studio, or keep the extras in PrintStream only.
+                {tr('bambu-cloud.card.quota')}
               </Alert>
             ) : null}
 
@@ -194,10 +196,10 @@ export function BambuCloudSyncCard(): JSX.Element {
                 disabled={busy || connection.status === 'expired'}
                 onClick={() => syncMutation.mutate()}
               >
-                Sync now
+                {tr('bambu-cloud.card.sync-now')}
               </Button>
               <Button size="sm" variant="outlined" onClick={() => setConnecting(true)} disabled={busy}>
-                Reconnect
+                {tr('bambu-cloud.card.reconnect')}
               </Button>
               <Button
                 size="sm"
@@ -207,13 +209,13 @@ export function BambuCloudSyncCard(): JSX.Element {
                 disabled={busy}
                 onClick={() => disconnectMutation.mutate()}
               >
-                Disconnect
+                {tr('bambu-cloud.card.disconnect')}
               </Button>
             </Stack>
           </>
         ) : (
           <Stack direction="row" spacing={1}>
-            <Button size="sm" onClick={() => setConnecting(true)}>Connect account</Button>
+            <Button size="sm" onClick={() => setConnecting(true)}>{tr('bambu-cloud.card.connect-account')}</Button>
           </Stack>
         )}
 
@@ -249,30 +251,35 @@ export function BambuCloudSyncCard(): JSX.Element {
  * count here: the persistent `pendingDeletions` banner above is where they are acted on.
  */
 function SyncResultSummary({ result }: { result: SyncResult }): JSX.Element {
+  const { tr } = useTr()
   const changed = result.pulled.length + result.created.length + result.updated.length + result.deleted.length
   const needsDecision = result.missingRemotely.length + result.missingLocally.length
   const unresolved = result.skipped.length + result.failed.length + needsDecision
-  const unchangedSummary = unresolved > 0 ? 'No presets were changed.' : 'Everything was already up to date.'
+  const unchangedSummary = unresolved > 0 ? tr('bambu-cloud.result.no-changes') : tr('bambu-cloud.result.up-to-date')
 
   return (
     <Alert color={result.failed.length > 0 ? 'warning' : 'neutral'} variant="soft">
       <Stack spacing={0.75}>
         <Typography level="body-sm">
-          {changed === 0
-            ? unchangedSummary
-            : `Imported ${result.pulled.length}, uploaded ${result.created.length + result.updated.length}${result.deleted.length > 0 ? `, removed ${result.deleted.length} from Bambu Cloud` : ''}.`}
-          {result.route === 'bridge' ? ' Synced through your bridge.' : ''}
-          {needsDecision > 0 ? ` ${needsDecision} preset${needsDecision === 1 ? '' : 's'} deleted on one side need${needsDecision === 1 ? 's' : ''} a decision below.` : ''}
+          {joinSentences([
+            changed === 0
+              ? unchangedSummary
+              : result.deleted.length > 0
+                ? tr('bambu-cloud.result.imported-uploaded-removed', { imported: result.pulled.length, uploaded: result.created.length + result.updated.length, removed: result.deleted.length })
+                : tr('bambu-cloud.result.imported-uploaded', { imported: result.pulled.length, uploaded: result.created.length + result.updated.length }),
+            result.route === 'bridge' && tr('bambu-cloud.result.through-bridge'),
+            needsDecision > 0 && tr('bambu-cloud.result.needs-decision', { count: needsDecision })
+          ])}
         </Typography>
 
         {result.skipped.map((entry) => (
           <Typography key={`skipped-${entry.name}`} level="body-xs" textColor="text.tertiary">
-            Skipped {entry.name}: {entry.detail}
+            {tr('bambu-cloud.result.skipped', { name: entry.name, detail: entry.detail ?? '' })}
           </Typography>
         ))}
         {result.failed.map((entry) => (
           <Typography key={`failed-${entry.name}`} level="body-xs" textColor="text.tertiary">
-            Could not sync {entry.name}: {entry.detail}
+            {tr('bambu-cloud.result.failed', { name: entry.name, detail: entry.detail ?? '' })}
           </Typography>
         ))}
       </Stack>
@@ -291,13 +298,20 @@ function PendingDeletionAlert({ entry, onResolve, pending, disabled }: {
   pending: boolean
   disabled: boolean
 }): JSX.Element {
+  const { tr } = useTr()
   const isMissingRemotely = entry.direction === 'missingRemotely'
+
   return (
     <Alert color="warning" variant="soft">
       <Stack spacing={0.75} sx={{ width: '100%' }}>
         <Typography level="body-sm">
-          <strong>{entry.name}</strong> was deleted {isMissingRemotely ? 'in Bambu Cloud' : 'here'}
-          {entry.detectedAt ? ` · noticed ${formatDateTime(entry.detectedAt)}` : ''}.
+          <RichText
+            i18nKey={isMissingRemotely
+              ? (entry.detectedAt ? 'bambu-cloud.pending.deleted-remotely-noticed' : 'bambu-cloud.pending.deleted-remotely')
+              : (entry.detectedAt ? 'bambu-cloud.pending.deleted-here-noticed' : 'bambu-cloud.pending.deleted-here')}
+            values={{ name: entry.name, time: entry.detectedAt ? formatDateTime(entry.detectedAt) : '' }}
+            tags={{ strong: (children) => <strong>{children}</strong> }}
+          />
         </Typography>
         <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
           <Button
@@ -308,7 +322,7 @@ function PendingDeletionAlert({ entry, onResolve, pending, disabled }: {
             disabled={disabled}
             onClick={() => onResolve('confirm')}
           >
-            {isMissingRemotely ? 'Delete here too' : 'Remove from Bambu Cloud'}
+            {isMissingRemotely ? tr('bambu-cloud.pending.delete-here-too') : tr('bambu-cloud.pending.remove-from-cloud')}
           </Button>
           <Button
             size="sm"
@@ -316,7 +330,7 @@ function PendingDeletionAlert({ entry, onResolve, pending, disabled }: {
             disabled={disabled}
             onClick={() => onResolve('decline')}
           >
-            {isMissingRemotely ? 'Keep as local-only' : 'Keep in Bambu Cloud'}
+            {isMissingRemotely ? tr('bambu-cloud.pending.keep-local-only') : tr('bambu-cloud.pending.keep-in-cloud')}
           </Button>
         </Stack>
       </Stack>

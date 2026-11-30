@@ -1,15 +1,16 @@
 import { formatBytes, type PrintJob } from '@printstream/shared'
+import { tr } from '../localization/i18n'
 
 /** Format the history subtitle for a completed print job. */
 export function formatJobDispatchDetails(job: PrintJob): string {
-  if (job.jobKind === 'calibration') return 'Calibration routine'
-  if (job.jobKind === 'external') return 'Started outside PrintStream'
+  if (job.jobKind === 'calibration') return tr('jobs.history.details.calibration')
+  if (job.jobKind === 'external') return tr('jobs.history.details.external')
 
-  const parts = [`Plate ${job.plate ?? 1}`]
+  const parts = [tr('library.plate.number', { number: job.plate ?? 1 })]
   if (job.fileSizeBytes != null) parts.push(formatBytes(job.fileSizeBytes))
   // Explains the absent Reprint. The row keeps its name, size and thumbnail once its retained
   // copy is reclaimed, so without this the action just disappears and the card looks broken.
-  if (!job.fileId) parts.push('Stored file no longer available')
+  if (!job.fileId) parts.push(tr('jobs.history.details.file-reclaimed'))
   return parts.join(' - ')
 }
 

@@ -20,6 +20,7 @@ import { BackAwareModal } from './BackAwareModal'
 import { BridgeDockerDialog } from './BridgeDockerDialog'
 import { CopyableCodeBlock } from './CopyableCodeBlock'
 import { ScrollableDialogBody, ScrollableModalDialog } from './ScrollableDialog'
+import { tr, useTr } from '../localization/i18n'
 
 export function BridgeInstallCard({ downloads, detectedPlatformKey, serverUrl, serverUrlOverride, unavailableReason }: {
   downloads: BridgeStandaloneDownload[]
@@ -33,6 +34,7 @@ export function BridgeInstallCard({ downloads, detectedPlatformKey, serverUrl, s
   /** Why there is nothing to download, when the reason is not "no build here". */
   unavailableReason: string | null
 }) {
+  const { tr } = useTr()
   const [selected, setSelected] = React.useState<BridgeStandaloneDownload | null>(null)
   const [dockerOpen, setDockerOpen] = React.useState(false)
   const hasDownloads = downloads.length > 0
@@ -43,8 +45,7 @@ export function BridgeInstallCard({ downloads, detectedPlatformKey, serverUrl, s
       <CardContent>
         {isMac ? (
           <Typography level="body-sm" textColor="text.tertiary" sx={{ mb: 1 }}>
-            There is no native macOS build: run the bridge with Docker, or install it on an
-            always-on Windows or Linux machine.
+            {tr('bridges.install.no-macos')}
           </Typography>
         ) : null}
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }}>
@@ -55,7 +56,7 @@ export function BridgeInstallCard({ downloads, detectedPlatformKey, serverUrl, s
               startDecorator={<DownloadRoundedIcon />}
               endDecorator={<ArrowDropDownRoundedIcon />}
             >
-              Install
+              {tr('bridges.install.install')}
             </MenuButton>
             <Menu placement="bottom-start">
               {groupByBridgeOs(downloads, (download) => download.platformKey).map((group, groupIndex) => (
@@ -76,7 +77,7 @@ export function BridgeInstallCard({ downloads, detectedPlatformKey, serverUrl, s
                         {bridgePlatformArchLabel(download.platformKey)}
                         {isRecommended ? (
                           <Chip size="sm" variant="solid" color="primary" sx={{ ml: 1.5 }}>
-                            Compatible with this machine
+                            {tr('bridges.install.compatible')}
                           </Chip>
                         ) : null}
                       </MenuItem>
@@ -85,11 +86,11 @@ export function BridgeInstallCard({ downloads, detectedPlatformKey, serverUrl, s
                 </React.Fragment>
               ))}
               {hasDownloads ? <ListDivider /> : null}
-              <MenuItem onClick={() => setDockerOpen(true)}>Run with Docker</MenuItem>
+              <MenuItem onClick={() => setDockerOpen(true)}>{tr('bridges.install.run-with-docker')}</MenuItem>
             </Menu>
           </Dropdown>
           {hasDownloads ? (
-            <Typography level="body-sm" textColor="text.tertiary">Build {downloadBuildLabel(downloads[0]!)}</Typography>
+            <Typography level="body-sm" textColor="text.tertiary">{tr('bridges.install.build', { build: downloadBuildLabel(downloads[0]!) })}</Typography>
           ) : null}
         </Stack>
         {/* Says WHY rather than leaving an install menu with only Docker in it.
@@ -127,15 +128,16 @@ function BridgeInstallDialog({ download, serverUrlOverride, onClose }: {
   serverUrlOverride: string | null
   onClose: () => void
 }) {
+  const { tr } = useTr()
   return (
     <BackAwareModal open onClose={onClose}>
       <ScrollableModalDialog sx={{ width: { xs: '100%', sm: 480 } }}>
         <ModalClose />
-        <DialogTitle>Install the bridge: {bridgePlatformLabel(download.platformKey)}</DialogTitle>
+        <DialogTitle>{tr('bridges.install.dialog-title', { platform: bridgePlatformLabel(download.platformKey) })}</DialogTitle>
         <ScrollableDialogBody sx={{ mt: 1, p: 0 }}>
           <Stack spacing={1.25}>
             <Typography level="body-sm" textColor="text.tertiary">
-              Build {downloadBuildLabel(download)} · {formatDownloadSize(download.sizeBytes)}
+              {tr('bridges.install.build-size', { build: downloadBuildLabel(download), size: formatDownloadSize(download.sizeBytes) })}
             </Typography>
             <BridgeInstallHint
               platformKey={download.platformKey}
@@ -145,14 +147,14 @@ function BridgeInstallDialog({ download, serverUrlOverride, onClose }: {
           </Stack>
         </ScrollableDialogBody>
         <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1.5 }}>
-          <Button variant="plain" color="neutral" onClick={onClose}>Close</Button>
+          <Button variant="plain" color="neutral" onClick={onClose}>{tr('common.close')}</Button>
           <Button
             component="a"
             href={download.url}
             download={download.fileName}
             startDecorator={<DownloadRoundedIcon />}
           >
-            Download
+            {tr('bridges.install.download')}
           </Button>
         </Stack>
       </ScrollableModalDialog>
@@ -174,6 +176,7 @@ function BridgeInstallHint({ platformKey, fileName, serverUrlOverride }: {
   fileName: string
   serverUrlOverride: string | null
 }) {
+  const { tr } = useTr()
   const os = platformKey.split('-')[0]
   const serverUrlFlag = serverUrlOverride ? ` --server-url ${serverUrlOverride}` : ''
 
@@ -181,15 +184,14 @@ function BridgeInstallHint({ platformKey, fileName, serverUrlOverride }: {
     return (
       <Stack spacing={0.5}>
         <Typography level="body-sm">
-          Double-click the downloaded file to install (approve the administrator prompt).
+          {tr('bridges.install.windows-double-click')}
         </Typography>
         {/* Where the code comes from, which the native path never said. The
             Docker dialog has always answered this ("...prints a connect code in
             its logs"); leaving it out here made the installer look like the end
             of the process. */}
         <Typography level="body-sm" textColor="text.tertiary">
-          Setup shows a connect code when it finishes, and the bridge&rsquo;s tray icon shows it any time after
-          that. Use &ldquo;Connect a bridge&rdquo; to pair it.
+          {tr('bridges.install.windows-connect-code')}
         </Typography>
         {/* The download's filename carries the server, and the installer reads
             it, so the ordinary double-click joins THIS server with nothing to
@@ -203,10 +205,9 @@ function BridgeInstallHint({ platformKey, fileName, serverUrlOverride }: {
         {serverUrlOverride ? (
           <>
             <Typography level="body-sm" textColor="text.tertiary">
-              It joins this server automatically, from its filename: keep the name as downloaded.
-              If it reports a different server, install from a terminal instead:
+              {tr('bridges.install.windows-filename')}
             </Typography>
-            <CopyableCodeBlock text={`.\\${fileName} setup${serverUrlFlag}`} copyAriaLabel="Copy command" />
+            <CopyableCodeBlock text={`.\\${fileName} setup${serverUrlFlag}`} copyAriaLabel={tr('bridges.docker.copy-command')} />
           </>
         ) : null}
       </Stack>
@@ -221,22 +222,22 @@ function BridgeInstallHint({ platformKey, fileName, serverUrlOverride }: {
           the user is copying a command either way, and an explicit argument
           survives a rename the filename mechanism would not. */}
       <Typography level="body-sm">
-        In a terminal, in the folder you downloaded to, make it executable and run the installer:
+        {tr('bridges.install.linux-run')}
       </Typography>
       <CopyableCodeBlock
         text={`chmod +x ${fileName}\nsudo ./${fileName} setup${serverUrlFlag}`}
-        copyAriaLabel="Copy command"
+        copyAriaLabel={tr('bridges.docker.copy-command')}
       />
       {/* The headless case, and the reason this text exists: a server with no
           desktop has no tray icon and no setup window, so the installer's own
           output scrolling past is the only time the code is ever shown unless
           the operator is told the command that reprints it. */}
       <Typography level="body-sm" textColor="text.tertiary">
-        The installer prints a connect code when it finishes. To see it again later, on the bridge machine run:
+        {tr('bridges.install.linux-connect-code')}
       </Typography>
-      <CopyableCodeBlock text="printstream-bridge status" copyAriaLabel="Copy command" />
+      <CopyableCodeBlock text="printstream-bridge status" copyAriaLabel={tr('bridges.docker.copy-command')} />
       <Typography level="body-sm" textColor="text.tertiary">
-        Then use &ldquo;Connect a bridge&rdquo; to pair it.
+        {tr('bridges.install.linux-pair')}
       </Typography>
     </Stack>
   )
@@ -247,6 +248,6 @@ function formatDownloadSize(sizeBytes: number): string {
 }
 
 function downloadBuildLabel(download: BridgeStandaloneDownload): string {
-  const name = download.buildRevision ?? 'unknown'
+  const name = download.buildRevision ?? tr('bridges.install.unknown-build')
   return `${name.slice(0, 12)} (${new Date(download.releasedAt).toLocaleDateString()})`
 }

@@ -15,14 +15,16 @@ import MailOutlineRoundedIcon from '@mui/icons-material/MailOutlineRounded'
 import { AccountNotificationChannelCard } from '../../components/AccountNotificationChannelCard'
 import { useAuthBootstrapQuery } from '../../lib/authQuery'
 import { scopeAcceptsPersonalNotifications } from '../../lib/personalNotificationScope'
+import { useTr } from '../../localization/i18n'
 import { EmailNotificationsPanel } from './EmailNotificationsPanel'
 
 export function EmailNotificationsAccountSection() {
+  const { tr } = useTr()
   const bootstrap = useAuthBootstrapQuery().data
   if (!scopeAcceptsPersonalNotifications(bootstrap)) return null
 
   return (
-    <AccountNotificationChannelCard icon={<MailOutlineRoundedIcon />} title="Email">
+    <AccountNotificationChannelCard icon={<MailOutlineRoundedIcon />} title={tr('notifications.email.account-title')}>
       <EmailNotificationsPanel />
     </AccountNotificationChannelCard>
   )

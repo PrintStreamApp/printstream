@@ -21,6 +21,7 @@ import SendRoundedIcon from '@mui/icons-material/SendRounded'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '../../lib/apiClient'
 import { extractErrorMessage } from '@printstream/shared'
+import { useTr } from '../../localization/i18n'
 
 interface SmtpStatus {
   configured: boolean
@@ -36,6 +37,7 @@ interface SmtpStatus {
 const QUERY_KEY = ['plugin-settings', 'email-smtp']
 
 export function SmtpSettingsPanel() {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const query = useQuery({
     queryKey: QUERY_KEY,
@@ -92,54 +94,54 @@ export function SmtpSettingsPanel() {
   const hasPassword = Boolean(query.data?.hasPassword)
   const saveError = save.error ? extractErrorMessage(save.error) : null
   const testResult = sendTest.data
-  const testError = sendTest.error ? extractErrorMessage(sendTest.error) : (testResult && !testResult.ok ? testResult.error ?? 'SMTP delivery failed.' : null)
+  const testError = sendTest.error ? extractErrorMessage(sendTest.error) : (testResult && !testResult.ok ? testResult.error ?? tr('email-smtp.delivery-failed') : null)
 
   return (
     <Stack spacing={1.25}>
       <Typography level="body-sm" textColor="text.tertiary">
         {query.data?.configured
-          ? 'SMTP is configured. Email-based features can deliver through your mail server.'
-          : 'Point PrintStream at your SMTP server to enable email notifications.'}
+          ? tr('email-smtp.configured')
+          : tr('email-smtp.not-configured')}
       </Typography>
 
       <FormControl required>
-        <FormLabel>SMTP host</FormLabel>
+        <FormLabel>{tr('email-smtp.host')}</FormLabel>
         <Input value={host} onChange={(event) => setHost(event.target.value)} placeholder="smtp.example.com" />
       </FormControl>
 
       <Stack direction="row" spacing={1}>
         <FormControl sx={{ flex: 1 }}>
-          <FormLabel>Port</FormLabel>
+          <FormLabel>{tr('email-smtp.port')}</FormLabel>
           <Input value={port} onChange={(event) => setPort(event.target.value)} placeholder={secure ? '465' : '587'} />
         </FormControl>
         <FormControl sx={{ justifyContent: 'flex-end' }}>
-          <Checkbox label="Use TLS (SMTPS)" checked={secure} onChange={(event) => setSecure(event.target.checked)} />
+          <Checkbox label={tr('email-smtp.use-tls')} checked={secure} onChange={(event) => setSecure(event.target.checked)} />
         </FormControl>
       </Stack>
 
       <FormControl>
-        <FormLabel>Username</FormLabel>
-        <Input value={username} onChange={(event) => setUsername(event.target.value)} placeholder="(optional)" autoComplete="off" />
+        <FormLabel>{tr('email-smtp.username')}</FormLabel>
+        <Input value={username} onChange={(event) => setUsername(event.target.value)} placeholder={tr('email-smtp.optional')} autoComplete="off" />
       </FormControl>
 
       <FormControl>
-        <FormLabel>Password</FormLabel>
+        <FormLabel>{tr('email-smtp.password')}</FormLabel>
         <Input
           type="password"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
-          placeholder={hasPassword ? 'Stored: leave blank to keep' : '(optional)'}
+          placeholder={hasPassword ? tr('email-smtp.password-stored') : tr('email-smtp.optional')}
           autoComplete="new-password"
         />
       </FormControl>
 
       <FormControl required>
-        <FormLabel>From address</FormLabel>
+        <FormLabel>{tr('email-smtp.from-address')}</FormLabel>
         <Input type="email" value={fromEmail} onChange={(event) => setFromEmail(event.target.value)} placeholder="printstream@example.com" />
       </FormControl>
 
       <FormControl>
-        <FormLabel>From name</FormLabel>
+        <FormLabel>{tr('email-smtp.from-name')}</FormLabel>
         <Input value={fromName} onChange={(event) => setFromName(event.target.value)} placeholder="PrintStream" />
       </FormControl>
 
@@ -155,22 +157,22 @@ export function SmtpSettingsPanel() {
           disabled={!host.trim() || !fromEmail.trim()}
           onClick={() => save.mutate()}
         >
-          Save
+          {tr('common.save')}
         </Button>
       </Stack>
 
       {query.data?.configured && (
         <>
-          <Typography level="title-sm" sx={{ mt: 1 }}>Send a test email</Typography>
+          <Typography level="title-sm" sx={{ mt: 1 }}>{tr('email-smtp.test-title')}</Typography>
           {sendTest.isSuccess && testResult?.ok && (
-            <Alert color="success" variant="soft" startDecorator={<CheckCircleOutlineRoundedIcon />}>Test email sent.</Alert>
+            <Alert color="success" variant="soft" startDecorator={<CheckCircleOutlineRoundedIcon />}>{tr('email-smtp.test-sent')}</Alert>
           )}
           {testError && (
             <Alert color="danger" variant="soft" startDecorator={<ErrorOutlineRoundedIcon />}>{testError}</Alert>
           )}
           <Stack direction="row" spacing={1} alignItems="flex-end">
             <FormControl sx={{ flex: 1 }}>
-              <FormLabel>Recipient</FormLabel>
+              <FormLabel>{tr('email-smtp.recipient')}</FormLabel>
               <Input type="email" value={testTo} onChange={(event) => setTestTo(event.target.value)} placeholder="you@example.com" />
             </FormControl>
             <Button
@@ -181,7 +183,7 @@ export function SmtpSettingsPanel() {
               disabled={!testTo.trim()}
               onClick={() => sendTest.mutate()}
             >
-              Send test
+              {tr('email-smtp.send-test')}
             </Button>
           </Stack>
         </>

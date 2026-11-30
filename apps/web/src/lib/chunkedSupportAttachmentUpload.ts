@@ -27,6 +27,7 @@ import {
 import { apiFetch } from './apiClient'
 import { buildApiUrl } from './apiUrl'
 import { readWorkspaceContextHeader } from './workspaceContext'
+import { tr, trText } from '../localization/i18n'
 
 /**
  * Client-side chunk size. Kept at or below the size the server advertises, and
@@ -150,7 +151,7 @@ async function uploadChunkWithResume(params: ChunkResumeParams): Promise<number>
       }
     }
   }
-  throw new Error(`Upload was interrupted and could not resume: ${extractErrorMessage(lastError, 'connection lost')}`)
+  throw new Error(tr('uploads.interrupted', { reason: extractErrorMessage(lastError, tr('uploads.connection-lost'), trText) }))
 }
 
 /** The server's authoritative received byte count for resume, or null if unreachable. */
@@ -190,7 +191,7 @@ async function uploadChunk(
   })
   const payload = await parsePayload(response)
   if (!response.ok) {
-    throw new SupportChunkUploadError(extractErrorMessage(payload, `Upload failed (${response.status})`), response.status)
+    throw new SupportChunkUploadError(extractErrorMessage(payload, tr('uploads.failed-status', { status: response.status }), trText), response.status)
   }
   return supportAttachmentChunkResponseSchema.parse(payload)
 }

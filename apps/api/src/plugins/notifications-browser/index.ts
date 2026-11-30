@@ -80,7 +80,7 @@ import type { Request } from 'express'
 import { authUsesExplicitPermissions, type RequestAuthContext } from '../../lib/auth-context.js'
 import type { ApiPlugin, ApiPluginContext } from '../../plugin/types.js'
 import { annotateRequestAuditLog, skipRequestAuditLog } from '../../lib/audit-logs.js'
-import { AUTHENTICATION_REQUIRED_MESSAGE } from '../../lib/authorization.js'
+import { AUTHENTICATION_REQUIRED_TEXT } from '../../lib/authorization.js'
 import { badRequest, forbidden, unauthorized, type HttpError } from '../../lib/http-error.js'
 import { subscribePrinterNotifications } from '../../lib/notification-format.js'
 import { listWorkspaceScopesWithPluginSetting } from '../../lib/notification-scope.js'
@@ -93,6 +93,8 @@ import {
 } from './actor-keys.js'
 import { WebPushDelivery, type PushSendOptions, type StoredSubscription } from './push.js'
 import { deliverTargetedPush } from './targeted-push.js'
+import { text } from '@printstream/shared'
+import { validationMessage } from '@printstream/shared'
 
 /**
  * Transport hints for a retraction, deliberately the opposite trade from a
@@ -150,7 +152,7 @@ const dismissalBodySchema = z.object({
   endpoint: z.string().url().optional()
 }).refine(
   (value) => value.notificationId !== undefined || value.tag !== undefined,
-  'Notification id or tag is required.'
+  validationMessage('validation.notifications.id-or-tag-required')
 )
 
 export const notificationsBrowserPlugin: ApiPlugin = {
@@ -236,7 +238,7 @@ export const notificationsBrowserPlugin: ApiPlugin = {
       const workspaceDelivery = await getOrCreateScopedDelivery(workspaceId)
       const parsed = subscribeBodySchema.safeParse(request.body)
       if (!parsed.success) {
-        throw badRequest('Invalid subscription payload')
+        throw badRequest(text('validation.request-invalid'))
       }
       // Platform users browsing a workspace via support access are not real
       // members, so they must not receive its push notifications. Only genuine
@@ -268,7 +270,7 @@ export const notificationsBrowserPlugin: ApiPlugin = {
       const workspaceDelivery = await getOrCreateScopedDelivery(workspaceId)
       const parsed = endpointBodySchema.safeParse(request.body)
       if (!parsed.success) {
-        throw badRequest('Invalid lookup payload')
+        throw badRequest(text('validation.request-invalid'))
       }
       // Registered TO THE CALLER, not to the scope. Two accounts share a
       // browser profile and therefore one push endpoint: reporting the other
@@ -292,7 +294,7 @@ export const notificationsBrowserPlugin: ApiPlugin = {
       const workspaceDelivery = await getOrCreateScopedDelivery(workspaceId)
       const parsed = endpointBodySchema.safeParse(request.body)
       if (!parsed.success) {
-        throw badRequest('Invalid unsubscribe payload')
+        throw badRequest(text('validation.request-invalid'))
       }
       // Only a subscription the caller owns. A browser only ever unregisters
       // its own endpoint, so this costs nothing in practice, and without it
@@ -301,7 +303,7 @@ export const notificationsBrowserPlugin: ApiPlugin = {
       const existing = workspaceDelivery.listSubscriptions()
         .find((entry) => entry.endpoint === parsed.data.endpoint)
       if (existing && !isOwnSubscription(existing, actorKey)) {
-        throw forbidden('That subscription belongs to another account.')
+        throw forbidden(text('error.notifications-browser.subscription-belongs-another-account'))
       }
       const removed = await workspaceDelivery.removeSubscription(parsed.data.endpoint)
       annotateRequestAuditLog(request, { metadata: { removed } })
@@ -315,7 +317,7 @@ export const notificationsBrowserPlugin: ApiPlugin = {
       skipRequestAuditLog(request)
       const parsed = dismissalBodySchema.safeParse(request.body)
       if (!parsed.success) {
-        throw badRequest('Invalid dismissal payload')
+        throw badRequest(text('validation.request-invalid'))
       }
 
       // A device gesture is personal only when authentication gives us a
@@ -331,7 +333,7 @@ export const notificationsBrowserPlugin: ApiPlugin = {
       // which is also why no request-workspace membership is checked here.
       const actorKey = buildNotificationActorKey(request.auth)
       if (!actorKey) {
-        throw unauthorized(AUTHENTICATION_REQUIRED_MESSAGE)
+        throw unauthorized(AUTHENTICATION_REQUIRED_TEXT)
       }
 
       if (parsed.data.tag) {
@@ -464,9 +466,9 @@ export const notificationsBrowserPlugin: ApiPlugin = {
  */
 function scopeAccessError(request: Request): HttpError {
   if (request.auth.actor.type === 'anonymous') {
-    return unauthorized(AUTHENTICATION_REQUIRED_MESSAGE)
+    return unauthorized(AUTHENTICATION_REQUIRED_TEXT)
   }
-  return forbidden('Browser notifications are only available to workspace members.')
+  return forbidden(text('error.notifications-browser.browser-notifications-only-available'))
 }
 
 /**

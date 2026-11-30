@@ -12,6 +12,7 @@
  * Parsed fonts are cached for the session because parsing is pure work on bytes that never change,
  * and re-parsing on every keystroke of the text field would be absurd.
  */
+import { tr } from '../../../localization/i18n'
 import opentype, { type Font } from 'opentype.js'
 
 export interface TextFontFace {
@@ -69,7 +70,7 @@ function parseFont(bytes: ArrayBuffer, label: string): Font {
   try {
     return opentype.parse(bytes)
   } catch (error) {
-    throw new Error(`${label} could not be read as a font file (${error instanceof Error ? error.message : 'unknown'}).`)
+    throw new Error(tr('editor.text.font-parse-failed', { family: label }))
   }
 }
 
@@ -77,9 +78,9 @@ function parseFont(bytes: ArrayBuffer, label: string): Font {
 export async function loadBundledFont(face: TextFontFace, signal?: AbortSignal): Promise<Font> {
   const cached = parsed.get(face.id)
   if (cached) return cached
-  if (!face.url) throw new Error(`${face.family} has no bundled file.`)
+  if (!face.url) throw new Error(tr('editor.text.font-not-bundled', { family: face.family }))
   const response = await fetch(face.url, { signal })
-  if (!response.ok) throw new Error(`Could not load ${face.family} (${response.status}).`)
+  if (!response.ok) throw new Error(tr('editor.text.font-load-failed', { family: face.family, status: response.status }))
   const font = parseFont(await response.arrayBuffer(), face.family)
   parsed.set(face.id, font)
   return font

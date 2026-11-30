@@ -1,11 +1,12 @@
 /** Browser image decoding adapter for imported model textures. */
 import { MAX_MODEL_TEXTURE_PIXELS, ModelImportError, type DecodedTextureImage } from '@printstream/shared/three-mf'
+import { text, withText } from '../../../localization/textError'
 
 /** Decode PNG or JPEG bytes with the browser's native codec, in either a worker or the page. */
 export async function decodeTextureImage(name: string, bytes: Uint8Array): Promise<DecodedTextureImage> {
   const extension = name.toLowerCase().split('.').pop()
   const mime = extension === 'png' ? 'image/png' : extension === 'jpg' || extension === 'jpeg' ? 'image/jpeg' : null
-  if (!mime) throw new ModelImportError(`Texture ${name} must be PNG or JPEG`)
+  if (!mime) throw withText(new ModelImportError(), text('editor.import.texture-format', { name }))
 
   let bitmap: ImageBitmap
   try {
@@ -16,15 +17,15 @@ export async function decodeTextureImage(name: string, bytes: Uint8Array): Promi
       premultiplyAlpha: 'none'
     })
   } catch {
-    throw new ModelImportError(`Texture ${name} could not be decoded`)
+    throw withText(new ModelImportError(), text('editor.import.texture-undecodable', { name }))
   }
   try {
     if (bitmap.width < 1 || bitmap.height < 1 || bitmap.width * bitmap.height > MAX_MODEL_TEXTURE_PIXELS) {
-      throw new ModelImportError('Texture dimensions are too large to import')
+      throw withText(new ModelImportError(), text('editor.import.texture-too-large'))
     }
     const canvas = makeCanvas(bitmap.width, bitmap.height)
     const context = canvas.getContext('2d')
-    if (!context) throw new ModelImportError(`Texture ${name} could not be decoded`)
+    if (!context) throw withText(new ModelImportError(), text('editor.import.texture-undecodable', { name }))
     context.drawImage(bitmap, 0, 0)
     return {
       width: bitmap.width,
@@ -38,7 +39,7 @@ export async function decodeTextureImage(name: string, bytes: Uint8Array): Promi
 
 function makeCanvas(width: number, height: number): OffscreenCanvas | HTMLCanvasElement {
   if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(width, height)
-  if (typeof document === 'undefined') throw new ModelImportError('This browser cannot decode model textures')
+  if (typeof document === 'undefined') throw withText(new ModelImportError(), text('editor.import.texture-unsupported-browser'))
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height

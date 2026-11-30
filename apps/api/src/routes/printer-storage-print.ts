@@ -16,7 +16,8 @@ import {
   printStartOptionSelectionSchema,
   PRINTS_DISPATCH_PRINTER_STORAGE_SCOPE,
   type Printer,
-  type PrinterStatus
+  type PrinterStatus,
+  text
 } from '@printstream/shared'
 import { annotateRequestAuditLog, printOverrideAuditMetadata } from '../lib/audit-logs.js'
 import { requireRequestPermission } from '../lib/authorization.js'
@@ -38,6 +39,7 @@ import { armPostStartObjectSkip } from '../lib/post-start-object-skip.js'
 import { requireRequestWorkspaceId, requireRouteParam } from '../lib/request-helpers.js'
 import { plateSkipIdentifyIdsFromIndex } from '../lib/three-mf-output.js'
 import { normalizePrinterPath } from './printer-storage-policy.js'
+import { invalidRequest } from '../lib/validation-error.js'
 
 function resolvePrinterFirstLayerInspectionDefault(
   model: Printer['model'],
@@ -65,14 +67,14 @@ export function registerPrinterStoragePrintRoute(router: Router): void {
    */
   router.post('/:id/storage/print', requireRequestPermission(PRINTS_DISPATCH_PRINTER_STORAGE_SCOPE), async (request, response) => {
     const printer = await requireWorkspaceOwnedConnectedPrinter(requireRouteParam(request.params.id, 'Printer id'))
-    if (!printer) throw notFound('Printer not found or not connected')
+    if (!printer) throw notFound(text('error.printers.not-found-or-offline'))
     const parsed = printerStoragePrintSchema.safeParse(request.body)
     if (!parsed.success) {
-      throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid print payload')
+      throw invalidRequest(parsed.error)
     }
     const filePath = normalizePrinterPath(parsed.data.path)
     if (!isDirectPrintableFileName(filePath)) {
-      throw badRequest('Only .gcode or .gcode.3mf files can be printed directly')
+      throw badRequest(text('error.printing.only-gcode-printable'))
     }
 
     const sourceKind = getPrintSourceKind(filePath)
@@ -148,7 +150,7 @@ export function registerPrinterStoragePrintRoute(router: Router): void {
     // honor plugin print guards (e.g. plate-clearing) like dispatch and reprint do,
     // otherwise this route is a hole that prints onto an uncleared plate.
     const blocked = printGuards.evaluate({ printerId: printer.id, source: 'reprint' })
-    if (blocked) throw conflict(blocked.reason ?? 'Print blocked by a plugin')
+    if (blocked) throw conflict(blocked.reason ?? text('error.printing.blocked-by-plugin'))
     printDispatcher.assertNoActiveDispatchForPrinter(printer.id)
     // Pre-generate the tracked job id so the post-start skip fallback can be armed
     // BEFORE the start command publishes (a fast printer status cannot slip through the
@@ -212,7 +214,7 @@ export function registerPrinterStoragePrintRoute(router: Router): void {
     })
     if (!trackedJobId) {
       disarmPostStartSkip?.()
-      throw badRequest('Printer is not connected: command was not delivered')
+      throw badRequest(text('error.printers.command-not-delivered'))
     }
     annotateRequestAuditLog(request, {
       action: 'start-printer-storage-print',
@@ -253,17 +255,17 @@ function resolveStorageSkipIdentifyIds(
 ): number[] | null {
   if ((!skipObjects || skipObjects.length === 0) && (!skipInstances || skipInstances.length === 0)) return null
   if (sourceKind !== '3mf') {
-    throw badRequest('Object skipping is only available for sliced 3MF files')
+    throw badRequest(text('error.printing.skip-needs-sliced-3mf'))
   }
   if (!index) {
-    throw badRequest('Could not read the file to resolve the deselected objects. Try again, or print without deselecting objects.')
+    throw badRequest(text('error.printing.skip-file-unreadable'))
   }
   const mapped = plateSkipIdentifyIdsFromIndex(index, plate, new Set(skipObjects), new Set(skipInstances))
   if (mapped.unmatchedObjectIds.length > 0 || mapped.unmatchedInstanceIds.length > 0 || mapped.identifyIds.length === 0) {
-    throw badRequest('Some deselected objects could not be matched on the selected plate. Re-open the print dialog and try again.')
+    throw badRequest(text('error.printing.skip-objects-unmatched'))
   }
   if (mapped.identifyIds.length >= mapped.plateInstanceCount) {
-    throw badRequest('Cannot skip every object on the plate. Keep at least one object selected.')
+    throw badRequest(text('error.printing.skip-every-object'))
   }
   return mapped.identifyIds
 }

@@ -12,10 +12,13 @@ import {
   COMMON_FILAMENT_COLOR_SWATCHES,
   filamentTextColor,
   resolveFilamentColorSwatches,
-  resolveProjectFilamentColorName
+  resolveProjectFilamentColorName,
+  filamentColorSwatchesForDisplay,
+  filamentColorDisplayName
 } from '../../lib/filamentColor'
 import { bambuMaterialFromPresetName, bambuMaterialFromType } from '../../data/bambuColors'
 import { normalizeSliceFilamentColor } from '../../lib/slicingPresetMatching'
+import { useTr } from '../../localization/i18n'
 
 export function FilamentColorPicker({
   color,
@@ -34,6 +37,7 @@ export function FilamentColorPicker({
   fullWidth?: boolean
   onChange: (color: string) => void
 }) {
+  const { tr } = useTr()
   const [colorDialogOpen, setColorDialogOpen] = useState(false)
   const [customColorOpen, setCustomColorOpen] = useState(false)
   const [draftColor, setDraftColor] = useState(() => normalizeSliceFilamentColor(color).toUpperCase())
@@ -42,7 +46,8 @@ export function FilamentColorPicker({
   // the type, so it works for a loaded preset whose brand is "Bambu Lab" (not exactly "Bambu") and
   // whose `material` is a full profile name. Falls back to the hex only when truly unknown.
   const filamentName = [brand, material].filter(Boolean).join(' ') || null
-  const colorName = resolveProjectFilamentColorName({ color: normalizedColor, filamentName, filamentType: materialType })
+  // Display only: the name in the shown language.
+  const colorName = filamentColorDisplayName(resolveProjectFilamentColorName({ color: normalizedColor, filamentName, filamentType: materialType }))
   // Clean Bambu material name for the swatch grid + its title (e.g. "PLA Basic" from a profile name).
   const bambuMaterial = bambuMaterialFromPresetName(material) ?? bambuMaterialFromType(materialType)
   const { swatches, usesCommonFallback } = bambuMaterial
@@ -50,7 +55,7 @@ export function FilamentColorPicker({
     : { swatches: COMMON_FILAMENT_COLOR_SWATCHES, usesCommonFallback: true }
   const colorSwatches = bambuMaterial && !usesCommonFallback ? swatches : COMMON_FILAMENT_COLOR_SWATCHES
   const normalizedDraftColor = normalizeSliceFilamentColor(draftColor).toUpperCase()
-  const draftColorName = resolveProjectFilamentColorName({ color: normalizedDraftColor, filamentName, filamentType: materialType })
+  const draftColorName = filamentColorDisplayName(resolveProjectFilamentColorName({ color: normalizedDraftColor, filamentName, filamentType: materialType }))
   const openColorDialog = () => {
     setDraftColor(normalizedColor)
     setCustomColorOpen(false)
@@ -66,8 +71,8 @@ export function FilamentColorPicker({
         component="button"
         type="button"
         onClick={openColorDialog}
-        title={`Color: ${colorName ?? normalizedColor}`}
-        aria-label={`Color ${colorName ?? normalizedColor}`}
+        title={tr('library.materials.color-title', { color: colorName ?? normalizedColor })}
+        aria-label={tr('library.materials.color-label', { color: colorName ?? normalizedColor })}
         sx={{
           appearance: 'none',
           width: fullWidth ? '100%' : 36,
@@ -105,13 +110,13 @@ export function FilamentColorPicker({
             <Box sx={{ width: 56, height: 56, borderRadius: 'sm', background: normalizedDraftColor, border: '1px solid', borderColor: 'divider', flexShrink: 0 }} />
             <Box sx={{ minWidth: 0 }}>
               <Typography level="h4">{draftColorName ?? normalizedDraftColor}</Typography>
-              <Typography level="body-sm" textColor="text.tertiary">{[brand, material].filter(Boolean).join(' ') || 'Filament color'}</Typography>
+              <Typography level="body-sm" textColor="text.tertiary">{[brand, material].filter(Boolean).join(' ') || tr('library.materials.filament-color')}</Typography>
             </Box>
           </Stack>
           <Stack spacing={1.25}>
             <ColorSwatchPicker
-              title={bambuMaterial && !usesCommonFallback ? `Bambu ${bambuMaterial} colors` : 'Common filament colors'}
-              swatches={colorSwatches}
+              title={bambuMaterial && !usesCommonFallback ? tr('library.materials.bambu-colors', { material: bambuMaterial }) : tr('filament.swatches.common')}
+              swatches={filamentColorSwatchesForDisplay(colorSwatches)}
               selectedHex={normalizedDraftColor}
               onPick={(nextColor) => setDraftColor(normalizeSliceFilamentColor(nextColor).toUpperCase())}
               onCustomPick={() => setCustomColorOpen(true)}
@@ -119,20 +124,20 @@ export function FilamentColorPicker({
             {customColorOpen && (
               <Sheet variant="soft" sx={{ p: 1, borderRadius: 'sm' }}>
                 <Stack spacing={1}>
-                  <Typography level="title-sm">Custom color</Typography>
+                  <Typography level="title-sm">{tr('library.materials.custom-color')}</Typography>
                   <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
                     <FormControl sx={{ flex: 0 }}>
-                      <FormLabel>Color</FormLabel>
+                      <FormLabel>{tr('library.materials.color')}</FormLabel>
                       <Input
                         type="color"
                         value={normalizeSliceFilamentColor(draftColor)}
                         onChange={(event) => setDraftColor(normalizeSliceFilamentColor(event.target.value).toUpperCase())}
-                        slotProps={{ input: { 'aria-label': 'Color' } }}
+                        slotProps={{ input: { 'aria-label': tr('library.materials.color') } }}
                         sx={{ width: 72, p: 0.5 }}
                       />
                     </FormControl>
                     <FormControl sx={{ flex: 1 }}>
-                      <FormLabel>Hex</FormLabel>
+                      <FormLabel>{tr('library.materials.hex')}</FormLabel>
                       <Input
                         value={draftColor}
                         onChange={(event) => setDraftColor(normalizeSliceFilamentColor(event.target.value).toUpperCase())}
@@ -145,8 +150,8 @@ export function FilamentColorPicker({
             )}
           </Stack>
           <DialogActions sx={{ pt: 1 }}>
-            <Button type="button" variant="plain" onClick={() => setColorDialogOpen(false)}>Cancel</Button>
-            <Button type="button" onClick={applyCustomColor}>Apply</Button>
+            <Button type="button" variant="plain" onClick={() => setColorDialogOpen(false)}>{tr('common.cancel')}</Button>
+            <Button type="button" onClick={applyCustomColor}>{tr('common.apply')}</Button>
           </DialogActions>
         </ModalDialog>
       </Modal>

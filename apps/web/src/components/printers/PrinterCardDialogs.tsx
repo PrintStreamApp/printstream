@@ -28,6 +28,7 @@ import { ScrollableDialogBody, ScrollableModalDialog } from '../ScrollableDialog
 import { DialogSection } from '../DialogSection'
 import { BackAwareModal as Modal } from '../BackAwareModal'
 import { Printer3dRoundedIcon } from '../Printer3dRoundedIcon'
+import { useTr } from '../../localization/i18n'
 import {
   defaultPrintOptionSensitivity,
   formatDuctMode,
@@ -40,9 +41,9 @@ import {
 } from '../../lib/printersViewHelpers'
 import {
   AIR_MANAGEMENT_MODES,
-  PRINTER_SETTINGS_DESCRIPTIONS,
-  PRINTER_SETTINGS_LABELS,
-  PRINTER_SETTINGS_SECTIONS
+  printerSettingsDescription,
+  printerSettingsLabel,
+  printerSettingsSections
 } from '../../lib/printerViewConstants'
 import {
   type PrinterRecoveryFilamentSource,
@@ -70,10 +71,11 @@ export function PrinterSettingsDialog({
   onClose: () => void
   onSubmit: (command: PrinterSettingsDialogCommand) => void
 }) {
+  const { tr } = useTr()
   // A tab can keep a status object across an API/WebSocket hot update. Optional
   // access is deliberate: the running shared-schema module can itself predate
   // a newly HMR-loaded settings table and therefore cannot add those fields.
-  const supportedSections = PRINTER_SETTINGS_SECTIONS
+  const supportedSections = printerSettingsSections()
     .map((section) => ({
       ...section,
       options: section.options.filter((option) => settings[option]?.supported === true)
@@ -92,28 +94,28 @@ export function PrinterSettingsDialog({
     <Modal open onClose={onClose}>
       <ScrollableModalDialog sx={{ width: { xs: '96vw', sm: 720 }, maxWidth: '100%' }}>
         <ModalClose />
-        <Typography level="h4">Printer settings for {printerName}</Typography>
+        <Typography level="h4">{tr('printer.dialogs.settings-title', { name: printerName })}</Typography>
         <Typography level="body-sm" textColor="text.tertiary" sx={{ mb: 1 }}>
-          These options follow the printer model, installed firmware, and live capability report. Unsupported settings stay hidden.
+          {tr('printer.dialogs.settings-description')}
         </Typography>
 
         <ScrollableDialogBody>
           <Stack spacing={1.5}>
             {supportsAirManagement && (
               <Stack spacing={1}>
-                <Typography level="title-sm">Air management</Typography>
+                <Typography level="title-sm">{tr('printer.dialogs.air-management')}</Typography>
                 <Sheet variant="soft" sx={{ p: 1.25, borderRadius: 'md' }}>
                   <Stack spacing={1.25}>
                     {airManagementLocked ? (
                       <>
-                        <Typography level="body-sm">Current mode: {formatDuctMode('laser')}</Typography>
+                        <Typography level="body-sm">{tr('printer.dialogs.current-mode', { mode: formatDuctMode('laser') })}</Typography>
                         <Typography level="body-xs" color="warning">
-                          Air management cannot be changed while the printer reports laser mode.
+                          {tr('printer.dialogs.air-management-laser-locked')}
                         </Typography>
                       </>
                     ) : (
                       <FormControl size="sm" disabled={submitting || availableAirManagementModes.length === 0}>
-                        <FormLabel>Mode</FormLabel>
+                        <FormLabel>{tr('printer.dialogs.mode')}</FormLabel>
                         <Select
                           value={selectedAirManagementMode}
                           onChange={(_event, value) => {
@@ -128,7 +130,7 @@ export function PrinterSettingsDialog({
                       </FormControl>
                     )}
                     <Typography level="body-xs" textColor="text.tertiary">
-                      Supported modes come from the printer's live report when firmware exposes them.
+                      {tr('printer.dialogs.air-management-modes-help')}
                     </Typography>
                   </Stack>
                 </Sheet>
@@ -137,7 +139,7 @@ export function PrinterSettingsDialog({
             <PrinterModeSettings settings={settings} submitting={submitting} onSubmit={onSubmit} />
             {supportedSections.length === 0 && !supportsAirManagement && !supportsModeSettings ? (
               <Sheet variant="soft" sx={{ p: 1.5, borderRadius: 'md' }}>
-                <Typography level="body-sm">This printer has not reported any configurable Bambu Studio-style settings yet.</Typography>
+                <Typography level="body-sm">{tr('printer.dialogs.no-settings-reported')}</Typography>
               </Sheet>
             ) : supportedSections.map((section) => (
               <Stack key={section.title} spacing={1}>
@@ -151,7 +153,7 @@ export function PrinterSettingsDialog({
                       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'flex-start' }}>
                         <Box sx={{ flex: 1, minWidth: 0 }}>
                           <Checkbox
-                            label={PRINTER_SETTINGS_LABELS[optionKey]}
+                            label={printerSettingsLabel(optionKey)}
                             checked={option.enabled ?? false}
                             disabled={submitting}
                             onChange={(event) => onSubmit({
@@ -162,12 +164,12 @@ export function PrinterSettingsDialog({
                             })}
                           />
                           <Typography level="body-xs" textColor="text.tertiary" sx={{ ml: 3.25, mt: 0.5 }}>
-                            {PRINTER_SETTINGS_DESCRIPTIONS[optionKey]}
+                            {printerSettingsDescription(optionKey)}
                           </Typography>
                         </Box>
                         {supportsSensitivity && (
                           <FormControl size="sm" sx={{ minWidth: { xs: '100%', sm: 180 } }}>
-                            <FormLabel>Sensitivity</FormLabel>
+                            <FormLabel>{tr('printer.dialogs.sensitivity')}</FormLabel>
                             <Select
                               value={selectedSensitivity}
                               disabled={submitting}
@@ -197,7 +199,7 @@ export function PrinterSettingsDialog({
         </ScrollableDialogBody>
 
         <Stack direction="row" justifyContent="flex-end" spacing={1} sx={{ mt: 2 }}>
-          <Button variant="plain" onClick={onClose}>Close</Button>
+          <Button variant="plain" onClick={onClose}>{tr('common.close')}</Button>
         </Stack>
       </ScrollableModalDialog>
     </Modal>
@@ -217,6 +219,7 @@ export function CalibrationModal({
   onClose: () => void
   onSubmit: (command: Extract<PrinterCommand, { type: 'calibrate' }>) => void
 }) {
+  const { tr } = useTr()
   const [xcam, setXcam] = useState<boolean>(false)
   const [bedLeveling, setBedLeveling] = useState(capabilities.bedLeveling)
   const [vibration, setVibration] = useState(capabilities.vibration)
@@ -230,32 +233,32 @@ export function CalibrationModal({
     <Modal open onClose={() => { if (!submitting) onClose() }}>
       <ModalDialog sx={{ width: { xs: '94vw', sm: 420 } }}>
         <ModalClose disabled={submitting} />
-        <Typography level="h4">Calibrate {printerName}</Typography>
+        <Typography level="h4">{tr('printer.dialogs.calibrate-title', { name: printerName })}</Typography>
         <Stack spacing={1.25} sx={{ mt: 1 }}>
           {capabilities.bedLeveling && (
-            <Checkbox label="Auto bed leveling" checked={bedLeveling} onChange={(event) => setBedLeveling(event.target.checked)} />
+            <Checkbox label={tr('printer.dialogs.calibrate-bed-leveling')} checked={bedLeveling} onChange={(event) => setBedLeveling(event.target.checked)} />
           )}
           {capabilities.vibration && (
-            <Checkbox label="Vibration compensation" checked={vibration} onChange={(event) => setVibration(event.target.checked)} />
+            <Checkbox label={tr('printer.dialogs.calibrate-vibration')} checked={vibration} onChange={(event) => setVibration(event.target.checked)} />
           )}
           {capabilities.motorNoise && (
-            <Checkbox label="Motor noise cancellation" checked={motorNoise} onChange={(event) => setMotorNoise(event.target.checked)} />
+            <Checkbox label={tr('printer.dialogs.calibrate-motor-noise')} checked={motorNoise} onChange={(event) => setMotorNoise(event.target.checked)} />
           )}
           {capabilities.nozzleOffset && (
-            <Checkbox label="Nozzle offset calibration" checked={nozzleOffset} onChange={(event) => setNozzleOffset(event.target.checked)} />
+            <Checkbox label={tr('printer.dialogs.calibrate-nozzle-offset')} checked={nozzleOffset} onChange={(event) => setNozzleOffset(event.target.checked)} />
           )}
           {capabilities.highTempHeatbed && (
-            <Checkbox label="High-temperature bed leveling" checked={highTempHeatbed} onChange={(event) => setHighTempHeatbed(event.target.checked)} />
+            <Checkbox label={tr('printer.dialogs.calibrate-high-temp-bed')} checked={highTempHeatbed} onChange={(event) => setHighTempHeatbed(event.target.checked)} />
           )}
           {capabilities.xcam && (
-            <Checkbox label="Micro Lidar calibration" checked={xcam} onChange={(event) => setXcam(event.target.checked)} />
+            <Checkbox label={tr('printer.dialogs.calibrate-micro-lidar')} checked={xcam} onChange={(event) => setXcam(event.target.checked)} />
           )}
           {capabilities.nozzleClumping && (
-            <Checkbox label="Nozzle clumping detection" checked={nozzleClumping} onChange={(event) => setNozzleClumping(event.target.checked)} />
+            <Checkbox label={tr('printer.dialogs.calibrate-nozzle-clumping')} checked={nozzleClumping} onChange={(event) => setNozzleClumping(event.target.checked)} />
           )}
         </Stack>
         <Stack direction="row" justifyContent="flex-end" spacing={1} sx={{ mt: 2 }}>
-          <Button variant="plain" color="neutral" onClick={onClose} disabled={submitting}>Cancel</Button>
+          <Button variant="plain" color="neutral" onClick={onClose} disabled={submitting}>{tr('common.cancel')}</Button>
           <Button
             startDecorator={<Printer3dRoundedIcon />}
             loading={submitting}
@@ -271,7 +274,7 @@ export function CalibrationModal({
               nozzleClumping
             })}
           >
-            Start
+            {tr('printer.dialogs.calibrate-start')}
           </Button>
         </Stack>
       </ModalDialog>
@@ -300,6 +303,7 @@ export function SkipObjectsModal({
   onClose: () => void
   onSkip: (objectIds: number[]) => void
 }) {
+  const { tr } = useTr()
   const [selectedObjectIds, setSelectedObjectIds] = useState<number[]>([])
 
   const selectedObjectIdSet = useMemo(() => new Set(selectedObjectIds), [selectedObjectIds])
@@ -309,13 +313,13 @@ export function SkipObjectsModal({
   const objectLabels = useMemo(() => {
     const totals = new Map<string, number>()
     for (const object of objects) {
-      const label = object.name.trim() || 'Unnamed object'
+      const label = object.name.trim() || tr('printer.dialogs.unnamed-object')
       totals.set(label, (totals.get(label) ?? 0) + 1)
     }
 
     const seen = new Map<string, number>()
     return new Map(objects.map((object) => {
-      const label = object.name.trim() || 'Unnamed object'
+      const label = object.name.trim() || tr('printer.dialogs.unnamed-object')
       const total = totals.get(label) ?? 0
       if (total <= 1) return [object.id, label] as const
 
@@ -323,7 +327,7 @@ export function SkipObjectsModal({
       seen.set(label, index)
       return [object.id, `${label} ${index}/${total}`] as const
     }))
-  }, [objects])
+  }, [objects, tr])
 
   const previewViewBox = useMemo(() => {
     if (previewObjects.length === 0) return null
@@ -390,9 +394,9 @@ export function SkipObjectsModal({
         }}
       >
         <ModalClose disabled={submitting} />
-        <Typography level="h4">Skip object on {printerName}</Typography>
+        <Typography level="h4">{tr('printer.dialogs.skip-title', { name: printerName })}</Typography>
         <Typography level="body-sm" textColor="text.tertiary" sx={{ mt: 0.25 }}>
-          Choose one or more objects from the current plate to cancel while the rest of the print continues.
+          {tr('printer.dialogs.skip-description')}
         </Typography>
 
         <ScrollableDialogBody sx={{ mt: 1 }}>
@@ -406,7 +410,7 @@ export function SkipObjectsModal({
               '& > *': { minWidth: 0 }
             }}
           >
-            <DialogSection title="Preview">
+            <DialogSection title={tr('printer.dialogs.skip-preview')}>
               <Box
                 sx={{
                   minWidth: 0,
@@ -423,7 +427,7 @@ export function SkipObjectsModal({
                 {loading ? (
                   <Stack direction="row" spacing={1} alignItems="center">
                     <CircularProgress size="sm" />
-                    <Typography level="body-sm">Loading first-layer object map…</Typography>
+                    <Typography level="body-sm">{tr('printer.dialogs.skip-loading-map')}</Typography>
                   </Stack>
                 ) : previewViewBox ? (
                   <Box
@@ -442,7 +446,7 @@ export function SkipObjectsModal({
                     <g transform={`translate(0 ${previewViewBox.flipY}) scale(1 -1)`}>
                       {previewObjects.map((object) => {
                         const selected = selectedObjectIdSet.has(object.id)
-                        const label = objectLabels.get(object.id) ?? 'Unnamed object'
+                        const label = objectLabels.get(object.id) ?? tr('printer.dialogs.unnamed-object')
                         return (
                           <path
                             key={object.id}
@@ -465,16 +469,16 @@ export function SkipObjectsModal({
                   </Box>
                 ) : (
                   <Typography level="body-sm" textColor="text.tertiary" sx={{ px: 2, textAlign: 'center' }}>
-                    First-layer shape data is unavailable for this print, but the object list can still be used.
+                    {tr('printer.dialogs.skip-no-shape-data')}
                   </Typography>
                 )}
               </Box>
             </DialogSection>
 
-            <DialogSection title="Objects">
+            <DialogSection title={tr('printer.dialogs.skip-objects')}>
               <Stack spacing={1.25} sx={{ minHeight: 0 }}>
                 <Checkbox
-                  label="Select all"
+                  label={tr('printer.dialogs.select-all')}
                   checked={allSelected}
                   indeterminate={partiallySelected}
                   disabled={loading || objects.length === 0 || submitting}
@@ -493,7 +497,7 @@ export function SkipObjectsModal({
                     {!loading && unavailable && (
                       <Stack spacing={0.5}>
                         <Typography level="body-sm" textColor="text.tertiary">
-                          This print did not expose skippable object metadata.
+                          {tr('printer.dialogs.skip-no-metadata')}
                         </Typography>
                         {unavailableReason === 'internalStorageUnsupported' && unavailableMessage ? (
                           <Typography level="body-xs" textColor="text.tertiary">
@@ -501,14 +505,14 @@ export function SkipObjectsModal({
                           </Typography>
                         ) : (
                           <Typography level="body-xs" textColor="text.tertiary">
-                            Some newer printer and firmware combinations only expose this data when the job is stored on printer-accessible external media.
+                            {tr('printer.dialogs.skip-external-media-hint')}
                           </Typography>
                         )}
                       </Stack>
                     )}
 
                     {!loading && !unavailable && objects.map((object) => {
-                      const label = objectLabels.get(object.id) ?? 'Unnamed object'
+                      const label = objectLabels.get(object.id) ?? tr('printer.dialogs.unnamed-object')
                       return (
                         <Checkbox
                           key={object.id}
@@ -528,17 +532,17 @@ export function SkipObjectsModal({
 
         <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} spacing={1} sx={{ mt: 1.5, flexShrink: 0 }}>
           <Typography level="body-sm" textColor={selectedObjectIds.length > 0 ? 'success.500' : 'text.tertiary'}>
-            {selectedObjectIds.length}/{objects.length} selected
+            {tr('printer.dialogs.selected-count', { selected: selectedObjectIds.length, total: objects.length })}
           </Typography>
 
           <Stack direction="row" justifyContent="flex-end" spacing={1}>
-            <Button variant="plain" color="neutral" onClick={onClose} disabled={submitting}>Close</Button>
+            <Button variant="plain" color="neutral" onClick={onClose} disabled={submitting}>{tr('common.close')}</Button>
             <Button
               color="warning"
               disabled={loading || selectedObjectIds.length === 0 || submitting}
               onClick={() => onSkip(selectedObjectIds)}
             >
-              Skip selected
+              {tr('printer.dialogs.skip-selected')}
             </Button>
           </Stack>
         </Stack>
@@ -568,6 +572,7 @@ export function PrinterAssistantDialog({
   onOpenLiveView: () => void
   onLoadFilament: () => void
 }) {
+  const { tr } = useTr()
   // An assistant left open while status changes must not turn a cancellation
   // or an intentional pause into a fault to recover from.
   const attentionEntries = status.hmsErrors.length > 0
@@ -578,15 +583,15 @@ export function PrinterAssistantDialog({
     <Modal open onClose={onClose}>
       <ScrollableModalDialog sx={{ width: '100%', maxWidth: 560 }}>
         <ModalClose />
-        <Typography level="h4">{printerName} assistant</Typography>
+        <Typography level="h4">{tr('printer.dialogs.assistant-title', { name: printerName })}</Typography>
         <Typography level="body-sm" textColor="text.tertiary">
-          Review the printer warning and choose the next recovery step.
+          {tr('printer.dialogs.assistant-description')}
         </Typography>
         <ScrollableDialogBody>
           <Stack spacing={1.25}>
             {isPausedFilamentRunoutWarning(status) && (
               <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
-                Follow the printer prompt to replace the empty filament, then resume once the AMS is ready.
+                {tr('printer.dialogs.assistant-runout')}
               </Alert>
             )}
             {attentionEntries.map((entry) => (
@@ -612,15 +617,15 @@ export function PrinterAssistantDialog({
           </Stack>
         </ScrollableDialogBody>
         <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
-          <Button variant="plain" onClick={onClose}>Close</Button>
+          <Button variant="plain" onClick={onClose}>{tr('common.close')}</Button>
           {canOpenLiveView && (
             <Button variant="soft" color="neutral" startDecorator={<VisibilityRoundedIcon />} onClick={onOpenLiveView}>
-              Live view
+              {tr('printer.dialogs.live-view')}
             </Button>
           )}
           {canLoadFilament && (
             <Button variant="soft" color="neutral" startDecorator={<AddIcon />} onClick={onLoadFilament}>
-              Load filament
+              {tr('printer.dialogs.load-filament')}
             </Button>
           )}
         </Stack>
@@ -642,19 +647,20 @@ export function FilamentRecoveryDialog({
   onClose: () => void
   onLoad: (command: PrinterRecoveryLoadCommand) => void
 }) {
+  const { tr } = useTr()
   return (
     <Modal open onClose={onClose}>
       <ScrollableModalDialog sx={{ width: '100%', maxWidth: 520 }}>
         <ModalClose />
-        <Typography level="h4">Load filament</Typography>
+        <Typography level="h4">{tr('printer.dialogs.load-filament')}</Typography>
         <Typography level="body-sm" textColor="text.tertiary">
-          Choose the source to load on {printerName}, then resume the paused print when the printer is ready.
+          {tr('printer.dialogs.load-filament-description', { name: printerName })}
         </Typography>
         <ScrollableDialogBody>
           <Stack spacing={1}>
             {sources.length === 0 ? (
               <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
-                No configured AMS slot or external spool is ready to load right now.
+                {tr('printer.dialogs.load-filament-none')}
               </Alert>
             ) : (
               sources.map((source) => (
@@ -667,7 +673,7 @@ export function FilamentRecoveryDialog({
                       </Typography>
                     </Box>
                     <Button size="sm" variant="soft" color="neutral" disabled={submitting} onClick={() => onLoad(source.command)}>
-                      Load
+                      {tr('printer.dialogs.load')}
                     </Button>
                   </Stack>
                 </Sheet>
@@ -676,7 +682,7 @@ export function FilamentRecoveryDialog({
           </Stack>
         </ScrollableDialogBody>
         <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
-          <Button variant="plain" onClick={onClose}>Close</Button>
+          <Button variant="plain" onClick={onClose}>{tr('common.close')}</Button>
         </Stack>
       </ScrollableModalDialog>
     </Modal>

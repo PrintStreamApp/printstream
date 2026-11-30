@@ -26,6 +26,7 @@ import { ProgressBar } from './ProgressBar'
 import { ProgressSpinner } from './ProgressSpinner'
 import { StatusToast, StatusToastDismissButton, StatusToastIconAction, StatusToastStatusDot } from './StatusToast'
 import { StatusToastGroupRow, type StatusToastGroupItem } from './StatusToastGroupRow'
+import { useTr } from '../localization/i18n'
 
 /** How tall the row list may grow before it scrolls inside the toast. */
 const ROWS_MAX_HEIGHT = 260
@@ -111,9 +112,10 @@ export function StatusToastGroup({
 }
 
 function StatusToastIconToggle({ expanded, onToggle }: { expanded: boolean; onToggle: () => void }) {
+  const { tr } = useTr()
   return (
     <StatusToastIconAction
-      label={expanded ? 'Hide details' : 'Show details'}
+      label={expanded ? tr('toasts.hide-details') : tr('toasts.show-details')}
       ariaExpanded={expanded}
       onClick={onToggle}
     >

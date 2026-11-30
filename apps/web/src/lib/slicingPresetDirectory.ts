@@ -1,4 +1,5 @@
 import type { SlicingPresetSummary } from '@printstream/shared'
+import { tr } from '../localization/i18n'
 
 export type SlicingPresetSortValue = 'updatedAt' | 'name' | 'kind' | 'source'
 export type SlicingPresetKind = SlicingPresetSummary['kind']
@@ -9,15 +10,15 @@ export const DEFAULT_SLICING_PRESET_SORT_DIRECTION: SlicingPresetSortDirection =
 
 export function formatSlicingPresetKind(kind: SlicingPresetSummary['kind']): string {
   switch (kind) {
-    case 'machine': return 'Printer'
-    case 'process': return 'Process'
-    case 'filament': return 'Material'
+    case 'machine': return tr('library.presets.kind-machine')
+    case 'process': return tr('library.presets.kind-process')
+    case 'filament': return tr('library.presets.kind-filament')
   }
 }
 
 /** User-facing ownership label shared by the Source filter, grouping and sorting controls. */
 export function formatSlicingPresetSource(source: SlicingPresetSummary['source']): string {
-  return source === 'builtin' ? 'Built-in presets' : 'User presets'
+  return source === 'builtin' ? tr('library.presets.source-builtin') : tr('library.presets.source-user')
 }
 
 export function filterSlicingPresets(

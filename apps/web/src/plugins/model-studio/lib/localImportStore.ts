@@ -52,6 +52,7 @@ import { extractThreeMfImportFromFile } from './localThreeMfImport'
 import { tessellateStepInBrowser } from './localStepImport'
 import { readZippedAmfDocument } from './localAmfImport'
 import { decodeTextureImage } from './textureImage'
+import { tr } from '../../../localization/i18n'
 
 export class LocalImportError extends Error {}
 
@@ -84,10 +85,14 @@ function importFailureMessage(format: StagedImportFormat, error: unknown): strin
   if (error instanceof ModelImportError || error instanceof ThreeMfImportError || error instanceof ThreeMfArchiveError) {
     return error.message
   }
-  const detail = error instanceof Error && error.message ? ` (${error.message})` : ''
-  return format === 'step'
-    ? `This STEP file could not be converted${detail}.`
-    : `This ${IMPORT_FORMAT_LABELS[format]} file's geometry could not be read${detail}.`
+  const detail = error instanceof Error && error.message ? error.message : null
+  if (format === 'step') {
+    return detail ? tr('editor.import.step-not-converted-detail', { detail }) : tr('editor.import.step-not-converted')
+  }
+  const formatLabel = IMPORT_FORMAT_LABELS[format]
+  return detail
+    ? tr('editor.import.geometry-unreadable-detail', { format: formatLabel, detail })
+    : tr('editor.import.geometry-unreadable', { format: formatLabel })
 }
 
 export interface LocalImportStore extends EditorImportStore {
@@ -173,7 +178,7 @@ async function parseOnMainThread(
       return await parseFbxMesh(bytes)
     case 'amf':
       if (!isZippedAmf(bytes) && bytes.byteLength > MAX_AMF_SOURCE_BYTES) {
-        throw new ModelImportError('AMF is too large to import')
+        throw new ModelImportError(tr('editor.import.amf-too-large'))
       }
       return parseAmfMesh(isZippedAmf(bytes) ? readZippedAmfDocument(bytes) : new TextDecoder().decode(bytes))
   }
@@ -186,27 +191,27 @@ async function readCompanionFiles(
   signal?: AbortSignal
 ): Promise<Array<{ name: string; bytes: Uint8Array }>> {
   if (files.length === 0) return []
-  if (format !== 'obj') throw new LocalImportError('Companion resources are only supported with OBJ imports.')
+  if (format !== 'obj') throw new LocalImportError(tr('editor.import.companion-obj-only'))
   const materialFiles = files.filter((file) => file.name.toLowerCase().endsWith('.mtl'))
   const textureFiles = files.filter((file) => /\.(png|jpe?g)$/i.test(file.name))
   if (materialFiles.length > MAX_OBJ_MATERIAL_FILES || textureFiles.length > MAX_OBJ_TEXTURE_FILES) {
-    throw new LocalImportError(`An OBJ can include at most ${MAX_OBJ_MATERIAL_FILES} material and ${MAX_OBJ_TEXTURE_FILES} texture files.`)
+    throw new LocalImportError(tr('editor.import.companion-too-many', { materials: MAX_OBJ_MATERIAL_FILES, textures: MAX_OBJ_TEXTURE_FILES }))
   }
   let materialBytes = 0
   let textureBytes = 0
   const names = new Set<string>()
   for (const file of files) {
     if (!file.name.toLowerCase().endsWith('.mtl') && !/\.(png|jpe?g)$/i.test(file.name)) {
-      throw new LocalImportError('Only MTL, PNG, and JPEG files can accompany an OBJ import.')
+      throw new LocalImportError(tr('editor.import.companion-types'))
     }
     if (file.name.toLowerCase().endsWith('.mtl')) materialBytes += file.size
     else textureBytes += file.size
     if (materialBytes > MAX_OBJ_MATERIAL_BYTES) {
-      throw new LocalImportError('OBJ material files exceed the 16 MB combined limit.')
+      throw new LocalImportError(tr('editor.import.companion-materials-too-large'))
     }
-    if (textureBytes > MAX_OBJ_TEXTURE_BYTES) throw new LocalImportError('OBJ textures exceed the 64 MB combined limit.')
+    if (textureBytes > MAX_OBJ_TEXTURE_BYTES) throw new LocalImportError(tr('editor.import.companion-textures-too-large'))
     const name = file.name.toLowerCase()
-    if (names.has(name)) throw new LocalImportError(`Duplicate companion file: ${file.name}`)
+    if (names.has(name)) throw new LocalImportError(tr('editor.import.companion-duplicate', { name: file.name }))
     names.add(name)
   }
   const companions: Array<{ name: string; bytes: Uint8Array }> = []
@@ -264,13 +269,13 @@ export function createLocalImportStore(): LocalImportStore {
     const entry = entryOrThrow(importId)
     if (partIndex == null) return entry.stl
     const part = entry.parts[partIndex]
-    if (!part) throw new LocalImportError(`This model has no part ${partIndex}.`)
+    if (!part) throw new LocalImportError(tr('editor.import.no-part', { part: String(partIndex) }))
     return part.stl
   }
 
   const entryOrThrow = (importId: string): StagedEntry => {
     const entry = entries.get(importId)
-    if (!entry) throw new LocalImportError(`This model is no longer staged (${importId}).`)
+    if (!entry) throw new LocalImportError(tr('editor.import.no-longer-staged', { id: importId }))
     return entry
   }
 
@@ -285,7 +290,7 @@ export function createLocalImportStore(): LocalImportStore {
     importableFormats: STAGED_IMPORT_FORMATS,
 
     async stageFromLibrary(): Promise<StagedImport> {
-      throw new LocalImportError('This editor has no library to import from. Choose a file instead.')
+      throw new LocalImportError(tr('editor.import.no-library'))
     },
 
     async fetchMesh(importId, partIndex) {
@@ -298,13 +303,13 @@ export function createLocalImportStore(): LocalImportStore {
       const mesh = partIndex == null || (partIndex === 0 && entry.parts.length === 0)
         ? entry.mesh
         : entry.parts[partIndex]?.mesh
-      if (!mesh) throw new LocalImportError(`This model has no part ${partIndex}.`)
+      if (!mesh) throw new LocalImportError(tr('editor.import.no-part', { part: String(partIndex) }))
       return mesh.triangleCornerColors ? Float32Array.from(mesh.triangleCornerColors) : null
     },
 
     async stageFile(file, normalize, signal, companionFiles = []) {
       const format = detectImportFormat(file.name)
-      if (!format) throw new LocalImportError(`${file.name} is not a model this editor can import.`)
+      if (!format) throw new LocalImportError(tr('editor.import.not-importable', { name: file.name }))
       // The api names an import `path.parse(originalname).name`; matching it is what makes the same
       // file import under the same object name on both hosts. The name is baked into the saved 3MF,
       // so a mismatch is not cosmetic, and it reached added primitives too, which arrive here as

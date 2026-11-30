@@ -49,6 +49,7 @@ import { BackAwareModal as Modal } from '../BackAwareModal'
 import { amsUnitLetter } from '../../lib/printerTrayMapping'
 import { formatAmsDryingPhaseDescription, formatAmsDryingPhaseLabel } from '../../lib/amsDrying'
 import { formatRemaining } from '../../lib/printersViewHelpers'
+import { useTr } from '../../localization/i18n'
 
 export function AmsSettingsModal({
   printerName,
@@ -70,6 +71,7 @@ export function AmsSettingsModal({
   onUpdateFilamentBackup: (enabled: boolean) => void
   onResetAmsOrder: () => void
 }) {
+  const { tr } = useTr()
   const userSettingsReady =
     settings.detectOnInsert != null &&
     settings.detectOnPowerup != null &&
@@ -79,7 +81,7 @@ export function AmsSettingsModal({
     <Modal open onClose={() => { if (!submitting) onClose() }}>
       <ScrollableModalDialog sx={{ width: { xs: '100%', sm: 640 } }}>
         <ModalClose disabled={submitting} />
-        <Typography level="h4">AMS settings</Typography>
+        <Typography level="h4">{tr('ams.settings.title')}</Typography>
         <Typography level="body-sm" textColor="text.tertiary">
           {printerName}
         </Typography>
@@ -94,8 +96,8 @@ export function AmsSettingsModal({
                   <AmsOrderResetRow disabled={submitting} onReset={onResetAmsOrder} />
                 )}
                 <AmsSettingsRow
-                  title="Read on insert"
-                  description="Automatically read filament details when a spool is inserted into the AMS."
+                  title={tr('ams.settings.read-on-insert')}
+                  description={tr('ams.settings.read-on-insert-description')}
                   value={settings.detectOnInsert}
                   disabled={!userSettingsReady || submitting}
                   onToggle={(nextValue) => {
@@ -109,8 +111,8 @@ export function AmsSettingsModal({
                   }}
                 />
                 <AmsSettingsRow
-                  title="Read on startup"
-                  description="Read inserted filament automatically when the printer starts up."
+                  title={tr('ams.settings.read-on-startup')}
+                  description={tr('ams.settings.read-on-startup-description')}
                   value={settings.detectOnPowerup}
                   disabled={!userSettingsReady || submitting}
                   onToggle={(nextValue) => {
@@ -124,8 +126,8 @@ export function AmsSettingsModal({
                   }}
                 />
                 <AmsSettingsRow
-                  title="Update filament remain"
-                  description="Use AMS spool metadata to track remaining filament instead of always showing a full spool."
+                  title={tr('ams.settings.update-remain')}
+                  description={tr('ams.settings.update-remain-description')}
                   value={settings.remainEnabled}
                   disabled={!userSettingsReady || submitting}
                   onToggle={(nextValue) => {
@@ -139,8 +141,8 @@ export function AmsSettingsModal({
                   }}
                 />
                 <AmsSettingsRow
-                  title="AMS filament backup"
-                  description="Automatically continue on another matching spool when the active one runs out."
+                  title={tr('ams.settings.filament-backup')}
+                  description={tr('ams.settings.filament-backup-description')}
                   value={settings.autoRefill}
                   unsupported={settings.supportFilamentBackup === false}
                   disabled={settings.autoRefill == null || submitting || settings.supportFilamentBackup === false}
@@ -151,11 +153,31 @@ export function AmsSettingsModal({
           </Stack>
         </ScrollableDialogBody>
         <Stack direction="row" justifyContent="flex-end" spacing={1} sx={{ pt: 1 }}>
-          <Button variant="plain" color="neutral" onClick={onClose} disabled={submitting}>Close</Button>
+          <Button variant="plain" color="neutral" onClick={onClose} disabled={submitting}>{tr('common.close')}</Button>
         </Stack>
       </ScrollableModalDialog>
     </Modal>
   )
+}
+
+/**
+ * The running drying cycle's summary: its profile, with the temperature and duration when the
+ * printer reports them. One catalog sentence per combination, never fragments joined in code.
+ */
+function describeDryingCycle(
+  tr: (key: string, params?: Record<string, string | number>) => string,
+  profile: string,
+  temperature: number | null | undefined,
+  durationHours: number | null | undefined
+): string {
+  const hasTemperature = temperature != null
+  const hasDuration = durationHours != null
+  if (hasTemperature && hasDuration) {
+    return tr('ams.drying.cycle-at-for', { profile, temperature: Math.round(temperature), hours: durationHours })
+  }
+  if (hasTemperature) return tr('ams.drying.cycle-at', { profile, temperature: Math.round(temperature) })
+  if (hasDuration) return tr('ams.drying.cycle-for', { profile, hours: durationHours })
+  return profile
 }
 
 export function AmsDryingModal({
@@ -179,6 +201,7 @@ export function AmsDryingModal({
   onStart: (command: Extract<PrinterCommand, { type: 'startAmsDrying' }>) => void
   onStop: (amsId: number) => void
 }) {
+  const { tr, trText } = useTr()
   const defaultProfile = defaultAmsDryingProfile(unit, { printing })
   const [filamentType, setFilamentType] = useState(defaultProfile.filamentType)
   const [temperature, setTemperature] = useState(String(defaultProfile.temperature))
@@ -193,6 +216,11 @@ export function AmsDryingModal({
   // clears the warning without reopening the dialog. Risks are advisory:
   // starting anyway sends `acknowledgeRisks` so the API lets it through.
   const dryingRisks = assessAmsDryingRisk(unit, parsedTemperature)
+  // The running cycle as one sentence per case, so a translation can order the parts its own way.
+  const dryingProfile = unit.dryFilament
+    ? tr('ams.drying.cycle-profile', { filament: unit.dryFilament })
+    : tr('ams.drying.cycle-current-profile')
+  const dryingCycleSummary = describeDryingCycle(tr, dryingProfile, unit.dryTemperature, unit.dryDurationHours)
   const canStart =
     filamentType !== '' &&
     Number.isFinite(parsedTemperature) &&
@@ -216,19 +244,19 @@ export function AmsDryingModal({
     <Modal open onClose={() => { if (!submitting) onClose() }}>
       <ModalDialog sx={{ width: { xs: '96vw', sm: 460 } }}>
         <ModalClose disabled={submitting} />
-        <Typography level="h4">AMS {amsUnitLetter(unit.unitId)} drying</Typography>
+        <Typography level="h4">{tr('ams.drying.dialog-title', { unit: amsUnitLetter(unit.unitId) })}</Typography>
         <Typography level="body-sm" textColor="text.tertiary">{printerName}</Typography>
         <Stack spacing={2} sx={{ mt: 1.5 }}>
-          <DialogSection title="Status">
+          <DialogSection title={tr('ams.drying.section-status')}>
             <Stack spacing={1}>
               <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-                {unit.temperature != null && <Chip size="sm" variant="soft">{`${Math.round(unit.temperature)}°C`}</Chip>}
-                {unit.humidityPercent != null && <Chip size="sm" variant="soft">{`${Math.round(unit.humidityPercent)}% RH`}</Chip>}
+                {unit.temperature != null && <Chip size="sm" variant="soft">{`${Math.round(unit.temperature)} °C`}</Chip>}
+                {unit.humidityPercent != null && <Chip size="sm" variant="soft">{tr('ams.drying.humidity-rh', { percent: Math.round(unit.humidityPercent) })}</Chip>}
                 <Chip size="sm" variant="soft" color={unit.dryingActive ? 'warning' : 'neutral'}>
                   {dryingPhaseLabel}
                 </Chip>
                 {unit.dryTimeRemainingMinutes != null && unit.dryTimeRemainingMinutes > 0 && (
-                  <Chip size="sm" variant="soft">{`${formatRemaining(unit.dryTimeRemainingMinutes)} left`}</Chip>
+                  <Chip size="sm" variant="soft">{tr('ams.drying.time-left', { time: formatRemaining(unit.dryTimeRemainingMinutes) })}</Chip>
                 )}
               </Stack>
               <Typography level="body-sm">{dryingPhaseDescription}</Typography>
@@ -236,26 +264,24 @@ export function AmsDryingModal({
           </DialogSection>
 
           {unit.dryingActive ? (
-            <DialogSection title="Cycle">
+            <DialogSection title={tr('ams.drying.section-cycle')}>
               <Stack spacing={1}>
                 <Typography level="body-sm">
-                  {unit.dryFilament ? `${unit.dryFilament} profile` : 'Current drying profile'}
-                  {unit.dryTemperature != null ? ` at ${Math.round(unit.dryTemperature)}°C` : ''}
-                  {unit.dryDurationHours != null ? ` for ${unit.dryDurationHours}h` : ''}
+                  {dryingCycleSummary}
                 </Typography>
                 <Typography level="body-xs" textColor="text.tertiary">
-                  Stop the current cycle from here. Starting a new cycle is only available after the AMS returns to idle.
+                  {tr('ams.drying.stop-only-hint')}
                 </Typography>
               </Stack>
             </DialogSection>
           ) : (
             <DialogSection
-              title="Settings"
-              description="Cooling temperature is derived automatically from the selected filament profile."
+              title={tr('ams.drying.section-settings')}
+              description={tr('ams.drying.cooling-derived')}
             >
               <Stack spacing={1.25}>
                 <FormControl>
-                  <FormLabel>Material type</FormLabel>
+                  <FormLabel>{tr('ams.drying.material-type')}</FormLabel>
                   <Select value={filamentType} onChange={handleFilamentTypeChange}>
                     {AMS_DRYING_FILAMENT_TYPES.map((type) => (
                       <Option key={type} value={type}>{type}</Option>
@@ -271,7 +297,7 @@ export function AmsDryingModal({
                   }}
                 >
                   <FormControl>
-                    <FormLabel>Temperature</FormLabel>
+                    <FormLabel>{tr('ams.drying.temperature')}</FormLabel>
                     <Input
                       type="number"
                       value={temperature}
@@ -279,10 +305,10 @@ export function AmsDryingModal({
                       endDecorator="°C"
                       slotProps={{ input: { min: temperatureRange.min, max: temperatureRange.max } }}
                     />
-                    <FormHelperText>{`${temperatureRange.min} to ${temperatureRange.max}°C on this AMS`}</FormHelperText>
+                    <FormHelperText>{tr('ams.drying.temperature-range-hint', { min: temperatureRange.min, max: temperatureRange.max })}</FormHelperText>
                   </FormControl>
                   <FormControl>
-                    <FormLabel>Duration</FormLabel>
+                    <FormLabel>{tr('ams.drying.duration')}</FormLabel>
                     <Input
                       type="number"
                       value={durationHours}
@@ -293,22 +319,22 @@ export function AmsDryingModal({
                   </FormControl>
                 </Box>
                 <Checkbox
-                  label="Rotate trays while drying"
+                  label={tr('ams.drying.rotate-trays')}
                   checked={rotateTray}
                   onChange={(event) => setRotateTray(event.target.checked)}
                 />
                 {dryingRisks.length > 0 && (
                   <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
                     <Stack spacing={0.5} sx={{ minWidth: 0 }}>
-                      <Typography level="title-sm">Too hot for loaded filament</Typography>
+                      <Typography level="title-sm">{tr('ams.drying.too-hot-title')}</Typography>
                       {dryingRisks.map((risk) => (
                         <Typography key={risk.slot} level="body-sm">
-                          {formatAmsDryingRiskLabel(unit.unitId, risk)}
+                          {trText(formatAmsDryingRiskLabel(unit.unitId, risk))}
                         </Typography>
                       ))}
                       <Typography level="body-sm">
-                        {'Unload the flagged filament or lower the temperature to dry safely. Starting anyway may deform it.'}
-                        {dryingRisks.some((risk) => risk.filamentType == null) ? ' Unidentified filament is treated as PLA.' : ''}
+                        {tr('ams.drying.too-hot-advice')}
+                        {dryingRisks.some((risk) => risk.filamentType == null) ? ` ${tr('ams.drying.unidentified-treated-as-pla')}` : ''}
                       </Typography>
                     </Stack>
                   </Alert>
@@ -318,10 +344,10 @@ export function AmsDryingModal({
           )}
         </Stack>
         <DialogActions>
-          <Button variant="plain" color="neutral" onClick={onClose} disabled={submitting}>Close</Button>
+          <Button variant="plain" color="neutral" onClick={onClose} disabled={submitting}>{tr('common.close')}</Button>
           {unit.dryingActive ? (
             <Button color="danger" variant="soft" loading={submitting} onClick={() => onStop(unit.unitId)}>
-              Stop
+              {tr('ams.drying.stop')}
             </Button>
           ) : (
             <Button
@@ -339,7 +365,7 @@ export function AmsDryingModal({
                 acknowledgeRisks: dryingRisks.length > 0
               })}
             >
-              Start drying
+              {tr('ams.drying.start')}
             </Button>
           )}
         </DialogActions>

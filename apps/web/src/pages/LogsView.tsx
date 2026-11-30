@@ -14,6 +14,7 @@ import { usePromptDialog } from '../components/PromptDialogProvider'
 import { SortableTableHeader } from '../components/SortableTableHeader'
 import { apiFetch } from '../lib/apiClient'
 import { formatDateTime } from '../lib/time'
+import { tr, useTr } from '../localization/i18n'
 
 type LogSortKey = 'timestamp' | 'kind' | 'actor' | 'message'
 type SortDirection = 'asc' | 'desc'
@@ -25,10 +26,10 @@ const PAGE_SIZE_OPTIONS = [25, 50, 100] as const
 const EMPTY_ENTRIES: LogEntry[] = []
 
 function formatSelectedSummary(values: ReadonlyArray<string>, allCount: number, allLabel: string): string {
-  if (values.length === 0) return 'None'
+  if (values.length === 0) return tr('logs.filter.none')
   if (values.length === allCount) return allLabel
-  if (values.length === 1) return values[0] ?? '1 selected'
-  return `${values.length} selected`
+  if (values.length === 1) return values[0] ?? tr('logs.filter.selected-count', { count: 1 })
+  return tr('logs.filter.selected-count', { count: values.length })
 }
 
 export function LogsView() {
@@ -36,6 +37,7 @@ export function LogsView() {
 }
 
 export function LogsPanel({ embedded = false, surface = 'workspace' }: { embedded?: boolean; surface?: 'platform' | 'workspace' }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const { confirm } = usePromptDialog()
   const kindOptions: LogKind[] = surface === 'platform' ? ['audit'] : ['audit', 'system']
@@ -97,9 +99,9 @@ export function LogsPanel({ embedded = false, surface = 'workspace' }: { embedde
   return (
     <Stack spacing={2}>
       <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
-        <Typography level={embedded ? 'title-md' : 'h3'}>{surface === 'platform' ? 'Platform logs' : 'Workspace logs'}</Typography>
+        <Typography level={embedded ? 'title-md' : 'h3'}>{surface === 'platform' ? tr('logs.title-platform') : tr('logs.title-workspace')}</Typography>
         <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
-          <Button size="sm" variant="plain" startDecorator={<RefreshRoundedIcon />} onClick={() => logsQuery.refetch()}>Refresh</Button>
+          <Button size="sm" variant="plain" startDecorator={<RefreshRoundedIcon />} onClick={() => logsQuery.refetch()}>{tr('logs.refresh')}</Button>
           <Button
             size="sm"
             variant="soft"
@@ -108,15 +110,15 @@ export function LogsPanel({ embedded = false, surface = 'workspace' }: { embedde
             loading={clear.isPending}
             onClick={async () => {
               const confirmed = await confirm({
-                title: surface === 'platform' ? 'Clear platform logs?' : 'Clear workspace logs?',
-                description: surface === 'platform' ? 'Clear all platform logs?' : 'Clear all workspace logs?',
-                confirmLabel: 'Clear logs',
+                title: surface === 'platform' ? tr('logs.clear.title-platform') : tr('logs.clear.title-workspace'),
+                description: surface === 'platform' ? tr('logs.clear.description-platform') : tr('logs.clear.description-workspace'),
+                confirmLabel: tr('logs.clear.confirm'),
                 color: 'danger'
               })
               if (!confirmed) return
               clear.mutate()
             }}
-          >Clear</Button>
+          >{tr('logs.clear.button')}</Button>
         </Stack>
       </Stack>
 
@@ -124,21 +126,21 @@ export function LogsPanel({ embedded = false, surface = 'workspace' }: { embedde
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.25}>
           <FormControl sx={{ flex: 1 }}>
             <Input
-              aria-label="Filter logs"
+              aria-label={tr('logs.search-label')}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search actor, action, message, or timestamp"
+              placeholder={tr('logs.search-placeholder')}
             />
           </FormControl>
           <FormControl sx={{ minWidth: { xs: '100%', md: 190 } }}>
             <Select
-              aria-label="Rows per page"
+              aria-label={tr('logs.rows-per-page-label')}
               value={pageSize}
               onChange={(_event, value) => value && setPageSize(value)}
-              renderValue={(option) => `Rows: ${option?.value ?? pageSize} per page`}
+              renderValue={(option) => tr('logs.rows-per-page-value', { count: option?.value ?? pageSize })}
             >
               {PAGE_SIZE_OPTIONS.map((value) => (
-                <Option key={value} value={value}>{value} rows per page</Option>
+                <Option key={value} value={value}>{tr('common.rows-per-page', { count: value })}</Option>
               ))}
             </Select>
           </FormControl>
@@ -146,7 +148,7 @@ export function LogsPanel({ embedded = false, surface = 'workspace' }: { embedde
 
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.25}>
           <FormControl sx={{ minWidth: { xs: '100%', md: 220 } }}>
-            <FormLabel>Log kinds</FormLabel>
+            <FormLabel>{tr('logs.filter.kinds-label')}</FormLabel>
               <Select
                 multiple
                 value={visibleKinds}
@@ -156,8 +158,8 @@ export function LogsPanel({ embedded = false, surface = 'workspace' }: { embedde
                 }}
                 renderValue={() => (
                   <Stack direction="row" spacing={0.75} alignItems="center" sx={{ minWidth: 0 }}>
-                    <Typography level="body-sm" textColor="text.tertiary" noWrap>Kinds:</Typography>
-                    <Chip size="sm" variant="soft">{formatSelectedSummary(visibleKinds, kindOptions.length, 'All')}</Chip>
+                    <Typography level="body-sm" textColor="text.tertiary" noWrap>{tr('logs.filter.kinds-prefix')}</Typography>
+                    <Chip size="sm" variant="soft">{formatSelectedSummary(visibleKinds, kindOptions.length, tr('logs.filter.all'))}</Chip>
                   </Stack>
                 )}
                 slotProps={{ listbox: { sx: { maxHeight: 280 } } }}
@@ -170,7 +172,7 @@ export function LogsPanel({ embedded = false, surface = 'workspace' }: { embedde
 
           {visibleKinds.includes('audit') && (
             <FormControl sx={{ minWidth: { xs: '100%', md: 240 } }}>
-              <FormLabel>Audit levels</FormLabel>
+              <FormLabel>{tr('logs.filter.audit-levels-label')}</FormLabel>
               <Select
                 multiple
                 value={visibleAuditLevels}
@@ -180,8 +182,8 @@ export function LogsPanel({ embedded = false, surface = 'workspace' }: { embedde
                 }}
                 renderValue={() => (
                   <Stack direction="row" spacing={0.75} alignItems="center" sx={{ minWidth: 0 }}>
-                    <Typography level="body-sm" textColor="text.tertiary" noWrap>Audit:</Typography>
-                    <Chip size="sm" variant="soft">{formatSelectedSummary(visibleAuditLevels, 4, 'All')}</Chip>
+                    <Typography level="body-sm" textColor="text.tertiary" noWrap>{tr('logs.filter.audit-prefix')}</Typography>
+                    <Chip size="sm" variant="soft">{formatSelectedSummary(visibleAuditLevels, 4, tr('logs.filter.all'))}</Chip>
                   </Stack>
                 )}
                 slotProps={{ listbox: { sx: { maxHeight: 280 } } }}
@@ -195,7 +197,7 @@ export function LogsPanel({ embedded = false, surface = 'workspace' }: { embedde
 
           {visibleKinds.includes('system') && (
             <FormControl sx={{ minWidth: { xs: '100%', md: 240 } }}>
-              <FormLabel>System levels</FormLabel>
+              <FormLabel>{tr('logs.filter.system-levels-label')}</FormLabel>
               <Select
                 multiple
                 value={visibleSystemLevels}
@@ -205,8 +207,8 @@ export function LogsPanel({ embedded = false, surface = 'workspace' }: { embedde
                 }}
                 renderValue={() => (
                   <Stack direction="row" spacing={0.75} alignItems="center" sx={{ minWidth: 0 }}>
-                    <Typography level="body-sm" textColor="text.tertiary" noWrap>System:</Typography>
-                    <Chip size="sm" variant="soft">{formatSelectedSummary(visibleSystemLevels, 4, 'All')}</Chip>
+                    <Typography level="body-sm" textColor="text.tertiary" noWrap>{tr('logs.filter.system-prefix')}</Typography>
+                    <Chip size="sm" variant="soft">{formatSelectedSummary(visibleSystemLevels, 4, tr('logs.filter.all'))}</Chip>
                   </Stack>
                 )}
                 slotProps={{ listbox: { sx: { maxHeight: 280 } } }}
@@ -231,7 +233,7 @@ export function LogsPanel({ embedded = false, surface = 'workspace' }: { embedde
           }}
         >
           <Typography level="body-sm" textColor="text.tertiary" sx={{ p: 1.5 }}>
-            {surface === 'platform' ? 'No platform log entries yet.' : 'No workspace log entries yet.'}
+            {surface === 'platform' ? tr('logs.empty-platform') : tr('logs.empty-workspace')}
           </Typography>
         </Sheet>
       )}
@@ -246,13 +248,13 @@ export function LogsPanel({ embedded = false, surface = 'workspace' }: { embedde
           }}
         >
           <Typography level="body-sm" textColor="text.tertiary" sx={{ p: 1.5 }}>
-            No log entries match the current filters.
+            {tr('logs.none-match')}
           </Typography>
         </Sheet>
       )}
       {filteredEntries.length > 0 && (
         <PaginatedSection
-          showingLabel={`Showing ${safePage * pageSize + 1}-${Math.min((safePage + 1) * pageSize, filteredEntries.length)} of ${filteredEntries.length}`}
+          showingLabel={tr('common.showing-range', { start: safePage * pageSize + 1, end: Math.min((safePage + 1) * pageSize, filteredEntries.length), total: filteredEntries.length })}
           previousDisabled={safePage === 0}
           nextDisabled={safePage >= pageCount - 1}
           onPrevious={() => setPage((current) => Math.max(0, current - 1))}
@@ -285,7 +287,7 @@ export function LogsPanel({ embedded = false, surface = 'workspace' }: { embedde
                       <Stack spacing={0.35}>
                         <Typography level="body-xs">{entry.summary}</Typography>
                         <Typography level="body-xs" textColor="text.tertiary">
-                          {renderAuditActor(entry)} · {entry.action} · {entry.resource} · status {entry.statusCode}
+                          {renderAuditActor(entry)} · {entry.action} · {entry.resource} · {tr('logs.status-code', { code: entry.statusCode })}
                         </Typography>
                       </Stack>
                     ) : (
@@ -302,7 +304,7 @@ export function LogsPanel({ embedded = false, surface = 'workspace' }: { embedde
                   <tr>
                     <th style={{ width: '220px' }}>
                       <SortableTableHeader
-                        label="Time"
+                        label={tr('logs.column.time')}
                         active={sortKey === 'timestamp'}
                         direction={sortDirection}
                         onClick={() => setSort('timestamp', sortKey, sortDirection, setSortKey, setSortDirection)}
@@ -310,7 +312,7 @@ export function LogsPanel({ embedded = false, surface = 'workspace' }: { embedde
                     </th>
                     <th style={{ width: '96px' }}>
                       <SortableTableHeader
-                        label="Kind"
+                        label={tr('logs.column.kind')}
                         active={sortKey === 'kind'}
                         direction={sortDirection}
                         onClick={() => setSort('kind', sortKey, sortDirection, setSortKey, setSortDirection)}
@@ -318,7 +320,7 @@ export function LogsPanel({ embedded = false, surface = 'workspace' }: { embedde
                     </th>
                     <th style={{ width: '220px' }}>
                       <SortableTableHeader
-                        label="Actor"
+                        label={tr('logs.column.actor')}
                         active={sortKey === 'actor'}
                         direction={sortDirection}
                         onClick={() => setSort('actor', sortKey, sortDirection, setSortKey, setSortDirection)}
@@ -326,7 +328,7 @@ export function LogsPanel({ embedded = false, surface = 'workspace' }: { embedde
                     </th>
                     <th>
                       <SortableTableHeader
-                        label="Details"
+                        label={tr('logs.column.details')}
                         active={sortKey === 'message'}
                         direction={sortDirection}
                         onClick={() => setSort('message', sortKey, sortDirection, setSortKey, setSortDirection)}
@@ -348,7 +350,7 @@ export function LogsPanel({ embedded = false, surface = 'workspace' }: { embedde
                       </td>
                       <td>
                         <Typography level="body-xs" textColor="text.tertiary">
-                          {entry.kind === 'audit' ? renderAuditActor(entry) : 'system'}
+                          {entry.kind === 'audit' ? renderAuditActor(entry) : tr('logs.actor-system')}
                         </Typography>
                       </td>
                       <td>
@@ -356,7 +358,7 @@ export function LogsPanel({ embedded = false, surface = 'workspace' }: { embedde
                           <Stack spacing={0.35}>
                             <Typography level="body-xs">{entry.summary}</Typography>
                             <Typography level="body-xs" textColor="text.tertiary">
-                              {entry.action} · {entry.resource} · status {entry.statusCode}
+                              {entry.action} · {entry.resource} · {tr('logs.status-code', { code: entry.statusCode })}
                             </Typography>
                           </Stack>
                         ) : (
@@ -406,6 +408,7 @@ function compareEntries(left: LogEntry, right: LogEntry, sortKey: LogSortKey, so
 }
 
 function SystemMessage({ entry }: { entry: Extract<LogEntry, { kind: 'system' }> }) {
+  const { tr } = useTr()
   return (
     <Stack spacing={0.25}>
       <Typography level="body-xs" sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
@@ -413,7 +416,7 @@ function SystemMessage({ entry }: { entry: Extract<LogEntry, { kind: 'system' }>
       </Typography>
       {entry.correlationId && (
         <Typography level="body-xs" textColor="text.tertiary" sx={{ wordBreak: 'break-all' }}>
-          req {entry.correlationId}
+          {tr('logs.correlation-id', { id: entry.correlationId })}
         </Typography>
       )}
     </Stack>

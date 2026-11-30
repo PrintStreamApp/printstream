@@ -15,6 +15,8 @@ import { TagPicker } from '../tags/TagPicker'
 import { FormControl, FormLabel, Select } from '@mui/joy'
 import { MultiSelectOption } from '../MultiSelectOption'
 import type { LibraryFilters } from '../../hooks/useLibraryFilters'
+import { useTr } from '../../localization/i18n'
+import { plateTypeDisplayLabel } from '../../lib/slicingPresetMatching'
 
 type LibraryMetadataFilterFields = Pick<LibraryFilters,
   | 'tagFilter'
@@ -25,18 +27,19 @@ type LibraryMetadataFilterFields = Pick<LibraryFilters,
 >
 
 export function LibraryMetadataFilters({ filters }: { filters: LibraryMetadataFilterFields }) {
+  const { tr } = useTr()
   return (
     <>
       <TagPicker tags={filters.tagFilter.tags} value={filters.tagFilter.value} onChange={filters.tagFilter.onChange} disabled={filters.tagFilter.isPending} />
       <FormControl>
-        <FormLabel>File type</FormLabel>
+        <FormLabel>{tr('library.filters.file-type')}</FormLabel>
         <Select
           multiple
           size="sm"
           value={filters.fileTypeFilters}
           onChange={(_event, value) => filters.setFileTypeFilters(value)}
           disabled={filters.fileTypeOptions.length === 0}
-          placeholder="All file types"
+          placeholder={tr('library.filters.all-file-types')}
           renderValue={() => filters.fileTypeFilters.length === 0 ? null : filters.fileTypeFilters.join(', ')}
           slotProps={{ listbox: { disablePortal: true } }}
         >
@@ -46,14 +49,14 @@ export function LibraryMetadataFilters({ filters }: { filters: LibraryMetadataFi
         </Select>
       </FormControl>
       <FormControl>
-        <FormLabel>Printer model</FormLabel>
+        <FormLabel>{tr('library.filters.printer-model')}</FormLabel>
         <Select
           multiple
           size="sm"
           value={filters.printerModelFilters}
           onChange={(_event, value) => filters.setPrinterModelFilters(value)}
           disabled={filters.printerModelOptions.length === 0}
-          placeholder="All printer models"
+          placeholder={tr('library.filters.all-printer-models')}
           renderValue={() => filters.printerModelFilters.length === 0 ? null : filters.printerModelFilters.join(', ')}
           slotProps={{ listbox: { disablePortal: true } }}
         >
@@ -63,14 +66,14 @@ export function LibraryMetadataFilters({ filters }: { filters: LibraryMetadataFi
         </Select>
       </FormControl>
       <FormControl>
-        <FormLabel>Nozzle size</FormLabel>
+        <FormLabel>{tr('library.filters.nozzle-size')}</FormLabel>
         <Select
           multiple
           size="sm"
           value={filters.nozzleSizeFilters}
           onChange={(_event, value) => filters.setNozzleSizeFilters(value)}
           disabled={filters.nozzleSizeOptions.length === 0}
-          placeholder="All nozzle sizes"
+          placeholder={tr('library.filters.all-nozzle-sizes')}
           renderValue={() => filters.nozzleSizeFilters.length === 0 ? null : filters.nozzleSizeFilters.join(', ')}
           slotProps={{ listbox: { disablePortal: true } }}
         >
@@ -80,19 +83,19 @@ export function LibraryMetadataFilters({ filters }: { filters: LibraryMetadataFi
         </Select>
       </FormControl>
       <FormControl>
-        <FormLabel>Plate type</FormLabel>
+        <FormLabel>{tr('library.filters.plate-type')}</FormLabel>
         <Select
           multiple
           size="sm"
           value={filters.plateTypeFilters}
           onChange={(_event, value) => filters.setPlateTypeFilters(value)}
           disabled={filters.plateTypeOptions.length === 0}
-          placeholder="All plate types"
-          renderValue={() => filters.plateTypeFilters.length === 0 ? null : filters.plateTypeFilters.join(', ')}
+          placeholder={tr('library.filters.all-plate-types')}
+          renderValue={() => filters.plateTypeFilters.length === 0 ? null : filters.plateTypeFilters.map(plateTypeDisplayLabel).join(', ')}
           slotProps={{ listbox: { disablePortal: true } }}
         >
           {filters.plateTypeOptions.map((value) => (
-            <MultiSelectOption key={value} value={value} selected={filters.plateTypeFilters.includes(value)}>{value}</MultiSelectOption>
+            <MultiSelectOption key={value} value={value} selected={filters.plateTypeFilters.includes(value)}>{plateTypeDisplayLabel(value)}</MultiSelectOption>
           ))}
         </Select>
       </FormControl>

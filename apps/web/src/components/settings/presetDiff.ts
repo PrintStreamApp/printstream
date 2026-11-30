@@ -17,6 +17,7 @@
  * would read as `printer_variant: 0.4 vs 0.4` with nothing to explain it. The count of skipped keys
  * is reported instead, so the omission is visible rather than silent.
  */
+import { tr } from '../../localization/i18n'
 import {
   isProcessOptionVisibleInMode,
   processConfigValuesEqual,
@@ -32,7 +33,7 @@ export interface PresetDiffRow {
   group: string
   /**
    * Formatted for display (enum codes resolved, booleans as on/off, unit appended). A side that
-   * does not set the key at all reads as {@link PRESET_DIFF_UNSET_LABEL}, which is why there is no
+   * does not set the key at all reads as {@link presetDiffUnsetLabel}, which is why there is no
    * separate "only one side" flag: the cell already says it, and after the caller's defaults pass
    * the case is rare enough that a second signal was carrying nothing.
    */
@@ -47,14 +48,16 @@ export interface PresetDiff {
 }
 
 /** What an absent value is called in a row, rather than rendering an empty cell. */
-export const PRESET_DIFF_UNSET_LABEL = 'Not set'
+export function presetDiffUnsetLabel(): string {
+  return tr('settings.presets.diff-unset')
+}
 
 function displayValue(
   catalog: ProcessSettingsCatalog,
   key: string,
   value: string | string[] | undefined
 ): string {
-  if (value === undefined) return PRESET_DIFF_UNSET_LABEL
+  if (value === undefined) return presetDiffUnsetLabel()
   const option = catalog.options[key]
   // A vector is formatted PER ELEMENT, not joined and formatted once: over half the machine catalog
   // is vectors, and their elements are enum codes and booleans that the raw join would show as `2`
@@ -62,7 +65,7 @@ function displayValue(
   const formatted = Array.isArray(value)
     ? value.map((element) => formatSettingValueForDisplay(option, element)).join(', ')
     : formatSettingValueForDisplay(option, value)
-  return formatted.trim() === '' ? PRESET_DIFF_UNSET_LABEL : formatted
+  return formatted.trim() === '' ? presetDiffUnsetLabel() : formatted
 }
 
 /**

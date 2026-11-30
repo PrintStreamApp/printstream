@@ -30,6 +30,7 @@ import { PublicShell } from './components/PublicShell'
 import { publicToolChrome } from './lib/publicToolChrome'
 import { useAuthBootstrapQuery } from './lib/authQuery'
 import { PUBLIC_TOOL_ROUTE_PATHS } from './lib/publicToolManifest'
+import { useTr } from './localization/i18n'
 
 // Three.js and the 3MF parsers are the heaviest chunk in the app; only fetch them once someone is
 // actually on the tool's route.
@@ -115,10 +116,11 @@ export default function PublicToolApp() {
 }
 
 function ToolLoading() {
+  const { tr } = useTr()
   return (
     <Stack sx={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 1.5 }}>
       <CircularProgress size="sm" />
-      <Typography level="body-sm" textColor="text.tertiary">Loading the editor…</Typography>
+      <Typography level="body-sm" textColor="text.tertiary">{tr('app.loading-editor')}</Typography>
     </Stack>
   )
 }

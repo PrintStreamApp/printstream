@@ -31,16 +31,18 @@ import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded'
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
 import type { FilamentBlacklistFinding } from '@printstream/shared'
 import type { FilamentBlacklistEntry } from '../lib/filamentBlacklist'
+import { useTr } from '../localization/i18n'
 
 /** One sentence, with Bambu's help page behind it when the rule names one. */
 function FindingLine({ finding }: { finding: FilamentBlacklistFinding }) {
+  const { tr } = useTr()
   return (
     <Typography level="body-xs">
       {finding.message}
       {finding.wikiUrl ? (
         <>
           {' '}
-          <Link href={finding.wikiUrl} target="_blank" rel="noreferrer">Learn more</Link>
+          <Link href={finding.wikiUrl} target="_blank" rel="noreferrer">{tr('common.learn-more')}</Link>
         </>
       ) : null}
     </Typography>
@@ -89,6 +91,7 @@ export function FilamentBlacklistAlert({
   confirmed: boolean
   onConfirmedChange: (next: boolean) => void
 }) {
+  const { tr } = useTr()
   const withProhibitions = entries.filter((entry) =>
     entry.slots.some((slot) => slot.prohibitions.length > 0))
   const withWarnings = entries.filter((entry) =>
@@ -100,15 +103,13 @@ export function FilamentBlacklistAlert({
       {withProhibitions.length > 0 ? (
         <Alert color="danger" variant="soft" startDecorator={<ErrorOutlineRoundedIcon />}>
           <Stack spacing={1} sx={{ width: '100%' }}>
-            <Typography level="title-sm">Unsupported material for this printer</Typography>
+            <Typography level="title-sm">{tr('filament.blacklist.prohibited-title')}</Typography>
             <Typography level="body-sm">
-              Bambu does not support printing this material from the selected slot, and doing so can
-              damage the printer. Load a supported filament, move the spool to an external spool
-              holder, or confirm below to print anyway.
+              {tr('filament.blacklist.prohibited-description')}
             </Typography>
             <FindingGroups entries={withProhibitions} pick={(slot) => slot.prohibitions} />
             <Checkbox
-              label="Print anyway with an unsupported material"
+              label={tr('filament.blacklist.print-anyway')}
               checked={confirmed}
               onChange={(event) => onConfirmedChange(event.target.checked)}
             />
@@ -118,9 +119,9 @@ export function FilamentBlacklistAlert({
       {withWarnings.length > 0 ? (
         <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
           <Stack spacing={1} sx={{ width: '100%' }}>
-            <Typography level="title-sm">Handle this material with care</Typography>
+            <Typography level="title-sm">{tr('filament.blacklist.warning-title')}</Typography>
             <Typography level="body-sm">
-              This print can go ahead. Bambu recommends the following for the materials loaded.
+              {tr('filament.blacklist.warning-description')}
             </Typography>
             <FindingGroups entries={withWarnings} pick={(slot) => slot.warnings} />
           </Stack>

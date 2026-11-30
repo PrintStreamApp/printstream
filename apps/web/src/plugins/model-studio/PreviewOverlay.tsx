@@ -8,17 +8,19 @@
  */
 import { lazy } from 'react'
 import { LazyDialogBoundary } from '../../components/LazyDialogBoundary'
+import { useTr } from '../../localization/i18n'
 
 const PreviewView = lazy(() => import('./PreviewView').then((module) => ({ default: module.PreviewView })))
 
 export function PreviewOverlay(props: Record<string, unknown>) {
+  const { tr } = useTr()
   // Only mount (and thus fetch the chunk) once a preview has been requested.
   if (typeof props.previewFileId !== 'string' || !props.previewFileId) return null
   // The same handler the preview itself closes through, so a failed chunk clears the host's
   // `previewFileId` and the thumbnail can be clicked again after a reload.
   const onClose = typeof props.onPreviewClose === 'function' ? props.onPreviewClose as () => void : () => undefined
   return (
-    <LazyDialogBoundary variant="preview" label="the 3D preview" onClose={onClose}>
+    <LazyDialogBoundary variant="preview" name="3D preview" pendingLabel={tr('editor.preview.lazy.opening-3d-preview')} failureTitle={tr('editor.preview.lazy.failed-3d-preview')} onClose={onClose}>
       <PreviewView {...props} />
     </LazyDialogBoundary>
   )

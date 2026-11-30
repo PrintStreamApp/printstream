@@ -13,7 +13,8 @@
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { workboxConfig } from '../../serviceWorkerConfig'
+import { wordingCatalogs } from '@printstream/shared'
+import { chunkFileName, workboxConfig } from '../../serviceWorkerConfig'
 
 type NavigationMatcher = (context: { request: { mode: string }; url: URL }) => boolean
 
@@ -81,4 +82,52 @@ test('a path that merely starts with the letters api is still a page', () => {
   // `/apiary` is a page; only a real `/api` segment is excluded.
   assert.equal(matches('/apiary'), true)
   assert.equal(matches('/wsx'), true)
+})
+
+type CatalogMatcher = (context: { url: URL }) => boolean
+
+const catalogRoute = workboxConfig?.runtimeCaching?.[1]
+const isCatalog = (pathname: string): boolean => (
+  (catalogRoute!.urlPattern as unknown as CatalogMatcher)({ url: new URL(pathname, 'https://printstream.app') })
+)
+const translatedCatalogs = wordingCatalogs.filter((catalog) => catalog !== 'en-US')
+
+test('every translated catalog chunk, public and private, gets the catalog name, and nothing else does', () => {
+  for (const catalog of translatedCatalogs) {
+    for (const folder of ['/repo/packages/shared/src/messages', '/repo/packages/shared/src/private/messages']) {
+      assert.equal(chunkFileName({ facadeModuleId: `${folder}/${catalog}.json` }), 'assets/catalog-[name]-[hash].js', `${folder}/${catalog}`)
+    }
+  }
+  assert.equal(chunkFileName({ facadeModuleId: '/repo/apps/web/src/App.tsx' }), 'assets/[name]-[hash].js')
+  assert.equal(chunkFileName({ facadeModuleId: null }), 'assets/[name]-[hash].js')
+})
+
+test('translated catalogs are left out of the precache and cached on first use instead', () => {
+  // A user reads one language, so precaching all of them made every install download the rest.
+  assert.ok(workboxConfig?.globIgnores?.includes('**/assets/catalog-[a-z][a-z]-[A-Z][A-Z]-*.js'))
+  assert.equal(catalogRoute?.handler, 'CacheFirst')
+  for (const catalog of translatedCatalogs) {
+    assert.equal(isCatalog(`/assets/catalog-${catalog}-D4wlS0ab.js`), true, catalog)
+    assert.equal(isCatalog(`/assets/catalog-${catalog}-QdGsPuX-.js`), true, catalog)
+  }
+  for (const pathname of ['/assets/index-CAjcNFUl.js', '/assets/i18n-DrIwZIqP.js', '/assets/de-DE-3N67DHuR.js', '/', '/assets/catalog-de-DE-x.css']) {
+    assert.equal(isCatalog(pathname), false, pathname)
+  }
+})
+
+test('the catalog cache is capped, because nothing else prunes a runtime cache', () => {
+  // Each build renames its catalogs and `cleanupOutdatedCaches` only deletes precaches.
+  const options = catalogRoute?.options as { expiration?: { maxEntries?: number } } | undefined
+  assert.ok((options?.expiration?.maxEntries ?? 0) > 0)
+})
+
+test('the catalog cache keeps only scripts, never the app shell served for a missing file', async () => {
+  // The API answers an unknown path with `index.html` and a 200; cache-first would keep it for the build.
+  const plugins = (catalogRoute?.options as { plugins?: Array<{ cacheWillUpdate?: (context: { response: Response }) => Promise<Response | null> }> } | undefined)?.plugins
+  const cacheWillUpdate = plugins?.find((plugin) => plugin.cacheWillUpdate)?.cacheWillUpdate
+  assert.ok(cacheWillUpdate)
+  const script = new Response('export default {}', { status: 200, headers: { 'content-type': 'text/javascript; charset=utf-8' } })
+  assert.equal(await cacheWillUpdate({ response: script }), script)
+  assert.equal(await cacheWillUpdate({ response: new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } }) }), null)
+  assert.equal(await cacheWillUpdate({ response: new Response('', { status: 404, headers: { 'content-type': 'text/javascript' } }) }), null)
 })

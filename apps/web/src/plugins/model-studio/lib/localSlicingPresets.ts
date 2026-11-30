@@ -25,6 +25,7 @@ import {
   type UploadedProfileEntry
 } from '@printstream/shared'
 import { localSlicingProfilesKey } from '../storageKeys'
+import { tr } from '../../../localization/i18n'
 
 /** One preset held in the browser, before it is matched against a catalogue. */
 export interface LocalSlicingPreset {
@@ -107,7 +108,7 @@ async function readUpload(file: File): Promise<UploadedProfileEntry[]> {
   try {
     return await extractUploadedProfiles(input, inflatePresetArchive)
   } catch (error) {
-    throw new LocalSlicingPresetError(error instanceof Error ? error.message : 'That preset file could not be read.')
+    throw new LocalSlicingPresetError(error instanceof Error ? error.message : tr('editor.dialogs.local-presets.read-failed'))
   }
 }
 
@@ -131,7 +132,7 @@ function parseOrThrow(entry: UploadedProfileEntry): { raw: Record<string, unknow
   try {
     return parseProfileJson(entry.content, entry.kind)
   } catch (error) {
-    throw new LocalSlicingPresetError(error instanceof Error ? error.message : 'That preset could not be read.')
+    throw new LocalSlicingPresetError(error instanceof Error ? error.message : tr('editor.dialogs.local-presets.preset-read-failed'))
   }
 }
 
@@ -154,12 +155,12 @@ function readStorage(): Storage | null {
 
 function writeStorage(profiles: LocalSlicingPreset[]): void {
   const storage = readStorage()
-  if (!storage) throw new LocalSlicingPresetError('This browser is not allowing PrintStream to store presets.')
+  if (!storage) throw new LocalSlicingPresetError(tr('editor.dialogs.local-presets.storage-blocked'))
   try {
     storage.setItem(STORAGE_KEY, JSON.stringify(profiles))
   } catch {
     // Quota is the realistic failure. Say so, rather than reporting a save that did not happen.
-    throw new LocalSlicingPresetError('There is no room left in this browser to store more presets. Remove one and try again.')
+    throw new LocalSlicingPresetError(tr('editor.dialogs.local-presets.storage-full'))
   }
 }
 

@@ -30,6 +30,7 @@ import {
 } from './lib/supportPaint'
 import type { CutAxis } from './lib/meshCut'
 import type { EditorInstance, EditorPlate, EditorState } from './lib/editorModel'
+import { tr } from '../../localization/i18n'
 
 /**
  * `layerHeight` is BambuStudio's layers-editing MODE, not a gizmo: Studio's `enable_layers_editing`
@@ -161,14 +162,16 @@ export function partGroupRef(node: THREE.Object3D): { componentObjectId: number;
   return ref ?? null
 }
 
-/** BambuStudio's "Change type" options, in its menu order, with its labels. */
-export const PART_SUBTYPE_OPTIONS: ReadonlyArray<{ subtype: SceneEditPartSubtype; label: string }> = [
-  { subtype: 'normal_part', label: 'Normal part' },
-  { subtype: 'negative_part', label: 'Negative part' },
-  { subtype: 'modifier_part', label: 'Modifier' },
-  { subtype: 'support_blocker', label: 'Support blocker' },
-  { subtype: 'support_enforcer', label: 'Support enforcer' }
-]
+/** BambuStudio's "Change type" options, in its menu order, with its labels in the shown language. */
+export function partSubtypeOptions(): ReadonlyArray<{ subtype: SceneEditPartSubtype; label: string }> {
+  return [
+    { subtype: 'normal_part', label: tr('editor.part-type.normal-part') },
+    { subtype: 'negative_part', label: tr('editor.added-part.negative-part') },
+    { subtype: 'modifier_part', label: tr('editor.added-part.modifier') },
+    { subtype: 'support_blocker', label: tr('editor.added-part.support-blocker') },
+    { subtype: 'support_enforcer', label: tr('editor.added-part.support-enforcer') }
+  ]
+}
 
 /**
  * Per-channel wiring for the two triangle-paint brushes. Both share the brush, panel,
@@ -348,13 +351,13 @@ export const PAINT_TOOLS_BY_CHANNEL: Record<TrianglePaintChannel, PaintToolType[
   fuzzy: ['circle', 'sphere', 'triangle', 'fill']
 }
 
-export const PAINT_TOOL_LABELS: Record<PaintToolType, string> = {
-  circle: 'Circle',
-  sphere: 'Sphere',
-  fill: 'Fill',
-  bucket: 'Bucket',
-  triangle: 'Tri',
-  height: 'Height'
+export const PAINT_TOOL_LABELS: Record<PaintToolType, () => string> = {
+  circle: () => tr('editor.paint.tool-circle'),
+  sphere: () => tr('editor.paint.tool-sphere'),
+  fill: () => tr('editor.paint.tool-fill'),
+  bucket: () => tr('editor.paint.tool-bucket'),
+  triangle: () => tr('editor.paint.tool-triangle'),
+  height: () => tr('editor.paint.tool-height')
 }
 
 /** The channel's tool for a selection, falling back to the circle brush. */
@@ -517,7 +520,7 @@ export function createPrimeTowerObject(
   // A null label (no 2D context, or a footprint too small for a legible glyph) is simply no label:
   // this is decoration on a functional fixture and must never fail the tower's own rendering.
   const label = createFlatBedLabel({
-    text: 'Purge tower',
+    text: tr('editor.bed.purge-tower-label'),
     centerX: 0,
     centerY: 0,
     boxWidth: footprint.width,
@@ -818,7 +821,10 @@ export function footprintHitsExcludeZones(
   return false
 }
 
-const OFF_BED_ISSUES = new Set(['extends past the plate', 'is in an unprintable area'])
+/** The issues that mean an object is (partly) off the printable bed, in the shown language. */
+function offBedIssues(): Set<string> {
+  return new Set([tr('editor.placement.past-plate'), tr('editor.placement.unprintable-area')])
+}
 
 /** Stable warning key for the purge tower, which has no instance key of its own. */
 export const PRIME_TOWER_WARNING_KEY = 'prime-tower'
@@ -909,28 +915,28 @@ export function computePlacementWarnings(
           break
         }
       }
-      if (past) add(instance.key, 'extends past the plate')
+      if (past) add(instance.key, tr('editor.placement.past-plate'))
     } else if (box.min.x < plate.bed.minX - tol || box.max.x > plate.bed.maxX + tol
       || box.min.y < plate.bed.minY - tol || box.max.y > plate.bed.maxY + tol) {
-      add(instance.key, 'extends past the plate')
+      add(instance.key, tr('editor.placement.past-plate'))
     }
     if (footprint) {
       for (const { cells, requiredNozzle } of zoneCells) {
         if (!footprintCellsOverlap(footprint, cells, 3)) continue
         if (requiredNozzle == null) {
-          add(instance.key, 'is in an unprintable area')
+          add(instance.key, tr('editor.placement.unprintable-area'))
         } else {
           // The zone is reachable only by `requiredNozzle`; valid only if the object
           // uses solely that nozzle. Unknown nozzles stay lenient (no false alarm).
           const nozzles = instanceNozzles(instance)
           if (nozzles.size > 0 && !(nozzles.size === 1 && nozzles.has(requiredNozzle))) {
-            add(instance.key, `can't reach here with its nozzle (${requiredNozzle === 1 ? 'left' : 'right'} nozzle only)`)
+            add(instance.key, requiredNozzle === 1 ? tr('editor.placement.left-nozzle-only') : tr('editor.placement.right-nozzle-only'))
           }
         }
       }
     }
     if (towerCells && footprint && footprintCellsOverlap(footprint, towerCells)) {
-      add(instance.key, 'overlaps the purge tower')
+      add(instance.key, tr('editor.placement.overlaps-tower'))
     }
   }
   // The tower is not an object, but it can be unprintable in a way no object can: every extruder
@@ -949,27 +955,28 @@ export function computePlacementWarnings(
       const cellsB = footprints.get(b.instance.key)
       const overlaps = cellsA && cellsB ? footprintCellsOverlap(cellsA, cellsB) : true
       if (overlaps) {
-        add(a.instance.key, 'overlaps another object')
-        add(b.instance.key, 'overlaps another object')
+        add(a.instance.key, tr('editor.placement.overlaps-object'))
+        add(b.instance.key, tr('editor.placement.overlaps-object'))
       }
     }
   }
+  const offBed = offBedIssues()
   const warnings = entries
     .filter(({ instance }) => issues.has(instance.key))
     .map(({ instance }) => {
       const list = [...issues.get(instance.key)!]
       return {
         key: instance.key,
-        name: instance.name ?? 'Object',
+        name: instance.name ?? tr('editor.placement.object'),
         issues: list,
-        offBed: list.some((issue) => OFF_BED_ISSUES.has(issue))
+        offBed: list.some((issue) => offBed.has(issue))
       }
     })
   // Appended rather than folded into the object loop above: the tower is not an instance, so it has
   // no entry to hang off. `offBed` stays false, it is a reachability problem, not a bed-size one,
   // and the machine-switch warning counts off-bed OBJECTS.
   if (towerIssue) {
-    warnings.push({ key: PRIME_TOWER_WARNING_KEY, name: 'Purge tower', issues: [towerIssue], offBed: false })
+    warnings.push({ key: PRIME_TOWER_WARNING_KEY, name: tr('editor.placement.purge-tower'), issues: [towerIssue], offBed: false })
   }
   return warnings
 }

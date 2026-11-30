@@ -13,6 +13,18 @@ import {
   importFormatExtensions
 } from './import-formats.js'
 import { workspaceSummarySchema } from './workspaces.js'
+import { renderText, text, type LocalizedText } from './messages/catalogs.js'
+import { localizedTextSchema } from './messages/text-schema.js'
+
+/** A resolution's message: English for older clients, and catalog text for the web. */
+function resolutionMessage(message: LocalizedText): { message: string; messageText: LocalizedText } {
+  return { message: renderText('en-US', message), messageText: message }
+}
+
+/** A candidate's recommendation reason: English for older clients, and catalog text for the web. */
+function recommendationReason(reason: LocalizedText): { recommendationReason: string; recommendationReasonText: LocalizedText } {
+  return { recommendationReason: renderText('en-US', reason), recommendationReasonText: reason }
+}
 
 export const remoteImportProviderSchema = z.enum([
   'makerworld',
@@ -132,7 +144,10 @@ export const remoteImportCandidateSchema = z.object({
   fileType: remoteImportFileTypeSchema,
   printableStatus: remoteImportPrintableStatusSchema,
   confidence: z.number().min(0).max(1),
+  /** Why this file is (or is not) the one to pick, in English for older clients and the extension. */
   recommendationReason: z.string(),
+  /** The same reason as catalog text, which the web shows in the reader's language. */
+  recommendationReasonText: localizedTextSchema.optional(),
   // Provider cover image. Optional so candidates minted by extension builds that
   // predate this field still parse; sanitized rather than rejected so one bad URL
   // costs the candidate its picture, not its place in the list.
@@ -150,7 +165,10 @@ export const remoteImportResolutionSchema = z.object({
   directFileKind: libraryFileSchema.shape.kind.nullable(),
   suggestedFileName: z.string().nullable(),
   candidates: z.array(remoteImportCandidateSchema),
-  message: z.string()
+  /** What the app can do with this URL, in English for older clients. */
+  message: z.string(),
+  /** The same message as catalog text, which the web shows in the reader's language. */
+  messageText: localizedTextSchema.optional()
 })
 
 export type RemoteImportResolution = z.infer<typeof remoteImportResolutionSchema>
@@ -293,7 +311,7 @@ export function detectRemoteImportUrl(rawUrl: string): RemoteImportResolution {
       directFileKind: null,
       suggestedFileName: null,
       candidates: [],
-      message: 'Paste a full URL.'
+      ...resolutionMessage(text('remote-imports.resolution.paste-full-url'))
     }
   }
 
@@ -318,7 +336,7 @@ export function detectRemoteImportUrl(rawUrl: string): RemoteImportResolution {
         sizeBytes: null,
         confidence: 1
       })],
-      message: 'Direct file URL detected. PrintStream can download this file into the library.'
+      ...resolutionMessage(text('remote-imports.resolution.direct-file-detected'))
     }
   }
 
@@ -332,7 +350,7 @@ export function detectRemoteImportUrl(rawUrl: string): RemoteImportResolution {
       directFileKind: null,
       suggestedFileName: null,
       candidates: [],
-      message: 'MakerWorld model pages need a browser-side helper because the file is not exposed as a stable server-download URL.'
+      ...resolutionMessage(text('remote-imports.resolution.makerworld-needs-helper'))
     }
   }
 
@@ -346,7 +364,7 @@ export function detectRemoteImportUrl(rawUrl: string): RemoteImportResolution {
       directFileKind: null,
       suggestedFileName: null,
       candidates: [],
-      message: 'Printables model pages are detected. Use a browser-side helper or extension to send the selected file to PrintStream.'
+      ...resolutionMessage(text('remote-imports.resolution.printables-needs-helper'))
     }
   }
 
@@ -360,7 +378,7 @@ export function detectRemoteImportUrl(rawUrl: string): RemoteImportResolution {
       directFileKind: null,
       suggestedFileName: fileName,
       candidates: [],
-      message: 'This URL looks like a web page, not a printable file. Paste a direct file URL or use a browser helper on supported model pages.'
+      ...resolutionMessage(text('remote-imports.resolution.web-page-not-file'))
     }
   }
 
@@ -373,7 +391,7 @@ export function detectRemoteImportUrl(rawUrl: string): RemoteImportResolution {
     directFileKind: null,
     suggestedFileName: fileName,
     candidates: [],
-    message: 'Unsupported URL.'
+    ...resolutionMessage(text('remote-imports.resolution.unsupported-url'))
   }
 }
 
@@ -396,7 +414,7 @@ export function buildRemoteImportCandidate(input: {
     fileType,
     printableStatus,
     confidence: input.confidence ?? 0.8,
-    recommendationReason: describeRemoteImportCandidate(input.name, fileType, printableStatus),
+    ...recommendationReason(describeRemoteImportCandidate(input.name, fileType, printableStatus)),
     thumbnailUrl: input.thumbnailUrl ?? null
   })
 }
@@ -453,20 +471,20 @@ function describeRemoteImportCandidate(
   name: string,
   fileType: RemoteImportFileType,
   printableStatus: RemoteImportPrintableStatus
-): string {
+): LocalizedText {
   const lower = name.toLowerCase()
-  if (lower.endsWith('.gcode.3mf')) return 'Bambu sliced 3MF can be sent directly to a printer.'
-  if (lower.endsWith('.gcode')) return 'G-code can be sent directly to a printer.'
-  if (fileType === '3mf' && printableStatus === 'printer-ready') return 'Verified printer-ready 3MF can be sent directly to a printer.'
-  if (fileType === '3mf') return '3MF imports to the library; direct printing requires verification that it contains sliced G-code.'
-  if (fileType === 'stl') return 'Mesh files import to the library and require slicing before printing.'
+  if (lower.endsWith('.gcode.3mf')) return text('remote-imports.candidate.bambu-sliced-3mf')
+  if (lower.endsWith('.gcode')) return text('remote-imports.candidate.gcode')
+  if (fileType === '3mf' && printableStatus === 'printer-ready') return text('remote-imports.candidate.printer-ready-3mf')
+  if (fileType === '3mf') return text('remote-imports.candidate.unverified-3mf')
+  if (fileType === 'stl') return text('remote-imports.candidate.stl')
   // Named per format rather than "Mesh files", because the reason a user is reading this line is to
   // decide whether the candidate is the one they want, and the format is the distinguishing fact.
   if (isMeshLibraryFileKind(fileType)) {
-    return `${IMPORT_FORMAT_LABELS[fileType]} files import to the library and require slicing before printing.`
+    return text('remote-imports.candidate.mesh-format', { format: IMPORT_FORMAT_LABELS[fileType] })
   }
-  if (fileType === 'archive') return 'Archive files are fallback imports and may need manual extraction or slicing.'
-  return 'Unsupported file type.'
+  if (fileType === 'archive') return text('remote-imports.candidate.archive')
+  return text('remote-imports.candidate.unsupported')
 }
 
 function stableCandidateId(sourceUrl: string, name: string): string {

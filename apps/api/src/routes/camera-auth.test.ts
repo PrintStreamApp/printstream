@@ -74,7 +74,7 @@ test('camera snapshot reaches the handler for actors with camera.view permission
     const response = await fetch(`${baseUrl}/api/camera/printer-1/snapshot`)
 
     assert.equal(response.status, 400)
-    assert.deepEqual(await response.json(), { error: 'Camera not supported for model NO_CAMERA_MODEL' })
+    assert.deepEqual(await response.json(), { error: 'Camera not supported for model NO_CAMERA_MODEL.' })
   })
 })
 

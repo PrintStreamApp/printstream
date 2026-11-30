@@ -2,14 +2,15 @@
 import { z } from 'zod'
 import type { Prisma } from '@prisma/client'
 import { badRequest } from './http-error.js'
+import { text } from '@printstream/shared'
 
 const tagIdsSchema = z.array(z.string().min(1).max(100)).max(100)
 
 export function parseLibraryTagIds(value: unknown): string[] {
   if (value === undefined || value === '') return []
-  if (typeof value !== 'string') throw badRequest('Invalid tag filter')
+  if (typeof value !== 'string') throw badRequest(text('validation.request-invalid'))
   const parsed = tagIdsSchema.safeParse(value.split(','))
-  if (!parsed.success) throw badRequest('Invalid tag filter')
+  if (!parsed.success) throw badRequest(text('validation.request-invalid'))
   return [...new Set(parsed.data)]
 }
 

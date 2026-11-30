@@ -8,6 +8,7 @@
 import type { AuthActorSummary, PluginCatalogEntry, PluginManagementEntry, PluginSurface } from '@printstream/shared'
 import type { WebPlugin, WebPluginSlot } from '../plugin/types'
 import type { RegisteredWebPluginSlot } from '../plugin/registry'
+import { tr } from '../localization/i18n'
 
 export type ApiPluginInfo = PluginCatalogEntry | PluginManagementEntry
 
@@ -211,16 +212,22 @@ export function compareNotificationPluginEntries(left: MergedPluginEntry, right:
   return left.name.localeCompare(right.name)
 }
 
+/** Catalog titles for the built-in plugins whose title is not just their name in title case. */
+const PLUGIN_DISPLAY_NAMES: Record<string, () => string> = {
+  'notifications-browser': () => tr('plugins.display-name.notifications-browser'),
+  'notifications-discord': () => tr('plugins.display-name.notifications-discord'),
+  'notifications-ntfy': () => tr('plugins.display-name.notifications-ntfy'),
+  'firmware-updates': () => tr('plugins.display-name.firmware-updates')
+}
+
+/**
+ * A plugin's title for the plugin manager and notification channels. Known built-ins read from
+ * the catalog; any other plugin name (including Home Assistant, a product name) is title-cased
+ * from its kebab-case name, since a third-party plugin's name is its own.
+ */
 export function getPluginDisplayName(name: string): string {
+  if (Object.hasOwn(PLUGIN_DISPLAY_NAMES, name)) return PLUGIN_DISPLAY_NAMES[name]!()
   switch (name) {
-    case 'notifications-browser':
-      return 'Browser Push Notifications'
-    case 'notifications-discord':
-      return 'Discord Notifications'
-    case 'notifications-ntfy':
-      return 'ntfy Notifications'
-    case 'firmware-updates':
-      return 'Firmware Updates'
     case 'home-assistant':
       return 'Home Assistant'
     default:

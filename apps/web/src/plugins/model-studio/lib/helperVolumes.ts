@@ -14,19 +14,22 @@
  * against our dark viewport. Ours stay distinguishable instead.
  */
 import { canonicalThreeMfPartSubtype, type SceneEditHelperVolumeSubtype } from '@printstream/shared'
+import { tr } from '../../../localization/i18n'
 
 export interface HelperVolumeSpec {
+  /** English name, also written into the project as a new volume's part name. */
   label: string
   /** Rendered translucent in the viewport and as a solid chip in the panels. */
   color: number
-  hint: string
+  /** The sidebar swatch's tooltip, "<name>: <what it does>", in the shown language. */
+  tooltip: () => string
 }
 
 export const HELPER_VOLUME_SPECS: Record<SceneEditHelperVolumeSubtype, HelperVolumeSpec> = {
-  negative_part: { label: 'Negative part', color: 0xcfd4dc, hint: 'Its shape is cut out of the model when slicing.' },
-  modifier_part: { label: 'Modifier', color: 0x9aa0b3, hint: 'Apply per-object process overrides inside its volume.' },
-  support_blocker: { label: 'Support blocker', color: 0xff4d4d, hint: 'Supports are never generated inside its volume.' },
-  support_enforcer: { label: 'Support enforcer', color: 0x4d4dff, hint: 'Supports are always generated inside its volume.' }
+  negative_part: { label: 'Negative part', color: 0xcfd4dc, tooltip: () => tr('editor.helper-volume.negative-part-tooltip') },
+  modifier_part: { label: 'Modifier', color: 0x9aa0b3, tooltip: () => tr('editor.helper-volume.modifier-tooltip') },
+  support_blocker: { label: 'Support blocker', color: 0xff4d4d, tooltip: () => tr('editor.helper-volume.support-blocker-tooltip') },
+  support_enforcer: { label: 'Support enforcer', color: 0x4d4dff, tooltip: () => tr('editor.helper-volume.support-enforcer-tooltip') }
 }
 
 export const HELPER_VOLUME_SUBTYPES = Object.keys(HELPER_VOLUME_SPECS) as SceneEditHelperVolumeSubtype[]

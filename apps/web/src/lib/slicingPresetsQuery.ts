@@ -11,6 +11,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { SlicingCapabilities, SlicingPresetsResponse } from '@printstream/shared'
 import { apiFetch } from './apiClient'
+import { tr } from '../localization/i18n'
 import { slicingPresetsResponseIsUsable } from './slicingPresetMatching'
 
 /** The catalogue is effectively static per slicer image; keep it fresh for a few minutes. */
@@ -50,7 +51,7 @@ export function slicingPresetsQueryOptions(targetId: string) {
         // A stall-triggered abort must surface as a plain Error: React Query treats caller
         // aborts as cancellation (no retry), but a stalled transport should retry.
         if (stalled && !signal?.aborted) {
-          throw new Error('Loading slicing presets stalled: retrying.')
+          throw new Error(tr('settings.presets.load-stalled'))
         }
         throw error
       } finally {
@@ -63,7 +64,7 @@ export function slicingPresetsQueryOptions(targetId: string) {
       // custom-only catalogue (Slice disabled; loaded materials mislabelled). Throw so
       // React Query retries with backoff instead of poisoning the cache.
       if (!slicingPresetsResponseIsUsable(result.profiles)) {
-        throw new Error('Couldn’t load slicing presets: the slicer may be restarting. Reopen the editor to try again.')
+        throw new Error(tr('settings.presets.load-restarting'))
       }
       return result
     },

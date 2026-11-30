@@ -4,6 +4,7 @@
  * account, workspace, and provider state remain in the existing auth bootstrap.
  */
 import { z } from 'zod'
+import { validationMessage } from './messages/validation.js'
 
 /** The mutable cloud licence label, never the owner's identity or credential. */
 export const mobileConnectionNameResponseSchema = z.object({ name: z.string().trim().max(120).nullable() })
@@ -26,7 +27,7 @@ export const mobileCanonicalOriginSchema = z.string().url().refine((value) => {
     && url.pathname === '/'
     && url.search === ''
     && url.hash === ''
-}, 'Canonical origin must be an HTTP(S) origin without credentials, path, query, or fragment.')
+}, validationMessage('validation.mobile.canonical-origin'))
 
 export const mobileDiscoveryResponseSchema = z.object({
   product: z.literal('printstream'),

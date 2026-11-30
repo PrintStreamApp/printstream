@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { readProductChangelog } from './product-changelog.mjs'
+import { PRODUCT_LAST_ENGLISH_ONLY_VERSION, readProductChangelog } from './product-changelog.mjs'
 
 function fixture(version, releases) {
   const root = mkdtempSync(path.join(tmpdir(), 'printstream-changelog-'))
@@ -54,4 +54,30 @@ test('rejects malformed entries', () => {
     () => readProductChangelog(fixture('1.2.3', [{ ...RELEASE, changes: ['First line\nsecond line'] }])),
     /fit on one line/
   )
+})
+
+const CATALOGS = ['es-ES', 'fr-FR', 'de-DE', 'zh-CN', 'pt-BR', 'ja-JP']
+
+test('releases after the last English-only one must carry all six translations', () => {
+  const localized = {
+    version: '9.0.0',
+    releasedOn: '2026-12-01',
+    changes: ['Everywhere.', { text: 'Release page only.', channels: ['github'] }],
+    localizedChanges: Object.fromEntries(CATALOGS.map((catalog) => [catalog, [`${catalog} 1.`, `${catalog} 2.`]]))
+  }
+  assert.deepEqual(readProductChangelog(fixture('9.0.0', [localized]), { requireCurrent: true }), [localized])
+
+  const { localizedChanges, ...english } = localized
+  assert.ok(localizedChanges)
+  assert.throws(() => readProductChangelog(fixture('9.0.0', [english])), /release 1 must carry localizedChanges/)
+  // The last English-only release, and everything older, stays valid.
+  const last = { ...english, version: PRODUCT_LAST_ENGLISH_ONLY_VERSION }
+  assert.doesNotThrow(() => readProductChangelog(fixture(last.version, [last])))
+})
+
+test('product changes may name only the channels the product publishes to', () => {
+  const storeScoped = { ...RELEASE, changes: [{ text: 'Phone only.', channels: ['play'] }] }
+  assert.throws(() => readProductChangelog(fixture('1.2.3', [storeScoped])), /names channel "play"; this changelog publishes to github, in-app/)
+  const scoped = { ...RELEASE, changes: ['Everywhere.', { text: 'In the app only.', channels: ['in-app'] }] }
+  assert.deepEqual(readProductChangelog(fixture('1.2.3', [scoped])), [scoped])
 })

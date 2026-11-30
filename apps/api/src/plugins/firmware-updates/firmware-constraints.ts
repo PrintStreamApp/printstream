@@ -27,6 +27,7 @@
  * - Hops: per-model firmware release histories: P1 "Bridge Firmware" 01.09.01.00
  *   and X1E "helper firmware" 01.01.50.02.
  */
+import { text, type LocalizedText } from '@printstream/shared'
 import { compareVersions } from './firmware-source.js'
 
 /**
@@ -46,6 +47,8 @@ interface PrerequisiteHop {
   requiredVersion: string
   /** Human label Bambu uses for the build, e.g. "Bridge Firmware". */
   label: string
+  /** The same label as catalog text, for the reader's language. */
+  labelText: LocalizedText
   /**
    * The hop only gates printers whose installed firmware is at or below this
    * version. Defaults to `requiredVersion` (i.e. anything below the intermediate)
@@ -59,9 +62,9 @@ interface PrerequisiteHop {
 /** Known stepping-stone hops by API key (a model may accrue more than one). */
 const PREREQUISITE_HOPS: Record<string, PrerequisiteHop[]> = {
   // Anything above 01.09.01.00 requires the 01.09.01.00 "Bridge Firmware" first.
-  p1: [{ requiredVersion: '01.09.01.00', label: 'Bridge Firmware' }],
+  p1: [{ requiredVersion: '01.09.01.00', label: 'Bridge Firmware', labelText: text('firmware.prerequisite.bridge-firmware') }],
   // 01.02.00.00+ requires the 01.01.50.02 helper build when on 01.01.02.00 or earlier.
-  x1e: [{ requiredVersion: '01.01.50.02', label: 'helper firmware', currentAtOrBelow: '01.01.02.00' }]
+  x1e: [{ requiredVersion: '01.01.50.02', label: 'helper firmware', labelText: text('firmware.prerequisite.helper-firmware'), currentAtOrBelow: '01.01.02.00' }]
 }
 
 export interface OfflineUpdateEligibility {
@@ -90,8 +93,10 @@ export function evaluateOfflineUpdate(
 export interface FirmwarePrerequisite {
   /** Intermediate firmware version to install before the target. */
   requiredVersion: string
-  /** Human label for the intermediate build, e.g. "Bridge Firmware". */
+  /** Human label for the intermediate build, e.g. "Bridge Firmware"; English, kept for older clients. */
   label: string
+  /** The same label as catalog text, which the web renders in the reader's language. */
+  labelText: LocalizedText
 }
 
 /**
@@ -121,5 +126,5 @@ export function evaluatePrerequisite(
   // When several gates apply (chained hops), the lowest intermediate must come first.
   applicable.sort((a, b) => compareVersions(a.requiredVersion, b.requiredVersion))
   const next = applicable[0]!
-  return { requiredVersion: next.requiredVersion, label: next.label }
+  return { requiredVersion: next.requiredVersion, label: next.label, labelText: next.labelText }
 }

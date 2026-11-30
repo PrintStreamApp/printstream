@@ -74,6 +74,7 @@ import {
   type BambuPresetBinding
 } from './state.js'
 import { createKeyedMutex } from '../../lib/keyed-mutex.js'
+import { HttpError } from '../../lib/http-error.js'
 import type { CallContext } from './client.js'
 import type { PluginLogger, PluginSettingStore } from '../../plugin/types.js'
 
@@ -760,7 +761,7 @@ async function resolvePendingDeletionLocked(
         // Already gone (a second click, or removed through the ordinary delete flow
         // in the meantime) is not a failure to resolve: the binding still needs
         // clearing either way.
-        if (!(error instanceof Error) || error.message !== 'Slicing profile not found') throw error
+        if (!(error instanceof HttpError) || error.text?.key !== 'error.slicing-presets.slicing-profile-not-found') throw error
       })
     } else {
       // Gone here; the user agrees Bambu Cloud's copy should go too. Queued rather

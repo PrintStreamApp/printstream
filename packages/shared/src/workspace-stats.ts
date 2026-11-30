@@ -5,11 +5,16 @@
  */
 import { z } from 'zod'
 import { statsActivityHistorySchema } from './stats-activity.js'
+import { localizedTextSchema } from './messages/text-schema.js'
 
 export const workspaceStatsQuickStartItemSchema = z.object({
   id: z.enum(['connect-bridge', 'add-printer', 'start-first-print']),
+  /** English, kept for older clients and Home Assistant. */
   title: z.string().min(1),
   description: z.string().min(1),
+  /** The same title and description as catalog text, which the web shows in the reader's language. */
+  titleText: localizedTextSchema.optional().catch(undefined),
+  descriptionText: localizedTextSchema.optional().catch(undefined),
   complete: z.boolean()
 })
 

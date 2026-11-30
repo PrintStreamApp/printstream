@@ -1,3 +1,5 @@
+import { tr } from '../localization/i18n'
+
 const WORKSPACE_SELECTION_PATH = '/workspaces'
 const WORKSPACE_SELECTION_PREFIX = `${WORKSPACE_SELECTION_PATH}/`
 const PLATFORM_WORKSPACE_PATH = '/platform'
@@ -76,8 +78,10 @@ function splitRoute(path: string): { pathname: string; suffix: string } {
   }
 }
 
-/** What the workspace chooser is called wherever it is offered. */
-export const WORKSPACE_CHOOSER_LABEL = 'Switch workspace'
+/** What the workspace chooser is called wherever it is offered, in the current language. */
+export function workspaceChooserLabel(): string {
+  return tr('workspaces.chooser-label')
+}
 
 /**
  * The chooser page's own heading.
@@ -85,4 +89,6 @@ export const WORKSPACE_CHOOSER_LABEL = 'Switch workspace'
  * A question keeps the heading natural above both cloud and administrative
  * workspaces.
  */
-export const WORKSPACE_CHOOSER_TITLE = 'Where do you want to work?'
+export function workspaceChooserTitle(): string {
+  return tr('workspaces.chooser-title')
+}

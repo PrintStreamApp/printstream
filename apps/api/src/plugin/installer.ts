@@ -31,11 +31,12 @@ import { env } from '../lib/env.js'
 import { prisma } from '../lib/prisma.js'
 import { pluginRegistry } from './registry.js'
 import type { ApiPlugin } from './types.js'
+import { validationMessage } from '@printstream/shared'
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/
 
 const manifestSchema = z.object({
-  name: z.string().regex(NAME_PATTERN, 'Plugin name must be kebab-case ASCII'),
+  name: z.string().regex(NAME_PATTERN, validationMessage('validation.plugins.name-kebab-case')),
   version: z.string().min(1).optional(),
   description: z.string().max(280).optional(),
   /** ESM entry, relative to the archive root. Defaults to `index.js`. */

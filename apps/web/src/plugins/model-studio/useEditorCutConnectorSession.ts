@@ -3,6 +3,7 @@
  * World-space connector positions are cleared on axis/object changes and reseated when the plane
  * moves. Dovetail mode hides connectors without erasing the user's plane-cut setup.
  */
+import { tr } from '../../localization/i18n'
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import * as THREE from 'three'
 import { toast } from '../../lib/toast'
@@ -85,7 +86,7 @@ export function useEditorCutConnectorSession(options: CutConnectorSessionOptions
       return
     }
     if (cutSoup && !isPointInsideSoup(cutSoup, edit.worldPoint)) {
-      toast.error('Place connectors inside the cut face.')
+      toast.error(tr('editor.cut.connectors-inside'))
       return
     }
     setCutConnectors((current) => [...current, {

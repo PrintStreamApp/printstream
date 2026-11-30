@@ -6,10 +6,12 @@
  */
 import { z } from 'zod'
 import { permissionSchema } from './permissions.js'
+import { DEFAULT_LOCALE, localeSchema, type Locale } from './locales.js'
+import { validationMessage } from './messages/validation.js'
 
 const uniquePermissionArraySchema = z.array(permissionSchema).refine(
   (permissions) => new Set(permissions).size === permissions.length,
-  'Permissions must be unique.'
+  validationMessage('validation.auth.permissions-unique')
 )
 
 export const appThemeSettingSchema = z.enum([
@@ -22,7 +24,7 @@ export const appThemeSettingSchema = z.enum([
   'slate',
   'code-dark'
 ])
-const appLandingPagePathSchema = z.string().regex(/^\/[a-z0-9-]+(?:\/[a-z0-9-]+)*$/, 'Landing page must be an app-relative path.')
+const appLandingPagePathSchema = z.string().regex(/^\/[a-z0-9-]+(?:\/[a-z0-9-]+)*$/, validationMessage('validation.settings.landing-page-path'))
 const legacyAppLandingPageSettingSchema = z.enum(['printers', 'library', 'jobs', 'stats', 'settings']).transform((value) => `/${value}`)
 export const DEFAULT_APP_LANDING_PAGE = '/printers'
 export const appLandingPageSettingSchema = z.union([appLandingPagePathSchema, legacyAppLandingPageSettingSchema])
@@ -68,6 +70,12 @@ export type EditorSidebarSideSetting = z.infer<typeof editorSidebarSideSchema>
  * per-device override (browser localStorage) can shadow, a workspace can set the
  * house style while a given machine still differs (e.g. a left-handed layout, or a
  * weak GPU skipping the modelled plate).
+ * `language` is the workspace's language for everyone in it: the interface, email and
+ * notifications (audit entries stay in English, as recorded). `null` is "Use system language": each viewer's
+ * browser picks the interface language, and outgoing messages use `messageLanguage`.
+ * `messageLanguage` is the language those messages use while `language` is null: the
+ * browser language captured when a hosted workspace signed up, else null (English).
+ * It is set by sign-up, never by the settings form.
  */
 export const generalSettingsSchema = z.object({
   appTheme: appThemeSettingSchema.default('default'),
@@ -80,7 +88,9 @@ export const generalSettingsSchema = z.object({
   supportAccessEnabled: z.boolean().default(true),
   supportAccessPermissions: uniquePermissionArraySchema.default([]),
   editorShowBedModel: z.boolean().default(true),
-  editorSidebarSide: editorSidebarSideSchema.default('right')
+  editorSidebarSide: editorSidebarSideSchema.default('right'),
+  language: localeSchema.nullable().default(null),
+  messageLanguage: localeSchema.nullable().default(null)
 })
 
 export type GeneralSettings = z.infer<typeof generalSettingsSchema>
@@ -96,10 +106,19 @@ export const updateGeneralSettingsSchema = z.object({
   supportAccessEnabled: z.boolean().optional(),
   supportAccessPermissions: uniquePermissionArraySchema.optional(),
   editorShowBedModel: z.boolean().optional(),
-  editorSidebarSide: editorSidebarSideSchema.optional()
+  editorSidebarSide: editorSidebarSideSchema.optional(),
+  language: localeSchema.nullable().optional()
 }).refine(
-  (value) => value.appTheme !== undefined || value.unconstrainedWidth !== undefined || value.slicerDeveloperMode !== undefined || value.landingPage !== undefined || value.printersDefaultViewId !== undefined || value.navTabOrder !== undefined || value.quickStartDismissed !== undefined || value.supportAccessEnabled !== undefined || value.supportAccessPermissions !== undefined || value.editorShowBedModel !== undefined || value.editorSidebarSide !== undefined,
-  'At least one general setting must be provided.'
+  (value) => value.language !== undefined || value.appTheme !== undefined || value.unconstrainedWidth !== undefined || value.slicerDeveloperMode !== undefined || value.landingPage !== undefined || value.printersDefaultViewId !== undefined || value.navTabOrder !== undefined || value.quickStartDismissed !== undefined || value.supportAccessEnabled !== undefined || value.supportAccessPermissions !== undefined || value.editorShowBedModel !== undefined || value.editorSidebarSide !== undefined,
+  validationMessage('validation.settings.general-update-empty')
 )
 
 export type UpdateGeneralSettingsInput = z.infer<typeof updateGeneralSettingsSchema>
+
+/**
+ * The language a workspace's outgoing messages (email, notifications) use: its chosen language,
+ * else the language captured at sign-up, else English.
+ */
+export function workspaceMessageLocale(settings: Pick<GeneralSettings, 'language' | 'messageLanguage'>): Locale {
+  return settings.language ?? settings.messageLanguage ?? DEFAULT_LOCALE
+}

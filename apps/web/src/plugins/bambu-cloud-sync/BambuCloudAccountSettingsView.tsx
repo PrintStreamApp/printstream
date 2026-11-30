@@ -6,8 +6,10 @@ import { NestedViewHeader } from '../../components/NestedViewHeader'
 import { useAuthBootstrapQuery } from '../../lib/authQuery'
 import { buildWorkspacePath, parseWorkspacePathname } from '../../lib/workspaceRoute'
 import { BambuCloudSyncCard } from './BambuCloudSyncCard'
+import { useTr } from '../../localization/i18n'
 
 export function BambuCloudAccountSettingsView(): JSX.Element {
+  const { tr } = useTr()
   const location = useLocation()
   const navigate = useNavigate()
   const authBootstrapQuery = useAuthBootstrapQuery()
@@ -15,17 +17,17 @@ export function BambuCloudAccountSettingsView(): JSX.Element {
   const settingsPath = workspaceSlug ? buildWorkspacePath(workspaceSlug, '/settings') : '/settings'
 
   if (!authBootstrapQuery.data?.capabilities.canManageSettings) {
-    return <Alert color="warning" variant="soft">Settings access required.</Alert>
+    return <Alert color="warning" variant="soft">{tr('bambu-cloud.settings.access-required')}</Alert>
   }
 
   return (
     <Stack spacing={pageSectionStackSpacing}>
       <NestedViewHeader
         crumbs={[
-          { label: 'Settings', onClick: () => navigate(settingsPath) },
-          { label: 'Bambu account' }
+          { label: tr('settings.title'), onClick: () => navigate(settingsPath) },
+          { label: tr('bambu-cloud.settings.title') }
         ]}
-        description="Manage the Bambu Lab account used for pasted MakerWorld links and slicing preset sync in this workspace. App browsing uses a separate website sign-in."
+        description={tr('bambu-cloud.settings.view-description')}
       />
       <BambuCloudSyncCard />
     </Stack>

@@ -20,7 +20,7 @@ import { buildApiUrl } from '../lib/apiUrl'
 import { getMeshThumbnailProvider, getSceneThumbnailProvider } from '../lib/modelThumbnailRegistry'
 import { bambuMaterialFromPresetName, readableTextColor } from '../data/bambuColors'
 import { brandFromPresetName } from '../data/bambuFilamentPresets'
-import { resolveProjectFilamentColorName } from '../lib/filamentColor'
+import { filamentColorDisplayName, resolveProjectFilamentColorName } from '../lib/filamentColor'
 import { sortLibraryEntries } from '../lib/libraryDirectory'
 import { formatLibraryFileKindLabel, formatLibraryFileName } from '../lib/libraryDisplay'
 import {
@@ -32,6 +32,7 @@ import {
   type FileTagKind
 } from '../lib/libraryFileTags'
 import { isBridgeFolderId } from '../lib/libraryNavigation'
+import { tr } from '../localization/i18n'
 import { type DirectorySortDirection, type DirectoryViewMode } from './DirectoryControls'
 import { formatDateTime } from '../lib/time'
 import {
@@ -119,7 +120,7 @@ export function LibraryBrowser({
   onFileSelectionToggle,
   hideMetadataChipsOnMobile = false,
   hideFilamentSwatches = false,
-  emptyText = 'This folder is empty.',
+  emptyText,
   emptyState
 }: BrowserProps) {
   const isMobileViewport = useMobileViewport()
@@ -226,7 +227,7 @@ export function LibraryBrowser({
   }
 
   if (sortedFolders.length === 0 && sortedFiles.length === 0) {
-    return emptyState ?? <Typography level="body-sm" textColor="text.tertiary">{emptyText}</Typography>
+    return emptyState ?? <Typography level="body-sm" textColor="text.tertiary">{emptyText ?? tr('library.browser.empty-folder')}</Typography>
   }
 
   if (viewMode === 'icon') {
@@ -400,7 +401,7 @@ function FolderRow({
   dropActive?: boolean
   onContextMenu?: (event: MouseEvent<HTMLElement>) => void
 }) {
-  const folderTypeLabel = isBridgeFolderId(folder.id) ? 'Bridge' : 'Folder'
+  const folderTypeLabel = isBridgeFolderId(folder.id) ? tr('library.folder-type.bridge') : tr('library.folder-type.folder')
 
   return (
     <Box
@@ -540,7 +541,7 @@ export function LibraryFileRow({
           checked={selected}
           onClick={(event) => event.stopPropagation()}
           onChange={() => onSelectionToggle()}
-          slotProps={{ input: { 'aria-label': `Select ${formatLibraryFileName(file.name)}` } }}
+          slotProps={{ input: { 'aria-label': tr('library.select-file', { name: formatLibraryFileName(file.name) }) } }}
         />
       )}
       <Box sx={{ position: 'relative', width: 56, height: 56, flexShrink: 0 }}>
@@ -600,7 +601,7 @@ function FavoriteStarBadge({ matchActionsButton = false }: { matchActionsButton?
   return (
     <Box
       role="img"
-      aria-label="Favorited"
+      aria-label={tr('library.favorited')}
       sx={{
         position: 'absolute',
         top: 6,
@@ -808,7 +809,7 @@ function FileTile({
               checked={selected}
               onClick={(event) => event.stopPropagation()}
               onChange={() => onSelectionToggle()}
-              slotProps={{ input: { 'aria-label': `Select ${formatLibraryFileName(file.name)}` } }}
+              slotProps={{ input: { 'aria-label': tr('library.select-file', { name: formatLibraryFileName(file.name) }) } }}
               sx={{
                 position: 'absolute',
                 top: 6,
@@ -1166,9 +1167,9 @@ function FilamentTooltipBody({ label, color }: { label: string; color: string | 
   const bambuMaterial = brandFromPresetName(label.trim()) === 'Bambu' ? bambuMaterialFromPresetName(label) : null
   const headerBg = color ?? 'var(--joy-palette-neutral-800)'
   const headerFg = color ? readableTextColor(color) : 'var(--joy-palette-text-primary)'
-  const colorLabel = resolveProjectFilamentColorName({ color, filamentName: label, filamentType: null })
-    ?? (color ? 'Custom colour' : 'No colour')
-  const materialLabel = bambuMaterial ? `Bambu ${bambuMaterial}` : 'Project filament'
+  const colorLabel = filamentColorDisplayName(resolveProjectFilamentColorName({ color, filamentName: label, filamentType: null }))
+    ?? (color ? tr('filament.tooltip.custom-colour') : tr('library.filament.no-colour'))
+  const materialLabel = bambuMaterial ? `Bambu ${bambuMaterial}` : tr('library.filament.project-filament')
   const basicType = extractBasicFilamentType(label, bambuMaterial)
 
   return (
@@ -1201,14 +1202,14 @@ function FilamentTooltipBody({ label, color }: { label: string; color: string | 
           {colorLabel}
         </Typography>
         <Typography level="body-xs" sx={{ color: 'inherit', opacity: 0.85, flexShrink: 0 }}>
-          Filament
+          {tr('library.filament.header')}
         </Typography>
       </Stack>
       <Stack spacing={0.5} sx={{ px: 1.25, py: 1 }}>
         <Typography level="body-sm">{label}</Typography>
         <Typography level="body-xs" textColor="text.tertiary">{materialLabel}</Typography>
         {basicType && (
-          <Typography level="body-xs" textColor="text.tertiary">Type: {basicType}</Typography>
+          <Typography level="body-xs" textColor="text.tertiary">{tr('library.filament.type', { type: basicType })}</Typography>
         )}
       </Stack>
     </Stack>

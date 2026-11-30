@@ -2,6 +2,7 @@ import { Alert, Box, CircularProgress, Stack, Typography } from '@mui/joy'
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
 import type { WorkspaceSummary } from '@printstream/shared'
 import { useEffect, useRef } from 'react'
+import { useTr } from '../localization/i18n'
 import { WorkspaceSelectionView } from './WorkspaceSelectionView'
 
 /**
@@ -26,6 +27,7 @@ export function ConnectBridgeView({
   pending: boolean
   onConnect: (workspaceId: string) => void
 }) {
+  const { tr } = useTr()
   // A single accessible workspace (or, in single-workspace contexts, the active
   // one) needs no chooser: route straight to its Bridges page.
   const soleTarget = workspaces.length === 1
@@ -45,8 +47,7 @@ export function ConnectBridgeView({
     return (
       <Box sx={{ py: 2 }}>
         <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
-          This link is missing a bridge connect code. Open the link shown by your bridge again, or
-          enter the code under Settings → Bridges.
+          {tr('connect-bridge.missing-code')}
         </Alert>
       </Box>
     )
@@ -56,8 +57,8 @@ export function ConnectBridgeView({
     return (
       <WorkspaceSelectionView
         workspaceOptions={workspaces}
-        title="Connect your bridge"
-        description="Choose the workspace this bridge should belong to."
+        title={tr('connect-bridge.choose-title')}
+        description={tr('connect-bridge.choose-description')}
         onWorkspaceSelect={onConnect}
         selectionPending={pending}
       />
@@ -68,7 +69,7 @@ export function ConnectBridgeView({
     return (
       <Box sx={{ py: 2 }}>
         <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
-          You don&apos;t have a workspace to connect this bridge to yet.
+          {tr('connect-bridge.no-workspace')}
         </Alert>
       </Box>
     )
@@ -78,7 +79,7 @@ export function ConnectBridgeView({
     <Stack spacing={1.5} alignItems="center" sx={{ py: 6 }}>
       <CircularProgress />
       <Typography level="body-sm" textColor="text.tertiary">
-        Opening your workspace…
+        {tr('connect-bridge.opening')}
       </Typography>
     </Stack>
   )

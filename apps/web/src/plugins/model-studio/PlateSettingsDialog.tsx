@@ -49,11 +49,12 @@ import {
   type ProcessConfig
 } from '@printstream/shared'
 import { formatSettingValueForDisplay } from '../../components/settings/settingValueDisplay'
-import { formatPlateTypeLabel, matchPlateTypeByLabel } from '../../lib/slicingPresetMatching'
+import { matchPlateTypeByLabel, plateTypeDisplayLabel } from '../../lib/slicingPresetMatching'
 import { FormDialog } from '../../components/FormDialog'
 import { DialogSection } from '../../components/DialogSection'
 import { useResolvedProcessConfig } from './lib/useResolvedProcessConfig'
 import type { ProcessConfigResolver } from '../../components/ProcessSettingsDialog'
+import { tr, useTr } from '../../localization/i18n'
 
 /** The subset of a plate this dialog edits. */
 export interface PlateSettingsDraft {
@@ -107,7 +108,7 @@ const GLOBAL = '__same_as_global__'
  * out on the others, which is the question the row exists to answer.
  */
 function inheritLabel(globalValue: string | null): string {
-  return globalValue ? `Same as global (${globalValue})` : 'Same as global'
+  return globalValue ? tr('editor.plate.same-as-global-value', { value: globalValue }) : tr('editor.plate.same-as-global')
 }
 
 /** Joy re-fires `onChange` with null on its own, so only a real string is a user pick. */
@@ -128,6 +129,7 @@ export function PlateSettingsDialog({
   onApply,
   onClose
 }: PlateSettingsDialogProps) {
+  const { tr } = useTr()
   const filamentIds = filaments.map((filament) => filament.id)
   const [draft, setDraft] = useState<PlateSettingsDraft>(() => ({
     ...settings,
@@ -279,17 +281,17 @@ export function PlateSettingsDialog({
 
   return (
     <FormDialog
-      title={`${plateLabel} settings`}
-      description="These apply to this plate only. Anything left as “Same as global” follows the project's own settings."
-      submitLabel="Apply"
+      title={tr('editor.plate.settings-title', { plate: plateLabel })}
+      description={tr('editor.plate.settings-description')}
+      submitLabel={tr('common.apply')}
       error={sequenceError}
       submitDisabled={sequenceError != null}
       onSubmit={() => onApply(draft)}
       onClose={onClose}
     >
       <DialogSection
-        title="Bed type"
-        description="The build surface this plate prints on, which also sets its first-layer temperature."
+        title={tr('editor.plate.bed-type')}
+        description={tr('editor.plate.bed-type-description')}
       >
         <Select
           size="sm"
@@ -300,41 +302,41 @@ export function PlateSettingsDialog({
           }}
         >
           <Option value={GLOBAL}>
-            {inheritLabel(globalPlateType ? formatPlateTypeLabel(globalPlateType) : null)}
+            {inheritLabel(globalPlateType ? plateTypeDisplayLabel(globalPlateType) : null)}
           </Option>
           {unlistedPlateType && (
-            <Option value={unlistedPlateType}>{formatPlateTypeLabel(unlistedPlateType)}</Option>
+            <Option value={unlistedPlateType}>{plateTypeDisplayLabel(unlistedPlateType)}</Option>
           )}
           {plateTypeOptions.map((option) => (
-            // Through `formatPlateTypeLabel`, exactly as the project-global selector renders the
+            // Through `plateTypeDisplayLabel`, exactly as the project-global selector renders the
             // SAME list. The options arrive in mixed spellings (code-form `cool_plate` from one
             // source, serialized `High Temp Plate` from another), so rendering them raw showed
             // half the list as identifiers and made one list read as two.
-            <Option key={option} value={option}>{formatPlateTypeLabel(option)}</Option>
+            <Option key={option} value={option}>{plateTypeDisplayLabel(option)}</Option>
           ))}
         </Select>
       </DialogSection>
 
       <DialogSection
-        title="Filament sequence"
-        description="Choose which physical material prints first on this plate. Custom ranges apply from their first layer through their last layer."
+        title={tr('editor.plate.filament-sequence')}
+        description={tr('editor.plate.filament-sequence-description')}
       >
         {hasMixedFilaments && (
           <Alert size="sm" color="warning" variant="soft" sx={{ mb: 1 }}>
-            Custom filament sequence does not take effect while the project contains a mixed material.
+            {tr('editor.plate.mixed-material-sequence-warning')}
           </Alert>
         )}
         <Stack spacing={1.5}>
           <FormControl>
-            <FormLabel>First layer</FormLabel>
+            <FormLabel>{tr('editor.plate.first-layer')}</FormLabel>
             <Select
               size="sm"
               value={draft.firstLayerFilamentSequence ? 'custom' : 'auto'}
               disabled={hasMixedFilaments}
               onChange={(_event, value) => setFirstLayerSequenceMode(value)}
             >
-              <Option value="auto">Auto</Option>
-              <Option value="custom">Customize</Option>
+              <Option value="auto">{tr('editor.plate.sequence-auto')}</Option>
+              <Option value="custom">{tr('editor.plate.sequence-customize')}</Option>
             </Select>
           </FormControl>
           {draft.firstLayerFilamentSequence && (
@@ -346,15 +348,15 @@ export function PlateSettingsDialog({
           )}
 
           <FormControl>
-            <FormLabel>Other layers</FormLabel>
+            <FormLabel>{tr('editor.plate.other-layers')}</FormLabel>
             <Select
               size="sm"
               value={draft.otherLayerFilamentSequences ? 'custom' : 'auto'}
               disabled={hasMixedFilaments}
               onChange={(_event, value) => setOtherLayerSequenceMode(value)}
             >
-              <Option value="auto">Auto</Option>
-              <Option value="custom">Customize by layer range</Option>
+              <Option value="auto">{tr('editor.plate.sequence-auto')}</Option>
+              <Option value="custom">{tr('editor.plate.sequence-customize-by-range')}</Option>
             </Select>
           </FormControl>
           {draft.otherLayerFilamentSequences?.map((range, index) => (
@@ -362,7 +364,7 @@ export function PlateSettingsDialog({
               <Stack spacing={1}>
                 <Stack direction="row" spacing={1} alignItems="flex-end">
                   <FormControl sx={{ flex: 1 }}>
-                    <FormLabel>Start layer</FormLabel>
+                    <FormLabel>{tr('editor.plate.start-layer')}</FormLabel>
                     <Input
                       size="sm"
                       type="number"
@@ -372,11 +374,11 @@ export function PlateSettingsDialog({
                     />
                   </FormControl>
                   <FormControl sx={{ flex: 1 }}>
-                    <FormLabel>End layer</FormLabel>
+                    <FormLabel>{tr('editor.plate.end-layer')}</FormLabel>
                     <Input
                       size="sm"
                       type="number"
-                      placeholder="End"
+                      placeholder={tr('editor.plate.end-placeholder')}
                       value={range.endLayer ?? ''}
                       slotProps={{ input: { min: range.startLayer, step: 1 } }}
                       onChange={(event) => updateRange(index, {
@@ -388,7 +390,7 @@ export function PlateSettingsDialog({
                     size="sm"
                     variant="plain"
                     color="danger"
-                    aria-label={`Remove range ${index + 1}`}
+                    aria-label={tr('editor.plate.remove-range', { number: index + 1 })}
                     onClick={() => removeRange(index)}
                   >
                     <DeleteRoundedIcon />
@@ -411,15 +413,15 @@ export function PlateSettingsDialog({
               onClick={appendRange}
               disabled={draft.otherLayerFilamentSequences.at(-1)?.endLayer == null}
             >
-              Add range
+              {tr('editor.plate.add-range')}
             </Button>
           )}
         </Stack>
       </DialogSection>
 
       <DialogSection
-        title="Print sequence"
-        description="By object prints each model to its full height before starting the next."
+        title={tr('editor.plate.print-sequence')}
+        description={tr('editor.plate.print-sequence-description')}
       >
         <Select
           size="sm"
@@ -430,8 +432,8 @@ export function PlateSettingsDialog({
           }}
         >
           <Option value={GLOBAL}>{inheritLabel(globalProcessValue('print_sequence'))}</Option>
-          <Option value="by layer">By layer</Option>
-          <Option value="by object">By object</Option>
+          <Option value="by layer">{tr('editor.plate.by-layer')}</Option>
+          <Option value="by object">{tr('editor.plate.by-object')}</Option>
         </Select>
         {skirtCollisionRisk && (
           // Advisory, and it names the setting rather than offering to change it: `skirt_height` is
@@ -444,8 +446,7 @@ export function PlateSettingsDialog({
             sx={{ mt: 1 }}
           >
             <Typography level="body-xs">
-              Printing by object with a multi-layer skirt can make the extruder hit the skirt.
-              Set the project's skirt layers to 1 in Process settings to avoid it.
+              {tr('editor.plate.skirt-collision-warning')}
             </Typography>
           </Alert>
         )}
@@ -465,7 +466,7 @@ export function PlateSettingsDialog({
         ))}
       </DialogSection>
 
-      <DialogSection title="Spiral vase" description="Prints the model as a single continuous outer wall.">
+      <DialogSection title={tr('editor.plate.spiral-vase')} description={tr('editor.plate.spiral-vase-description')}>
         <Select
           size="sm"
           value={draft.spiralMode == null ? GLOBAL : String(draft.spiralMode)}
@@ -478,16 +479,16 @@ export function PlateSettingsDialog({
           {/* On/Off rather than Enabled/Disabled: the inherit row above renders its value through
               the shared formatter, which spells a bool that way, and the process settings dialog
               spells the same key that way. Two wordings in one select read as two settings. */}
-          <Option value="true">On</Option>
-          <Option value="false">Off</Option>
+          <Option value="true">{tr('editor.plate.on')}</Option>
+          <Option value="false">{tr('editor.plate.off')}</Option>
         </Select>
       </DialogSection>
 
-      <DialogSection title="Arrange" wrapInSheet={false}>
+      <DialogSection title={tr('editor.plate.arrange')} wrapInSheet={false}>
         <Stack spacing={0.5}>
           <Checkbox
             size="sm"
-            label="Lock this plate"
+            label={tr('editor.plate.lock')}
             checked={draft.locked}
             onChange={(event) => {
               const locked = event.target.checked
@@ -495,7 +496,7 @@ export function PlateSettingsDialog({
             }}
           />
           <Typography level="body-xs" textColor="text.tertiary">
-            Auto-arrange leaves a locked plate's models where they are.
+            {tr('editor.plate.lock-description')}
           </Typography>
         </Stack>
       </DialogSection>
@@ -525,14 +526,14 @@ function validatePlateFilamentSequences(
     draft.firstLayerFilamentSequence
     && !sequenceContainsEveryFilament(draft.firstLayerFilamentSequence, physicalFilamentIds)
   ) {
-    return 'The first-layer sequence must contain every physical material exactly once.'
+    return tr('editor.plate.first-layer-sequence-invalid')
   }
 
   if (
     draft.otherLayerFilamentSequences
     && !laterLayerSequencesAreValid(draft.otherLayerFilamentSequences, physicalFilamentIds)
   ) {
-    return 'Later-layer ranges must not overlap, and each sequence must contain every physical material exactly once.'
+    return tr('editor.plate.later-layer-sequences-invalid')
   }
 
   return null
@@ -596,6 +597,7 @@ function FilamentSequenceOrder({
   order,
   onChange
 }: FilamentSequenceOrderProps): JSX.Element {
+  const { tr } = useTr()
   const move = (index: number, offset: -1 | 1) => {
     const target = index + offset
 
@@ -625,12 +627,12 @@ function FilamentSequenceOrder({
                 borderColor: 'divider'
               }}
             />
-            <Typography level="body-sm" sx={{ flex: 1 }}>{filament?.label ?? `Material ${id}`}</Typography>
+            <Typography level="body-sm" sx={{ flex: 1 }}>{filament?.label ?? tr('editor.plate.material-number', { id })}</Typography>
             <IconButton
               size="sm"
               variant="plain"
               disabled={index === 0}
-              aria-label={`Move ${filament?.label ?? id} earlier`}
+              aria-label={tr('editor.plate.move-earlier', { name: filament?.label ?? id })}
               onClick={() => move(index, -1)}
             >
               <ArrowUpwardRoundedIcon />
@@ -639,7 +641,7 @@ function FilamentSequenceOrder({
               size="sm"
               variant="plain"
               disabled={index === order.length - 1}
-              aria-label={`Move ${filament?.label ?? id} later`}
+              aria-label={tr('editor.plate.move-later', { name: filament?.label ?? id })}
               onClick={() => move(index, 1)}
             >
               <ArrowDownwardRoundedIcon />

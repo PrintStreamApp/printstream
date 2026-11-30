@@ -9,7 +9,7 @@ import crypto from 'node:crypto'
 import type { Request, Response } from 'express'
 import {
   AUTH_BYPASS_SUPPORT_ACCESS_PERMISSION,
-  AUTH_RECENT_VERIFICATION_REQUIRED_MESSAGE,
+  AUTH_RECENT_VERIFICATION_REQUIRED_TEXT,
   filterPermissionsForPlatformContext,
   filterPermissionsForWorkspaceContext,
   type Permission
@@ -462,7 +462,7 @@ export async function requireRecentUserSession(
 ): Promise<void> {
   const secretHash = readRequestAuthSessionSecretHash(request)
   if (!secretHash) {
-    throw unauthorized(AUTH_RECENT_VERIFICATION_REQUIRED_MESSAGE)
+    throw unauthorized(AUTH_RECENT_VERIFICATION_REQUIRED_TEXT)
   }
 
   const session = await prisma.authSession.findUnique({
@@ -476,11 +476,11 @@ export async function requireRecentUserSession(
   })
 
   if (!session || session.userId !== userId || session.revokedAt || session.expiresAt.getTime() <= Date.now()) {
-    throw unauthorized(AUTH_RECENT_VERIFICATION_REQUIRED_MESSAGE)
+    throw unauthorized(AUTH_RECENT_VERIFICATION_REQUIRED_TEXT)
   }
 
   if (Date.now() - session.createdAt.getTime() > maxAgeMs) {
-    throw forbidden(AUTH_RECENT_VERIFICATION_REQUIRED_MESSAGE)
+    throw forbidden(AUTH_RECENT_VERIFICATION_REQUIRED_TEXT)
   }
 }
 

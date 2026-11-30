@@ -5,6 +5,7 @@
  * `.mtl` and texture resources. Add-model accepts a batch; replace and add-part still require
  * exactly one model. OBJ parsers resolve their declared resources from the selected sidecar pool.
  */
+import { tr } from '../../../localization/i18n'
 import { detectImportFormat, type StagedImportFormat } from '@printstream/shared'
 
 export interface ImportFileSelection {
@@ -22,13 +23,13 @@ export function resolveImportFileSelections(
     const format = detectImportFormat(file.name)
     return format != null && importableFormats.includes(format)
   })
-  if (models.length === 0) throw new Error('Select at least one supported model file, optionally with OBJ material and texture files.')
+  if (models.length === 0) throw new Error(tr('editor.import.select-model'))
   const companionFiles = selected.filter((entry) => !models.includes(entry))
   if (companionFiles.some((entry) => !/\.(mtl|png|jpe?g)$/i.test(entry.name))) {
-    throw new Error('Only MTL, PNG, and JPEG files can be selected beside a model.')
+    throw new Error(tr('editor.import.companion-select-types'))
   }
   if (companionFiles.length > 0 && !models.some((file) => detectImportFormat(file.name) === 'obj')) {
-    throw new Error('Material and texture files can only accompany an OBJ model.')
+    throw new Error(tr('editor.import.obj-only-companions'))
   }
   return models.map((file) => ({ file, companionFiles: detectImportFormat(file.name) === 'obj' ? companionFiles : [] }))
 }
@@ -39,7 +40,7 @@ export function resolveImportFileSelection(
   importableFormats: readonly StagedImportFormat[]
 ): ImportFileSelection {
   const selections = resolveImportFileSelections(files, importableFormats)
-  if (selections.length > 1) throw new Error('Select only one model file at a time.')
+  if (selections.length > 1) throw new Error(tr('editor.import.one-model'))
   return selections[0]!
 }
 

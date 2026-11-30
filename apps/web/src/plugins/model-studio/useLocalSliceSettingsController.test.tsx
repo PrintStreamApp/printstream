@@ -224,7 +224,7 @@ test('a failed catalogue refresh blocks slicing even when cached presets remain'
     await new Promise((resolve) => setTimeout(resolve, 0))
   })
   assert.equal(result!.slicingReady, false)
-  assert.equal(result!.sliceDisabledReason, 'Failed to load slicing presets.')
+  assert.equal(result!.sliceDisabledReason, 'Could not load slicing presets.')
   cleanup()
   client.clear()
 })

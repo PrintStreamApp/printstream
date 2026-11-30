@@ -13,6 +13,7 @@
  * contributed separately into the slot editors via plugin slots.
  */
 import type { WebPlugin } from '../../plugin/types'
+import { tr } from '../../localization/i18n'
 import { FilamentSpoolIcon } from '../../components/FilamentSpoolIcon'
 import { registerSlotFilamentIdentityHook } from '../../lib/slotFilamentIdentity'
 import { FilamentManagerSettingsPanel } from './SettingsPanel'
@@ -36,8 +37,8 @@ export const filamentManagerPlugin: WebPlugin = {
   routes: [
     {
       path: '/filament/*',
-      navLabel: 'Filament',
-      navDescription: 'Your spools, what each one has left, and what is running low.',
+      navLabel: () => tr('spools.nav.label'),
+      navDescription: () => tr('spools.nav.description'),
       navMobileIcon: <FilamentSpoolIcon />,
       element: FilamentView
     }

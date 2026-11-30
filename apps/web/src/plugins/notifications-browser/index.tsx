@@ -17,6 +17,7 @@ import { isNativeApp } from '../../native/bridge'
 import { waitForAuthBootstrapData, waitForPluginCatalogData } from '../../lib/appShellQueryData'
 import { scopeAcceptsPersonalNotifications } from '../../lib/personalNotificationScope'
 import { toast } from '../../lib/toast'
+import { tr } from '../../localization/i18n'
 import { BrowserNotificationsAccountSection } from './BrowserNotificationsAccountSection'
 import { BrowserNotificationsPanel } from './BrowserNotificationsPanel'
 import {
@@ -79,14 +80,14 @@ async function promptForBrowserNotificationEnrollmentOnAppLoad(): Promise<void> 
   }
 
   toast.info({
-    message: 'Enable browser background notifications for this workspace on this device?',
+    message: tr('notifications.browser.prompt'),
     durationMs: 0,
     action: {
-      label: 'Enable',
+      label: tr('notifications.browser.prompt-enable'),
       onClick: async () => {
         try {
           await enableBrowserNotificationsInCurrentWorkspace()
-          toast.success('Browser notifications enabled for this workspace on this device')
+          toast.success(tr('notifications.browser.enabled-toast'))
         } catch (caught) {
           toast.error((caught as Error).message)
         }

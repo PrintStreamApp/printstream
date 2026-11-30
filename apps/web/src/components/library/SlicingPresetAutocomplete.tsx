@@ -14,6 +14,7 @@ import type { SlicingPresetSummary } from '@printstream/shared'
 import { DeferredKeyboardAutocomplete } from '../DeferredKeyboardAutocomplete'
 import { isProjectSlicingPresetId } from '@printstream/shared'
 import { buildSlicingPresetLabels, formatSlicingPresetDisplayName } from '../../lib/slicingPresetSelection'
+import { slicingPresetSourceGroupLabel } from '../../lib/slicingPresetMatching'
 
 /**
  * Built per render pass from the CURRENT option list, because a collision is a property of the
@@ -99,7 +100,7 @@ export function SlicingPresetAutocomplete({
           // model to one the selected profile does not support). Optional-chain or it throws
           // mid-render and takes the editor down with it.
           isOptionEqualToValue={(option, selected) => option.id === selected?.id}
-          groupBy={(profile) => isProjectSlicingPresetId(profile.id) ? '3MF project presets' : profile.source === 'custom' ? 'User presets' : 'System presets'}
+          groupBy={(profile) => slicingPresetSourceGroupLabel(isProjectSlicingPresetId(profile.id) ? 'project' : profile.source === 'custom' ? 'user' : 'system')}
           placeholder={placeholder}
           // There is always a selected profile, a cleared value would leave the slice with no
           // process at all, so drop Joy's clear (x) affordance.

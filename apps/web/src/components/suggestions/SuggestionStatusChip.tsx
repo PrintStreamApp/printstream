@@ -2,13 +2,16 @@
  * Status chip for suggestion board posts.
  */
 import { Chip } from '@mui/joy'
-import { suggestionStatusLabels, type SuggestionStatus } from '@printstream/shared'
-import { SUGGESTION_STATUS_COLORS } from './suggestionStatusColors'
+import { type SuggestionStatus } from '@printstream/shared'
+import { SUGGESTION_STATUS_COLORS, suggestionStatusLabel } from './suggestionStatusColors'
+import { useTr } from '../../localization/i18n'
 
 export function SuggestionStatusChip({ status }: { status: SuggestionStatus }) {
+  // Re-renders the chip when the language changes.
+  useTr()
   return (
     <Chip size="sm" variant="soft" color={SUGGESTION_STATUS_COLORS[status]}>
-      {suggestionStatusLabels[status]}
+      {suggestionStatusLabel(status)}
     </Chip>
   )
 }

@@ -1,5 +1,6 @@
 import type { LibraryFile, LibraryFolder } from '@printstream/shared'
 import { formatLibraryFileKindLabel, formatLibraryFileName } from './libraryDisplay'
+import { tr } from '../localization/i18n'
 
 export interface FilteredLibraryEntries {
   folders: LibraryFolder[]
@@ -125,13 +126,21 @@ export function sortLibraryEntries(
 
 export type LibraryGroupBy = 'none' | 'fileType' | 'letter' | 'dateAdded'
 
-/** Grouping options offered by the library views/pickers, in display order. */
-export const LIBRARY_GROUP_OPTIONS: ReadonlyArray<{ value: LibraryGroupBy; label: string }> = [
-  { value: 'none', label: 'No grouping' },
-  { value: 'fileType', label: 'File type' },
-  { value: 'letter', label: 'Name (A–Z)' },
-  { value: 'dateAdded', label: 'Date added' }
-]
+/** The grouping values the library views and pickers offer, in display order. */
+export const LIBRARY_GROUP_VALUES: readonly LibraryGroupBy[] = ['none', 'fileType', 'letter', 'dateAdded']
+
+/** The label for each grouping value, read in the current language. */
+const LIBRARY_GROUP_LABELS: Record<LibraryGroupBy, () => string> = {
+  none: () => tr('library.group.none'),
+  fileType: () => tr('library.group.file-type'),
+  letter: () => tr('library.group.letter'),
+  dateAdded: () => tr('library.group.date-added')
+}
+
+/** Grouping options offered by the library views/pickers, in display order, labeled in the current language. */
+export function libraryGroupOptions(): ReadonlyArray<{ value: LibraryGroupBy; label: string }> {
+  return LIBRARY_GROUP_VALUES.map((value) => ({ value, label: LIBRARY_GROUP_LABELS[value]() }))
+}
 
 export interface LibraryFileGroup {
   key: string
@@ -155,10 +164,10 @@ function libraryGroupKey(file: LibraryFile, groupBy: LibraryGroupBy, nowMs: numb
     default: {
       const ts = Date.parse(file.uploadedAt)
       const days = Number.isNaN(ts) ? Number.POSITIVE_INFINITY : (nowMs - ts) / 86_400_000
-      if (days < 1) return { key: '0', label: 'Today' }
-      if (days < 7) return { key: '1', label: 'This week' }
-      if (days < 31) return { key: '2', label: 'This month' }
-      return { key: '3', label: 'Older' }
+      if (days < 1) return { key: '0', label: tr('library.group.today') }
+      if (days < 7) return { key: '1', label: tr('library.group.this-week') }
+      if (days < 31) return { key: '2', label: tr('library.group.this-month') }
+      return { key: '3', label: tr('library.group.older') }
     }
   }
 }

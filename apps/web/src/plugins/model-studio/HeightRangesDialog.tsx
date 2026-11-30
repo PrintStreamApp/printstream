@@ -26,6 +26,8 @@ import { FormDialog } from '../../components/FormDialog'
 import { EmptyState } from '../../components/EmptyState'
 import type { EditorHeightRange } from './lib/editorModel'
 import { moveBandEdge, nextBandSlot, sortBands } from './lib/heightRangeBands'
+import { useTr } from '../../localization/i18n'
+import { RichText } from '../../localization/RichText'
 
 
 export interface HeightRangesDialogProps {
@@ -52,6 +54,7 @@ export function HeightRangesDialog({
   objectName, ranges, objectHeightMm, defaultLayerHeightMm, hasLayerHeightProfile, extraSettingCount,
   onChange, onEditSettings, onClose
 }: HeightRangesDialogProps) {
+  const { tr } = useTr()
   const bands = sortBands(ranges)
   const slot = nextBandSlot(bands, objectHeightMm)
 
@@ -83,13 +86,13 @@ export function HeightRangesDialog({
 
   return (
     <FormDialog
-      title="Height ranges"
+      title={tr('editor.dialogs.height-ranges.title')}
       description={
         objectHeightMm != null
-          ? `Override settings for a band of ${objectName}, measured in mm from its base (it is ${objectHeightMm.toFixed(1)} mm tall).`
-          : `Override settings for a band of ${objectName}, measured in mm from its base.`
+          ? tr('editor.dialogs.height-ranges.description-with-height', { name: objectName, height: objectHeightMm.toFixed(1) })
+          : tr('editor.dialogs.height-ranges.description', { name: objectName })
       }
-      submitLabel="Done"
+      submitLabel={tr('common.done')}
       onSubmit={onClose}
       onClose={onClose}
       width="min(560px, 100%)"
@@ -98,17 +101,15 @@ export function HeightRangesDialog({
         {hasLayerHeightProfile && (
           <Alert size="sm" color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
             <Typography level="body-xs">
-              This model has a variable layer height profile, which <b>overrides</b> the layer
-              height of every range below; their other settings still apply. Reset the profile in
-              Variable layer height to hand layer height back to these ranges.
+              <RichText i18nKey="editor.dialogs.height-ranges.profile-overrides" tags={{ b: (children) => <b>{children}</b> }} />
             </Typography>
           </Alert>
         )}
         {bands.length === 0 ? (
           <EmptyState
             icon={<LayersRoundedIcon />}
-            title="No height ranges"
-            description="Add a range to vary layer height or other settings."
+            title={tr('editor.dialogs.height-ranges.empty-title')}
+            description={tr('editor.dialogs.height-ranges.empty-description')}
           />
         ) : bands.map((band, index) => (
           <Sheet
@@ -122,9 +123,9 @@ export function HeightRangesDialog({
                 type="number"
                 value={Math.round(band.minZ * 100) / 100}
                 onChange={(event) => moveEdge(index, 'minZ', Number.parseFloat(event.target.value))}
-                startDecorator="From"
+                startDecorator={tr('editor.dialogs.height-ranges.from')}
                 endDecorator="mm"
-                slotProps={{ input: { step: 0.1, min: 0, 'aria-label': `Range ${index + 1} start height` } }}
+                slotProps={{ input: { step: 0.1, min: 0, 'aria-label': tr('editor.dialogs.height-ranges.start-height', { number: index + 1 }) } }}
                 sx={{ flex: '1 1 150px', minWidth: 0 }}
               />
               <Input
@@ -132,9 +133,9 @@ export function HeightRangesDialog({
                 type="number"
                 value={Math.round(band.maxZ * 100) / 100}
                 onChange={(event) => moveEdge(index, 'maxZ', Number.parseFloat(event.target.value))}
-                startDecorator="To"
+                startDecorator={tr('editor.dialogs.height-ranges.to')}
                 endDecorator="mm"
-                slotProps={{ input: { step: 0.1, min: 0, 'aria-label': `Range ${index + 1} end height` } }}
+                slotProps={{ input: { step: 0.1, min: 0, 'aria-label': tr('editor.dialogs.height-ranges.end-height', { number: index + 1 }) } }}
                 sx={{ flex: '1 1 150px', minWidth: 0 }}
               />
             </Stack>
@@ -144,17 +145,17 @@ export function HeightRangesDialog({
                 type="number"
                 value={Number(band.settings.layer_height ?? defaultLayerHeightMm)}
                 onChange={(event) => setLayerHeight(index, Number.parseFloat(event.target.value))}
-                startDecorator="Layer"
+                startDecorator={tr('editor.dialogs.height-ranges.layer')}
                 endDecorator="mm"
-                slotProps={{ input: { step: 0.02, min: 0.02, 'aria-label': `Range ${index + 1} layer height` } }}
+                slotProps={{ input: { step: 0.02, min: 0.02, 'aria-label': tr('editor.dialogs.height-ranges.layer-height', { number: index + 1 }) } }}
                 sx={{ flex: 1, minWidth: 0 }}
               />
               <IconButton
                 size="sm"
                 variant="soft"
                 color={extraSettingCount(band) > 0 ? 'primary' : 'neutral'}
-                aria-label={`Other settings for range ${index + 1}`}
-                title="Other settings for this range"
+                aria-label={tr('editor.dialogs.height-ranges.other-settings-for', { number: index + 1 })}
+                title={tr('editor.dialogs.height-ranges.other-settings')}
                 onClick={() => onEditSettings(index)}
               >
                 <TuneRoundedIcon />
@@ -163,7 +164,7 @@ export function HeightRangesDialog({
                 size="sm"
                 variant="plain"
                 color="danger"
-                aria-label={`Remove range ${index + 1}`}
+                aria-label={tr('editor.dialogs.height-ranges.remove', { number: index + 1 })}
                 onClick={() => removeBand(index)}
               >
                 <CloseRoundedIcon />
@@ -177,10 +178,10 @@ export function HeightRangesDialog({
             variant="soft"
             startDecorator={<AddRoundedIcon />}
             disabled={!slot}
-            title={slot ? undefined : 'No room left on this model for another range'}
+            title={slot ? undefined : tr('editor.dialogs.height-ranges.no-room')}
             onClick={addBand}
           >
-            Add range
+            {tr('editor.dialogs.height-ranges.add')}
           </Button>
         </Stack>
       </Stack>

@@ -29,6 +29,7 @@
  * fails when a shipped Bambu Studio build is not classified here, so vendoring one forces the check.
  */
 import { threeMfTransformFromTRS } from './bake-placement.js'
+import { text, type LocalizedText } from '../messages/localized-text.js'
 import { formatThreeMfTransformValue } from './bake-xml-format.js'
 import { parseModelSettingsPlates } from './index-parser.js'
 import { parseModelSettingsScene, parseRootBuildItemPrintable, parseRootBuildItemTransforms } from './scene-parser.js'
@@ -234,27 +235,22 @@ export function byObjectPlacementTransform(placement: {
  * The issue as a short phrase for a compact list that already names the object (the editor's
  * viewport issue sheet). {@link describeByObjectLinkedCopyIssue} is the full sentence.
  */
-export function summarizeByObjectLinkedCopyIssue(issue: ByObjectLinkedCopyIssue): string {
+export function summarizeByObjectLinkedCopyIssue(issue: ByObjectLinkedCopyIssue): LocalizedText {
   if (issue.defect === 'printsTogether') {
-    return 'linked copies will not print by object'
+    return text('editor.linked-copies.summary-prints-together')
   }
-
-  const missing = issue.droppedPlacementIndexes.length
-  return missing === 1 ? '1 linked copy will not print' : `${missing} linked copies will not print`
+  return text('editor.linked-copies.summary-left-out', { count: issue.droppedPlacementIndexes.length })
 }
 
 /**
  * User-facing description of an issue, shared by the editor and the slice result so the wording
  * cannot drift. `name` is the object's display name.
  */
-export function describeByObjectLinkedCopyIssue(issue: ByObjectLinkedCopyIssue, name: string): string {
+export function describeByObjectLinkedCopyIssue(issue: ByObjectLinkedCopyIssue, name: string): LocalizedText {
   if (issue.defect === 'printsTogether') {
-    return `${name}: its ${issue.placementIndexes.length} linked copies will print together layer by layer, not one at a time. Make the copies independent to print them by object.`
+    return text('editor.linked-copies.prints-together', { name, count: issue.placementIndexes.length })
   }
-
-  const missing = issue.droppedPlacementIndexes.length
-  const copies = missing === 1 ? '1 linked copy' : `${missing} linked copies`
-  return `${name}: ${copies} will be left out of the print. Make the copies independent so every copy prints.`
+  return text('editor.linked-copies.left-out', { name, count: issue.droppedPlacementIndexes.length })
 }
 
 /** One object's linked-copy problem found in a project archive. */
@@ -262,8 +258,8 @@ export interface ThreeMfByObjectLinkedCopyWarning {
   plateIndex: number
   objectId: number
   issue: ByObjectLinkedCopyIssue
-  /** {@link describeByObjectLinkedCopyIssue} with the object's display name. */
-  message: string
+  /** {@link describeByObjectLinkedCopyIssue} with the object's display name, as catalog text. */
+  message: LocalizedText
 }
 
 /**

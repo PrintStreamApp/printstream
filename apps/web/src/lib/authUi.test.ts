@@ -117,19 +117,19 @@ test('deriveAuthHealthSignals highlights admin coverage, local-auth users withou
         id: 'last-enabled-admin',
         color: 'warning',
         title: 'Only one enabled Admin remains',
-        detail: 'Keep a second Admin account available so auth recovery does not depend on a single user.'
+        detail: 'Add a second Admin so you are not locked out if this one loses access.'
       },
       {
         id: 'email-code-only-users',
         color: 'warning',
-        title: '1 enabled user has no local passkeys',
-        detail: 'For local-auth users, emailed one-time codes remain the only local sign-in and recovery path until a passkey is added.'
+        title: '1 active user has no passkey',
+        detail: 'Until they add a passkey, these people can only sign in with a code sent by email.'
       },
       {
         id: 'disabled-users',
         color: 'neutral',
         title: '1 user currently has sign-in disabled',
-        detail: 'Review disabled accounts periodically so temporary lockouts do not become permanent access drift.'
+        detail: 'Check disabled accounts now and then, so a temporary block does not quietly become permanent.'
       }
     ]
   )
@@ -154,7 +154,7 @@ test('deriveAuthHealthSignals skips local-auth guidance when local auth is disab
       id: 'last-enabled-admin',
       color: 'warning',
       title: 'Only one enabled Admin remains',
-      detail: 'Keep a second Admin account available so auth recovery does not depend on a single user.'
+      detail: 'Add a second Admin so you are not locked out if this one loses access.'
     }]
   )
 })

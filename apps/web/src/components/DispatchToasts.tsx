@@ -25,11 +25,20 @@ import { buildWorkspacePath, buildWorkspaceSelectionPath, parseWorkspacePathname
 import { toast } from '../lib/toast'
 import { StatusToastIconAction } from './StatusToast'
 import { StatusToastGroup, type StatusToastGroupItem } from './StatusToastGroup'
+import { tr, useTr } from '../localization/i18n'
+import type { StatusToastGroupWording } from '../lib/statusToastGroup'
 
 const FINISHED_AUTO_DISMISS_MS = 5_000
-const DISPATCH_WORDING = { activeVerb: 'Sending', noun: 'print', doneWord: 'sent' }
+const DISPATCH_WORDING: StatusToastGroupWording = {
+  running: (count) => tr('toasts.dispatch.running', { count }),
+  runningOf: (active, total) => tr('toasts.dispatch.running-of', { active, count: total }),
+  allFailed: (count) => tr('toasts.dispatch.all-failed', { count }),
+  someFailed: (failed, total) => tr('toasts.dispatch.some-failed', { failed, count: total }),
+  done: (count) => tr('toasts.dispatch.done', { count })
+}
 
 export function DispatchToasts() {
+  const { tr } = useTr()
   const navigate = useNavigate()
   const location = useLocation()
   const workspaceSlug = parseWorkspacePathname(location.pathname).workspaceSlug
@@ -41,7 +50,7 @@ export function DispatchToasts() {
     mutationFn: (job: PrintDispatchJob) => apiFetch<{ job: PrintDispatchJob }>(`/api/print-dispatch/${job.id}/cancel`, { method: 'POST' }),
     onSuccess: (_data, job) => {
       if (job.status === 'failed') {
-        toast.success('Failed dispatch moved to history')
+        toast.success(tr('toasts.dispatch.moved-to-history'))
       }
       void Promise.all([
         queryClient.invalidateQueries({ queryKey: ['print-dispatch'] }),
@@ -110,12 +119,12 @@ export function DispatchToasts() {
       summary: `${job.printerName} - ${formatDispatchProgress(job)}`,
       error: job.error,
       onDismiss: () => dismiss(job.id),
-      dismissLabel: `Dismiss the notification for ${job.fileName}`,
+      dismissLabel: tr('toasts.dismiss-notification-for', { name: job.fileName }),
       actions: (
         <>
           {job.status === 'failed' && (
             <StatusToastIconAction
-              label={`Retry sending ${job.fileName}`}
+              label={tr('toasts.dispatch.retry', { name: job.fileName })}
               color="primary"
               loading={retryDispatch.isPending && retryDispatch.variables === job.id}
               onClick={() => retryDispatch.mutate(job.id)}
@@ -128,7 +137,7 @@ export function DispatchToasts() {
               rather than one control that means two things. */}
           {isCancellableDispatchJob(job) && (
             <StatusToastIconAction
-              label={`Cancel sending ${job.fileName}`}
+              label={tr('toasts.dispatch.cancel', { name: job.fileName })}
               color="danger"
               loading={cancelDispatch.isPending && cancelDispatch.variables?.id === job.id}
               onClick={() => cancelDispatch.mutate(job)}
@@ -138,7 +147,7 @@ export function DispatchToasts() {
           )}
           {job.status === 'failed' && (
             <StatusToastIconAction
-              label={`Move ${job.fileName} to history`}
+              label={tr('toasts.dispatch.move-to-history', { name: job.fileName })}
               loading={cancelDispatch.isPending && cancelDispatch.variables?.id === job.id}
               onClick={() => cancelDispatch.mutate(job)}
             >
@@ -157,7 +166,7 @@ export function DispatchToasts() {
       items={items}
       wording={DISPATCH_WORDING}
       headerActions={(
-        <StatusToastIconAction label="Open jobs" onClick={() => navigate(jobsPath)}>
+        <StatusToastIconAction label={tr('toasts.dispatch.open-jobs')} onClick={() => navigate(jobsPath)}>
           <HistoryRoundedIcon />
         </StatusToastIconAction>
       )}
@@ -166,7 +175,7 @@ export function DispatchToasts() {
         for (const job of visibleJobs) next.add(job.id)
         return next
       })}
-      dismissAllLabel="Dismiss the print send notifications"
+      dismissAllLabel={tr('toasts.dispatch.dismiss-all')}
     />
   )
 }

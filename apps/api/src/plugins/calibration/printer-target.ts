@@ -1,5 +1,5 @@
 /** Workspace validation and canonical ordering for calibration hardware targets. */
-import { calibrationPrinterTargetSchema, type CalibrationPrinterTarget } from '@printstream/shared'
+import { calibrationPrinterTargetSchema, type CalibrationPrinterTarget, text } from '@printstream/shared'
 import type { AnyPrismaClient } from '../../lib/prisma.js'
 import { badRequest } from '../../lib/http-error.js'
 
@@ -9,6 +9,6 @@ export async function validateCalibrationPrinterTarget(db: AnyPrismaClient, work
   if (parsed.scope === 'models') return { scope: 'models', models: [...new Set(parsed.models)].sort() }
   const printerIds = [...new Set(parsed.printerIds)].sort()
   const rows = await db.printer.findMany({ where: { workspaceId, id: { in: printerIds } }, select: { id: true } })
-  if (rows.length !== printerIds.length) throw badRequest('Every selected printer must belong to this workspace')
+  if (rows.length !== printerIds.length) throw badRequest(text('error.calibration.every-selected-printer-must'))
   return { scope: 'printers', printerIds }
 }

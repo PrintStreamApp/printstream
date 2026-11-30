@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { mobileConnectionNameResponseSchema, type AuthBootstrap } from '@printstream/shared'
 import { apiFetch } from '../lib/apiClient'
+import { tr } from '../localization/i18n'
 import { notificationScopes } from './notificationScopes'
 import { hasAppNotificationSettingsRequest } from './appSettings'
 import { isNativeApp, PrintStreamInstance } from './bridge'
@@ -27,13 +28,13 @@ export function useNativeSession(authoritative: boolean, connected: boolean, lic
           name: workspace.name, path: `/workspaces/${workspace.slug}`
         }))
         if (bootstrap?.actor.isPlatformUser && !bootstrap.runtimePolicy.selfHosted) {
-          destinations.push({ name: 'Platform', path: '/platform' })
+          destinations.push({ name: tr('app.platform-label'), path: '/platform' })
         }
         if (bootstrap?.runtimePolicy.selfHosted && bootstrap.workspace && destinations.length === 0) {
           destinations.push({ name: bootstrap.workspace.name, path: `/workspaces/${bootstrap.workspace.slug}` })
         }
         for (const customer of bootstrap?.customers ?? []) {
-          destinations.push({ name: `Billing and licensing: ${customer.name}`.slice(0, 120), path: `/billing/${customer.id}` })
+          destinations.push({ name: tr('native.billing-destination', { name: customer.name }).slice(0, 120), path: `/billing/${customer.id}` })
         }
         const scopes = notificationScopes(bootstrap)
         await PrintStreamInstance.navigation({

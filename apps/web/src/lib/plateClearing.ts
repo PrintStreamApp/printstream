@@ -18,6 +18,7 @@ import { apiFetch } from './apiClient'
 import { usePluginCatalogQuery } from './pluginCatalogQuery'
 import { isPluginActiveByName } from './pluginSettings'
 import { wsClient } from './wsClient'
+import { tr, trText } from '../localization/i18n'
 
 export interface PlateClearingPrinterState {
   printerId: string
@@ -98,7 +99,7 @@ export async function fetchPlateClearingStateFromUrl(requestUrl: string): Promis
   }
 
   if (!response.ok) {
-    throw new Error(extractErrorMessage(payload, `Request failed (${response.status})`))
+    throw new Error(extractErrorMessage(payload, tr('app.request.failed-with-status', { status: response.status }), trText))
   }
 
   return payload as PlateClearingStateResponse

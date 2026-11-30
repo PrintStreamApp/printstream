@@ -3,8 +3,9 @@ import { test } from 'node:test'
 import type { FilamentSpool } from '@printstream/shared'
 import {
   applyFilters, sortSpools, groupSpools, spoolTitle, spoolIdentityLabel, findLoadedSpoolForSlot,
-  friendlyColorName, formatLoadedLocation, deriveFacets, EMPTY_FILTERS
+  friendlyColorName, formatLoadedLocation, loadedLocationParts, deriveFacets, EMPTY_FILTERS
 } from './filters'
+import { applyLocale } from '../../localization/i18n'
 
 function makeSpool(overrides: Partial<FilamentSpool> = {}): FilamentSpool {
   const base: FilamentSpool = {
@@ -116,6 +117,13 @@ test('groupSpools buckets by material and "none" returns one group', () => {
   assert.equal(groupSpools(spools, 'none').length, 1)
 })
 
+test('groupSpools keys a missing brand apart from a brand named like its label', () => {
+  const spools = [makeSpool({ brand: null }), makeSpool({ brand: 'Unbranded' })]
+  const byBrand = groupSpools(spools, 'brand')
+  assert.equal(byBrand.length, 2)
+  assert.deepEqual(byBrand.map((g) => g.key).sort(), ['none', 'value:unbranded'])
+})
+
 test('formatLoadedLocation describes AMS, external, and unloaded spools', () => {
   assert.equal(formatLoadedLocation(makeSpool()), null)
   assert.equal(
@@ -144,6 +152,22 @@ test('formatLoadedLocation describes AMS, external, and unloaded spools', () => 
   )
 })
 
+test('loadedLocationParts splits the printer from its slot for the two-line list cell', () => {
+  assert.equal(loadedLocationParts(makeSpool()), null)
+  assert.deepEqual(
+    loadedLocationParts(makeSpool({ loadedPrinterId: 'p', loadedPrinterName: 'X1C', loadedAmsId: 1, loadedSlotId: 0 })),
+    { printer: 'X1C', slot: 'AMS B slot 1' }
+  )
+  assert.deepEqual(
+    loadedLocationParts(makeSpool({ loadedPrinterId: 'p', loadedPrinterName: null, loadedAmsId: 0, loadedSlotId: null })),
+    { printer: 'Unknown printer', slot: 'AMS A' }
+  )
+  assert.equal(
+    formatLoadedLocation(makeSpool({ loadedPrinterId: 'p', loadedPrinterName: null, loadedAmsId: 0, loadedSlotId: null })),
+    'Unknown printer · AMS A'
+  )
+})
+
 test('deriveFacets returns sorted unique types and brands', () => {
   const facets = deriveFacets([
     makeSpool({ filamentType: 'PETG', brand: 'Polymaker' }),
@@ -159,4 +183,30 @@ test('spool tag search composes with material facets', () => {
   const extra = () => 'Workshop Location'
   assert.deepEqual(applyFilters(spools, { ...EMPTY_FILTERS, search: 'workshop', types: ['PLA'] }, extra).map((spool) => spool.id), ['a'])
   assert.equal(applyFilters(spools, { ...EMPTY_FILTERS, search: 'absent' }, extra).length, 0)
+})
+
+test('spoolTitle names common colours in the shown language and leaves out a colour nothing names', async () => {
+  const unnamed = makeSpool({ brand: 'Bambu', filamentType: 'PETG HF', materialSubtype: 'PETG Translucent', colorName: null, colorHex: '#1C1C1C', trayInfoIdx: 'GFG01' })
+  const custom = makeSpool({ brand: 'Polymaker', trayInfoIdx: null, colorName: null, colorHex: '#000000' })
+  // English: the named title is unchanged; the off-palette hex is no longer appended.
+  assert.equal(spoolTitle(makeSpool()), 'Bambu PLA: Scarlet Red')
+  assert.equal(spoolTitle(custom), 'Polymaker PLA: Black')
+  assert.equal(spoolTitle(unnamed), 'Bambu PETG Translucent')
+  // Grouping still keys and labels the unnamed spool by its hex, not as "no colour".
+  assert.equal(friendlyColorName(unnamed), '#1C1C1C')
+  try {
+    await applyLocale('ja-JP')
+    assert.equal(spoolTitle(custom), 'Polymaker PLA：ブラック')
+    assert.equal(spoolTitle(makeSpool()), 'Bambu PLA：Scarlet Red')
+    // The stored value and the grouping key stay English.
+    assert.equal(friendlyColorName(custom), 'Black')
+    const [group] = groupSpools([custom], 'color')
+    assert.equal(group?.key, 'value:black')
+    assert.equal(group?.label, 'ブラック')
+    // Search finds the colour by either name.
+    assert.deepEqual(applyFilters([custom], { ...EMPTY_FILTERS, search: 'ブラック' }).map((s) => s.id), [custom.id])
+    assert.deepEqual(applyFilters([custom], { ...EMPTY_FILTERS, search: 'black' }).map((s) => s.id), [custom.id])
+  } finally {
+    await applyLocale('en-US')
+  }
 })

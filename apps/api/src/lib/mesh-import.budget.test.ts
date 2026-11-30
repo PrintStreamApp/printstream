@@ -10,5 +10,5 @@ test('allows a mesh at or below the triangle budget', () => {
 })
 
 test('rejects a mesh above the triangle budget (memory-exhaustion guard)', () => {
-  assert.throws(() => assertImportTriangleBudget(MAX + 1), /too large to import/i)
+  assert.throws(() => assertImportTriangleBudget(MAX + 1), { text: { key: 'editor.import.model-too-large' } })
 })

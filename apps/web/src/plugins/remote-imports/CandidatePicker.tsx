@@ -26,6 +26,7 @@ import {
 } from '@mui/joy'
 import InsertDriveFileRoundedIcon from '@mui/icons-material/InsertDriveFileRounded'
 import type { RemoteImportCandidate } from '@printstream/shared'
+import { trTextOr, useTr } from '../../localization/i18n'
 
 type CandidatePickerProps = {
   candidates: RemoteImportCandidate[]
@@ -67,6 +68,7 @@ function CandidateCard({
   candidate: RemoteImportCandidate
   selected: boolean
 }) {
+  const { tr } = useTr()
   // A provider URL can 404 after the page was scraped; fall back to the same-size
   // placeholder so the grid never reflows and no broken-image glyph appears.
   const [imageFailed, setImageFailed] = useState(false)
@@ -118,10 +120,10 @@ function CandidateCard({
         <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }}>
           <Chip size="sm" variant="soft">{candidate.fileType}</Chip>
           <Chip size="sm" variant="soft" color={candidate.printableStatus === 'printer-ready' ? 'success' : 'neutral'}>
-            {candidate.printableStatus === 'printer-ready' ? 'printer-ready' : 'import only'}
+            {candidate.printableStatus === 'printer-ready' ? tr('remote-imports.candidate.printer-ready') : tr('remote-imports.candidate.import-only')}
           </Chip>
         </Stack>
-        <Typography level="body-xs">{candidate.recommendationReason}</Typography>
+        <Typography level="body-xs">{trTextOr(candidate.recommendationReasonText, candidate.recommendationReason)}</Typography>
       </CardContent>
     </Card>
   )

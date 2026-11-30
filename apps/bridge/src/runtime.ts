@@ -36,7 +36,12 @@ import {
   type BridgeUpdateActionResult,
   type BridgeRuntimeRegistrationRequest,
   type BridgeRuntimeRegistrationResponse,
-  type BridgeCrashReport
+  type BridgeCrashReport,
+  type LocalizedText,
+  type Locale,
+  normalizeLocale,
+  renderText,
+  text
 } from '@printstream/shared'
 import {
   fetchSnapshot,
@@ -102,8 +107,29 @@ export interface BridgeRuntimeStatusSnapshot {
   bridgeId: string | null
   connectCode: string | null
   workspaceConnected: boolean
+  /** The status line in English: `--json` output and logs read it. */
   message: string | null
+  /**
+   * The same line as catalog text, for surfaces that show it in the reader's language (the
+   * standalone bridge's tray and `status` readout). Null when `message` is text from elsewhere,
+   * such as an error or an update driver's own message, which is shown as is.
+   */
+  messageText: LocalizedText | null
+  /**
+   * The language the paired workspace chose, from the server's welcome (null when the workspace
+   * follows each device, before the server says, or when it names a language this build does not
+   * support). The standalone bridge shows its own text in it.
+   */
+  workspaceLanguage: Locale | null
 }
+
+/**
+ * A status update. `text` sets both the English `message` and `messageText`; a raw `message` (an
+ * error, an update driver's text) clears `messageText` so a stale translation is never shown.
+ */
+type BridgeStatusUpdate = Partial<Omit<BridgeRuntimeStatusSnapshot, 'message' | 'messageText'>>
+  & Pick<BridgeRuntimeStatusSnapshot, 'lifecycle'>
+  & ({ text: LocalizedText; message?: never } | { message: string | null; text?: never } | { text?: never; message?: never })
 
 export interface BridgeRuntimeClientOptions {
   onStatusChange?: (snapshot: BridgeRuntimeStatusSnapshot) => void
@@ -163,7 +189,9 @@ export class BridgeRuntimeClient {
     bridgeId: null,
     connectCode: null,
     workspaceConnected: false,
-    message: 'Starting bridge runtime.'
+    message: renderText('en-US', text('host.bridge.status.starting')),
+    messageText: text('host.bridge.status.starting'),
+    workspaceLanguage: null
   }
   constructor(private readonly options: BridgeRuntimeClientOptions = {}) {
     // Capture console output into a ring buffer so the `system.logs` RPC can
@@ -204,7 +232,7 @@ export class BridgeRuntimeClient {
 
     this.updateStatus({
       lifecycle: 'starting',
-      message: 'Starting bridge runtime.'
+      text: text('host.bridge.status.starting')
     })
 
     // Backups run on their own schedule, independent of the connection loop:
@@ -253,7 +281,7 @@ export class BridgeRuntimeClient {
       bridgeId: state.bridgeId ?? this.statusSnapshot.bridgeId,
       connectCode: null,
       workspaceConnected: false,
-      message: `Registering bridge with ${env.BRIDGE_SERVER_URL}.`
+      text: text('host.bridge.status.registering', { server: env.BRIDGE_SERVER_URL })
     })
     let registration: BridgeRuntimeRegistrationResponse
     try {
@@ -281,9 +309,9 @@ export class BridgeRuntimeClient {
       bridgeId: registration.bridge.id,
       connectCode: registration.bridge.connectCode ?? null,
       workspaceConnected: false,
-      message: registration.bridge.connectCode
-        ? 'Bridge registered. Waiting for workspace pairing.'
-        : 'Bridge registered. Connecting to workspace transport.'
+      text: registration.bridge.connectCode
+        ? text('host.bridge.status.registered-pairing')
+        : text('host.bridge.status.registered-connecting')
     })
 
     if (registration.bridge.connectCode) {
@@ -354,7 +382,7 @@ export class BridgeRuntimeClient {
       bridgeId: registration.bridge.id,
       connectCode: registration.bridge.connectCode ?? null,
       workspaceConnected: false,
-      message: `Opening bridge websocket at ${wsUrl}.`
+      text: text('host.bridge.status.opening-websocket', { url: wsUrl })
     })
     const socket = new WebSocket(wsUrl)
     let discoveryRunning = false
@@ -435,10 +463,10 @@ export class BridgeRuntimeClient {
       })
 
       socket.on('message', (data) => {
-        const text = typeof data === 'string' ? data : data.toString('utf8')
+        const raw = typeof data === 'string' ? data : data.toString('utf8')
         let message: unknown
         try {
-          message = JSON.parse(text)
+          message = JSON.parse(raw)
         } catch {
           return
         }
@@ -494,6 +522,12 @@ export class BridgeRuntimeClient {
           return
         }
 
+        if (parsed.data.type === 'bridge.workspace.language') {
+          // The workspace chose another language while this bridge stayed connected.
+          this.updateStatus({ lifecycle: this.statusSnapshot.lifecycle, workspaceLanguage: normalizeLocale(parsed.data.workspaceLanguage) })
+          return
+        }
+
         if (parsed.data.type === 'bridge.welcome') {
           if (parsed.data.connected) {
             startDiscovery()
@@ -505,9 +539,13 @@ export class BridgeRuntimeClient {
             bridgeId: parsed.data.bridgeId,
             connectCode: parsed.data.connected ? null : this.statusSnapshot.connectCode,
             workspaceConnected: parsed.data.connected,
-            message: parsed.data.connected
-              ? 'Connected to a PrintStream workspace.'
-              : 'Waiting for a workspace to connect this bridge.'
+            // Absent from an older server's welcome: keep what an earlier welcome said.
+            workspaceLanguage: parsed.data.workspaceLanguage === undefined
+              ? this.statusSnapshot.workspaceLanguage
+              : normalizeLocale(parsed.data.workspaceLanguage),
+            text: parsed.data.connected
+              ? text('host.bridge.status.connected')
+              : text('host.bridge.status.waiting-for-workspace')
           })
           console.log(`Bridge ${parsed.data.bridgeId} is ${parsed.data.connected ? 'connected to a workspace' : 'waiting for a workspace connection'}`)
           // Re-announce any in-progress capture so an API that restarted (or just
@@ -542,7 +580,7 @@ export class BridgeRuntimeClient {
         this.updateStatus({
           lifecycle: 'disconnected',
           workspaceConnected: false,
-          message: `Bridge connection closed. Retrying in ${RECONNECT_DELAY_MS / 1000}s.`
+          text: text('host.bridge.status.disconnected', { seconds: RECONNECT_DELAY_MS / 1000 })
         })
         resolve()
       })
@@ -563,10 +601,13 @@ export class BridgeRuntimeClient {
     })
   }
 
-  private updateStatus(next: Partial<BridgeRuntimeStatusSnapshot> & Pick<BridgeRuntimeStatusSnapshot, 'lifecycle'>): void {
+  private updateStatus(next: BridgeStatusUpdate): void {
+    const { text: line, ...rest } = next
     this.statusSnapshot = {
       ...this.statusSnapshot,
-      ...next
+      ...rest,
+      ...(line ? { message: renderText('en-US', line), messageText: line } : {}),
+      ...('message' in next && !line ? { messageText: null } : {})
     }
     this.options.onStatusChange?.({ ...this.statusSnapshot })
   }

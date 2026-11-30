@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { ensureWindowsLaunchVbs, ensureWindowsTrayVbs } from './launcher.js'
+import { ensureWindowsLaunchVbs, ensureWindowsShortcut, ensureWindowsTrayVbs } from './launcher.js'
 
 /**
  * `ensureWindowsTrayVbs` builds its path with `path.win32`, so on a POSIX test
@@ -71,4 +71,42 @@ test('each launcher entry gets its own script, so two shortcuts run two verbs', 
     // breaks every install under "C:\\Program Files".
     assert.ok(readFileSync(openVbs, 'utf8').startsWith(`CreateObject("WScript.Shell").Run """${WINDOWS_EXE}"" open"`))
   })
+})
+
+test('a shortcut is rewritten only when its script changed or the link is gone', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'tray-shortcut-'))
+  const linkPath = path.join(dir, 'PrintStream Bridge.lnk')
+  const stampPath = path.join(dir, 'tray-launch.vbs.shortcut')
+  const runs: string[] = []
+  // Stands in for PowerShell: records the script and saves the link, as `$sc.Save()` would.
+  const runScript = (script: string) => {
+    runs.push(script)
+    writeFileSync(linkPath, 'lnk')
+    return true
+  }
+
+  assert.equal(ensureWindowsShortcut({ linkPath, script: 'English', stampPath, runScript }), true)
+  // A service restart in the same language: nothing to do.
+  assert.equal(ensureWindowsShortcut({ linkPath, script: 'English', stampPath, runScript }), false)
+  // The description is now in another language.
+  assert.equal(ensureWindowsShortcut({ linkPath, script: 'Deutsch', stampPath, runScript }), true)
+  // The user deleted the shortcut.
+  rmSync(linkPath)
+  assert.equal(ensureWindowsShortcut({ linkPath, script: 'Deutsch', stampPath, runScript }), true)
+  assert.deepEqual(runs, ['English', 'Deutsch', 'Deutsch'])
+})
+
+test('a failed shortcut save is retried on the next start', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'tray-shortcut-'))
+  const linkPath = path.join(dir, 'PrintStream Bridge.lnk')
+  const stampPath = path.join(dir, 'tray-launch.vbs.shortcut')
+  writeFileSync(linkPath, 'older shortcut')
+  let attempts = 0
+  const failing = () => {
+    attempts += 1
+    return false
+  }
+  ensureWindowsShortcut({ linkPath, script: 'English', stampPath, runScript: failing })
+  ensureWindowsShortcut({ linkPath, script: 'English', stampPath, runScript: failing })
+  assert.equal(attempts, 2)
 })

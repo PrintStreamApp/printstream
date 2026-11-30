@@ -11,6 +11,7 @@ import { svgArtworkParts, type EditorState } from './lib/editorModel'
 import { readEditorSvgSource } from './lib/editorSvgSourceRead'
 import type { EditorProjectSource } from './lib/editorProjectSource'
 import { parseSvgShapes, type ParsedSvg } from './lib/svgGeometry'
+import { tr } from '../../localization/i18n'
 
 interface EditorSvgArtworkOptions {
   active: boolean
@@ -55,9 +56,7 @@ export function useEditorSvgArtwork({
         setSvgMarkup(null)
         setSvgFileName(file.name)
         setSvgEmptyReason(
-          `That file is ${Math.round(markup.length / 1024)}KB, over the ${Math.round(MAX_SVG_SOURCE_BYTES / 1024)}KB limit. `
-          + 'The artwork is stored in the project so it stays editable, so it has to fit in a save. '
-          + 'Simplify the drawing or flatten it in your vector editor first.'
+          tr('editor.svg.too-large', { size: Math.round(markup.length / 1024), limit: Math.round(MAX_SVG_SOURCE_BYTES / 1024) })
         )
         return
       }
@@ -68,14 +67,14 @@ export function useEditorSvgArtwork({
       setSvgMarkup(markup)
       if (parsed.pieces.length === 0) {
         setSvgArtwork(null)
-        setSvgEmptyReason('Nothing in this file is painted, so there is no shape to extrude. Paths need a fill or a stroke.')
+        setSvgEmptyReason(tr('editor.svg.nothing-painted'))
         return
       }
       setSvgArtwork(parsed)
       setSvgEmptyReason(null)
     } catch (error) {
       setSvgArtwork(null)
-      setSvgEmptyReason(extractErrorMessage(error) || 'That file could not be read as SVG.')
+      setSvgEmptyReason(extractErrorMessage(error) || tr('editor.svg.unreadable'))
     } finally {
       setImporting(false)
     }
@@ -96,7 +95,7 @@ export function useEditorSvgArtwork({
         (entryPath) => projectSourceRef.current.loadEntry(entryPath)
       )
       const parsed = parseSvgShapes(markup)
-      if (parsed.pieces.length === 0) throw new Error('The stored artwork has nothing paintable in it.')
+      if (parsed.pieces.length === 0) throw new Error(tr('editor.svg.stored-nothing-paintable'))
       setSvgArtwork(parsed)
       setSvgMarkup(markup)
       setSvgFileName(record.fileName || record.entryPath)
@@ -120,7 +119,7 @@ export function useEditorSvgArtwork({
       setSvgMarkup(null)
       setSvgFileName(record.fileName || null)
       setSvgEmptyReason(
-        `${extractErrorMessage(error) || 'The stored artwork could not be read.'} Choose the file again to re-extrude it.`
+        tr('editor.svg.stored-unreadable', { reason: extractErrorMessage(error) || tr('editor.svg.stored-unreadable-reason') })
       )
     } finally {
       setImporting(false)

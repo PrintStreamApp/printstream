@@ -9,8 +9,8 @@ import {
 test('printer storage paths stay rooted and reject traversal before FTP access', () => {
   assert.equal(normalizePrinterPath(undefined), '/')
   assert.equal(normalizePrinterPath('//models///part.3mf'), '/models/part.3mf')
-  assert.throws(() => normalizePrinterPath('/models/../private'), /Invalid path/)
-  assert.throws(() => normalizePrinterPath('/models/./part.3mf'), /Invalid path/)
+  assert.throws(() => normalizePrinterPath('/models/../private'), /This folder path is not valid/)
+  assert.throws(() => normalizePrinterPath('/models/./part.3mf'), /This folder path is not valid/)
 })
 
 test('storage listing skips firmware media folders and downloads retain media types', () => {

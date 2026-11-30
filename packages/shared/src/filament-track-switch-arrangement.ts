@@ -37,6 +37,7 @@
 import { amsTrayIndex } from './ams-tray-index.js'
 import { isFilamentTrackSwitchInstalled } from './filament-track-switch.js'
 import type { PrinterStatus } from './printer-contracts.js'
+import { text, type LocalizedText } from './messages/localized-text.js'
 
 /** The two AMS-side inputs of the switch, as the printer reports them. */
 export type FilamentTrackSwitchInlet = 'A' | 'B'
@@ -184,8 +185,15 @@ function suggestTwoGroups(
   return suggested
 }
 
-/** One move, as a sentence. `slotLabel` is injected because only the caller names slots. */
-export function filamentTrackSwitchMoveSentence(move: FilamentTrackSwitchMove, slotLabel: string): string {
-  return `Filament ${move.filamentId} is in ${slotLabel}, behind inlet ${move.currentInlet}.`
-    + ` Moving it to an AMS on inlet ${move.suggestedInlet} would cut filament changes.`
+/**
+ * One move, as one sentence of catalog text. `slotLabel` is injected, already in the reader's
+ * language, because only the caller names slots; the inlets are the switch's letters.
+ */
+export function filamentTrackSwitchMoveSentence(move: FilamentTrackSwitchMove, slotLabel: string): LocalizedText {
+  return text('filament.track-switch.move-suggestion', {
+    filament: move.filamentId,
+    slot: slotLabel,
+    current: move.currentInlet,
+    suggested: move.suggestedInlet
+  })
 }

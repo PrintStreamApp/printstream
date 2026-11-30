@@ -22,6 +22,7 @@ import {
   type RectangularMachineBuildVolume
 } from '@printstream/shared'
 import { FormDialog } from '../FormDialog'
+import { trText, useTr } from '../../localization/i18n'
 
 export function MachineBuildVolumeDialog({
   config,
@@ -35,6 +36,7 @@ export function MachineBuildVolumeDialog({
   onClose: () => void
   onApply: (config: ProcessConfig) => void
 }): JSX.Element {
+  const { tr } = useTr()
   const initial = readRectangularMachineBuildVolume(config)
   const [fields, setFields] = useState(() => volumeToFields(initial.volume))
   const [assetConfig, setAssetConfig] = useState(config)
@@ -49,31 +51,30 @@ export function MachineBuildVolumeDialog({
   const submit = (): void => {
     const problem = validateRectangularMachineBuildVolume(volume)
     if (problem) {
-      setError(problem)
+      setError(trText(problem))
       return
     }
     try {
       onApply(applyRectangularMachineBuildVolume(assetConfig, volume))
       onClose()
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : 'Failed to update the build volume.')
+      setError(submitError instanceof Error ? submitError.message : tr('settings.build-volume.update-failed'))
     }
   }
 
   return (
     <FormDialog
       onClose={onClose}
-      title="Bed and build volume"
-      description="Set the rectangular printable bed and the machine's maximum print height. The origin is the distance from the front-left corner to G-code position 0,0."
+      title={tr('settings.build-volume.title')}
+      description={tr('settings.build-volume.description')}
       error={error}
-      submitLabel="Apply"
+      submitLabel={tr('common.apply')}
       onSubmit={submit}
       width="min(680px, 100%)"
     >
       {!initial.exactRectangle && (
         <Alert color="warning" variant="soft">
-          This preset does not contain a rectangular printable area. Applying these values replaces
-          its current shape with the rectangular bounds shown here.
+          {tr('settings.build-volume.not-rectangular')}
         </Alert>
       )}
 
@@ -85,25 +86,25 @@ export function MachineBuildVolumeDialog({
         gap: 1.5
       }}>
         <MeasurementField
-          label="Bed width (X)"
+          label={tr('settings.build-volume.width')}
           value={fields.width}
           min={0}
-          helper="Greater than 0 mm"
+          helper={tr('settings.build-volume.greater-than-zero')}
           onChange={(value) => update('width', value)}
         />
         <MeasurementField
-          label="Bed depth (Y)"
+          label={tr('settings.build-volume.depth')}
           value={fields.depth}
           min={0}
-          helper="Greater than 0 mm"
+          helper={tr('settings.build-volume.greater-than-zero')}
           onChange={(value) => update('depth', value)}
         />
         <MeasurementField
-          label="Printable height (Z)"
+          label={tr('settings.build-volume.height')}
           value={fields.height}
           min={0}
           max={MAX_CUSTOM_PRINTER_HEIGHT_MM}
-          helper={`Greater than 0, up to ${MAX_CUSTOM_PRINTER_HEIGHT_MM} mm`}
+          helper={tr('settings.build-volume.height-range', { max: MAX_CUSTOM_PRINTER_HEIGHT_MM })}
           onChange={(value) => update('height', value)}
         />
       </Box>
@@ -114,21 +115,21 @@ export function MachineBuildVolumeDialog({
         gap: 1.5
       }}>
         <MeasurementField
-          label="X origin from front-left"
+          label={tr('settings.build-volume.origin-x')}
           value={fields.originX}
-          helper="May be outside the bed"
+          helper={tr('settings.build-volume.outside-ok')}
           onChange={(value) => update('originX', value)}
         />
         <MeasurementField
-          label="Y origin from front-left"
+          label={tr('settings.build-volume.origin-y')}
           value={fields.originY}
-          helper="May be outside the bed"
+          helper={tr('settings.build-volume.outside-ok')}
           onChange={(value) => update('originY', value)}
         />
       </Box>
 
       {allowAssetEditing && (<>
-        <Typography level="title-sm">Custom bed appearance</Typography>
+        <Typography level="title-sm">{tr('settings.build-volume.custom-appearance')}</Typography>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
           <BedAssetField
             kind="model"
@@ -159,10 +160,11 @@ function BedAssetField({
   onChange: (config: ProcessConfig) => void
   onError: (message: string | null) => void
 }): JSX.Element {
+  const { tr } = useTr()
   const embedded = readPortableMachineBedAsset(config, kind)
   const pathValue = config[kind === 'model' ? 'bed_custom_model' : 'bed_custom_texture']
   const existingPath = typeof pathValue === 'string' && pathValue.trim() ? pathValue : null
-  const label = kind === 'model' ? 'Bed model' : 'Bed texture'
+  const label = kind === 'model' ? tr('settings.build-volume.bed-model') : tr('settings.build-volume.bed-texture')
   const accept = kind === 'model' ? '.stl' : '.png,.svg'
 
   const pick = async (file: File): Promise<void> => {
@@ -173,7 +175,7 @@ function BedAssetField({
         bytes: new Uint8Array(await file.arrayBuffer())
       }))
     } catch (caught) {
-      onError(caught instanceof Error ? caught.message : `The ${label.toLowerCase()} could not be added.`)
+      onError(caught instanceof Error ? caught.message : (kind === 'model' ? tr('settings.build-volume.bed-model-failed') : tr('settings.build-volume.bed-texture-failed')))
     }
   }
 
@@ -182,7 +184,7 @@ function BedAssetField({
       <FormLabel>{label}</FormLabel>
       <Stack direction="row" spacing={1} alignItems="center">
         <Button component="label" size="sm" variant="soft" startDecorator={<UploadFileRoundedIcon />}>
-          {embedded || existingPath ? 'Replace' : 'Choose file'}
+          {embedded || existingPath ? tr('settings.build-volume.replace') : tr('settings.build-volume.choose-file')}
           <input
             hidden
             type="file"
@@ -202,7 +204,7 @@ function BedAssetField({
             startDecorator={<DeleteOutlineRoundedIcon />}
             onClick={() => onChange(clearPortableMachineBedAsset(config, kind))}
           >
-            Remove
+            {tr('common.remove')}
           </Button>
         )}
       </Stack>
@@ -213,12 +215,12 @@ function BedAssetField({
           </Typography>
           {!embedded && (
             <Chip size="sm" variant="soft" color="warning">
-              Local path only
+              {tr('settings.build-volume.local-path-only')}
             </Chip>
           )}
         </Stack>
       )}
-      <FormHelperText>{kind === 'model' ? 'STL, up to 1 MB' : 'PNG or SVG, up to 1 MB'}</FormHelperText>
+      <FormHelperText>{kind === 'model' ? tr('settings.build-volume.model-formats') : tr('settings.build-volume.texture-formats')}</FormHelperText>
     </FormControl>
   )
 }
@@ -284,6 +286,7 @@ function MeasurementField({
 
 /** A small orientation aid, not a dimensional drawing: fields remain the source of exact values. */
 function BedOriginPreview({ volume }: { volume: RectangularMachineBuildVolume }): JSX.Element {
+  const { tr } = useTr()
   const validBed = Number.isFinite(volume.width) && volume.width > 0
     && Number.isFinite(volume.depth) && volume.depth > 0
   const originLeft = validBed ? (volume.originX / volume.width) * 100 : 0
@@ -323,9 +326,9 @@ function BedOriginPreview({ volume }: { volume: RectangularMachineBuildVolume })
         )}
       </Box>
       <Stack spacing={0.25}>
-        <Typography level="title-sm">Front-left bed reference</Typography>
+        <Typography level="title-sm">{tr('settings.build-volume.reference')}</Typography>
         <Typography level="body-xs" textColor="text.tertiary">
-          The marker shows G-code 0,0 when it falls within the printable rectangle.
+          {tr('settings.build-volume.reference-help')}
         </Typography>
       </Stack>
     </Stack>

@@ -9,6 +9,7 @@ import { Option, Select } from '@mui/joy'
 import type { AppThemeSetting } from '@printstream/shared'
 import { appThemeOptions } from '../../theme/flatThemes'
 import { DeviceOverrideNotice, GeneralSettingCard, GeneralSettingSelectRow } from './GeneralSettingControls'
+import { useTr } from '../../localization/i18n'
 
 type DeviceThemeSettingSelectValue = 'follow-default' | AppThemeSetting
 
@@ -38,12 +39,13 @@ export function ThemeSettingCard({
   onSetDeviceAppTheme: (value: AppThemeSetting) => void
   onClearDeviceAppThemeOverride: () => void
 }) {
+  const { tr } = useTr()
   const deviceThemeSelectValue: DeviceThemeSettingSelectValue = deviceAppThemeOverride ?? 'follow-default'
 
   return (
     <GeneralSettingCard
-      title="Theme"
-      description="Choose the app's appearance."
+      title={tr('settings.theme.title')}
+      description={tr('settings.theme.description')}
       resetDisabled={deviceAppThemeOverride == null && !(hasSharedSetting && canManageSettings && sharedAppTheme !== 'default')}
       onReset={() => {
         if (hasSharedSetting && canManageSettings) onSetSharedAppTheme('default')
@@ -51,7 +53,7 @@ export function ThemeSettingCard({
       }}
     >
       {hasSharedSetting ? (
-      <GeneralSettingSelectRow label="Default setting">
+      <GeneralSettingSelectRow label={tr('settings.general.default-setting')}>
         <Select<AppThemeSetting>
           value={sharedAppTheme}
           disabled={sharedSettingsSaving}
@@ -61,13 +63,13 @@ export function ThemeSettingCard({
           }}
         >
           {appThemeOptions.map((option) => (
-            <Option key={option.value} value={option.value}>{option.label} theme</Option>
+            <Option key={option.value} value={option.value}>{tr('settings.theme.option', { theme: option.label() })}</Option>
           ))}
         </Select>
       </GeneralSettingSelectRow>
       ) : null}
 
-      <GeneralSettingSelectRow label="This device">
+      <GeneralSettingSelectRow label={tr('settings.general.this-device')}>
         <Select<DeviceThemeSettingSelectValue>
           value={deviceThemeSelectValue}
           onChange={(_event, value) => {
@@ -79,16 +81,16 @@ export function ThemeSettingCard({
             onSetDeviceAppTheme(value)
           }}
         >
-          <Option value="follow-default">Follow default setting</Option>
+          <Option value="follow-default">{tr('settings.general.follow-default')}</Option>
           {appThemeOptions.map((option) => (
-            <Option key={option.value} value={option.value}>{option.label} theme on this device</Option>
+            <Option key={option.value} value={option.value}>{tr('settings.theme.option-device', { theme: option.label() })}</Option>
           ))}
         </Select>
       </GeneralSettingSelectRow>
 
       {deviceAppThemeOverride != null && (
         <DeviceOverrideNotice
-          message="This device is currently using its own theme setting instead of the shared default."
+          message={tr('settings.theme.override')}
           onClear={onClearDeviceAppThemeOverride}
         />
       )}

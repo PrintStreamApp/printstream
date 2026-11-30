@@ -2,6 +2,7 @@
 import type { PublicSlicingExecutionRequest, PublicSlicingJob, SlicingOutputLine } from '@printstream/shared'
 import { apiFetch } from '../../../lib/apiClient'
 import { apiFetchRaw, readApiErrorMessage } from '../../../lib/apiFetchRaw'
+import { tr } from '../../../localization/i18n'
 
 const CHUNK_BYTES = 3 * 1024 * 1024
 
@@ -43,7 +44,7 @@ export async function submitPublicSlice(
       body: bytes.slice(offset, end),
       signal
     })
-    if (!response.ok) throw new Error(await readApiErrorMessage(response, 'The prepared project could not be uploaded.'))
+    if (!response.ok) throw new Error(await readApiErrorMessage(response, tr('editor.dialogs.public-slicing.upload-failed')))
     const body = await response.json() as { job: PublicSlicingJob }
     offset = body.job.uploadedBytes
     onSession?.({ job: body.job, accessToken: created.accessToken })
@@ -95,6 +96,6 @@ export async function downloadPublicSlice(session: PublicSlicingSession): Promis
   const response = await apiFetchRaw(`/api/public/slicing/jobs/${encodeURIComponent(session.job.id)}/download`, {
     headers: { Authorization: `Bearer ${session.accessToken}` }
   })
-  if (!response.ok) throw new Error(await readApiErrorMessage(response, 'The sliced file could not be downloaded.'))
+  if (!response.ok) throw new Error(await readApiErrorMessage(response, tr('editor.dialogs.public-slicing.download-failed')))
   return await response.blob()
 }

@@ -55,6 +55,7 @@ import { formatSettingValueForDisplay } from './settings/settingValueDisplay'
 import { resolveWorkspaceProcessConfig } from './workspaceProcessResolver'
 import type { SettingsCatalogAdapter } from './settings/settingsCatalogAdapter'
 import type { SettingFilamentChoice } from './settings/SettingValueField'
+import { tr, trText, useTr } from '../localization/i18n'
 
 export interface ProcessSettingsDialogProps {
   open: boolean
@@ -235,6 +236,9 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
   const [corrections, setCorrections] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
   const { confirm, promptText } = usePromptDialog()
+  // Re-renders on a language change; the text below calls the module-level `tr`, so the settings
+  // load effect does not refetch when the language changes.
+  useTr()
 
   // Callers pass `visibilityContext` as a fresh object literal each render (e.g. the editor:
   // `visibilityContext={{ ...perObject.visibilityContext, isGlobalConfig: false }}`), so identity-
@@ -309,7 +313,7 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
       })
       .catch((err: unknown) => {
         if (cancelled) return
-        setError(err instanceof Error ? err.message : 'Failed to load process settings')
+        setError(err instanceof Error ? err.message : tr('slicing.process-settings.load-failed'))
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -383,11 +387,11 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
     }
     if (isValueChanged(key)) {
       const value = asText(baseConfig?.[key])
-      return value === null ? null : { value, label: 'Preset value' }
+      return value === null ? null : { value, label: tr('slicing.process-settings.preset-value') }
     }
     if (isPresetOverride(key)) {
       const value = asText(parentBaseline?.[key])
-      return value === null ? null : { value, label: 'Inherited value' }
+      return value === null ? null : { value, label: tr('slicing.process-settings.inherited-value') }
     }
     return null
   }
@@ -409,7 +413,7 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
         for (const [key, value] of Object.entries(issue.fix)) fixed[key] = value
       }
       setConfig(fixed)
-      setCorrections(issues.map((issue) => issue.message))
+      setCorrections(issues.map((issue) => trText(issue.message)))
     } else {
       setConfig(next)
       setCorrections([])
@@ -487,10 +491,10 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
       return { key, label: option?.label ?? key, value: formatSettingValueForDisplay(option, value) }
     })
     const accepted = await confirm({
-      title: 'Suggestion',
+      title: tr('slicing.process-settings.suggestion-title'),
       description: (
         <Stack spacing={1}>
-          <Typography level="body-sm">{recommendation.reason} We recommend changing:</Typography>
+          <Typography level="body-sm">{tr('slicing.process-settings.suggestion-reason', { reason: trText(recommendation.reason) })}</Typography>
           <Stack component="ul" spacing={0.25} sx={{ pl: 2.5, my: 0 }}>
             {changedEntries.map((entry) => (
               <Typography key={entry.key} component="li" level="body-sm">
@@ -500,8 +504,8 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
           </Stack>
         </Stack>
       ),
-      confirmLabel: 'Change them for me',
-      cancelLabel: 'Leave them as they are'
+      confirmLabel: tr('slicing.process-settings.suggestion-accept'),
+      cancelLabel: tr('slicing.process-settings.suggestion-decline')
     })
     if (!accepted) return
     commit(applySupportRecommendationChanges(nextConfig, recommendation.changes))
@@ -588,7 +592,7 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
         onClose()
       })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save preset')
+      setError(err instanceof Error ? err.message : tr('slicing.process-settings.save-failed'))
     } finally {
       setSaving(false)
     }
@@ -597,10 +601,10 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
   const handleSaveAsPreset = async () => {
     if (!baseConfig) return
     const name = await promptText({
-      title: 'Save as custom process preset',
-      label: 'Preset name',
-      initialValue: `${activeProfileName} (custom)`,
-      confirmLabel: 'Save preset'
+      title: tr('slicing.process-settings.save-as-title'),
+      label: tr('slicing.process-settings.preset-name'),
+      initialValue: tr('slicing.process-settings.custom-name', { name: activeProfileName }),
+      confirmLabel: tr('slicing.process-settings.save-preset')
     })
     if (!name || !name.trim()) return
     await savePreset(name.trim(), false)
@@ -649,12 +653,12 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
       if (!keys.some((key) => isModified(key))) return null
       if (keys.some((key) => isValueChanged(key))) return null
       if (keys.some((key) => mixedKeys.has(key))) {
-        return { tooltip: 'Set to different values across the selection: edit to apply one value to everything, or reset to clear it everywhere' }
+        return { tooltip: tr('slicing.process-settings.marker-mixed') }
       }
       return {
         tooltip: bulkSelection
-          ? 'Set on every selected item (matches the inherited value): reset to inherit'
-          : 'Set for this object (matches the inherited value): reset to inherit'
+          ? tr('slicing.process-settings.marker-bulk')
+          : tr('slicing.process-settings.marker-object')
       }
     }
   }
@@ -663,7 +667,7 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
     <>
       {profileOptions && profileOptions.length > 1 && onProfileChange && (
         <FormControl size="sm" sx={{ mt: 1 }}>
-          <FormLabel>Preset</FormLabel>
+          <FormLabel>{tr('slicing.process-settings.preset')}</FormLabel>
           {/* Same grouped/sorted picker as the slice panel's process dropdown, so the two
               surfaces present the catalog identically (groups, ordering, tooltips). */}
           <ProcessPresetPicker
@@ -695,11 +699,11 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
       onClose={onClose}
       catalog={processSettingsCatalog}
       initialQuery={initialQuery}
-      titlePrefix={titlePrefix ?? 'Process settings'}
+      titlePrefix={titlePrefix ?? tr('slicing.process-settings.title')}
       presetName={activeProfileName}
       header={header}
       loading={loading}
-      loadingLabel="Loading process settings…"
+      loadingLabel={tr('slicing.process-settings.loading')}
       error={error}
       ready={baseConfig !== null}
       showDeveloperOptions={showDeveloperOptions}
@@ -721,7 +725,7 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
         onUpdatePreset: !perObjectMode && mayUpdatePreset ? () => void handleUpdateOriginal() : undefined,
         onSaveAsPreset: perObjectMode ? undefined : () => void handleSaveAsPreset(),
         apply: applyScope === 'preset' ? undefined : {
-          label: perObjectMode ? 'Apply' : applyScope === 'project' ? 'Apply to this project' : 'Apply to this slice',
+          label: perObjectMode ? tr('common.apply') : applyScope === 'project' ? tr('slicing.process-settings.apply-project') : tr('slicing.process-settings.apply-slice'),
           onApply: handleApply
         }
       }}

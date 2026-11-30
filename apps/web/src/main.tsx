@@ -8,6 +8,8 @@ import {
   QueryClientProvider
 } from '@tanstack/react-query'
 import { extractErrorMessage } from '@printstream/shared'
+// First, so the language is resolved and <html lang> set before anything renders.
+import { localeReady, tr } from './localization/i18n'
 import { Root } from './Root'
 import { PromptDialogProvider } from './components/PromptDialogProvider'
 import { shouldRetryQuery } from './lib/queryRetry'
@@ -20,7 +22,7 @@ import { extractDisabledPluginNameFromErrorMessage } from './lib/pluginSettings'
 import { PLUGIN_CATALOG_QUERY_KEY } from './lib/pluginCatalogQuery'
 import { marketingRoutePaths, isMarketingPath } from './lib/marketingManifest'
 import { isPublicToolPath } from './lib/publicToolManifest'
-import { dismissSplashScreenImmediately, setSplashScreenProgress } from './lib/splashScreen'
+import { dismissSplashScreenImmediately, refreshSplashScreenText, setSplashScreenProgress } from './lib/splashScreen'
 import { toast } from './lib/toast'
 import { isNativeApp } from './native/bridge'
 import { clearNativeReturnPath } from './native/navigation'
@@ -83,12 +85,19 @@ if (nativeApp) {
 }
 const marketingColdLoad = isPublicToolPath(window.location.pathname)
   || (marketingRoutePaths.length > 0 && isMarketingPath(window.location.pathname))
-const bootProgress = (percent: number, status: string): void => {
+const bootProgress = (percent: number, status: () => string): void => {
   if (!marketingColdLoad) setSplashScreenProgress(percent, status)
 }
-if (marketingColdLoad) dismissSplashScreenImmediately()
+if (marketingColdLoad) {
+  dismissSplashScreenImmediately()
+} else {
+  // The splash's text starts as index.html's English. Word it from the catalog now, and again when
+  // the shown language's catalog arrives, rather than holding the boot until it does.
+  refreshSplashScreenText()
+  void localeReady.then(refreshSplashScreenText)
+}
 
-bootProgress(12, 'Starting app shell')
+bootProgress(12, () => tr('app.boot.starting-shell'))
 if (browserEnv.devMode) {
   void clearOldOriginState()
 } else if (shouldManageAppServiceWorker({
@@ -100,10 +109,10 @@ if (browserEnv.devMode) {
 }
 const root = ReactDOM.createRoot(document.getElementById('root')!)
 
-bootProgress(34, 'Registering updates')
+bootProgress(34, () => tr('app.boot.registering-updates'))
 // Built-in plugins register when the app shell chunk loads (see App.tsx), not here, so a cold
 // load of a marketing page never pulls the plugin graph. Root lazy-loads the app branch.
-bootProgress(58, 'Preparing')
+bootProgress(58, () => tr('app.boot.preparing'))
 
 // Surface any uncaught query/mutation errors as toast notifications so we
 // have a single, consistent place users see failures. Individual call sites
@@ -121,7 +130,7 @@ const selfHealDisabledPlugin = (message: string): string | null => {
 const reportQueryError = (error: unknown, query: { meta?: unknown }): void => {
   if (shouldSuppressGlobalErrorToast(query.meta)) return
   if (shouldSuppressPassiveAuthQueryError(error)) return
-  const message = extractErrorMessage(error, 'Something went wrong')
+  const message = extractErrorMessage(error, tr('common.something-went-wrong'))
   // A background query hitting a disabled plugin self-heals silently, toasting dead-route errors the
   // user never triggered would just be noise.
   if (selfHealDisabledPlugin(message)) return
@@ -130,12 +139,12 @@ const reportQueryError = (error: unknown, query: { meta?: unknown }): void => {
 
 const reportMutationError = (error: unknown, _variables: unknown, _context: unknown, mutation: { meta?: unknown }): void => {
   if (shouldSuppressGlobalErrorToast(mutation.meta)) return
-  const message = extractErrorMessage(error, 'Something went wrong')
+  const message = extractErrorMessage(error, tr('common.something-went-wrong'))
   // A user action fired at a since-disabled plugin: self-heal the UI AND tell them, so the click is
   // not a silent no-op (the button just spins, then nothing happens).
   const disabled = selfHealDisabledPlugin(message)
   if (disabled) {
-    toast.error(`The ${disabled} plugin is disabled. Enable it in Settings, then try again.`)
+    toast.error(tr('app.plugin-disabled-toast', { name: disabled }))
     return
   }
   toast.error(message)
@@ -157,8 +166,8 @@ const queryClient = new QueryClient({
 // An in-flight write holds off an automatic reload onto a new build. See `lib/appBusy.ts`.
 trackMutationsAsAppBusy(queryClient)
 
-bootProgress(78, 'Preparing client state')
-bootProgress(90, 'Rendering interface')
+bootProgress(78, () => tr('app.boot.preparing-client-state'))
+bootProgress(90, () => tr('app.boot.rendering-interface'))
 
 root.render(
   <React.StrictMode>

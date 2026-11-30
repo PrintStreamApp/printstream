@@ -13,9 +13,9 @@ import {
 } from '@printstream/shared'
 import { requestHasPermission } from '../lib/auth-context.js'
 import {
-  AUTHENTICATION_REQUIRED_MESSAGE,
-  PERMISSION_REQUIRED_MESSAGE,
-  requestIsAuthenticated
+  requestIsAuthenticated,
+  AUTHENTICATION_REQUIRED_TEXT,
+  PERMISSION_REQUIRED_TEXT
 } from '../lib/authorization.js'
 import { deleteOperationDispatcher } from '../lib/delete-operation-dispatcher.js'
 import { forbidden, unauthorized } from '../lib/http-error.js'
@@ -28,10 +28,10 @@ deleteOperationsRouter.get('/', (request, response) => {
 
   if (request.auth.authEnabled) {
     if (!requestIsAuthenticated(request)) {
-      throw unauthorized(AUTHENTICATION_REQUIRED_MESSAGE)
+      throw unauthorized(AUTHENTICATION_REQUIRED_TEXT)
     }
     if (!canManageLibrary && !canManagePrinterStorage) {
-      throw forbidden(PERMISSION_REQUIRED_MESSAGE)
+      throw forbidden(PERMISSION_REQUIRED_TEXT)
     }
   }
 

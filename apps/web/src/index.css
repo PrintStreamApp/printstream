@@ -32,3 +32,16 @@ html, body, #root { width: 100%; }
    report by default, so those jumps snapped instantly. Keeping this off also
    leaves the `behavior: 'auto'` scrolls (route-change scroll-to-top, modal
    scroll restoration) correctly instant. */
+
+/*
+ * Japanese running text breaks between phrases rather than between any two characters, which
+ * avoids a line starting with a particle or splitting a word (Chromium 119+ segments Japanese for
+ * this; Electron and the Android WebView use it, and engines without it ignore the value). Chinese
+ * is not segmented by the engines for auto-phrase, so it is left as is. `<html lang>` follows the
+ * shown language (i18n.ts). Set on the root so it inherits: any element with its own word-break
+ * (headings via `wholeWordLineBreakSx` in lib/lineBreak.ts, code and ids) keeps it for its subtree.
+ * `<wbr>` forces a break where the segmentation picks a poor one.
+ */
+html:lang(ja) {
+  word-break: auto-phrase;
+}

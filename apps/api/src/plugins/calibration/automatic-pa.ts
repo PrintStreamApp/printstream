@@ -10,13 +10,19 @@
  * multi-node printer ownership.
  */
 import {
-  isAutomaticPressureAdvance, supportsAutomaticPressureAdvance,
+  LocalizedError,
+  isAutomaticPressureAdvance,
+  supportsAutomaticPressureAdvance,
   printerModelSchema,
-  type CreateCalibrationRun, type PrinterStatus
+  type CreateCalibrationRun,
+  type LocalizedText,
+  type PrinterStatus,
+  renderText,
+  text
 } from '@printstream/shared'
-import type { CalibrationRun } from '@prisma/client'
+import { Prisma, type CalibrationRun } from '@prisma/client'
 import type { AnyPrismaClient } from '../../lib/prisma.js'
-import { badRequest, conflict, notFound } from '../../lib/http-error.js'
+import { HttpError, badRequest, conflict, notFound } from '../../lib/http-error.js'
 import { printGuards } from '../../lib/print-guards.js'
 import { assertAutomaticPrintCompatibility } from '../../lib/print-filament-compatibility.js'
 import { resolveSlicingPresetFiles } from '../../lib/slicing-presets.js'
@@ -50,7 +56,7 @@ export class AutomaticPaRuns {
     const rows = await this.db.calibrationRun.findMany({ where: { status: 'printing', kind: 'pressureAdvance' } })
     for (const row of rows) {
       if (!isAutomaticPressureAdvance(toCalibrationRunParameters(row))) continue
-      await this.fail(row, 'Calibration monitoring was interrupted. Run it again to obtain a fresh measurement.')
+      await this.fail(row, text('error.calibration.automatic-monitoring-interrupted'))
     }
   }
 
@@ -67,22 +73,22 @@ export class AutomaticPaRuns {
   /** Prepare a server-owned recipe and identity snapshot without starting the printer. */
   async prepare(db: AnyPrismaClient, workspaceId: string, input: CreateCalibrationRun): Promise<CalibrationRun> {
     const printer = await this.deps.resolvePrinter(db, workspaceId, input.printerId)
-    if (!supportsAutomaticPressureAdvance(printer.model)) throw badRequest('Automatic Micro Lidar calibration requires an X1-series printer')
-    if (input.parameters.kind !== 'pressureAdvance') throw badRequest('Automatic calibration only measures pressure advance')
+    if (!supportsAutomaticPressureAdvance(printer.model)) throw badRequest(text('error.calibration.automatic-micro-lidar-calibration-requires'))
+    if (input.parameters.kind !== 'pressureAdvance') throw badRequest(text('error.calibration.automatic-calibration-only-measures'))
     const status = this.requireReady(printer.id)
     const slot = status.ams.find((unit) => unit.unitId === input.amsId)?.slots.find((tray) => tray.slot === input.slotId)
-    if (!slot?.filamentType) throw badRequest('Select a loaded AMS slot')
-    if (!input.filamentProfileId) throw badRequest('Select the filament preset to calibrate')
+    if (!slot?.filamentType) throw badRequest(text('error.calibration.select-loaded-ams-slot'))
+    if (!input.filamentProfileId) throw badRequest(text('error.calibration.select-filament-preset-calibrate'))
     const [profile] = await resolveSlicingPresetFiles(workspaceId, [{ id: input.filamentProfileId, kind: 'filament' }])
-    if (!profile) throw notFound('Filament preset not found')
+    if (!profile) throw notFound(text('error.calibration.filament-preset-not-found'))
     const config = await slicerClient.resolveFilamentConfig(null, profile)
-    if (!config) throw badRequest('The filament preset could not be resolved')
+    if (!config) throw badRequest(text('error.calibration.filament-preset-could-not'))
     const presetType = Array.isArray(config.filament_type) ? config.filament_type[0] : config.filament_type
     if (!automaticPaMaterialTypesMatch(presetType, slot.filamentType)) {
-      throw badRequest('The selected preset must match the loaded filament material')
+      throw badRequest(text('error.calibration.selected-preset-must-match'))
     }
     const trayIndex = this.deps.resolveTrayIndex?.(printer.id, input.amsId, input.slotId)
-    if (trayIndex == null) throw badRequest('The selected AMS slot is unavailable')
+    if (trayIndex == null) throw badRequest(text('error.calibration.selected-ams-slot-unavailable'))
     const setup = automaticPaSetup(config, input.plateType ?? printer.currentPlateType, trayIndex)
     setup.trayUuid = slot.trayUuid
     setup.trayInfoIdx = slot.trayInfoIdx
@@ -109,28 +115,28 @@ export class AutomaticPaRuns {
   async start(db: AnyPrismaClient, workspaceId: string, run: CalibrationRun): Promise<void> {
     const parameters = toCalibrationRunParameters(run)
     if (parameters.kind !== 'pressureAdvance' || !parameters.automaticSetup || !run.printerId || run.amsId == null || run.slotId == null) {
-      throw badRequest('This automatic calibration is missing its prepared settings')
+      throw badRequest(text('error.calibration.automatic-calibration-missing-prepared'))
     }
     const key = run.printerId
-    if (this.active.has(key)) throw conflict('This printer already has an automatic calibration in progress')
+    if (this.active.has(key)) throw conflict(text('error.calibration.printer-already-automatic-calibration'))
     const guard = printGuards.evaluate({ printerId: key, source: 'calibration' })
-    if (guard) throw conflict(guard.reason ?? 'Calibration is blocked')
+    if (guard) throw conflict(guard.reason ?? text('error.calibration.blocked'))
     this.active.add(key)
     try {
       const printer = await this.deps.resolvePrinter(db, workspaceId, key)
       if (printer.model !== run.printerModel || printer.nozzleDiameter !== run.nozzleDiameter) {
-        throw conflict('The printer or nozzle changed. Prepare a new calibration.')
+        throw conflict(text('error.calibration.printer-nozzle-changed-prepare'))
       }
       const status = this.requireReady(key)
       const slot = status.ams.find((unit) => unit.unitId === run.amsId)?.slots.find((tray) => tray.slot === run.slotId)
       const setup = parameters.automaticSetup
       if (!slot?.filamentType || slot.filamentType !== setup.filamentType
         || slot.trayUuid !== setup.trayUuid || slot.trayInfoIdx !== setup.trayInfoIdx) {
-        throw conflict('The loaded filament changed. Prepare a new calibration.')
+        throw conflict(text('error.calibration.loaded-filament-changed-prepare'))
       }
       const observed = await this.deps.resolveSlotFilament(db, workspaceId, key, run.amsId, run.slotId)
       if (!automaticPaFilamentMatches(setup.observedFilament, automaticPaFilamentSnapshot(slot, observed))) {
-        throw conflict('The loaded filament changed. Prepare a new calibration.')
+        throw conflict(text('error.calibration.loaded-filament-changed-prepare'))
       }
       await assertAutomaticPrintCompatibility({
         workspaceId, printerId: key, index: null, plate: 1,
@@ -138,17 +144,26 @@ export class AutomaticPaRuns {
         useAms: true, amsMapping: [parameters.automaticSetup.trayIndex]
       })
       const claimed = await db.calibrationRun.updateMany({
-        where: { id: run.id, workspaceId, status: 'readyToPrint' }, data: { status: 'printing', errorMessage: null }
+        where: { id: run.id, workspaceId, status: 'readyToPrint' }, data: { status: 'printing', errorMessage: null, errorText: Prisma.DbNull }
       })
-      if (claimed.count !== 1) throw conflict('This calibration is no longer ready to start')
+      if (claimed.count !== 1) throw conflict(text('error.calibration.calibration-no-longer-ready'))
+      let reply: Record<string, unknown>
       try {
-        const reply = await this.transport.requestAutomaticCalibration(key, 'extrusion_cali',
+        reply = await this.transport.requestAutomaticCalibration(key, 'extrusion_cali',
           automaticPaStartFields(parameters.automaticSetup, run.nozzleDiameter, run.amsId, run.slotId))
-        if (reply.result !== 'success') throw new Error('The printer did not accept automatic calibration')
       } catch (error) {
-        await this.fail(run, error instanceof Error ? error.message : 'Calibration start failed')
+        await this.fail(run, this.reasonFor(error, text('error.calibration.automatic-start-failed')))
         throw error
       }
+
+      // A refusal is recorded on the run in the reader's language; the request itself still fails
+      // as an unexpected error, as it did before the run kept catalog text.
+      if (reply.result !== 'success') {
+        const refused = text('error.calibration.automatic-not-accepted')
+        await this.fail(run, refused)
+        throw new Error(renderText('en-US', refused))
+      }
+
       // The row and recipe are now durable; the request can return while the printer measures.
       void this.monitor(run, parameters.automaticSetup).catch((error) => {
         this.warn('Could not persist automatic calibration outcome', error instanceof Error ? error.message : String(error))
@@ -161,7 +176,7 @@ export class AutomaticPaRuns {
 
   private requireReady(printerId: string): PrinterStatus {
     const status = this.transport.getStatus(printerId)
-    if (!status?.online || !['idle', 'finished'].includes(status.stage)) throw conflict('The printer must be online and idle to calibrate')
+    if (!status?.online || !['idle', 'finished'].includes(status.stage)) throw conflict(text('error.calibration.printer-must-online-idle'))
     return status
   }
 
@@ -182,15 +197,36 @@ export class AutomaticPaRuns {
         parameters: { ...parameters, automaticNCoefficient: result.n }
       })
     } catch (error) {
-      const message = this.shutdown.signal.aborted
-        ? 'Calibration monitoring was interrupted. Run it again for a fresh measurement.'
-        : error instanceof Error ? error.message : 'Automatic calibration failed'
-      await this.fail(run, message)
+      // Shutting PrintStream down ends observation, which is the same loss of provenance as a restart.
+      const reason = this.shutdown.signal.aborted
+        ? text('error.calibration.automatic-monitoring-interrupted')
+        : this.reasonFor(error, text('error.calibration.automatic-failed'))
+      await this.fail(run, reason)
     }
   }
 
-  private async fail(run: CalibrationRun, message: string): Promise<void> {
-    this.warn('Automatic calibration failed', `${run.id}: ${message}`)
-    await updateRun(this.db, run.workspaceId, run.id, { status: 'failed', errorMessage: message })
+  /**
+   * The reason to record for a caught error: the catalog text of an HttpError or a LocalizedError
+   * (such as the monitor's `AutomaticPaMonitorError`) when it has one, otherwise the error's own
+   * message (English, from code that does not produce catalog text yet), and `fallback` for a
+   * thrown value that is not an Error.
+   */
+  private reasonFor(error: unknown, fallback: LocalizedText): LocalizedText | string {
+    if (error instanceof HttpError && error.text) return error.text
+    if (error instanceof LocalizedError && error.text) return error.text
+    if (error instanceof Error) return error.message
+    return fallback
+  }
+
+  /**
+   * Marks a run failed. Catalog text is stored as `errorText` beside its English rendering in
+   * `errorMessage`, so the web shows it in the reader's language and older clients keep English; a
+   * plain string has no translation and is stored as `errorMessage` alone.
+   */
+  private async fail(run: CalibrationRun, reason: LocalizedText | string): Promise<void> {
+    const errorText = typeof reason === 'string' ? null : reason
+    const errorMessage = typeof reason === 'string' ? reason : renderText('en-US', reason)
+    this.warn('Automatic calibration failed', `${run.id}: ${errorMessage}`)
+    await updateRun(this.db, run.workspaceId, run.id, { status: 'failed', errorMessage, errorText })
   }
 }

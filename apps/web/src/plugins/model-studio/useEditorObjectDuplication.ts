@@ -10,6 +10,7 @@ import type { usePromptDialog } from '../../components/PromptDialogProvider'
 import { addedPartHostId, duplicateInstance, findFreePlatePosition, instanceLinkageKey,
   makeInstanceIndependent, placeInstanceAt, type EditorInstance, type EditorPlate, type EditorState } from './lib/editorModel'
 import type { createEditorIndependentCopyImports } from './lib/editorIndependentCopyImports'
+import { tr } from '../../localization/i18n'
 
 /** BambuStudio's own upper limit for its number-of-copies prompt. */
 const MAX_CLONE_COPIES = 1000
@@ -89,14 +90,14 @@ export function useEditorObjectDuplication(options: ObjectDuplicationOptions) {
   /** Prompt for BambuStudio's independent Clone count, then make that many copies. */
   const handleCloneWithCount = useCallback(async (key: string) => {
     const answer = await promptText({
-      title: 'Clone',
-      label: 'Number of copies',
+      title: tr('editor.clone.title'),
+      label: tr('editor.clone.count-label'),
       initialValue: '1',
-      confirmLabel: 'Clone',
+      confirmLabel: tr('editor.clone.title'),
       validateValue: (value) => {
         const count = Number(value.trim())
-        if (!Number.isInteger(count) || count < 1) return 'Enter a whole number of copies, 1 or more.'
-        if (count > MAX_CLONE_COPIES) return `That is more than ${MAX_CLONE_COPIES} copies.`
+        if (!Number.isInteger(count) || count < 1) return tr('editor.clone.whole-number')
+        if (count > MAX_CLONE_COPIES) return tr('editor.clone.too-many', { max: MAX_CLONE_COPIES })
         return null
       }
     })
@@ -147,13 +148,13 @@ export function useEditorObjectDuplication(options: ObjectDuplicationOptions) {
     const shared = state.plates.flatMap((plate) => plate.instances)
       .filter((entry) => instanceLinkageKey(entry) === identity)
     if (identity == null || shared.length < 2) {
-      toast.error('This model has no other copies, so it is already independent.')
+      toast.error(tr('editor.copies.already-independent'))
       return
     }
     recordHistoryRef.current?.()
     unlinkInstance(state, instance)
     commitUnlinked()
-    toast.success('This copy is now independent: edits to it no longer affect the others.')
+    toast.success(tr('editor.copies.now-independent'))
   }, [commitUnlinked, recordHistoryRef, stateRef, unlinkInstance])
 
   /**
@@ -176,8 +177,7 @@ export function useEditorObjectDuplication(options: ObjectDuplicationOptions) {
     for (const instance of targets) unlinkInstance(state, instance)
     commitUnlinked()
 
-    const copies = targets.length === 1 ? '1 copy is' : `${targets.length} copies are`
-    toast.success(`${copies} now independent, so every copy prints by object.`)
+    toast.success(tr('editor.copies.made-independent', { count: targets.length }))
   }, [commitUnlinked, recordHistoryRef, stateRef, unlinkInstance])
 
   return { handleDuplicate, handleCloneWithCount, linkedCopyCountFor, handleMakeIndependent, handleMakeCopiesIndependent }

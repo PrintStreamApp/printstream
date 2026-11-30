@@ -30,6 +30,7 @@ import { SpoolDirectoryToolbar } from './SpoolDirectoryToolbar'
 import { SpoolResults } from './SpoolResults'
 import { useSpoolDirectory } from './useSpoolDirectory'
 import { spoolTitle } from './filters'
+import { useTr } from '../../localization/i18n'
 
 type ApplyValues = { brand?: string | null; colorName?: string | null; filamentType?: string | null; materialSubtype?: string | null; colorHex?: string | null; trayInfoIdx?: string | null; spoolLabel?: string }
 
@@ -46,6 +47,7 @@ type SlotContext = {
 const HEX = /^#[0-9A-Fa-f]{6}$/
 
 export function SlotEditorActions(props: SlotContext) {
+  const { tr } = useTr()
   const printerId = typeof props.printerId === 'string' ? props.printerId : null
   const amsId = typeof props.amsId === 'number' ? props.amsId : null
   const slotId = typeof props.slotId === 'number' ? props.slotId : null
@@ -74,9 +76,9 @@ export function SlotEditorActions(props: SlotContext) {
     try {
       await assign.mutateAsync({ id: spool.id, input: assignInput })
       onApply?.({ brand: spool.brand, colorName: spool.colorName, filamentType: spool.filamentType, materialSubtype: spool.materialSubtype, colorHex: spool.colorHex, trayInfoIdx: spool.trayInfoIdx, spoolLabel: spoolTitle(spool) })
-      toast.success(`Loaded ${spoolTitle(spool)} here`)
+      toast.success(tr('spools.slot.loaded-here', { spool: spoolTitle(spool) }))
     } catch (error) {
-      toast.error(extractErrorMessage(error, 'Could not record the spool assignment.'))
+      toast.error(extractErrorMessage(error, tr('spools.slot.assign-failed')))
     }
     setPickerOpen(false)
   }
@@ -93,9 +95,9 @@ export function SlotEditorActions(props: SlotContext) {
       })
       await assign.mutateAsync({ id: created.id, input: assignInput })
       onApply?.({ brand: created.brand, colorName: created.colorName, filamentType: created.filamentType, materialSubtype: created.materialSubtype, colorHex: created.colorHex, trayInfoIdx: created.trayInfoIdx, spoolLabel: spoolTitle(created) })
-      toast.success('Saved to filament library and loaded here')
+      toast.success(tr('spools.slot.saved-and-loaded'))
     } catch (error) {
-      toast.error(extractErrorMessage(error, 'Could not save the spool.'))
+      toast.error(extractErrorMessage(error, tr('spools.form.error-save-failed')))
     }
   }
 
@@ -115,22 +117,22 @@ export function SlotEditorActions(props: SlotContext) {
       }}
     >
       {props.action === 'pick' ? (
-        <DialogSection title="Filament library">
+        <DialogSection title={tr('spools.slot.library')}>
           <Button fullWidth size="sm" variant="soft" startDecorator={<Inventory2RoundedIcon />} onClick={() => setPickerOpen(true)}>
-            Pick from library
+            {tr('spools.slot.pick')}
           </Button>
         </DialogSection>
       ) : props.action !== 'save' && <Button size="sm" variant="soft" startDecorator={<Inventory2RoundedIcon />} onClick={() => setPickerOpen(true)}>
-        Pick from library
+        {tr('spools.slot.pick')}
       </Button>}
       {props.action !== 'pick' && <Button size="sm" variant="plain" startDecorator={<LibraryAddRoundedIcon />} loading={create.isPending} onClick={() => void saveCurrent()}>
-        Save to library
+        {tr('spools.slot.save')}
       </Button>}
 
       <Modal open={pickerOpen} onClose={() => setPickerOpen(false)}>
         <ScrollableModalDialog variant="outlined" sx={{ width: { xs: '100%', sm: 720 } }}>
           <ModalClose />
-          <DialogTitle>Choose a spool</DialogTitle>
+          <DialogTitle>{tr('spools.slot.choose-title')}</DialogTitle>
           <ScrollableDialogBody sx={{ mt: 1, p: 0 }}>
             <Stack spacing={1.5} sx={{ minWidth: 0 }}>
               <SpoolDirectoryToolbar directory={directory} compactControls pinnable={false} />
@@ -142,19 +144,19 @@ export function SlotEditorActions(props: SlotContext) {
                 emptyState={
                   <EmptyState
                     icon={<FilamentSpoolIcon />}
-                    title="No spools yet"
-                    description="Add a spool from Filament or load one into an AMS."
+                    title={tr('spools.view.empty-title')}
+                    description={tr('spools.slot.empty-description')}
                     compact
                   />
                 }
                 noMatchState={
-                  <EmptyState icon={<FilamentSpoolIcon />} title="No matching spools" description="Try adjusting your search or filters." compact />
+                  <EmptyState icon={<FilamentSpoolIcon />} title={tr('spools.view.no-match-title')} description={tr('spools.view.no-match-description')} compact />
                 }
               />
             </Stack>
           </ScrollableDialogBody>
           <Stack direction="row" justifyContent="flex-end" sx={{ pt: 1 }}>
-            <Button variant="plain" color="neutral" onClick={() => setPickerOpen(false)}>Close</Button>
+            <Button variant="plain" color="neutral" onClick={() => setPickerOpen(false)}>{tr('common.close')}</Button>
           </Stack>
         </ScrollableModalDialog>
       </Modal>

@@ -13,6 +13,7 @@ import {
   type EditorState
 } from './editorModel'
 import type { PartMember, PartRef, PartSelection } from './selectionModel'
+import { tr } from '../../../localization/i18n'
 
 export interface EditorPartProcessSettingsTarget {
   objectId: number
@@ -54,7 +55,7 @@ export function editorPartProcessSettingsTarget(
       name = owner?.name
       break
   }
-  return { objectId: selection.objectId, members: [only], name: name ?? 'Part' }
+  return { objectId: selection.objectId, members: [only], name: name ?? tr('editor.added-part.part') }
 }
 
 /** Return one override map per selected member in dialog order. */

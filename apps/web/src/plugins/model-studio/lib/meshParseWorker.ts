@@ -11,7 +11,9 @@
  * redeclaring them, so a change to a message shape cannot land on one side only.
  */
 /// <reference lib="webworker" />
+import type { LocalizedText } from '@printstream/shared'
 import { buildThreeMfGeometries, buildStlGeometry, collectMeshPaint, type MeshPaintByChannel } from './meshParseCore'
+import { errorWire, text } from '../../../localization/textError'
 
 /** Client -> worker: one parse task. `buffer` is transferred, so the client sends a copy. */
 export interface MeshParseRequest {
@@ -44,7 +46,8 @@ export interface ParsedMeshEntry {
 export type MeshParseResponse =
   | { kind: 'ready' }
   | { kind: 'result'; id: number; entries: ParsedMeshEntry[] }
-  | { kind: 'error'; id: number; error: string; dataError: boolean }
+  /** `error` is the message for logs; `text`, when present, is what the page shows (`textError.ts`). */
+  | { kind: 'error'; id: number; error: string; text?: LocalizedText; dataError: boolean }
 
 const ctx = self as unknown as DedicatedWorkerGlobalScope
 
@@ -77,10 +80,13 @@ ctx.onmessage = (event: MessageEvent<MeshParseRequest>) => {
 
     ctx.postMessage({ kind: 'result', id, entries } satisfies MeshParseResponse, transfer)
   } catch (error) {
+    // Plain fields: an Error's attached catalog text would not survive the structured clone.
+    const wire = errorWire(error, text('editor.mesh-parse.failed'))
     ctx.postMessage({
       kind: 'error',
       id,
-      error: error instanceof Error ? error.message : 'Mesh parse failed',
+      error: wire.message,
+      text: wire.text,
       dataError: true
     } satisfies MeshParseResponse)
   }

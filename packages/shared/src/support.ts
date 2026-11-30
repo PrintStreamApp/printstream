@@ -11,6 +11,7 @@
  * relay share the wire contract.
  */
 import { z } from 'zod'
+import { validationMessage } from './messages/validation.js'
 
 /** Where help/feedback lands when an install cannot message the platform. */
 export const SUPPORT_CONTACT_EMAIL = 'contact@printstream.app'
@@ -65,7 +66,7 @@ export const SUPPORT_ATTACHMENT_CHUNK_BYTES = 8 * 1024 * 1024
 
 /** Body of `POST .../attachments/uploads`, which opens an upload session. */
 export const beginSupportAttachmentUploadRequestSchema = z.object({
-  filename: z.string().trim().min(1, 'A filename is required.').max(200),
+  filename: z.string().trim().min(1, validationMessage('validation.support.filename-required')).max(200),
   contentType: z.string().trim().max(100).optional(),
   sizeBytes: z.number().int().min(1).max(SUPPORT_ATTACHMENT_MAX_BYTES)
 })
@@ -120,13 +121,13 @@ export type SupportAttachmentUploadResponse = z.infer<typeof supportAttachmentUp
 /** Ids of previously uploaded attachments a message send claims. */
 export const supportAttachmentIdsSchema = z
   .array(z.string().min(1))
-  .max(SUPPORT_ATTACHMENTS_MAX_PER_MESSAGE, 'Too many attachments.')
+  .max(SUPPORT_ATTACHMENTS_MAX_PER_MESSAGE, validationMessage('validation.support.too-many-attachments'))
   .optional()
   .default([])
 
 export const createSupportConversationRequestSchema = z.object({
   kind: supportConversationKindSchema.exclude(['message']),
-  message: z.string().trim().min(1, 'A message is required.').max(5_000),
+  message: z.string().trim().min(1, validationMessage('validation.support.message-required')).max(5_000),
   /** In-app path the user was on when they opened the dialog. */
   pageUrl: z.string().trim().max(500).optional(),
   attachmentIds: supportAttachmentIdsSchema
@@ -196,7 +197,7 @@ export const supportConversationDetailResponseSchema = z.object({
 export type SupportConversationDetailResponse = z.infer<typeof supportConversationDetailResponseSchema>
 
 export const supportReplyRequestSchema = z.object({
-  message: z.string().trim().min(1, 'A message is required.').max(5_000),
+  message: z.string().trim().min(1, validationMessage('validation.support.message-required')).max(5_000),
   attachmentIds: supportAttachmentIdsSchema
 })
 export type SupportReplyRequest = z.infer<typeof supportReplyRequestSchema>
@@ -230,7 +231,7 @@ export const platformCreateConversationRequestSchema = z.object({
   workspaceId: z.string().min(1),
   userId: z.string().min(1),
   subject: z.string().trim().max(120).optional(),
-  message: z.string().trim().min(1, 'A message is required.').max(5_000),
+  message: z.string().trim().min(1, validationMessage('validation.support.message-required')).max(5_000),
   attachmentIds: supportAttachmentIdsSchema
 })
 export type PlatformCreateConversationRequest = z.infer<typeof platformCreateConversationRequestSchema>

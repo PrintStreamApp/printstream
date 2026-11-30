@@ -24,7 +24,11 @@ import path from 'node:path'
 import {
   PRINTERS_MANAGE_PERMISSION,
   PRINTERS_VIEW_PERMISSION,
-  throwIfAborted
+  LocalizedError,
+  renderText,
+  throwIfAborted,
+  text,
+  type LocalizedText
 } from '@printstream/shared'
 import type { ApiPlugin } from '../../plugin/types.js'
 import { annotateRequestAuditLog } from '../../lib/audit-logs.js'
@@ -33,11 +37,12 @@ import { env } from '../../lib/env.js'
 import { printerManager } from '../../lib/printer-manager.js'
 import { assertWorkspaceOwnsPrinter, requireWorkspaceOwnedConnectedPrinter } from '../../lib/printer-access.js'
 import { listPrinterDirectory, uploadFileToPrinter } from '../../lib/printer-ftp.js'
-import { badRequest, conflict, notFound } from '../../lib/http-error.js'
+import { HttpError, badRequest, conflict, notFound } from '../../lib/http-error.js'
 import { assertSafeOutboundUrl } from '../../lib/outbound-url-guard.js'
 import { requireRouteParam } from '../../lib/request-helpers.js'
 import { FirmwareSource, compareVersions, resolveApiKey, type FirmwareVersion } from './firmware-source.js'
 import { evaluateOfflineUpdate, evaluatePrerequisite } from './firmware-constraints.js'
+import { invalidRequest } from '../../lib/validation-error.js'
 
 /**
  * Firmware binaries are downloaded server-side and staged on the printer SD card,
@@ -57,10 +62,39 @@ export function setFirmwareVersionRefreshTimeoutMsForTests(timeoutMs: number | n
 interface UploadState {
   status: UploadStatus
   progress: number
+  /** English, for older clients; empty while idle. */
   message: string
+  /** `message` as catalog text, so the web shows it in the reader's language; null while idle. */
+  messageText: LocalizedText | null
+  /** English failure reason. */
   error: string | null
+  /** The failure reason as catalog text, when PrintStream worded it. */
+  errorText: LocalizedText | null
   firmwareFilename: string | null
   firmwareVersion: string | null
+}
+
+/** An upload refusal PrintStream words itself (download status, a disconnected printer, a step-up). */
+class FirmwareUploadError extends LocalizedError {}
+
+/** Sets the upload's status line as catalog text and its English beside it. */
+function setUploadMessage(state: UploadState, value: LocalizedText): void {
+  state.message = renderText('en-US', value)
+  state.messageText = value
+}
+
+/**
+ * Records why an upload failed: the English every client reads, and the same reason as catalog
+ * text when PrintStream worded it. A reason from elsewhere (a network or FTP error) stays English,
+ * inserted as written into the translated "Firmware upload failed" line.
+ */
+function setUploadFailure(state: UploadState, error: unknown): void {
+  const worded = error instanceof HttpError || error instanceof LocalizedError ? error.text : null
+  const fallback = text('error.firmware-updates.unknown-error')
+  const english = error instanceof Error ? error.message : renderText('en-US', fallback)
+  state.error = english
+  state.errorText = worded ?? (error instanceof Error ? null : fallback)
+  setUploadMessage(state, text('firmware.upload.failed', { reason: state.errorText ?? english }))
 }
 
 function isAbortError(error: unknown): boolean {
@@ -76,7 +110,9 @@ function makeIdleState(): UploadState {
     status: 'idle',
     progress: 0,
     message: '',
+    messageText: null,
     error: null,
+    errorText: null,
     firmwareFilename: null,
     firmwareVersion: null
   }
@@ -129,7 +165,9 @@ export const firmwareUpdatesPlugin: ApiPlugin = {
           status: state.status,
           progress: state.progress,
           message: state.message,
+          messageText: state.messageText,
           error: state.error,
+          errorText: state.errorText,
           firmwareFilename: state.firmwareFilename,
           firmwareVersion: state.firmwareVersion
         }
@@ -299,13 +337,13 @@ export const firmwareUpdatesPlugin: ApiPlugin = {
     ): Promise<FirmwareVersion> => {
       if (requestedVersion) {
         const found = await source.findVersion(printer.model, requestedVersion, signal)
-        if (!found) throw badRequest(`Firmware version ${requestedVersion} is not published for this model`)
-        if (!found.downloadUrl) throw badRequest(`Firmware ${requestedVersion} is announced but no download is available yet`)
+        if (!found) throw badRequest(text('error.firmware-updates.version-not-published', { version: requestedVersion }))
+        if (!found.downloadUrl) throw badRequest(text('error.firmware-updates.announced-no-download', { version: requestedVersion }))
         return found
       }
       const versions = await source.listVersions(printer.model, signal)
       const installable = versions.find((v) => Boolean(v.downloadUrl))
-      if (!installable) throw badRequest('No installable firmware is available for this printer model')
+      if (!installable) throw badRequest(text('error.firmware-updates.no-installable-firmware-available'))
       return installable
     }
 
@@ -342,7 +380,7 @@ export const firmwareUpdatesPlugin: ApiPlugin = {
       try {
         const response = await fetch(downloadUrl, { signal })
         if (!response.ok || !response.body) {
-          throw new Error(`Firmware download failed (${response.status})`)
+          throw new FirmwareUploadError(text('error.firmware-updates.download-failed', { status: response.status }))
         }
         const total = Number(response.headers.get('content-length') ?? 0)
         let received = 0
@@ -355,7 +393,7 @@ export const firmwareUpdatesPlugin: ApiPlugin = {
             if (pct > lastBroadcast) {
               lastBroadcast = pct
               state.progress = pct
-              state.message = `Downloading firmware (${pct}%)`
+              setUploadMessage(state, text('firmware.upload.downloading-percent', { percent: pct }))
               broadcast(printerId, state)
             }
           }
@@ -381,13 +419,14 @@ export const firmwareUpdatesPlugin: ApiPlugin = {
       const state = stateFor(printerId)
       try {
         const printer = printerManager.getPrinter(printerId)
-        if (!printer) throw new Error('Printer not connected')
+        if (!printer) throw new FirmwareUploadError(text('error.firmware-updates.printer-not-connected'))
         throwIfAborted(controller.signal)
 
         state.status = 'preparing'
         state.progress = 0
         state.error = null
-        state.message = 'Resolving firmware version…'
+        state.errorText = null
+        setUploadMessage(state, text('firmware.upload.resolving'))
         broadcast(printerId, state)
 
         const target = await resolveTarget(printer, requestedVersion, controller.signal)
@@ -398,22 +437,24 @@ export const firmwareUpdatesPlugin: ApiPlugin = {
         const currentVersion = printerManager.getStatus(printerId)?.firmwareVersion ?? null
         const hop = evaluatePrerequisite(resolveApiKey(printer.model), currentVersion, target.version)
         if (hop) {
-          throw new Error(
-            `Firmware ${target.version} can't be installed directly from ${currentVersion ?? 'the current firmware'}. `
-            + `Install ${hop.requiredVersion} (${hop.label}) first, then update to ${target.version}.`
-          )
+          const step = { target: target.version, required: hop.requiredVersion, label: hop.labelText }
+          throw new FirmwareUploadError(currentVersion
+            ? text('error.firmware-updates.needs-intermediate', { ...step, current: currentVersion })
+            : text('error.firmware-updates.needs-intermediate-unknown-current', step))
         }
         throwIfAborted(controller.signal)
 
         state.status = 'downloading'
-        state.message = 'Downloading firmware from Bambu Lab…'
+        setUploadMessage(state, text('firmware.upload.downloading'))
         broadcast(printerId, state)
         const localPath = await downloadFirmware(printerId, target, state, controller.signal)
         throwIfAborted(controller.signal)
 
         state.status = 'uploading'
         state.progress = 0
-        state.message = `Uploading ${state.firmwareFilename ?? 'firmware'} to printer SD card…`
+        setUploadMessage(state, state.firmwareFilename
+          ? text('firmware.upload.uploading', { file: state.firmwareFilename })
+          : text('firmware.upload.uploading-unnamed'))
         broadcast(printerId, state)
 
         const totalBytes = (await stat(localPath)).size
@@ -428,7 +469,9 @@ export const firmwareUpdatesPlugin: ApiPlugin = {
             if (pct <= lastUploadPct) return
             lastUploadPct = pct
             state.progress = pct
-            state.message = `Uploading ${state.firmwareFilename ?? 'firmware'} to printer SD card (${pct}%)`
+            setUploadMessage(state, state.firmwareFilename
+              ? text('firmware.upload.uploading-percent', { file: state.firmwareFilename, percent: pct })
+              : text('firmware.upload.uploading-unnamed-percent', { percent: pct }))
             broadcast(printerId, state)
           },
           { signal: controller.signal }
@@ -436,22 +479,20 @@ export const firmwareUpdatesPlugin: ApiPlugin = {
 
         state.status = 'complete'
         state.progress = 100
-        state.message =
-          `Firmware ${target.version} uploaded. Open Settings > Firmware on the printer screen to flash it.`
+        setUploadMessage(state, text('firmware.upload.complete', { version: target.version }))
         broadcast(printerId, state)
       } catch (error) {
         if (isAbortError(error)) {
           state.status = 'cancelled'
           state.error = null
-          state.message = 'Firmware upload cancelled'
+          state.errorText = null
+          setUploadMessage(state, text('firmware.upload.cancelled'))
           broadcast(printerId, state)
           return
         }
-        const message = error instanceof Error ? error.message : 'Unknown error'
         context.logger.warn(`firmware upload failed for printer ${printerId}`, error)
         state.status = 'error'
-        state.error = message
-        state.message = `Firmware upload failed: ${message}`
+        setUploadFailure(state, error)
         broadcast(printerId, state)
       } finally {
         if (uploadControllers.get(printerId) === controller) {
@@ -479,7 +520,7 @@ export const firmwareUpdatesPlugin: ApiPlugin = {
       const printerId = requireRouteParam(request.params.printerId, 'printerId')
       await assertWorkspaceOwnsPrinter(printerId)
       const report = await buildReport(printerId)
-      if (!report) throw notFound('Printer not found')
+      if (!report) throw notFound(text('error.firmware-updates.printer-not-found'))
       response.json(report)
     })
 
@@ -491,7 +532,7 @@ export const firmwareUpdatesPlugin: ApiPlugin = {
 
       const status = printerManager.getStatus(printerId)
       if (status?.sdCardPresent === false) {
-        throw badRequest('No SD card detected in the printer')
+        throw badRequest(text('error.firmware-updates.no-sd-card-detected'))
       }
 
       // Below the model's offline floor the printer has no "Update Offline" option,
@@ -499,17 +540,18 @@ export const firmwareUpdatesPlugin: ApiPlugin = {
       // file. (The UI also blocks this; this is the boundary backstop.)
       const offlineUpdate = evaluateOfflineUpdate(resolveApiKey(printer.model), status?.firmwareVersion ?? null)
       if (offlineUpdate.belowMinimum && offlineUpdate.minimumVersion) {
-        throw badRequest(
-          `Offline firmware updates need at least ${offlineUpdate.minimumVersion} installed before the printer's Update Offline option appears; this printer is on ${status?.firmwareVersion}. Update it online via Bambu Handy or Bambu Studio once, then PrintStream can manage updates over the LAN.`
-        )
+        throw badRequest(text('error.firmware-updates.offline-below-minimum', {
+          minimum: offlineUpdate.minimumVersion,
+          current: status?.firmwareVersion ?? ''
+        }))
       }
 
       const parsed = startUploadSchema.safeParse(request.body ?? {})
-      if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid request body')
+      if (!parsed.success) throw invalidRequest(parsed.error)
 
       const state = stateFor(printerId)
       if (isActiveUploadState(state)) {
-        throw conflict('Firmware upload already in progress for this printer')
+        throw conflict(text('error.firmware-updates.firmware-upload-already-progress'))
       }
 
       // Reset and kick off background work
@@ -544,7 +586,7 @@ export const firmwareUpdatesPlugin: ApiPlugin = {
         return
       }
 
-      state.message = 'Cancelling firmware upload…'
+      setUploadMessage(state, text('firmware.dialog.cancelling'))
       broadcast(printerId, state)
       uploadControllers.get(printerId)?.abort()
 
@@ -615,7 +657,7 @@ interface UpdateReport {
      * Intermediate "stepping-stone" build this printer must install before it can
      * flash this version directly, or null when the jump is allowed.
      */
-    prerequisite: { requiredVersion: string; label: string } | null
+    prerequisite: { requiredVersion: string; label: string; labelText: LocalizedText } | null
   }>
 }
 

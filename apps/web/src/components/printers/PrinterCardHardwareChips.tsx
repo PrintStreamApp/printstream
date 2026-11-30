@@ -11,6 +11,7 @@
 import { Stack, Typography } from '@mui/joy'
 import type { PrinterModel } from '@printstream/shared'
 import { PrinterHardwareChips } from './PrinterHardwareChips'
+import { useTr } from '../../localization/i18n'
 
 export interface PrinterCardHardwareChipsProps {
   printerModel: PrinterModel
@@ -25,13 +26,14 @@ export function PrinterCardHardwareChips({
   wifiSignalLabel,
   nozzleSizeLabel
 }: PrinterCardHardwareChipsProps) {
+  const { tr } = useTr()
   return (
     <PrinterHardwareChips
       model={printerModel}
       modelTooltip={(
         <Stack spacing={0.25} sx={{ py: 0.25 }}>
-          <Typography level="body-xs">IP: {printerIpAddress}</Typography>
-          <Typography level="body-xs">Wi-Fi signal: {wifiSignalLabel}</Typography>
+          <Typography level="body-xs">{tr('printer.card.ip-address', { address: printerIpAddress })}</Typography>
+          <Typography level="body-xs">{tr('printer.card.wifi-signal', { signal: wifiSignalLabel })}</Typography>
         </Stack>
       )}
       nozzleSizeLabel={nozzleSizeLabel}

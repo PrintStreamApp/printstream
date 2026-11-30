@@ -6,7 +6,7 @@
  */
 import path from 'node:path'
 import type { Router } from 'express'
-import { PRINTER_STORAGE_DOWNLOAD_PERMISSION } from '@printstream/shared'
+import { PRINTER_STORAGE_DOWNLOAD_PERMISSION, text } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
 import { requireRequestPermission } from '../lib/authorization.js'
 import { badRequest, notFound } from '../lib/http-error.js'
@@ -20,9 +20,9 @@ export function registerPrinterStorageDownloadRoute(router: Router): void {
   /** Download a printer-stored file without copying it into the library first. */
   router.get('/:id/storage/download', requireRequestPermission(PRINTER_STORAGE_DOWNLOAD_PERMISSION), async (request, response) => {
     const printer = await requireWorkspaceOwnedConnectedPrinter(requireRouteParam(request.params.id, 'Printer id'))
-    if (!printer) throw notFound('Printer not found or not connected')
+    if (!printer) throw notFound(text('error.printers.not-found-or-offline'))
     const filePath = normalizePrinterPath(request.query.path)
-    if (filePath === '/') throw badRequest('Invalid path')
+    if (filePath === '/') throw badRequest(text('error.printer-storage.invalid-path'))
     const signal = requestAbortSignal(request, response)
     annotateRequestAuditLog(request, {
       action: 'download',
@@ -44,7 +44,7 @@ export function registerPrinterStorageDownloadRoute(router: Router): void {
     } catch (error) {
       if ((error as Error).name === 'AbortError') return
       if (!response.headersSent) {
-        throw badRequest((error as Error).message || 'Failed to download file')
+        throw badRequest((error as Error).message || text('error.printer-storage.could-not-download'))
       }
       response.destroy(error as Error)
     }

@@ -1,5 +1,5 @@
 /**
- * BambuStudio CLI failure -> the one sentence the slice route throws.
+ * BambuStudio CLI failure -> the one sentence the slice route throws, as catalog text.
  *
  * OWNS the per-shape formatters below AND the ORDER they are tried in ({@link classifyCliFailure}).
  * Pure, so both stay testable without spawning a CLI (index.ts boots the HTTP server on import).
@@ -18,6 +18,7 @@
  * one crash retry on the `Slicer CLI exited with code <N>` shape, so which message this returns
  * decides whether a failed slice is run again. See `cli-exit-codes.ts` for that prefix invariant.
  */
+import { text, type LocalizedText } from '@printstream/shared'
 import { formatSliceCliExitError, resolveCliReturnCode } from './cli-exit-codes.js'
 import { SLICING_STARTED_PERCENT, summarizeSliceProgress } from './slice-progress.js'
 
@@ -47,7 +48,7 @@ export interface CliFailureChannels {
  * the CLI in its own words, which beat anything we could infer; the crash grader only applies to
  * signal deaths; and the exit-code table is the catch-all that preserves the retry prefix.
  */
-export function classifyCliFailure(channels: CliFailureChannels): string {
+export function classifyCliFailure(channels: CliFailureChannels): LocalizedText {
   const consoleText = `${channels.stdoutText}\n${channels.stderrText}`
 
   const compatibilityError = formatRuntimeCompatibilityError(channels.stderrText)
@@ -101,31 +102,27 @@ export function classifyCliFailure(channels: CliFailureChannels): string {
  *
  * Returns null when the run carried no conflict report, leaving the exit-code table to answer.
  */
-export function formatSliceToolpathConflictError(output: string): string | null {
+export function formatSliceToolpathConflictError(output: string): LocalizedText | null {
   if (!output) return null
   const pair = output.match(/gcode path conflicts found between\s+(.+?)\s*$/mu)
   if (!pair?.[1]) return null
   const both = pair[1]
-  const plate = output.match(/plate\s+(\d+):\s*found slicing result conflict/iu)
-  const where = plate?.[1] ? ` on plate ${plate[1]}` : ''
+  const plate = output.match(/plate\s+(\d+):\s*found slicing result conflict/iu)?.[1] ?? null
 
   const TOWER = 'WipeTower'
   const leading = `${TOWER} and `
   const trailing = ` and ${TOWER}`
   if (both.startsWith(leading) || both.endsWith(trailing)) {
     const model = both.startsWith(leading) ? both.slice(leading.length) : both.slice(0, -trailing.length)
-    return (
-      `The purge tower collides with "${model}"${where}. `
-      + `Generated supports and the tower's brim can extend beyond the shapes shown in the editor. `
-      + `Move the tower farther clear of the model and its supports, or move that model.`
-    )
+    return plate
+      ? text('slicer.error.tower-collision-on-plate', { model, plate })
+      : text('slicer.error.tower-collision', { model })
   }
 
-  return (
-    `Two models collide${where}: the engine found overlapping toolpaths between ${both}. `
-    + `Supports and brim print as part of a model and neither shows in the plate preview, `
-    + `so check those before moving anything apart.`
-  )
+  // The engine's own phrase ("A and B") is inserted as written; see above for why it is not split.
+  return plate
+    ? text('slicer.error.models-collide-on-plate', { models: both, plate })
+    : text('slicer.error.models-collide', { models: both })
 }
 
 /**
@@ -135,7 +132,7 @@ export function formatSliceToolpathConflictError(output: string): string | null 
  * (self-hosters pinning an engine version, mainly), which the loader reports as a `version ... not
  * found` line on stderr before the CLI executes a single instruction.
  */
-export function formatRuntimeCompatibilityError(stderrText: string): string | null {
+export function formatRuntimeCompatibilityError(stderrText: string): LocalizedText | null {
   if (!stderrText || !/GLIBCXX_|GLIBC_/i.test(stderrText) || !/version `[^']+' not found/i.test(stderrText)) {
     return null
   }
@@ -147,10 +144,10 @@ export function formatRuntimeCompatibilityError(stderrText: string): string | nu
         return match?.[1] ? [match[1]] : []
       })
   ))
-  const missingSummary = missingVersions.length > 0
-    ? ` (${missingVersions.join(', ')})`
-    : ''
-  return `The selected slicer binary is incompatible with this host runtime${missingSummary}. Choose another slicer target or install a build compiled for this OS image.`
+  // The same sentences the API words for this refusal; the versions are symbol names, not language.
+  return missingVersions.length > 0
+    ? text('error.slicing.runtime-incompatible-versions', { versions: missingVersions.join(', ') })
+    : text('error.slicing.runtime-incompatible')
 }
 
 /**
@@ -174,16 +171,19 @@ export function formatRuntimeCompatibilityError(stderrText: string): string | nu
  * alone this returns null for every crash, silently disabling the gate. Callers go through
  * {@link classifyCliFailure}, which owns that wiring.
  */
-export function formatSliceEngineCrashError(output: string, exitCode: number | null): string | null {
+export function formatSliceEngineCrashError(output: string, exitCode: number | null): LocalizedText | null {
   const { lastStage, maxPercent } = summarizeSliceProgress(output)
   // Below the threshold the crash is load/teardown, i.e. transient.
   if (maxPercent < SLICING_STARTED_PERCENT) return null
-  const stage = lastStage ? ` while processing "${lastStage}"` : ''
-  return (
-    `The slicing engine crashed${stage} on this model (engine exit ${exitCode ?? 'signal'}). ` +
-    `This is an engine limitation on the model's geometry, not a print-setting problem. It will fail the same way on a retry. ` +
-    `Try repairing or simplifying the model, re-exporting it from your CAD tool, or slicing a different plate.`
-  )
+  // The stage is the engine's own progress label, inserted as written.
+  if (exitCode === null) {
+    return lastStage
+      ? text('slicer.error.engine-crash-at-stage-signal', { stage: lastStage })
+      : text('slicer.error.engine-crash-signal')
+  }
+  return lastStage
+    ? text('slicer.error.engine-crash-at-stage', { stage: lastStage, exit: exitCode })
+    : text('slicer.error.engine-crash', { exit: exitCode })
 }
 
 /**
@@ -201,18 +201,14 @@ export function formatSliceEngineCrashError(output: string, exitCode: number | n
  * Bambu Studio newer than the bundled engines, so the fix is usually to add that engine as a slicer
  * target (`apps/slicer/docker/slicer-targets.mjs`) rather than to change anything about the file.
  */
-export function formatSliceFileVersionError(output: string): string | null {
+export function formatSliceFileVersionError(output: string): LocalizedText | null {
   if (!output) return null
   for (const rawLine of output.split(/\r?\n/)) {
     const match = rawLine.match(/Version Check:\s*File Version\s+([\d.]+)\s+not supported by current cli version\s+([\d.]+)/i)
     if (match) {
       const fileVersion = normalizeBambuVersion(match[1]!)
       const cliVersion = normalizeBambuVersion(match[2]!)
-      return (
-        `This project was saved by Bambu Studio ${fileVersion}, which is newer than the slicer engine (${cliVersion}). ` +
-        `Bambu Studio refuses to open a project from a newer version, so it can't be sliced as-is. ` +
-        `Pick a newer slicer version if one is available, or re-save the project from Bambu Studio ${cliVersion} or older and upload it again.`
-      )
+      return text('slicer.error.file-version-newer', { fileVersion, cliVersion })
     }
   }
   return null
@@ -236,7 +232,7 @@ function normalizeBambuVersion(version: string): string {
  * "no error" to users. We scan the combined CLI output and lift the CLI's own
  * (already human-readable) reason into the thrown error.
  */
-export function formatSlicePresetIncompatibilityError(output: string): string | null {
+export function formatSlicePresetIncompatibilityError(output: string): LocalizedText | null {
   if (!output) return null
   for (const rawLine of output.split(/\r?\n/)) {
     // Capture from "<kind> preset ... is not compatible with printer ..." to end of line,
@@ -244,7 +240,8 @@ export function formatSlicePresetIncompatibilityError(output: string): string | 
     const match = rawLine.match(/((?:\w+\s+)?preset\b.*?\bis not compatible with printer\b.*)$/i)
     if (match?.[1]) {
       const detail = match[1].trim().replace(/[.\s]+$/, '')
-      return `Bambu Studio can't slice this project as set up: ${detail}. Pick a filament and process preset made for the selected printer, then slice again.`
+      // The CLI's own reason is inserted as written.
+      return text('slicer.error.preset-incompatible', { detail })
     }
   }
   return null

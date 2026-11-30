@@ -10,9 +10,10 @@
  * The slim Docker bridge has its signed bundle driver, and standalone (SEA)
  * packaging keeps its in-place updater (`src/private/sea/self-update.ts`).
  */
-import type { BridgeUpdateActionResult } from '@printstream/shared'
+import { text, type BridgeUpdateActionResult } from '@printstream/shared'
 import { env } from './env.js'
 import {
+  bridgeUpdateResult,
   describeBridgeBuild,
   fetchCurrentBridgeBuild,
   type BridgeUpdateDriver
@@ -31,7 +32,7 @@ export function createImagePullUpdateDriver(): BridgeUpdateDriver {
       // This image cannot self-apply; surface the manual step instead of a
       // restart. `accepted` stays false so the runtime never schedules one.
       if (result.status === 'updateAvailable') {
-        return { accepted: false, status: 'updateAvailable', message: `A newer bridge build is available. Update this Docker bridge by pulling a new image: ${PULL_HINT}.` }
+        return bridgeUpdateResult(false, 'updateAvailable', text('bridges.update-result.image-pull-available', { command: PULL_HINT }))
       }
       return result
     },
@@ -45,19 +46,19 @@ export function createImagePullUpdateDriver(): BridgeUpdateDriver {
 async function evaluateCurrentBuild(): Promise<BridgeUpdateActionResult> {
   const ownFingerprint = env.BRIDGE_RELEASE_FINGERPRINT
   if (!ownFingerprint) {
-    return { accepted: false, status: 'unknown', message: 'This bridge build has no release fingerprint; updates are disabled.' }
+    return bridgeUpdateResult(false, 'unknown', text('bridges.update-result.no-fingerprint'))
   }
 
   const build = await fetchCurrentBridgeBuild(env.BRIDGE_SERVER_URL)
   if (!build) {
-    return { accepted: false, status: 'unknown', message: 'The server has not promoted a bridge build yet.' }
+    return bridgeUpdateResult(false, 'unknown', text('bridges.update-result.no-server-build'))
   }
   // Status is purely fingerprint-based here; the server's update policy
   // (apps/api/src/lib/bridge-update-policy.ts) is authoritative for the richer
   // protocol/ABI gating it shows in Settings. Either way the remedy is the same
   // for the combined app image's bridge role: pull a newer image.
   if (build.sourceFingerprint === ownFingerprint) {
-    return { accepted: false, status: 'current', message: 'Bridge matches the server build.' }
+    return bridgeUpdateResult(false, 'current', text('bridges.update-result.matches-server'))
   }
-  return { accepted: false, status: 'updateAvailable', message: `Bridge build ${describeBridgeBuild(build)} is available.` }
+  return bridgeUpdateResult(false, 'updateAvailable', text('bridges.update-result.available', { build: describeBridgeBuild(build) }))
 }

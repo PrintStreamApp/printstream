@@ -5,6 +5,7 @@
  * it in comment threads. Persistence and moderation remain cloud-only.
  */
 import { z } from 'zod'
+import { validationMessage } from './messages/validation.js'
 
 export const suggestionVoteValueSchema = z.union([z.literal(-1), z.literal(0), z.literal(1)])
 export type SuggestionVoteValue = z.infer<typeof suggestionVoteValueSchema>
@@ -91,7 +92,7 @@ export const suggestionListResponseSchema = z.object({
 export type SuggestionListResponse = z.infer<typeof suggestionListResponseSchema>
 
 export const createSuggestionRequestSchema = z.object({
-  title: z.string().trim().min(1, 'A title is required.').max(120),
+  title: z.string().trim().min(1, validationMessage('validation.suggestions.title-required')).max(120),
   body: z.string().trim().max(5_000).optional().default('')
 })
 export type CreateSuggestionRequest = z.infer<typeof createSuggestionRequestSchema>
@@ -141,7 +142,7 @@ export const suggestionVoteResponseSchema = z.object({
 export type SuggestionVoteResponse = z.infer<typeof suggestionVoteResponseSchema>
 
 export const createSuggestionCommentRequestSchema = z.object({
-  body: z.string().trim().min(1, 'A comment is required.').max(2_000),
+  body: z.string().trim().min(1, validationMessage('validation.suggestions.comment-required')).max(2_000),
   /** Reply target: a top-level comment id on the same suggestion. */
   parentId: z.string().optional()
 })

@@ -11,10 +11,12 @@ import { extractErrorMessage, type SlicingPresetResponse } from '@printstream/sh
 import { useMutation } from '@tanstack/react-query'
 import { ApiError, apiFetch } from '../../../lib/apiClient'
 import { usePromptDialog } from '../../PromptDialogProvider'
+import { useTr } from '../../../localization/i18n'
 import { buildSlicingPresetUpload } from './slicingPresetUpload'
 import { useRefreshSlicingPresets } from '../useRefreshSlicingPresets'
 
 export function SlicingPresetUploadCard(): JSX.Element {
+  const { tr } = useTr()
   const refreshPresets = useRefreshSlicingPresets()
   const { confirm } = usePromptDialog()
   const inputRef = React.useRef<HTMLInputElement | null>(null)
@@ -45,12 +47,12 @@ export function SlicingPresetUploadCard(): JSX.Element {
         ? (error.payload as { conflicts: string[] }).conflicts
         : []
       const confirmed = await confirm({
-        title: 'Replace existing presets?',
+        title: tr('settings.presets.replace-title'),
         description: conflicts.length > 0
           ? (
             <Stack spacing={0.75}>
               <Typography level="body-sm">
-                Uploading "{file.name}" will overwrite {conflicts.length > 1 ? 'these existing presets' : 'this existing preset'}:
+                {tr('settings.presets.overwrite-list', { count: conflicts.length, file: file.name })}
               </Typography>
               <Stack spacing={0.25}>
                 {conflicts.map((name) => (
@@ -59,8 +61,8 @@ export function SlicingPresetUploadCard(): JSX.Element {
               </Stack>
             </Stack>
           )
-          : `Uploading "${file.name}" will overwrite an existing preset.`,
-        confirmLabel: 'Replace',
+          : tr('settings.presets.overwrite-one', { file: file.name }),
+        confirmLabel: tr('settings.presets.replace'),
         color: 'warning'
       })
       if (!confirmed) return
@@ -78,9 +80,9 @@ export function SlicingPresetUploadCard(): JSX.Element {
         <Stack spacing={1.25}>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'flex-end' }}>
             <Stack spacing={0.5}>
-              <Typography level="title-sm">Upload BambuStudio presets</Typography>
+              <Typography level="title-sm">{tr('settings.presets.upload-title')}</Typography>
               <Typography level="body-sm" textColor="text.tertiary">
-                Upload `.json`, `.bbscfg`, `.bbsflmt`, or preset `.zip` exports. Preset kinds are auto-detected from the file using BambuStudio's own preset rules.
+                {tr('settings.presets.upload-description')}
               </Typography>
             </Stack>
             {/* Never wraps: the label is two words and the description beside it already takes the
@@ -90,7 +92,7 @@ export function SlicingPresetUploadCard(): JSX.Element {
               onClick={() => inputRef.current?.click()}
               sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}
             >
-              Upload presets
+              {tr('settings.presets.upload')}
             </Button>
           </Stack>
           <Box

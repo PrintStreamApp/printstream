@@ -3,13 +3,14 @@ import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded'
 import { Alert, Button, DialogActions, DialogContent, DialogTitle, ModalClose, ModalDialog, Typography, type ColorPaletteProp } from '@mui/joy'
 import type { ReactNode } from 'react'
 import { BackAwareModal as Modal } from './BackAwareModal'
+import { useTr } from '../localization/i18n'
 
 export function ConfirmActionDialog({
   open,
   title,
   description,
   confirmLabel,
-  cancelLabel = 'Cancel',
+  cancelLabel,
   color = 'danger',
   confirmDecorator = <DeleteRoundedIcon />,
   pending = false,
@@ -32,6 +33,7 @@ export function ConfirmActionDialog({
   onClose: () => void
   onConfirm: () => void
 }) {
+  const { tr } = useTr()
   return (
     <Modal open={open} onClose={() => { if (!pending) onClose() }}>
       <ModalDialog variant="outlined" role="alertdialog" sx={{ width: { xs: '95vw', sm: 480 }, maxWidth: '95vw' }}>
@@ -51,7 +53,7 @@ export function ConfirmActionDialog({
         </DialogContent>
         <DialogActions>
           <Button variant="plain" color="neutral" onClick={onClose} disabled={pending}>
-            {cancelLabel}
+            {cancelLabel ?? tr('common.cancel')}
           </Button>
           <Button
             variant="solid"

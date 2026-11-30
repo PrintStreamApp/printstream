@@ -15,6 +15,7 @@ import {
 } from '@printstream/shared/three-mf'
 import type { SliceSettingsController } from '../../../components/library/SliceSettingsPanel'
 import { instanceLinkageKey, type EditorPlate } from './editorModel'
+import { trText } from '../../../localization/i18n'
 
 /** One object's linked-copy problem, phrased and keyed for the editor. */
 export interface EditorByObjectLinkedCopyIssue {
@@ -70,8 +71,8 @@ export function assessEditorPlateByObjectLinkedCopies(input: {
       key: first.key,
       name: first.name,
       instanceKeys: affected.map((instance) => instance.key),
-      summary: summarizeByObjectLinkedCopyIssue(issue),
-      message: describeByObjectLinkedCopyIssue(issue, first.name)
+      summary: trText(summarizeByObjectLinkedCopyIssue(issue)),
+      message: trText(describeByObjectLinkedCopyIssue(issue, first.name))
     }
   })
 }

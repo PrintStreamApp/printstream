@@ -23,7 +23,7 @@ export interface PublicRouteContext {
    * Auth is still being determined, so `isAuthenticated` means "not known yet"
    * rather than "signed out".
    *
-   * Marketing CTAs swap on sign-in state ("Login" becomes "Open app", a plan
+   * Marketing CTAs swap on sign-in state ("Sign in" becomes "Open app", a plan
    * button becomes a purchase), and painting the signed-OUT branch first told a
    * signed-in reader to log in and then changed its mind. False once settled,
    * and false from the start where nobody is asking -- so a surface can render

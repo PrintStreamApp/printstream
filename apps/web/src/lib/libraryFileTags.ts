@@ -6,6 +6,8 @@
  * shapes, colors, and inclusion rules so every surface shows the same chips.
  */
 import { isDirectPrintableFileName, isMeshLibraryFileKind, type LibraryFile } from '@printstream/shared'
+import { tr } from '../localization/i18n'
+import { plateTypeDisplayLabel, plateTypeShortDisplayLabel } from './slicingPresetMatching'
 
 export type FileTagColor = 'neutral' | 'primary' | 'success' | 'warning'
 export type FileTagKind = 'filament' | 'meta'
@@ -96,7 +98,7 @@ function buildPlateCountTagDescriptor(file: LibraryFile): FileTagDescriptor | nu
   // teal nozzle chips, and amber plate-type chips.
   return {
     key: 'plate-count',
-    label: plateCount === 1 ? '1 plate' : `${plateCount} plates`,
+    label: tr('library.file-tag.plate-count', { count: plateCount }),
     color: 'success' as const,
     kind: 'meta' as const
   }
@@ -145,7 +147,7 @@ function buildMetaTagDescriptors(
   if (file.metadataPending) {
     return [{
       key: 'metadata-pending',
-      label: 'Processing…',
+      label: tr('library.file-tag.processing'),
       color: 'neutral' as const,
       kind: 'meta' as const,
       pending: true
@@ -180,11 +182,6 @@ function buildNozzleSizeTagDescriptors(file: LibraryFile): FileTagDescriptor[] {
   }))
 }
 
-/** Drop a trailing "Plate" so chips read e.g. "High Temp" instead of "High Temp Plate". */
-function shortenPlateLabel(label: string): string {
-  return label.replace(/\s*plate\s*$/i, '').trim() || label
-}
-
 function buildPlateTagDescriptors(file: LibraryFile, short = false): FileTagDescriptor[] {
   if (!shouldShowLibraryPlateTypeTags(file)) {
     return []
@@ -192,7 +189,9 @@ function buildPlateTagDescriptors(file: LibraryFile, short = false): FileTagDesc
 
   return file.plateTypeChips.map((label) => ({
     key: `plate-${label}`,
-    label: short ? shortenPlateLabel(label) : label,
+    // The chip value is the file's plate label; known Bambu plates show in the current language, and
+    // `short` drops "Plate" so chips read e.g. "High Temp".
+    label: short ? plateTypeShortDisplayLabel(label) : plateTypeDisplayLabel(label),
     color: 'warning' as const,
     kind: 'meta' as const
   }))

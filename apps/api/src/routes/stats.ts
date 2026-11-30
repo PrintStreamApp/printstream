@@ -5,7 +5,7 @@
  * stats page.
  */
 import { Router } from 'express'
-import { PRINTERS_VIEW_PERMISSION, isPrinterActiveJobStage, workspaceMaterialOutcomesResponseSchema, workspacePrinterOutcomesResponseSchema, workspaceStatsResponseSchema, type WorkspaceStatsResponse } from '@printstream/shared'
+import { PRINTERS_VIEW_PERMISSION, isPrinterActiveJobStage, workspaceMaterialOutcomesResponseSchema, workspacePrinterOutcomesResponseSchema, workspaceStatsResponseSchema, text, type WorkspaceStatsResponse } from '@printstream/shared'
 import { requireRequestPermission } from '../lib/authorization.js'
 import { buildFilamentSummary } from '../lib/filament-summary.js'
 import { isManagedBridgeMode } from '../lib/managed-bridge.js'
@@ -143,22 +143,29 @@ workspaceStatsRouter.get('/', async (request, response) => {
   })
   const setupRequired = !hasConnectedBridges || printerCount === 0
   const allQuickStartItems = [
+    // English fields stay for older clients; the text fields carry the same wording as catalog keys.
     {
       id: 'connect-bridge',
       title: 'Connect a bridge',
       description: 'Connect a bridge so this workspace can discover printers and relay printer activity.',
+      titleText: text('get-started.task.connect-bridge.title'),
+      descriptionText: text('get-started.task.connect-bridge.description'),
       complete: hasConnectedBridges
     },
     {
       id: 'add-printer',
       title: 'Add a printer',
       description: 'Add your first printer so this workspace can track status, jobs, and dispatch activity.',
+      titleText: text('get-started.task.add-printer.title'),
+      descriptionText: text('get-started.task.add-printer.description'),
       complete: printerCount > 0
     },
     {
       id: 'start-first-print',
       title: 'Start your first print',
       description: 'Send a first print once the workspace has printers online so history and production stats can build up.',
+      titleText: text('get-started.task.start-first-print.title'),
+      descriptionText: text('get-started.task.start-first-print.description'),
       complete: (historicalPrintCount ?? totalPrints) > 0
     }
   ] satisfies WorkspaceStatsResponse['quickStartItems']

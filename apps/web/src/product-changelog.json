@@ -1,6 +1,61 @@
 {
   "releases": [
     {
+      "version": "1.4.0",
+      "releasedOn": "2026-11-29",
+      "changes": [
+        "PrintStream is now available in German, Spanish, French, Japanese, Brazilian Portuguese, and Simplified Chinese.",
+        "Choose your workspace's language in Settings → General → Language, or let PrintStream follow your system. The app, emails, and notifications use it.",
+        "Dates, times, and numbers follow your device's region.",
+        "Windows bridge: confirming a manual update on a pinned bridge no longer rolls back a healthy build.",
+        "The Docker backup check now recognizes Podman, Kubernetes, and subfolders of a volume."
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "PrintStream ist jetzt auf Deutsch, Spanisch, Französisch, Japanisch, brasilianischem Portugiesisch und vereinfachtem Chinesisch verfügbar.",
+          "Wähle die Sprache deines Workspaces unter Einstellungen → Allgemein → Sprache, oder lass PrintStream deinem System folgen. Sie gilt für die App, E-Mails und Benachrichtigungen.",
+          "Datum, Uhrzeit und Zahlen richten sich nach der Region deines Geräts.",
+          "Windows-Bridge: Wenn du ein manuelles Update auf einer fixierten Bridge bestätigst, wird ein funktionierender Build nicht mehr zurückgerollt.",
+          "Die Docker-Sicherungsprüfung erkennt jetzt Podman, Kubernetes und Unterordner eines Volumes."
+        ],
+        "es-ES": [
+          "PrintStream ya está disponible en alemán, español, francés, japonés, portugués de Brasil y chino simplificado.",
+          "Elige el idioma de tu espacio de trabajo en Ajustes → General → Idioma, o deja que PrintStream siga el idioma del sistema. Se usará en la aplicación, el correo electrónico y las notificaciones.",
+          "Las fechas, las horas y los números siguen la región de tu dispositivo.",
+          "Bridge de Windows: confirmar una actualización manual en un Bridge fijado ya no revierte una versión que funciona correctamente.",
+          "La comprobación de copias de seguridad de Docker ahora reconoce Podman, Kubernetes y las subcarpetas de un volumen."
+        ],
+        "fr-FR": [
+          "PrintStream est désormais disponible en allemand, espagnol, français, japonais, portugais du Brésil et chinois simplifié.",
+          "Choisissez la langue de votre espace de travail dans Paramètres → Général → Langue, ou laissez PrintStream suivre la langue du système. Elle s’applique à l’application, aux courriels et aux notifications.",
+          "Les dates, les heures et les nombres suivent la région de votre appareil.",
+          "Bridge pour Windows : confirmer une mise à jour manuelle sur un Bridge épinglé ne fait plus revenir une version qui fonctionne correctement à une version antérieure.",
+          "La vérification des sauvegardes Docker reconnaît désormais Podman, Kubernetes et les sous-dossiers d’un volume."
+        ],
+        "ja-JP": [
+          "PrintStream がドイツ語、スペイン語、フランス語、日本語、ポルトガル語（ブラジル）、簡体字中国語に対応しました。",
+          "ワークスペースの言語は「設定 → 一般 → 言語」で選べます。PrintStream をシステムの言語に合わせることもできます。アプリ、メール、通知にその言語が使われます。",
+          "日付、時刻、数値はデバイスの地域設定に従います。",
+          "Windows 版 Bridge：固定された Bridge で手動アップデートを確定しても、正常なビルドがロールバックされなくなりました。",
+          "Docker のバックアップチェックが Podman、Kubernetes、ボリューム内のサブフォルダーを認識するようになりました。"
+        ],
+        "pt-BR": [
+          "O PrintStream agora está disponível em alemão, espanhol, francês, japonês, português do Brasil e chinês simplificado.",
+          "Escolha o idioma do seu espaço de trabalho em Configurações → Geral → Idioma ou deixe o PrintStream seguir o idioma do sistema. O aplicativo, os e-mails e as notificações usam esse idioma.",
+          "Datas, horários e números seguem a região do seu dispositivo.",
+          "Bridge para Windows: confirmar uma atualização manual em um Bridge fixado não reverte mais uma versão que está funcionando.",
+          "A verificação de backup do Docker agora reconhece Podman, Kubernetes e subpastas de um volume."
+        ],
+        "zh-CN": [
+          "PrintStream 现已支持德语、西班牙语、法语、日语、巴西葡萄牙语和简体中文。",
+          "可在“设置 → 常规 → 语言”中选择工作区的语言，也可以让 PrintStream 跟随系统语言。应用、电子邮件和通知都会使用该语言。",
+          "日期、时间和数字遵循您设备的地区设置。",
+          "Windows Bridge：在已固定版本的 Bridge 上确认手动更新时，不会再回滚正常运行的版本。",
+          "Docker 备份检查现在可以识别 Podman、Kubernetes 以及卷中的子文件夹。"
+        ]
+      }
+    },
+    {
       "version": "1.3.25",
       "releasedOn": "2026-11-27",
       "changes": [

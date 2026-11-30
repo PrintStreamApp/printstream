@@ -64,15 +64,18 @@ import {
   COMMON_FILAMENT_COLOR_SWATCHES,
   commonFilamentColorName,
   filamentBackground,
+  filamentColorDisplayName,
   filamentTextColor,
   hasLoadedFilament,
   isRawTrayCode,
   resolveFilamentColorSwatches,
-  resolveFilamentDisplay
+  resolveFilamentDisplay,
+  filamentColorSwatchesForDisplay
 } from '../../lib/filamentColor'
 import { amsUnitLetter } from '../../lib/printerTrayMapping'
 import { filamentPresetLabel, normalizeHex } from '../../lib/printersViewHelpers'
 import { usePendingFilamentActionLabel, withDisabledActionReason } from './printerActionHelpers'
+import { trText, useTr } from '../../localization/i18n'
 
 export function AmsSlotEditModal({
   printerId,
@@ -94,6 +97,7 @@ export function AmsSlotEditModal({
   rescanActive: boolean
   onClose: () => void
 }) {
+  const { tr } = useTr()
   const normalizeSelectedPressureAdvanceProfile = (caliIdx: number | null | undefined): string => (
     caliIdx == null || caliIdx < 0 ? 'default' : String(caliIdx)
   )
@@ -121,7 +125,8 @@ export function AmsSlotEditModal({
   const [paEditorMode, setPaEditorMode] = useState<'idle' | 'create' | 'edit'>('idle')
   const [newPaProfileKValue, setNewPaProfileKValue] = useState<string>(slot.k != null ? slot.k.toFixed(3) : '')
   const [newPaProfileName, setNewPaProfileName] = useState<string>('')
-  const compatibilityError = slotMaterialCompatibilityError(materialIdentity.filamentType, type, trayInfoIdx)
+  const compatibilityProblem = slotMaterialCompatibilityError(materialIdentity.filamentType, type, trayInfoIdx)
+  const compatibilityError = compatibilityProblem ? trText(compatibilityProblem) : null
   const [error, setError] = useState<string | null>(null)
   const [pendingFilamentActionLabel, setPendingFilamentActionLabel] = usePendingFilamentActionLabel(status)
   // The pressure-advance + calibration surface lives behind a button in its own dialog to keep the
@@ -134,7 +139,7 @@ export function AmsSlotEditModal({
     const preset = (fromBambu?.tempMin != null && fromBambu?.tempMax != null)
       ? { tempMin: fromBambu.tempMin, tempMax: fromBambu.tempMax }
       : filamentTypeDefaults(type)
-    if (!preset) throw new Error('Choose a supported printer material before saving.')
+    if (!preset) throw new Error(tr('printer.material.choose-supported-before-saving'))
     return { tempMin: preset.tempMin, tempMax: preset.tempMax }
   }
 
@@ -196,12 +201,12 @@ export function AmsSlotEditModal({
         if (paEditorMode !== 'idle') {
           const parsed = Number(newPaProfileKValue)
           if (!Number.isFinite(parsed)) {
-            throw new Error('K value must be a number')
+            throw new Error(tr('ams.pressure-advance.k-value-number'))
           }
 
           const trimmedProfileName = newPaProfileName.trim()
           if (trimmedProfileName === '') {
-            throw new Error('Profile name is required')
+            throw new Error(tr('ams.pressure-advance.name-required'))
           }
 
           if (paEditorMode === 'edit' && selectedSavedPaProfile) {
@@ -245,7 +250,7 @@ export function AmsSlotEditModal({
             })
 
           if (!createdProfile) {
-            throw new Error('Profile was saved but could not be found afterward')
+            throw new Error(tr('ams.pressure-advance.saved-not-found'))
           }
 
           profileToApply = String(createdProfile.caliIdx)
@@ -276,7 +281,7 @@ export function AmsSlotEditModal({
         body: { type: 'resetAmsSlot', amsId: unit.unitId, slotId: slot.slot }
       }),
     onSuccess: () => {
-      toast.success('Slot reset')
+      toast.success(tr('ams.slot.reset-done'))
     },
     onError: (err: Error) => toast.error(err.message)
   })
@@ -295,8 +300,8 @@ export function AmsSlotEditModal({
       }),
     onSuccess: () => {
       setError(null)
-      setPendingFilamentActionLabel('Loading filament')
-      toast.success(`AMS ${amsUnitLetter(unit.unitId)}${slot.slot + 1} load requested`)
+      setPendingFilamentActionLabel(tr('filament.action.loading'))
+      toast.success(tr('ams.slot.load-requested', { slot: tr('ams.slot.title', { unit: amsUnitLetter(unit.unitId), slot: slot.slot + 1 }) }))
     },
     onError: (err: Error) => setError(err.message)
   })
@@ -315,8 +320,8 @@ export function AmsSlotEditModal({
       }),
     onSuccess: () => {
       setError(null)
-      setPendingFilamentActionLabel('Unloading filament')
-      toast.success(`AMS ${amsUnitLetter(unit.unitId)}${slot.slot + 1} unload requested`)
+      setPendingFilamentActionLabel(tr('filament.action.unloading'))
+      toast.success(tr('ams.slot.unload-requested', { slot: tr('ams.slot.title', { unit: amsUnitLetter(unit.unitId), slot: slot.slot + 1 }) }))
     },
     onError: (err: Error) => setError(err.message)
   })
@@ -341,8 +346,8 @@ export function AmsSlotEditModal({
   const isPressureAdvanceDraftValid = newPaProfileName.trim() !== '' && Number.isFinite(Number(newPaProfileKValue))
 
   const pressureAdvanceProfileLabel = (profile: Pick<PrinterPressureAdvanceProfile, 'caliIdx' | 'kValue' | 'name'>) => {
-    const profileName = profile.name && profile.name.trim() !== '' ? profile.name : `Profile ${profile.caliIdx}`
-    return `${profileName} · K ${profile.kValue.toFixed(3)}`
+    const profileName = profile.name && profile.name.trim() !== '' ? profile.name : tr('ams.pressure-advance.unnamed-profile', { index: profile.caliIdx })
+    return tr('ams.pressure-advance.profile-option', { name: profileName, k: profile.kValue.toFixed(3) })
   }
 
   const autoSelectedPaTarget = useRef<string | null>(null)
@@ -366,7 +371,7 @@ export function AmsSlotEditModal({
   const deletePressureAdvanceProfile = useMutation({
     mutationFn: () => {
       if (!selectedSavedPaProfile) {
-        return Promise.reject(new Error('Select a saved profile to delete'))
+        return Promise.reject(new Error(tr('ams.pressure-advance.select-to-delete')))
       }
       return apiFetch(`/api/printers/${printerId}/command`, {
         method: 'POST',
@@ -400,7 +405,7 @@ export function AmsSlotEditModal({
   const startEditingPressureAdvanceProfile = () => {
     if (!selectedSavedPaProfile) return
     setPaEditorMode('edit')
-    setNewPaProfileName(selectedSavedPaProfile.name?.trim() || `Profile ${selectedSavedPaProfile.caliIdx}`)
+    setNewPaProfileName(selectedSavedPaProfile.name?.trim() || tr('ams.pressure-advance.unnamed-profile', { index: selectedSavedPaProfile.caliIdx }))
     setNewPaProfileKValue(selectedSavedPaProfile.kValue.toFixed(3))
   }
 
@@ -419,7 +424,7 @@ export function AmsSlotEditModal({
         }
       }),
     onSuccess: () => {
-      toast.success('Rescan requested')
+      toast.success(tr('ams.slot.rescan-requested'))
     },
     onError: (err: Error) => toast.error(err.message)
   })
@@ -449,7 +454,8 @@ export function AmsSlotEditModal({
     const printerType = printerMaterialType(values.filamentType, values.materialSubtype)
     const hardware = values.trayInfoIdx ? inventorySlotMaterial(printerType, values.trayInfoIdx) : automaticSlotMaterial({ brand: values.brand ?? null, filamentType: printerType, materialSubtype: values.materialSubtype ?? null })
     setLibraryMaterialType(genericSlotMaterial(printerType)?.type ?? null)
-    setLibrarySpoolLabel(values.spoolLabel ?? values.filamentType ?? 'Unknown material')
+    // Null when the library names neither; the notice then says "Unknown material".
+    setLibrarySpoolLabel(values.spoolLabel ?? values.filamentType ?? null)
     setTrayInfoIdx(hardware?.presetId ?? '')
     setType(hardware?.type ?? '')
     if (values.colorHex) setColorValue(values.colorHex)
@@ -464,16 +470,16 @@ export function AmsSlotEditModal({
 
   type PresetOption = { id: string; label: string; brand: string }
   const presetOptions = useMemo<PresetOption[]>(() => [
-    { id: '', label: 'Custom / no Bambu preset', brand: 'Custom' },
+    { id: '', label: tr('filament.preset.custom-none'), brand: tr('filament.preset.custom-group') },
     ...(currentCustomPresetId
-      ? [{ id: currentCustomPresetId, label: 'Current custom preset', brand: 'Custom' } as PresetOption]
+      ? [{ id: currentCustomPresetId, label: tr('filament.preset.current-custom'), brand: tr('filament.preset.custom-group') } as PresetOption]
       : []),
     ...BAMBU_FILAMENT_PRESET_GROUPS.flatMap((group) =>
       group.presets
         .filter((preset) => slotMaterialAllowsPreset(materialIdentity.filamentType, preset.type))
         .map((preset) => ({ id: preset.id, label: preset.name, brand: group.brand }))
     )
-  ], [currentCustomPresetId, materialIdentity.filamentType])
+  ], [currentCustomPresetId, materialIdentity.filamentType, tr])
   const selectedPresetOption = useMemo(
     () => presetOptions.find((option) => option.id === trayInfoIdx) ?? presetOptions[0],
     [presetOptions, trayInfoIdx]
@@ -520,8 +526,8 @@ export function AmsSlotEditModal({
     ? suggestedColorSwatches
     : COMMON_FILAMENT_COLOR_SWATCHES
   const colorSwatchTitle = selectedBambuPreset && selectedPresetBrand === 'Bambu' && !usesCommonFallback
-    ? `Bambu ${swatchMaterial ?? selectedBambuPreset.type} colors`
-    : 'Common filament colors'
+    ? tr('filament.swatches.bambu-material', { material: swatchMaterial ?? selectedBambuPreset.type })
+    : tr('filament.swatches.common')
   const normalizedColor = normalizeHex(color).toUpperCase()
   const detectedFilament = resolveFilamentDisplay(slot)
   const detectedPresetLabel = filamentPresetLabel(slot.trayInfoIdx, detectedFilament.material, slot.filamentType, { trayUuid: slot.trayUuid })
@@ -552,13 +558,13 @@ export function AmsSlotEditModal({
       <ScrollableModalDialog sx={{ maxWidth: 420, width: '100%' }}>
         <ModalClose />
         <ScrollableDialogBody>
-        <Typography level="h4">AMS {amsUnitLetter(unit.unitId)}{slot.slot + 1}</Typography>
+        <Typography level="h4">{tr('ams.slot.title', { unit: amsUnitLetter(unit.unitId), slot: slot.slot + 1 })}</Typography>
         <Typography level="body-sm" textColor="text.tertiary">
-          {isBambuSpool ? 'Bambu spool detected (read-only)' : 'Edit filament details'}
+          {isBambuSpool ? tr('ams.slot.bambu-detected') : tr('ams.slot.edit-details')}
         </Typography>
         <Stack spacing={2} sx={{ mt: 1 }}>
           {isBambuSpool ? (
-            <DialogSection title="Detected filament" wrapInSheet={false}>
+            <DialogSection title={tr('ams.slot.detected-filament')} wrapInSheet={false}>
               <Sheet variant="soft" sx={{ borderRadius: 'sm', overflow: 'hidden' }}>
                 <Stack
                   direction="row"
@@ -573,12 +579,12 @@ export function AmsSlotEditModal({
                   }}
                 >
                   <Typography level="title-sm" sx={{ color: 'inherit', fontWeight: 'lg', flex: 1, minWidth: 0 }} noWrap>
-                    {detectedColorName ?? (hasFilament ? 'Custom colour' : 'Empty')}
+                    {filamentColorDisplayName(detectedColorName) ?? (hasFilament ? tr('filament.tooltip.custom-colour') : tr('filament.tooltip.empty'))}
                   </Typography>
                 </Stack>
                 <Stack spacing={0.75} sx={{ px: 1.25, py: 1 }}>
                   <Typography level="body-sm">
-                    {detectedPresetLabel ?? detectedFilament.material ?? slot.filamentType ?? 'Bambu filament'}
+                    {detectedPresetLabel ?? detectedFilament.material ?? slot.filamentType ?? tr('ams.slot.bambu-filament')}
                   </Typography>
                   {showDetectedTrayName && (
                     <Typography level="body-xs" textColor="text.tertiary">
@@ -587,17 +593,21 @@ export function AmsSlotEditModal({
                   )}
                   {showDetectedTrayCode && (
                     <Typography level="body-xs" textColor="text.tertiary">
-                      Bambu code: {slot.trayName}
+                      {tr('ams.slot.bambu-code', { code: slot.trayName ?? '' })}
                     </Typography>
                   )}
                   {(detectedFilament.colors.length > 1 || (!detectedColorName && slot.color)) && (
                     <Typography level="body-xs" textColor="text.tertiary">
-                      Color{detectedFilament.colors.length > 1 ? 's' : ''}: {detectedFilament.colors.length > 0 ? detectedFilament.colors.join(' · ') : slot.color ?? '–'}
+                      {tr('ams.slot.colors', {
+                        // "Color" for none or one (the slot's own colour stands in), "Colors" for more.
+                        count: Math.max(1, detectedFilament.colors.length),
+                        colors: detectedFilament.colors.length > 0 ? detectedFilament.colors.join(' · ') : slot.color ?? '–'
+                      })}
                     </Typography>
                   )}
                   {hasFilament && slot.remainPercent != null && remainGrams != null && (
                     <Typography level="body-xs" textColor="text.tertiary">
-                      Remaining: {Math.round(slot.remainPercent)}% (~{remainGrams}g)
+                      {tr('ams.slot.remaining', { percent: Math.round(slot.remainPercent), grams: remainGrams })}
                     </Typography>
                   )}
                 </Stack>
@@ -617,16 +627,16 @@ export function AmsSlotEditModal({
                     onApplyFilament: applyFilamentFromLibrary
                   }}
                 />
-            <DialogSection title="Material details">
+            <DialogSection title={tr('ams.slot.material-details')}>
               <Stack spacing={1.25}>
                 {libraryMaterialType != null && (
                   <Typography level="body-sm" color={trayInfoIdx ? 'neutral' : 'warning'}>
-                    Library spool: {librarySpoolLabel}. The library keeps this identity.
+                    {tr('ams.slot.library-spool', { label: librarySpoolLabel ?? tr('ams.slot.unknown-material') })}
                     {selectedPresetBrand === 'Generic'
-                      ? ' Generic is used only for the printer setting.'
+                      ? ` ${tr('ams.slot.generic-printer-only')}`
                       : ''}
                     {!BAMBU_FILAMENT_PRESETS.some((preset) => preset.type === libraryMaterialType)
-                      ? ' Choose a compatible printer preset before continuing.'
+                      ? ` ${tr('ams.slot.choose-compatible-preset')}`
                       : ''}
                   </Typography>
                 )}
@@ -643,33 +653,33 @@ export function AmsSlotEditModal({
                   }
                 }} />
                 <Stack spacing={0.5}>
-                  <FormLabel>Colour</FormLabel>
+                  <FormLabel>{tr('filament.colour')}</FormLabel>
                   <Stack direction="row" spacing={1} alignItems="center">
                     <Input
                       type="color"
                       value={normalizeHex(color)}
                       onChange={(event) => setColor(event.target.value)}
-                      slotProps={{ input: { 'aria-label': 'Colour' } }}
+                      slotProps={{ input: { 'aria-label': tr('filament.colour') } }}
                       sx={{ width: 56, p: 0.5 }}
                     />
                     <Input
                       value={color}
                       onChange={(event) => setColor(event.target.value)}
                       placeholder="#RRGGBB"
-                      slotProps={{ input: { 'aria-label': 'Colour hex' } }}
+                      slotProps={{ input: { 'aria-label': tr('filament.colour-hex') } }}
                       sx={{ flex: 1 }}
                     />
                   </Stack>
                   {selectedColorName && (
                     <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
-                      Known color: {selectedColorName}
+                      {tr('ams.slot.known-color', { name: filamentColorDisplayName(selectedColorName) })}
                     </Typography>
                   )}
                 </Stack>
                 {colorSwatches.length > 0 && (
                   <ColorSwatchPicker
                     title={colorSwatchTitle}
-                    swatches={colorSwatches}
+                    swatches={filamentColorSwatchesForDisplay(colorSwatches)}
                     selectedHex={normalizedColor}
                     onPick={(hex) => setColor(hex)}
                   />
@@ -689,7 +699,7 @@ export function AmsSlotEditModal({
                 />
                 }>
                   <FormControl>
-                    <FormLabel>Printer material preset</FormLabel>
+                    <FormLabel>{tr('printer.material.preset')}</FormLabel>
 
                     <DeferredKeyboardAutocomplete
                       options={presetOptions}
@@ -727,15 +737,17 @@ export function AmsSlotEditModal({
             fullWidth
             onClick={() => setTuningOpen(true)}
           >
-            Pressure advance &amp; calibration…
+            {tr('ams.pressure-advance.open')}
           </Button>
 
           <Modal open={tuningOpen} onClose={() => setTuningOpen(false)}>
             <ModalDialog sx={{ maxWidth: 480, width: '100%', maxHeight: '90dvh', overflow: 'auto' }}>
               <ModalClose />
-              <Typography level="h4">Pressure advance &amp; calibration</Typography>
+              <Typography level="h4">{tr('ams.pressure-advance.title')}</Typography>
               <Typography level="body-sm" textColor="text.tertiary">
-                AMS {amsUnitLetter(unit.unitId)}{slot.slot + 1}{slot.filamentType ? ` · ${slot.filamentType}` : ''}
+                {slot.filamentType
+                  ? tr('ams.slot.title-with-type', { slot: tr('ams.slot.title', { unit: amsUnitLetter(unit.unitId), slot: slot.slot + 1 }), type: slot.filamentType })
+                  : tr('ams.slot.title', { unit: amsUnitLetter(unit.unitId), slot: slot.slot + 1 })}
               </Typography>
               <Stack spacing={2} sx={{ mt: 1 }}>
                 <PluginSlot
@@ -746,26 +758,30 @@ export function AmsSlotEditModal({
                     slotId: slot.slot,
                     filamentType: slot.filamentType,
                     trayInfoIdx: slot.trayInfoIdx,
-                    label: `AMS ${amsUnitLetter(unit.unitId)} slot ${slot.slot + 1}${slot.filamentType ? ` (${slot.filamentType})` : ''}`
+                    label: slot.filamentType
+                      ? tr('ams.slot.calibration-label-with-type', { unit: amsUnitLetter(unit.unitId), slot: slot.slot + 1, type: slot.filamentType })
+                      : tr('ams.slot.calibration-label', { unit: amsUnitLetter(unit.unitId), slot: slot.slot + 1 })
                   }}
                 />
           <DialogSection
-            title="Bambu Studio: printer profile"
-            description="Store a calibrated K value on the printer. Only supports Bambu-curated material presets, and is only applied as a fallback when there is no K value applied elsewhere, such as in a material preset or a PrintStream calibration."
+            title={tr('ams.pressure-advance.studio-profile-title')}
+            description={tr('ams.pressure-advance.studio-profile-description')}
           >
               <Stack spacing={1.25}>
                 <Typography level="body-xs" textColor="text.tertiary">
-                  Preset: {trayInfoIdx !== '' ? (selectedPresetOption?.label ?? 'Selected preset') : 'Select a filament preset first'}
+                  {trayInfoIdx !== ''
+                    ? tr('ams.pressure-advance.preset', { preset: selectedPresetOption?.label ?? tr('ams.pressure-advance.selected-preset') })
+                    : tr('ams.pressure-advance.preset', { preset: tr('ams.pressure-advance.select-preset-first') })}
                 </Typography>
                 <FormControl>
-                  <FormLabel>Selected profile</FormLabel>
+                  <FormLabel>{tr('ams.pressure-advance.selected-profile')}</FormLabel>
                   <Select
                     value={selectedPaProfile}
                     onChange={(_event, value) => value && setSelectedPaProfile(value)}
                     disabled={!canManagePressureAdvanceProfiles || pressureAdvanceProfilesQuery.isLoading || deletePressureAdvanceProfile.isPending}
                     renderValue={(option) => (
                       <Typography level="body-sm" noWrap title={typeof option?.label === 'string' ? option.label : undefined}>
-                        {option?.label ?? 'Default'}
+                        {option?.label ?? tr('ams.pressure-advance.default')}
                       </Typography>
                     )}
                     slotProps={{
@@ -778,7 +794,7 @@ export function AmsSlotEditModal({
                     }}
                     sx={{ minWidth: 0 }}
                   >
-                    <Option value="default">Default</Option>
+                    <Option value="default">{tr('ams.pressure-advance.default')}</Option>
                     {pressureAdvanceProfiles.map((profile) => (
                       <Option key={profile.caliIdx} value={String(profile.caliIdx)}>
                         <Typography level="body-sm" noWrap title={pressureAdvanceProfileLabel(profile)}>
@@ -789,19 +805,19 @@ export function AmsSlotEditModal({
                   </Select>
                   {!canManagePressureAdvanceProfiles && (
                     <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
-                      Select a Bambu preset to load the saved profiles for that preset.
+                      {tr('ams.pressure-advance.select-bambu-preset')}
                     </Typography>
                   )}
                   {canManagePressureAdvanceProfiles && (
                     <ButtonGroup size="sm" variant="soft" color="neutral" sx={{ alignSelf: 'flex-start', mt: 1 }}>
                       <Button disabled={deletePressureAdvanceProfile.isPending || send.isPending} onClick={startCreatingPressureAdvanceProfile}>
-                        New
+                        {tr('ams.pressure-advance.new')}
                       </Button>
                       <Button
                         disabled={!selectedSavedPaProfile || deletePressureAdvanceProfile.isPending || send.isPending}
                         onClick={startEditingPressureAdvanceProfile}
                       >
-                        Edit
+                        {tr('common.edit')}
                       </Button>
                       <Button
                         color="danger"
@@ -809,13 +825,13 @@ export function AmsSlotEditModal({
                         loading={deletePressureAdvanceProfile.isPending}
                         onClick={() => deletePressureAdvanceProfile.mutate()}
                       >
-                        Delete
+                        {tr('common.delete')}
                       </Button>
                     </ButtonGroup>
                   )}
                   {pressureAdvanceProfilesQuery.isLoading && (
                     <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
-                      Loading saved profiles…
+                      {tr('ams.pressure-advance.loading')}
                     </Typography>
                   )}
                   {pressureAdvanceProfilesQuery.isError && (
@@ -825,7 +841,7 @@ export function AmsSlotEditModal({
                   )}
                   {!pressureAdvanceProfilesQuery.isLoading && !pressureAdvanceProfilesQuery.isError && pressureAdvanceProfiles.length === 0 && (
                     <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
-                      No saved profiles reported for this filament yet.
+                      {tr('ams.pressure-advance.none-saved')}
                     </Typography>
                   )}
                 </FormControl>
@@ -833,11 +849,11 @@ export function AmsSlotEditModal({
                   <>
                     <Divider />
                     <FormControl>
-                      <FormLabel>{isEditingPressureAdvanceProfile ? 'Edit profile' : 'New profile'}</FormLabel>
+                      <FormLabel>{isEditingPressureAdvanceProfile ? tr('ams.pressure-advance.edit-profile') : tr('ams.pressure-advance.new-profile')}</FormLabel>
                       <Input
                         value={newPaProfileName}
                         onChange={(event) => setNewPaProfileName(event.target.value)}
-                        placeholder="Custom profile name"
+                        placeholder={tr('ams.pressure-advance.name-placeholder')}
                         disabled={!canManagePressureAdvanceProfiles || deletePressureAdvanceProfile.isPending || send.isPending}
                       />
                       <Input
@@ -855,12 +871,12 @@ export function AmsSlotEditModal({
                         disabled={send.isPending || deletePressureAdvanceProfile.isPending}
                         onClick={cancelEditingPressureAdvanceProfile}
                       >
-                        Cancel {isEditingPressureAdvanceProfile ? 'edit' : 'new profile'}
+                        {isEditingPressureAdvanceProfile ? tr('ams.pressure-advance.cancel-edit') : tr('ams.pressure-advance.cancel-new')}
                       </Button>
                       <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
                         {isEditingPressureAdvanceProfile
-                          ? 'Save replaces the selected profile and applies the replacement.'
-                          : 'Save creates the new named profile and applies it.'}
+                          ? tr('ams.pressure-advance.save-replaces')
+                          : tr('ams.pressure-advance.save-creates')}
                       </Typography>
                     </FormControl>
                   </>
@@ -868,15 +884,15 @@ export function AmsSlotEditModal({
               </Stack>
             </DialogSection>
                 <Stack direction="row" justifyContent="flex-end" sx={{ pt: 0.5 }}>
-                  <Button variant="plain" color="neutral" onClick={() => setTuningOpen(false)}>Close</Button>
+                  <Button variant="plain" color="neutral" onClick={() => setTuningOpen(false)}>{tr('common.close')}</Button>
                 </Stack>
               </Stack>
             </ModalDialog>
           </Modal>
 
           <DialogSection
-            title="Filament actions"
-            description={`Heater target for load/unload defaults to ${defaultNozzleTemp}°C from this slot's configured filament profile.`}
+            title={tr('filament.section.actions')}
+            description={tr('ams.slot.heater-target', { temperature: defaultNozzleTemp })}
           >
             <Stack spacing={1.25}>
               <ButtonGroup
@@ -897,7 +913,7 @@ export function AmsSlotEditModal({
                     disabled={unloadFilament.isPending || !loadFilamentAvailability.allowed}
                     onClick={() => loadFilament.mutate()}
                   >
-                    Load filament
+                    {tr('filament.action.load')}
                   </Button>,
                   unloadFilament.isPending || loadFilament.isPending ? null : loadFilamentAvailability.reason,
                   { fill: true }
@@ -908,7 +924,7 @@ export function AmsSlotEditModal({
                     disabled={loadFilament.isPending || !unloadFilamentAvailability.allowed}
                     onClick={() => unloadFilament.mutate()}
                   >
-                    Unload filament
+                    {tr('filament.action.unload')}
                   </Button>,
                   loadFilament.isPending || unloadFilament.isPending ? null : unloadFilamentAvailability.reason,
                   { fill: true }
@@ -919,7 +935,7 @@ export function AmsSlotEditModal({
           </DialogSection>
 
           {error && <Typography color="danger" level="body-sm">{error}</Typography>}
-          <DialogSection title="Slot actions">
+          <DialogSection title={tr('ams.slot.actions')}>
           <Stack direction="row" spacing={1}>
             {withDisabledActionReason(
               <Button
@@ -931,7 +947,7 @@ export function AmsSlotEditModal({
                 disabled={!rescanAvailability.allowed}
                 onClick={requestRescan}
               >
-                Rescan
+                {tr('ams.slot.rescan')}
               </Button>,
               rescan.isPending || rescanActive ? null : rescanAvailability.reason,
               { fill: true }
@@ -945,7 +961,7 @@ export function AmsSlotEditModal({
                 loading={resetSlot.isPending}
                 onClick={requestResetSlot}
               >
-                Reset slot
+                {tr('filament.action.reset-slot')}
               </Button>
             )}
           </Stack>
@@ -953,7 +969,7 @@ export function AmsSlotEditModal({
           <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
             <Stack direction="row" spacing={1}>
               <Button variant="plain" onClick={onClose}>
-                {isBambuSpool ? 'Close' : 'Cancel'}
+                {isBambuSpool ? tr('common.close') : tr('common.cancel')}
               </Button>
               <Button
                 loading={send.isPending}
@@ -961,7 +977,7 @@ export function AmsSlotEditModal({
                 startDecorator={<SaveRoundedIcon />}
                 onClick={() => send.mutate()}
               >
-                {isBambuSpool ? 'Save profile' : 'Save'}
+                {isBambuSpool ? tr('ams.slot.save-profile') : tr('common.save')}
               </Button>
             </Stack>
           </Stack>

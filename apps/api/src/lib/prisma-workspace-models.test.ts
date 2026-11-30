@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Prisma } from '@prisma/client'
 import { WORKSPACE_SCOPED_EXCEPTION_MODELS, WORKSPACE_SCOPED_MODELS } from './prisma.js'
+import { WORKSPACE_RECORD_NOT_FOUND } from './workspace-record-not-found.js'
 
 /** Model names that carry a scalar `workspaceId` column, read from the generated DMMF. */
 function modelsWithWorkspaceId(): string[] {
@@ -30,4 +31,8 @@ test('every classified model actually has a workspaceId column (no stale entries
   for (const name of [...WORKSPACE_SCOPED_MODELS, ...WORKSPACE_SCOPED_EXCEPTION_MODELS]) {
     assert.ok(workspaceIdModels.has(name), `${name} is listed as workspace-bound but has no workspaceId column`)
   }
+})
+
+test('every auto-scoped model has its own not-found sentence, and no other model does', () => {
+  assert.deepEqual(Object.keys(WORKSPACE_RECORD_NOT_FOUND).sort(), [...WORKSPACE_SCOPED_MODELS].sort())
 })

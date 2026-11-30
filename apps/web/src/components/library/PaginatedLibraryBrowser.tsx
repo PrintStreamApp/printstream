@@ -18,6 +18,7 @@ import type { LibraryFile, LibraryFolder } from '@printstream/shared'
 import { groupLibraryFiles, sortLibraryEntries, type LibraryGroupBy } from '../../lib/libraryDirectory'
 import type { LibrarySort } from '../LibraryBrowser'
 import { PaginatedSection } from '../PaginationFooter'
+import { useTr } from '../../localization/i18n'
 
 export interface LibraryPaginationState {
   showingLabel: string
@@ -59,6 +60,7 @@ export function PaginatedLibraryBrowser({
   /** Vertical spacing between the group sections (grouped mode). */
   groupSpacing?: StackProps['spacing']
 }) {
+  const { tr } = useTr()
   if (loading) return <>{loadingNode}</>
 
   if (group !== 'none') {
@@ -70,7 +72,7 @@ export function PaginatedLibraryBrowser({
         {beforeItems}
         {filteredFolders.length > 0 && (
           <Stack spacing={0.75}>
-            <Typography level="title-sm" textColor="text.tertiary">Folders · {filteredFolders.length}</Typography>
+            <Typography level="title-sm" textColor="text.tertiary">{tr('library.folders-count', { count: filteredFolders.length })}</Typography>
             {renderBrowser(sortLibraryEntries(filteredFolders, [], sort).folders, [])}
           </Stack>
         )}

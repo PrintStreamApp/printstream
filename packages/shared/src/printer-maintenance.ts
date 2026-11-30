@@ -37,6 +37,7 @@
  * schedules where the job is the same job, so history reads consistently.
  */
 import { KNOWN_BAMBU_PRINTER_MODEL_KEYS, canonicalBambuModelKey } from './bambu-model-keys.js'
+import { text, type LocalizedText } from './messages/catalogs.js'
 
 /** What the job wants applied. `none` is meaningful: some parts are damaged by grease. */
 export type MaintenanceLubricant = 'oil' | 'grease' | 'none'
@@ -47,9 +48,10 @@ export type MaintenanceTriggerKind = 'days' | 'printHours' | 'filamentKilograms'
 export interface MaintenanceTaskDefinition {
   /** Stable persisted key. Shared across schedules when the job is the same job. */
   key: string
-  title: string
-  /** One line on what the job is and any hazard in doing it wrong. */
-  summary: string
+  /** Catalog text; the API sends it rendered in English, and the web shows it translated. */
+  title: LocalizedText
+  /** One line on what the job is and any hazard in doing it wrong, as catalog text. */
+  summary: LocalizedText
   lubricant: MaintenanceLubricant
   intervalDays?: number
   intervalPrintHours?: number
@@ -60,7 +62,7 @@ export interface MaintenanceTaskDefinition {
    * and the numeric interval takes the conservative end, this preserves what
    * was actually said so the shortened figure is not mistaken for the whole rule.
    */
-  intervalNote?: string
+  intervalNote?: LocalizedText
   /**
    * Canonical 16-char HMS codes (`formatHmsCode` form) that mean the printer is
    * asking for THIS job. When one is active the task is due regardless of its
@@ -71,7 +73,8 @@ export interface MaintenanceTaskDefinition {
 
 export interface MaintenanceSchedule {
   id: string
-  label: string
+  /** Catalog text, like the task wording. */
+  label: LocalizedText
   /** The Bambu wiki page every interval in this schedule was taken from. */
   wikiUrl: string
   /** Set when the schedule stands in for a model that is not in the catalog. */
@@ -97,458 +100,458 @@ const WIKI = {
 const DAYS_PER_MONTH = 30
 
 /** Shared task bodies. Interval fields are supplied per schedule. */
-const CUTTER_SUMMARY = 'Check the filament cutter blade and replace it if it has gone dull.'
-const EXTRUDER_GEAR_SUMMARY = 'Clear filament dust from the extruder gear.'
-const PTFE_SUMMARY = 'Inspect the PTFE tube for wear and replace it if the bore is scored.'
+const CUTTER_SUMMARY = text('maintenance.task.filament-cutter.summary')
+const EXTRUDER_GEAR_SUMMARY = text('maintenance.task.extruder-gear.summary')
+const PTFE_SUMMARY = text('maintenance.task.ptfe-tube.summary')
 
 const SCHEDULES = {
   x1: {
     id: 'x1',
-    label: 'X1 series',
+    label: text('maintenance.schedule.x1.label'),
     wikiUrl: WIKI.x1,
     tasks: [
       {
         key: 'x-axis',
-        title: 'Clean the X-axis carbon rods',
-        summary: 'Wipe the carbon rods with isopropyl alcohol. Never grease them: grease causes binding and is very hard to remove.',
+        title: text('maintenance.task.x-axis.title'),
+        summary: text('maintenance.task.x-axis.summary'),
         lubricant: 'none',
         intervalDays: DAYS_PER_MONTH,
-        intervalNote: 'Monthly, or every 5 rolls when printing ABS/ASA.'
+        intervalNote: text('maintenance.task.x-axis.interval-note')
       },
       {
         key: 'linear-rods-clean',
-        title: 'Clean the Y and Z linear rods',
-        summary: 'Wipe the rods down with isopropyl alcohol and a lint-free cloth.',
+        title: text('maintenance.task.linear-rods-clean.title'),
+        summary: text('maintenance.task.linear-rods-clean.summary'),
         lubricant: 'none',
         intervalDays: DAYS_PER_MONTH,
-        intervalNote: 'Monthly, or every 5 rolls when printing ABS/ASA.'
+        intervalNote: text('maintenance.task.linear-rods-clean.interval-note')
       },
       {
         key: 'linear-rods-antirust',
-        title: 'Anti-rust the Y and Z linear rods',
-        summary: 'Wipe the rods with anti-rust oil on a lint-free cloth.',
+        title: text('maintenance.task.linear-rods-antirust.title'),
+        summary: text('maintenance.task.linear-rods-antirust.summary'),
         lubricant: 'oil',
         intervalDays: 3 * DAYS_PER_MONTH
       },
       {
         key: 'z-lead-screw',
-        title: 'Grease the Z-axis lead screws',
-        summary: 'Clean the three lead screws, then work a thin coat of grease along them by moving the bed through its range.',
+        title: text('maintenance.task.z-lead-screw.title'),
+        summary: text('maintenance.task.z-lead-screw.summary'),
         lubricant: 'grease',
         intervalDays: 3 * DAYS_PER_MONTH
       },
       {
         key: 'extruder-gear',
-        title: 'Clean the extruder gear',
+        title: text('maintenance.task.extruder-gear.title'),
         summary: EXTRUDER_GEAR_SUMMARY,
         lubricant: 'none',
         intervalDays: 7
       },
       {
         key: 'filament-cutter',
-        title: 'Check the filament cutter blade',
+        title: text('maintenance.task.filament-cutter.title'),
         summary: CUTTER_SUMMARY,
         lubricant: 'none',
         intervalFilamentKilograms: 3,
-        intervalNote: 'Every 3-5 rolls; every 1-2 rolls of abrasive filament. Blades also dull after roughly 5,000-7,000 cuts.'
+        intervalNote: text('maintenance.task.filament-cutter.interval-note')
       },
       {
         key: 'air-filter',
-        title: 'Replace the activated carbon air filter',
-        summary: 'Swap the filter cartridge out for a fresh one.',
+        title: text('maintenance.task.air-filter.title'),
+        summary: text('maintenance.task.air-filter.summary'),
         lubricant: 'none',
         intervalDays: 3 * DAYS_PER_MONTH,
-        intervalNote: 'Every 3 months at about 8 hours a day; monthly for a production machine.'
+        intervalNote: text('maintenance.task.air-filter.interval-note')
       }
     ]
   },
 
   p1: {
     id: 'p1',
-    label: 'P1 series',
+    label: text('maintenance.schedule.p1.label'),
     wikiUrl: WIKI.p1,
     tasks: [
       {
         key: 'x-axis',
-        title: 'Clean the X-axis carbon rods',
-        summary: 'Wipe the carbon rods with isopropyl alcohol. Never grease them: grease causes binding and is very hard to remove.',
+        title: text('maintenance.task.x-axis.title'),
+        summary: text('maintenance.task.x-axis.summary'),
         lubricant: 'none',
         intervalDays: DAYS_PER_MONTH
       },
       {
         key: 'linear-rods-clean',
-        title: 'Clean the Y and Z linear rods',
-        summary: 'Wipe the rods down with isopropyl alcohol and a lint-free cloth.',
+        title: text('maintenance.task.linear-rods-clean.title'),
+        summary: text('maintenance.task.linear-rods-clean.summary'),
         lubricant: 'none',
         intervalDays: DAYS_PER_MONTH,
-        intervalNote: 'Monthly, or every 5 rolls when printing ABS/ASA.'
+        intervalNote: text('maintenance.task.linear-rods-clean.interval-note')
       },
       {
         key: 'linear-rods-antirust',
-        title: 'Anti-rust the Y and Z linear rods',
-        summary: 'Wipe the rods with anti-rust oil on a lint-free cloth.',
+        title: text('maintenance.task.linear-rods-antirust.title'),
+        summary: text('maintenance.task.linear-rods-antirust.summary'),
         lubricant: 'oil',
         intervalDays: 3 * DAYS_PER_MONTH
       },
       {
         key: 'z-lead-screw',
-        title: 'Grease the Z-axis lead screws',
-        summary: 'Clean the lead screws, then work a thin coat of grease along them by moving the bed through its range.',
+        title: text('maintenance.task.z-lead-screw.title'),
+        summary: text('maintenance.task.z-lead-screw.summary-2'),
         lubricant: 'grease',
         intervalDays: 3 * DAYS_PER_MONTH
       },
       {
         key: 'filament-cutter',
-        title: 'Check the filament cutter blade',
+        title: text('maintenance.task.filament-cutter.title'),
         summary: CUTTER_SUMMARY,
         lubricant: 'none',
         intervalFilamentKilograms: 3,
-        intervalNote: 'Every 3-5 rolls; every 1-2 rolls of abrasive filament.'
+        intervalNote: text('maintenance.task.filament-cutter.interval-note-2')
       },
       {
         key: 'ptfe-tube',
-        title: 'Check the PTFE tube',
+        title: text('maintenance.task.ptfe-tube.title'),
         summary: PTFE_SUMMARY,
         lubricant: 'none',
         intervalFilamentKilograms: 10,
-        intervalNote: 'Every 10 rolls; every 5 rolls of abrasive filament.'
+        intervalNote: text('maintenance.task.ptfe-tube.interval-note')
       }
     ]
   },
 
   a1: {
     id: 'a1',
-    label: 'A1 series',
+    label: text('maintenance.schedule.a1.label'),
     wikiUrl: WIKI.a1,
     tasks: [
       {
         key: 'x-axis',
-        title: 'Clean and oil the X-axis rail',
-        summary: 'Clear debris from the rail, then apply lubricant OIL and run the toolhead end to end. Grease is prohibited on this rail.',
+        title: text('maintenance.task.x-axis.title-2'),
+        summary: text('maintenance.task.x-axis.summary-2'),
         lubricant: 'oil',
         intervalDays: DAYS_PER_MONTH
       },
       {
         key: 'y-axis',
-        title: 'Clean and oil the Y-axis rails',
-        summary: 'Clear debris from both rails, then apply lubricant oil and run the heatbed back and forth.',
+        title: text('maintenance.task.y-axis.title'),
+        summary: text('maintenance.task.y-axis.summary'),
         lubricant: 'oil',
         intervalDays: DAYS_PER_MONTH,
-        intervalNote: 'Bambu switched the A1 Y-axis from grease to oil; wipe old grease off before oiling.'
+        intervalNote: text('maintenance.task.y-axis.interval-note')
       },
       {
         key: 'z-lead-screw',
-        title: 'Grease the Z-axis lead screws',
-        summary: 'Apply grease to the working area of both lead screws and raise/lower the X-axis to spread it.',
+        title: text('maintenance.task.z-lead-screw.title'),
+        summary: text('maintenance.task.z-lead-screw.summary-3'),
         lubricant: 'grease',
         intervalDays: 3 * DAYS_PER_MONTH
       },
       {
         key: 'idler-pulleys',
-        title: 'Oil the X and Y idler pulleys',
-        summary: 'Apply a drop of oil between the belt and each idler pulley.',
+        title: text('maintenance.task.idler-pulleys.title'),
+        summary: text('maintenance.task.idler-pulleys.summary'),
         lubricant: 'oil',
         intervalDays: 3 * DAYS_PER_MONTH
       },
       {
         key: 'extruder-gear',
-        title: 'Clean the extruder gear',
+        title: text('maintenance.task.extruder-gear.title'),
         summary: EXTRUDER_GEAR_SUMMARY,
         lubricant: 'none',
         intervalFilamentKilograms: 5,
-        intervalNote: 'Every 5 spools; every 2 spools of carbon-fibre filament.'
+        intervalNote: text('maintenance.task.extruder-gear.interval-note')
       },
       {
         key: 'filament-cutter',
-        title: 'Check the filament cutter blade',
+        title: text('maintenance.task.filament-cutter.title'),
         summary: CUTTER_SUMMARY,
         lubricant: 'none',
         intervalFilamentKilograms: 3,
-        intervalNote: 'Every 3 rolls of PLA/ABS/PETG.'
+        intervalNote: text('maintenance.task.filament-cutter.interval-note-3')
       },
       {
         key: 'ptfe-tube',
-        title: 'Check the PTFE tube',
+        title: text('maintenance.task.ptfe-tube.title'),
         summary: PTFE_SUMMARY,
         lubricant: 'none',
         intervalFilamentKilograms: 6,
-        intervalNote: 'Every 6 rolls; every 2 rolls of carbon-fibre or wood-filled filament.'
+        intervalNote: text('maintenance.task.ptfe-tube.interval-note-2')
       }
     ]
   },
 
   a2l: {
     id: 'a2l',
-    label: 'A2L',
+    label: text('maintenance.schedule.a2l.label'),
     wikiUrl: WIKI.a2l,
     tasks: [
       {
         key: 'x-axis',
-        title: 'Clean and lubricate the X-axis guide rail',
-        summary: 'Clear debris from the rail, then apply lubricant oil.',
+        title: text('maintenance.task.x-axis.title-3'),
+        summary: text('maintenance.task.x-axis.summary-3'),
         lubricant: 'oil',
         intervalDays: DAYS_PER_MONTH
       },
       {
         key: 'y-axis',
-        title: 'Clean and lubricate the Y-axis guide rail',
-        summary: 'Clear debris from the rail, then apply lubricant oil. Do this once after unboxing, then on the hours interval.',
+        title: text('maintenance.task.y-axis.title-2'),
+        summary: text('maintenance.task.y-axis.summary-2'),
         lubricant: 'oil',
         intervalPrintHours: 200,
-        intervalNote: 'After initial setup, then every 200 print hours. The printer also raises an HMS reminder.'
+        intervalNote: text('maintenance.task.y-axis.interval-note-2')
       },
       {
         key: 'z-lead-screw',
-        title: 'Grease the Z-axis lead screw',
-        summary: 'Clean the lead screw and apply fresh grease.',
+        title: text('maintenance.task.z-lead-screw.title-2'),
+        summary: text('maintenance.task.z-lead-screw.summary-4'),
         lubricant: 'grease',
         intervalDays: 3 * DAYS_PER_MONTH
       },
       {
         key: 'extruder-gear',
-        title: 'Clean the extruder gear',
+        title: text('maintenance.task.extruder-gear.title'),
         summary: EXTRUDER_GEAR_SUMMARY,
         lubricant: 'none',
         intervalFilamentKilograms: 5,
-        intervalNote: 'Every 5 spools; every 2 spools of carbon-fibre filament.'
+        intervalNote: text('maintenance.task.extruder-gear.interval-note')
       },
       {
         key: 'filament-cutter',
-        title: 'Check the filament cutter blade',
+        title: text('maintenance.task.filament-cutter.title'),
         summary: CUTTER_SUMMARY,
         lubricant: 'none',
         intervalFilamentKilograms: 3,
-        intervalNote: 'Every 3 spools of PLA/ABS/PETG.'
+        intervalNote: text('maintenance.task.filament-cutter.interval-note-4')
       },
       {
         key: 'ptfe-tube',
-        title: 'Check the PTFE tube',
+        title: text('maintenance.task.ptfe-tube.title'),
         summary: PTFE_SUMMARY,
         lubricant: 'none',
         intervalFilamentKilograms: 6,
-        intervalNote: 'Every 6 spools; every 2 spools of carbon-fibre or wood-filled filament.'
+        intervalNote: text('maintenance.task.ptfe-tube.interval-note-3')
       }
     ]
   },
 
   p2s: {
     id: 'p2s',
-    label: 'P2S / X2D',
+    label: text('maintenance.schedule.p2s.label'),
     wikiUrl: WIKI.p2s,
     tasks: [
       {
         key: 'xy-axis',
-        title: 'Clean and lubricate the XY axes',
-        summary: 'Full XY clean and re-lubrication. Apply oil in drops along each shaft, 1-2 drops every 5 cm.',
+        title: text('maintenance.task.xy-axis.title'),
+        summary: text('maintenance.task.xy-axis.summary'),
         lubricant: 'oil',
         intervalDays: 2 * DAYS_PER_MONTH,
-        intervalNote: 'Bambu tiers this by usage: monthly at 5+ printing hours a day, every 2 months at 1-5, every 3 months below 1. The default here is the middle tier: adjust it to match how hard this printer runs.'
+        intervalNote: text('maintenance.task.xy-axis.interval-note')
       },
       {
         key: 'z-axis',
-        title: 'Deep-clean and lubricate the Z axis',
-        summary: 'Full Z-axis service: clean the screws and rods, then re-lubricate.',
+        title: text('maintenance.task.z-axis.title'),
+        summary: text('maintenance.task.z-axis.summary'),
         lubricant: 'grease',
         intervalDays: 4 * DAYS_PER_MONTH,
-        intervalNote: 'Bambu tiers this by usage: every 3 months at 5+ printing hours a day, every 4 months at 1-5, every 5 months below 1. The default here is the middle tier.'
+        intervalNote: text('maintenance.task.z-axis.interval-note')
       },
       {
         key: 'filament-cutter',
-        title: 'Check the filament cutter blade',
+        title: text('maintenance.task.filament-cutter.title'),
         summary: CUTTER_SUMMARY,
         lubricant: 'none',
         intervalFilamentKilograms: 8,
-        intervalNote: 'Every 8-12 spools; every 4-10 spools of abrasive filament.'
+        intervalNote: text('maintenance.task.filament-cutter.interval-note-5')
       }
     ]
   },
 
   h2d: {
     id: 'h2d',
-    label: 'H2D / H2D Pro',
+    label: text('maintenance.schedule.h2d.label'),
     wikiUrl: WIKI.h2d,
     tasks: [
       {
         key: 'x-axis',
-        title: 'Clean and oil the X-axis assembly',
-        summary: 'Clean the assembly, then apply lubricant oil.',
+        title: text('maintenance.task.x-axis.title-4'),
+        summary: text('maintenance.task.x-axis.summary-4'),
         lubricant: 'oil',
         intervalDays: DAYS_PER_MONTH
       },
       {
         key: 'y-axis',
-        title: 'Clean and oil the Y-axis linear rods',
-        summary: 'Clean the rods, then apply lubricant oil.',
+        title: text('maintenance.task.y-axis.title-3'),
+        summary: text('maintenance.task.y-axis.summary-3'),
         lubricant: 'oil',
         intervalDays: DAYS_PER_MONTH
       },
       {
         key: 'z-axis',
-        title: 'Clean and grease the Z-axis rods and lead screws',
-        summary: 'All three sets of rods and screws: oil on the linear rods, grease on the lead screws. Do not mix the two up.',
+        title: text('maintenance.task.z-axis.title-2'),
+        summary: text('maintenance.task.z-axis.summary-2'),
         lubricant: 'grease',
         intervalDays: DAYS_PER_MONTH,
         hmsCodes: [HMS_LUBRICATE_Z_LEAD_SCREW]
       },
       {
         key: 'nozzle-lift-rail',
-        title: 'Clean and oil the left nozzle lift rail',
-        summary: 'Clean the extruder lifting rail, then apply lubricant oil.',
+        title: text('maintenance.task.nozzle-lift-rail.title'),
+        summary: text('maintenance.task.nozzle-lift-rail.summary'),
         lubricant: 'oil',
         intervalDays: DAYS_PER_MONTH
       },
       {
         key: 'extruder-gear',
-        title: 'Clean the extruder gear',
+        title: text('maintenance.task.extruder-gear.title'),
         summary: EXTRUDER_GEAR_SUMMARY,
         lubricant: 'none',
         intervalDays: 7
       },
       {
         key: 'filament-cutter',
-        title: 'Check the filament cutter blade',
+        title: text('maintenance.task.filament-cutter.title'),
         summary: CUTTER_SUMMARY,
         lubricant: 'none',
         intervalFilamentKilograms: 3,
-        intervalNote: 'Every 3-5 rolls; every 1-2 rolls of abrasive filament.'
+        intervalNote: text('maintenance.task.filament-cutter.interval-note-2')
       }
     ]
   },
 
   h2c: {
     id: 'h2c',
-    label: 'H2C',
+    label: text('maintenance.schedule.h2c.label'),
     wikiUrl: WIKI.h2c,
     tasks: [
       {
         key: 'x-axis',
-        title: 'Clean and lubricate the X-axis rail',
-        summary: 'Clean the rail, then apply lubricant oil.',
+        title: text('maintenance.task.x-axis.title-5'),
+        summary: text('maintenance.task.x-axis.summary-5'),
         lubricant: 'oil',
         intervalDays: DAYS_PER_MONTH
       },
       {
         key: 'y-axis',
-        title: 'Clean and lubricate the Y-axis linear rod',
-        summary: 'Clean the rod, then apply lubricant oil.',
+        title: text('maintenance.task.y-axis.title-4'),
+        summary: text('maintenance.task.y-axis.summary-4'),
         lubricant: 'oil',
         intervalDays: 3 * DAYS_PER_MONTH
       },
       {
         key: 'z-axis',
-        title: 'Clean and lubricate the Z-axis lead screw and linear rod',
-        summary: 'Oil on the linear rod, grease on the lead screw. Do not mix the two up.',
+        title: text('maintenance.task.z-axis.title-3'),
+        summary: text('maintenance.task.z-axis.summary-3'),
         lubricant: 'grease',
         intervalDays: 3 * DAYS_PER_MONTH,
         hmsCodes: [HMS_LUBRICATE_Z_LEAD_SCREW]
       },
       {
         key: 'nozzle-lift-rail',
-        title: 'Clean and lubricate the left nozzle lifting rail',
-        summary: 'Clean the lifting rail, then apply lubricant oil.',
+        title: text('maintenance.task.nozzle-lift-rail.title-2'),
+        summary: text('maintenance.task.nozzle-lift-rail.summary-2'),
         lubricant: 'oil',
         intervalDays: DAYS_PER_MONTH
       },
       {
         key: 'hotend-rack',
-        title: 'Service the induction hotend rack',
-        summary: 'Clean and lubricate the induction hotend rack.',
+        title: text('maintenance.task.hotend-rack.title'),
+        summary: text('maintenance.task.hotend-rack.summary'),
         lubricant: 'oil',
         intervalDays: DAYS_PER_MONTH
       },
       {
         key: 'extruder-gear',
-        title: 'Clean the extruder gear',
+        title: text('maintenance.task.extruder-gear.title'),
         summary: EXTRUDER_GEAR_SUMMARY,
         lubricant: 'none',
         intervalDays: 7
       },
       {
         key: 'filament-cutter',
-        title: 'Check the filament cutter blade',
+        title: text('maintenance.task.filament-cutter.title'),
         summary: CUTTER_SUMMARY,
         lubricant: 'none',
         intervalFilamentKilograms: 3,
-        intervalNote: 'Every 3-5 rolls; every 1-2 rolls of abrasive filament.'
+        intervalNote: text('maintenance.task.filament-cutter.interval-note-2')
       }
     ]
   },
 
   h2s: {
     id: 'h2s',
-    label: 'H2S',
+    label: text('maintenance.schedule.h2s.label'),
     wikiUrl: WIKI.h2s,
     tasks: [
       {
         key: 'x-axis',
-        title: 'Clean and oil the X-axis linear guideway',
-        summary: 'Clean the guideway, then apply lubricant oil.',
+        title: text('maintenance.task.x-axis.title-6'),
+        summary: text('maintenance.task.x-axis.summary-6'),
         lubricant: 'oil',
         intervalDays: DAYS_PER_MONTH
       },
       {
         key: 'y-axis',
-        title: 'Clean and oil the Y-axis linear rod',
-        summary: 'Clean the rod, then apply lubricant oil.',
+        title: text('maintenance.task.y-axis.title-5'),
+        summary: text('maintenance.task.y-axis.summary-4'),
         lubricant: 'oil',
         intervalDays: 3 * DAYS_PER_MONTH
       },
       {
         key: 'z-axis',
-        title: 'Clean and grease the Z-axis lead screw and linear rod',
-        summary: 'Oil on the linear rod, grease on the lead screw. Do not mix the two up.',
+        title: text('maintenance.task.z-axis.title-4'),
+        summary: text('maintenance.task.z-axis.summary-3'),
         lubricant: 'grease',
         intervalDays: 3 * DAYS_PER_MONTH,
         hmsCodes: [HMS_LUBRICATE_Z_LEAD_SCREW]
       },
       {
         key: 'extruder-gear',
-        title: 'Clean the extruder gear',
+        title: text('maintenance.task.extruder-gear.title'),
         summary: EXTRUDER_GEAR_SUMMARY,
         lubricant: 'none',
         intervalDays: 7
       },
       {
         key: 'filament-cutter',
-        title: 'Check the filament cutter blade',
+        title: text('maintenance.task.filament-cutter.title'),
         summary: CUTTER_SUMMARY,
         lubricant: 'none',
         intervalFilamentKilograms: 3,
-        intervalNote: 'Every 3-5 spools; every 1-2 spools of abrasive filament.'
+        intervalNote: text('maintenance.task.filament-cutter.interval-note-6')
       }
     ]
   },
 
   generic: {
     id: 'generic',
-    label: 'General guidance',
+    label: text('maintenance.schedule.generic.label'),
     wikiUrl: WIKI.index,
     generic: true,
     tasks: [
       {
         key: 'x-axis',
-        title: 'Clean and lubricate the X axis',
-        summary: 'Clean the X-axis rail or rods. Check your printer\'s wiki page for whether it wants oil, grease, or neither, some rails are damaged by grease.',
+        title: text('maintenance.task.x-axis.title-7'),
+        summary: text('maintenance.task.x-axis.summary-7'),
         lubricant: 'none',
         intervalDays: DAYS_PER_MONTH
       },
       {
         key: 'y-axis',
-        title: 'Clean and lubricate the Y axis',
-        summary: 'Clean the Y-axis rail or rods and lubricate as your printer\'s wiki page directs.',
+        title: text('maintenance.task.y-axis.title-6'),
+        summary: text('maintenance.task.y-axis.summary-5'),
         lubricant: 'none',
         intervalDays: DAYS_PER_MONTH
       },
       {
         key: 'z-lead-screw',
-        title: 'Grease the Z-axis lead screws',
-        summary: 'Clean the lead screws and apply fresh grease.',
+        title: text('maintenance.task.z-lead-screw.title'),
+        summary: text('maintenance.task.z-lead-screw.summary-5'),
         lubricant: 'grease',
         intervalDays: 3 * DAYS_PER_MONTH
       },
       {
         key: 'filament-cutter',
-        title: 'Check the filament cutter blade',
+        title: text('maintenance.task.filament-cutter.title'),
         summary: CUTTER_SUMMARY,
         lubricant: 'none',
         intervalFilamentKilograms: 3

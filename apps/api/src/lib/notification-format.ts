@@ -21,6 +21,9 @@
  */
 import { randomUUID } from 'node:crypto'
 import {
+  loadCatalog,
+  message,
+  type Locale,
   isPrinterActiveJobStage,
   isPrinterDeviceFault,
   type NotificationMessage,
@@ -32,6 +35,7 @@ import type { PrinterEventBus } from './printer-events.js'
 import { fetchSnapshot, supportsChamberCamera } from './camera.js'
 import { env } from './env.js'
 import { renderNotificationTemplate } from './notification-templates.js'
+import { getWorkspaceMessageLocale } from './general-settings.js'
 import { storeSnapshot } from './notification-snapshots.js'
 import { rootPrisma } from './prisma.js'
 import { printerManager } from './printer-manager.js'
@@ -87,10 +91,21 @@ const RESULT_LEVEL: Record<JobFinishedEvent['result'], NotificationMessage['leve
   cancelled: 'warning'
 }
 
-const RESULT_LABEL: Record<JobFinishedEvent['result'], string> = {
-  success: 'finished',
-  failed: 'failed',
-  cancelled: 'cancelled'
+/** The `{{result}}` template value, in the message's language. */
+const RESULT_LABEL: Record<JobFinishedEvent['result'], (locale: Locale) => string> = {
+  success: (locale) => message(locale, 'notification.result.finished'),
+  failed: (locale) => message(locale, 'notification.result.failed'),
+  cancelled: (locale) => message(locale, 'notification.result.cancelled')
+}
+
+/**
+ * The language a workspace's notifications are written in (`workspaceMessageLocale`), with
+ * its catalog loaded. Printer names, job names and printer error text are never translated.
+ */
+async function notificationLocale(workspaceId: string | null | undefined): Promise<Locale> {
+  const locale = await getWorkspaceMessageLocale(workspaceId)
+  await loadCatalog(locale)
+  return locale
 }
 
 const FINISHED_TEMPLATE: Record<JobFinishedEvent['result'], NotificationTemplateEvent> = {
@@ -134,11 +149,12 @@ async function captureJobSnapshotUrl(jobId: string): Promise<string | null> {
 }
 
 async function formatJobFinished(event: JobFinishedEvent): Promise<NotificationMessage | null> {
+  const locale = await notificationLocale(printerManager.getWorkspaceId(event.printer.id))
   const rendered = renderNotificationTemplate(FINISHED_TEMPLATE[event.result], {
     printerName: event.printer.name,
     jobName: event.jobName,
-    result: RESULT_LABEL[event.result]
-  })
+    result: RESULT_LABEL[event.result](locale)
+  }, locale)
   if (!rendered.enabled) return null
   const imageUrl = rendered.includeSnapshot
     ? (event.snapshotPath ? await captureJobSnapshotUrl(event.jobId) : null)
@@ -150,6 +166,7 @@ async function formatJobFinished(event: JobFinishedEvent): Promise<NotificationM
     level: RESULT_LEVEL[event.result],
     title: rendered.title,
     body: rendered.body,
+    locale,
     timestamp: nowIso(),
     printerId: event.printer.id,
     printerName: event.printer.name,
@@ -163,10 +180,11 @@ async function formatJobFinished(event: JobFinishedEvent): Promise<NotificationM
 }
 
 async function formatJobStarted(event: JobStartedEvent): Promise<NotificationMessage | null> {
+  const locale = await notificationLocale(printerManager.getWorkspaceId(event.printer.id))
   const rendered = renderNotificationTemplate('job.started', {
     printerName: event.printer.name,
     jobName: event.jobName
-  })
+  }, locale)
   if (!rendered.enabled) return null
   const imageUrl = rendered.includeSnapshot ? await captureSnapshotUrl(event.printer) : null
   const url = await resolvePrinterNotificationUrl(event.printer.id)
@@ -176,6 +194,7 @@ async function formatJobStarted(event: JobStartedEvent): Promise<NotificationMes
     level: 'info',
     title: rendered.title,
     body: rendered.body,
+    locale,
     timestamp: nowIso(),
     printerId: event.printer.id,
     printerName: event.printer.name,
@@ -187,11 +206,12 @@ async function formatJobStarted(event: JobStartedEvent): Promise<NotificationMes
 }
 
 async function formatJobPaused(event: JobPausedEvent): Promise<NotificationMessage | null> {
+  const locale = await notificationLocale(printerManager.getWorkspaceId(event.printer.id))
   const rendered = renderNotificationTemplate('job.paused', {
     printerName: event.printer.name,
     jobName: event.jobName,
     reason: event.reason ?? ''
-  })
+  }, locale)
   if (!rendered.enabled) return null
   const imageUrl = rendered.includeSnapshot ? await captureSnapshotUrl(event.printer) : null
   const url = await resolvePrinterNotificationUrl(event.printer.id)
@@ -201,6 +221,7 @@ async function formatJobPaused(event: JobPausedEvent): Promise<NotificationMessa
     level: 'warning',
     title: rendered.title,
     body: rendered.body,
+    locale,
     timestamp: nowIso(),
     printerId: event.printer.id,
     printerName: event.printer.name,
@@ -212,12 +233,13 @@ async function formatJobPaused(event: JobPausedEvent): Promise<NotificationMessa
 }
 
 async function formatJobError(event: JobErrorEvent): Promise<NotificationMessage | null> {
+  const locale = await notificationLocale(printerManager.getWorkspaceId(event.printer.id))
   const rendered = renderNotificationTemplate('job.error', {
     printerName: event.printer.name,
     jobName: event.jobName,
     errorMessage: event.errorMessage,
     errorCode: event.errorCode
-  })
+  }, locale)
   if (!rendered.enabled) return null
   const imageUrl = rendered.includeSnapshot ? await captureSnapshotUrl(event.printer) : null
   const url = await resolvePrinterNotificationUrl(event.printer.id)
@@ -227,6 +249,7 @@ async function formatJobError(event: JobErrorEvent): Promise<NotificationMessage
     level: 'error',
     title: rendered.title,
     body: rendered.body,
+    locale,
     timestamp: nowIso(),
     printerId: event.printer.id,
     printerName: event.printer.name,
@@ -243,10 +266,11 @@ async function formatBridgeCrashed(event: {
   workspaceId: string | null
   recentCrashCount: number
 }): Promise<NotificationMessage | null> {
+  const locale = await notificationLocale(event.workspaceId)
   const rendered = renderNotificationTemplate('bridge.crashed', {
     bridgeName: event.bridgeName,
     crashCount: String(event.recentCrashCount)
-  })
+  }, locale)
   if (!rendered.enabled) return null
   return {
     id: randomUUID(),
@@ -254,6 +278,7 @@ async function formatBridgeCrashed(event: {
     level: 'error',
     title: rendered.title,
     body: rendered.body,
+    locale,
     timestamp: nowIso(),
     workspaceId: event.workspaceId ?? undefined,
     // Collapse repeated crash notices for the same bridge on channels that honor tags.

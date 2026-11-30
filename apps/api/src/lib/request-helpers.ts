@@ -10,6 +10,7 @@ import type { Multer } from 'multer'
 import { MulterError } from 'multer'
 import path from 'node:path'
 import { badRequest } from './http-error.js'
+import { text } from '@printstream/shared'
 
 const gzipAsync = promisify(gzip)
 
@@ -123,14 +124,14 @@ export function requireRouteParam(value: string | string[] | undefined, name: st
   if (typeof resolved === 'string' && resolved.length > 0) {
     return resolved
   }
-  throw badRequest(`Missing route parameter: ${name}`)
+  throw badRequest(text('error.request.missing-route-parameter', { name }))
 }
 
 export function requireRequestWorkspaceId(request: Request): string {
   if (request.workspace?.id) {
     return request.workspace.id
   }
-  throw badRequest('Workspace context is required')
+  throw badRequest(text('error.request.workspace-context-required'))
 }
 
 export function readRequestLocale(request: Request): string | null {

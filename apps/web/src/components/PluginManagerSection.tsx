@@ -48,6 +48,8 @@ import { toast } from '../lib/toast'
 import { webPluginRegistry } from '../plugin/registry'
 import { BackAwareModal as Modal } from './BackAwareModal'
 import { ListSkeleton } from '../components/ListSkeleton'
+import { RichText } from '../localization/RichText'
+import { tr, trText, useTr } from '../localization/i18n'
 
 type PluginManagerSectionProps = {
   surface: PluginSurface
@@ -61,6 +63,7 @@ type PluginManagerSectionProps = {
  * lets each workspace enable or disable them locally.
  */
 export function PluginManagerSection({ surface }: PluginManagerSectionProps) {
+  const { tr } = useTr()
   const { demoMode, selfHosted } = useRuntimePolicy()
   const queryClient = useQueryClient()
   const isPlatformManager = surface === 'platform'
@@ -148,7 +151,7 @@ export function PluginManagerSection({ surface }: PluginManagerSectionProps) {
         ? await response.json()
         : await response.text()
       if (!response.ok) {
-        throw new Error(extractErrorMessage(payload, `Upload failed (${response.status})`))
+        throw new Error(extractErrorMessage(payload, tr('uploads.failed-status', { status: response.status }), trText))
       }
       return payload
     },
@@ -192,7 +195,7 @@ export function PluginManagerSection({ surface }: PluginManagerSectionProps) {
     <Stack spacing={1.5}>
       {isPlatformManager && selfHosted && demoMode && (
         <Typography level="body-sm" textColor="text.tertiary">
-          Plugin uploads are disabled in the public demo.
+          {tr('plugins.demo-uploads-disabled')}
         </Typography>
       )}
 
@@ -203,7 +206,7 @@ export function PluginManagerSection({ surface }: PluginManagerSectionProps) {
         justifyContent="space-between"
       >
         <Typography level="body-sm" textColor="text.tertiary">
-          {installedCount} of {(isPlatformManager ? workspaceEntries : visibleEntries).length} installed
+          {tr('plugins.installed-count', { installed: installedCount, total: (isPlatformManager ? workspaceEntries : visibleEntries).length })}
         </Typography>
         {/* External plugin installs are self-hosted only; hosted deployments ship every plugin with the codebase. */}
         {isPlatformManager && selfHosted && (
@@ -228,7 +231,7 @@ export function PluginManagerSection({ surface }: PluginManagerSectionProps) {
                   loading={uploadInstall.isPending}
                   onClick={() => uploadInputRef.current?.click()}
                 >
-                  Install plugin…
+                  {tr('plugins.install-upload')}
                 </Button>
               </>
             )}
@@ -252,8 +255,8 @@ export function PluginManagerSection({ surface }: PluginManagerSectionProps) {
       {isPlatformManager ? (
         <>
           <PluginSectionCard
-            title="Platform plugins"
-            summary="Installed once for this server, not per workspace. These stay in the platform workspace."
+            title={tr('plugins.platform.title')}
+            summary={tr('plugins.platform.summary')}
             entries={platformEntries}
             surface={surface}
             pendingName={pendingName}
@@ -266,8 +269,8 @@ export function PluginManagerSection({ surface }: PluginManagerSectionProps) {
             setEnabledPending={setEnabled.isPending}
           />
           <PluginSectionCard
-            title="Workspace plugins"
-            summary="Installed centrally. The platform only decides whether workspaces can use them and whether they start enabled for new workspaces."
+            title={tr('plugins.workspace.title')}
+            summary={tr('plugins.workspace.summary')}
             entries={workspaceEntries}
             surface={surface}
             pendingName={pendingName}
@@ -298,8 +301,8 @@ export function PluginManagerSection({ surface }: PluginManagerSectionProps) {
         </>
       ) : (
         <PluginSectionCard
-          title="Plugins"
-          summary="Turn available plugins on or off as needed."
+          title={tr('plugins.title')}
+          summary={tr('plugins.summary')}
           entries={visibleEntries}
           surface={surface}
           showHeader={false}
@@ -310,24 +313,26 @@ export function PluginManagerSection({ surface }: PluginManagerSectionProps) {
           installPending={install.isPending}
           uninstallPending={uninstall.isPending}
           setEnabledPending={setWorkspaceEnabled.isPending}
-          emptyMessage="No plugins are currently available in this workspace."
+          emptyMessage={tr('plugins.empty-workspace')}
         />
       )}
 
       <Modal open={confirmUninstall != null} onClose={() => setConfirmUninstall(null)}>
         <ModalDialog variant="outlined" role="alertdialog">
           <ModalClose />
-          <DialogTitle>Uninstall plugin?</DialogTitle>
+          <DialogTitle>{tr('plugins.uninstall.title')}</DialogTitle>
           <DialogContent>
             <Typography level="body-sm">
-              Uninstalling <strong>{confirmUninstall}</strong> will deactivate it and clear any
-              settings it has stored. You can reinstall it again later, but its data will not be
-              restored.
+              <RichText
+                i18nKey="plugins.uninstall.confirm-body"
+                values={{ name: confirmUninstall ?? '' }}
+                tags={{ strong: (children) => <strong>{children}</strong> }}
+              />
             </Typography>
           </DialogContent>
           <DialogActions>
             <Button variant="plain" color="neutral" onClick={() => setConfirmUninstall(null)}>
-              Cancel
+              {tr('common.cancel')}
             </Button>
             <Button
               variant="solid"
@@ -342,7 +347,7 @@ export function PluginManagerSection({ surface }: PluginManagerSectionProps) {
                 }
               }}
             >
-              Uninstall
+              {tr('plugins.uninstall.action')}
             </Button>
           </DialogActions>
         </ModalDialog>
@@ -387,6 +392,7 @@ function PluginSectionCard({
   renderExtra?: (entry: MergedPluginEntry) => ReactNode
   emptyMessage?: string
 }) {
+  const { tr } = useTr()
   const { selfHosted } = useRuntimePolicy()
   const [expandedDetails, setExpandedDetails] = useState<Set<string>>(() => new Set())
 
@@ -394,7 +400,7 @@ function PluginSectionCard({
     if (!framed) {
       return (
         <Typography level="body-sm" textColor="text.tertiary">
-          {emptyMessage ?? 'No plugins are available in this section.'}
+          {emptyMessage ?? tr('plugins.empty-section')}
         </Typography>
       )
     }
@@ -405,7 +411,7 @@ function PluginSectionCard({
           <Stack spacing={0.5}>
             <Typography level="title-sm">{title}</Typography>
             <Typography level="body-sm" textColor="text.tertiary">
-              {emptyMessage ?? 'No plugins are available in this section.'}
+              {emptyMessage ?? tr('plugins.empty-section')}
             </Typography>
           </Stack>
         </CardContent>
@@ -460,31 +466,31 @@ function PluginSectionCard({
             <Panel />
           ) : !installed ? (
             <Typography level="body-sm" textColor="text.tertiary">
-              Install this plugin to configure it.
+              {tr('plugins.details.install-first')}
             </Typography>
           ) : isPlatformManager && workspaceManaged ? (
             <Typography level="body-sm" textColor="text.tertiary">
               {platformCapable
-                ? 'Workspaces decide whether to turn this plugin on for themselves; the toggle above controls only the platform workspace. Availability and the workspace default are set below.'
-                : 'Workspaces decide whether to turn this plugin on. The platform only controls whether it is available and whether it starts enabled for them.'}
+                ? tr('plugins.details.workspace-managed-platform')
+                : tr('plugins.details.workspace-managed')}
             </Typography>
           ) : planBlocked ? (
             <Typography level="body-sm" textColor="text.tertiary">
-              Included in the Pro plan: upgrade this workspace to use it.
+              {tr('plugins.details.plan-blocked')}
             </Typography>
           ) : !enabled ? (
             <Typography level="body-sm" textColor="text.tertiary">
               {entry.name === 'home-assistant'
-                ? 'Enable this plugin, then create the required access token from its setup panel before connecting Home Assistant.'
-                : 'Enable this plugin to configure it.'}
+                ? tr('plugins.details.enable-home-assistant')
+                : tr('plugins.details.enable-first')}
             </Typography>
           ) : isNotificationSettingsPlugin ? (
             <Typography level="body-sm" textColor="text.tertiary">
-              Configure this notification channel in the settings page&apos;s Notifications section.
+              {tr('plugins.details.notification-channel')}
             </Typography>
           ) : (
             <Typography level="body-sm" textColor="text.tertiary">
-              This plugin has no settings.
+              {tr('plugins.details.no-settings')}
             </Typography>
           )
 
@@ -510,23 +516,23 @@ function PluginSectionCard({
                     <Stack spacing={1} alignItems={{ xs: 'stretch', md: 'flex-end' }} sx={{ width: { xs: '100%', md: 'auto' } }}>
                       <Stack direction="row" spacing={1} alignItems="center" useFlexGap sx={{ flexWrap: 'wrap', justifyContent: { xs: 'flex-start', md: 'flex-end' } }}>
                         {entry.version && <Chip size="sm" variant="outlined">v{entry.version}</Chip>}
-                        {entry.api && entry.web && <Chip size="sm" variant="soft">api+web</Chip>}
-                        {entry.api && !entry.web && <Chip size="sm" variant="soft">api</Chip>}
-                        {!entry.api && entry.web && <Chip size="sm" variant="soft">web</Chip>}
+                        {entry.api && entry.web && <Chip size="sm" variant="soft">{tr('plugins.chip.server-and-app')}</Chip>}
+                        {entry.api && !entry.web && <Chip size="sm" variant="soft">{tr('plugins.chip.server')}</Chip>}
+                        {!entry.api && entry.web && <Chip size="sm" variant="soft">{tr('plugins.chip.app')}</Chip>}
                         {entry.api && entry.api.source !== 'builtin' && (
                           <Chip size="sm" variant="soft" color="primary">{entry.api.source}</Chip>
                         )}
-                        {!installed && <Chip size="sm" variant="soft" color="neutral">not installed</Chip>}
-                        {!available && !planBlocked && <Chip size="sm" variant="soft" color="warning">not available here</Chip>}
-                        {planBlocked && <Chip size="sm" variant="outlined" color="warning">Pro</Chip>}
+                        {!installed && <Chip size="sm" variant="soft" color="neutral">{tr('plugins.chip.not-installed')}</Chip>}
+                        {!available && !planBlocked && <Chip size="sm" variant="soft" color="warning">{tr('plugins.chip.not-available')}</Chip>}
+                        {planBlocked && <Chip size="sm" variant="outlined" color="warning">{tr('settings.license.edition-pro')}</Chip>}
                       </Stack>
 
                       {showToggle && (
                         <Stack direction="row" spacing={1} alignItems="center" justifyContent={{ xs: 'space-between', md: 'flex-end' }} sx={{ width: { xs: '100%', md: 'auto' } }}>
                           <Typography level="body-sm" textColor="text.tertiary">
                             {isPlatformManager && platformCapable && workspaceManaged
-                              ? (entry.api?.platformEnabled ? 'Enabled in platform' : 'Disabled in platform')
-                              : installed && enabled ? 'Enabled' : 'Disabled'}
+                              ? (entry.api?.platformEnabled ? tr('plugins.state.enabled-platform') : tr('plugins.state.disabled-platform'))
+                              : installed && enabled ? tr('plugins.state.enabled') : tr('plugins.state.disabled')}
                           </Typography>
                           <Switch
                             checked={isPlatformManager && platformCapable
@@ -553,12 +559,12 @@ function PluginSectionCard({
                       variant="plain"
                       color="neutral"
                       aria-expanded={detailsExpanded}
-                      aria-label={`${detailsExpanded ? 'Hide' : 'Show'} ${entry.name} plugin details`}
+                      aria-label={detailsExpanded ? tr('plugins.details.hide-label', { name: entry.name }) : tr('plugins.details.show-label', { name: entry.name })}
                       startDecorator={detailsExpanded ? <KeyboardArrowDownRoundedIcon /> : <KeyboardArrowRightRoundedIcon />}
                       onClick={() => setExpandedDetails((current) => toggleExpandedDetails(current, detailKey))}
                       sx={{ alignSelf: 'flex-start', px: 0 }}
                     >
-                      Details
+                      {tr('plugins.details.toggle')}
                     </Button>
 
                     {detailsExpanded && (
@@ -581,7 +587,7 @@ function PluginSectionCard({
                           startDecorator={<DeleteRoundedIcon />}
                           onClick={() => uninstall(entry.name)}
                         >
-                          Uninstall
+                          {tr('plugins.uninstall.action')}
                         </Button>
                       ) : (
                         <Button
@@ -592,7 +598,7 @@ function PluginSectionCard({
                           disabled={busy}
                           onClick={() => install(entry.name)}
                         >
-                          Install
+                          {tr('plugins.install')}
                         </Button>
                       )}
                     </Stack>
@@ -620,7 +626,9 @@ function toggleExpandedDetails(current: Set<string>, key: string): Set<string> {
 }
 
 function pluginToggleMessage(name: string, enabled: boolean): string {
-  return `${getPluginDisplayName(name)} ${enabled ? 'enabled' : 'disabled'}`
+  return enabled
+    ? tr('plugins.toast.enabled', { name: getPluginDisplayName(name) })
+    : tr('plugins.toast.disabled', { name: getPluginDisplayName(name) })
 }
 
 function WorkspaceAvailabilityEditor({
@@ -632,6 +640,7 @@ function WorkspaceAvailabilityEditor({
   busy: boolean
   onChange: (next: UpdateWorkspacePluginAvailabilityInput) => void
 }) {
+  const { tr } = useTr()
   const allowed = plugin.workspaceAvailability?.allowed ?? false
   const enabledByDefault = plugin.workspaceAvailability?.enabledByDefault ?? false
 
@@ -641,9 +650,9 @@ function WorkspaceAvailabilityEditor({
         <Stack spacing={1.25}>
           <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
             <Box>
-              <Typography level="title-sm">Allow for workspaces</Typography>
+              <Typography level="title-sm">{tr('plugins.availability.allow')}</Typography>
               <Typography level="body-xs" textColor="text.tertiary">
-                Hide this plugin from workspaces entirely when disabled.
+                {tr('plugins.availability.allow-help')}
               </Typography>
             </Box>
             <Switch
@@ -658,9 +667,9 @@ function WorkspaceAvailabilityEditor({
 
           <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
             <Box>
-              <Typography level="title-sm">Enabled by default</Typography>
+              <Typography level="title-sm">{tr('plugins.availability.default-on')}</Typography>
               <Typography level="body-xs" textColor="text.tertiary">
-                Controls the starting state when a workspace first sees this plugin. Workspaces can still change it later.
+                {tr('plugins.availability.default-on-help')}
               </Typography>
             </Box>
             <Switch

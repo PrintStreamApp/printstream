@@ -258,3 +258,32 @@ test('the admission command stays far below the Windows command-line limit and c
   assert.ok(packed)
   assert.equal(gunzipSync(Buffer.from(packed, 'base64')).toString('utf8'), WINDOWS_INSTALL_OPERATION_SCRIPT)
 })
+
+test('a claim this process could not release is released by its own token before the next acquire', async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  const calls: Array<{ action: string; token: string }> = []
+  let failNextRelease = true
+  const native = mock.method(childProcess, 'spawnSync', (_command: string, _args: string[], options: { input: string }) => {
+    const input = JSON.parse(options.input) as { action: string; token: string; installDir: string }
+    calls.push({ action: input.action, token: input.token })
+    if (input.action === 'release' && failNextRelease) {
+      failNextRelease = false
+      return { status: 1, signal: null, stdout: '', stderr: 'slow' }
+    }
+    const directory = 'C:\\.sea-install-operation-example'
+    return { status: 0, signal: null, stdout: JSON.stringify({ directory, claim: `${directory}\\active.json`, installDir: input.installDir }) }
+  })
+  Object.defineProperty(process, 'platform', { configurable: true, value: 'win32' })
+  syncBuiltinESMExports()
+  try {
+    assert.throws(() => withWindowsInstallOperation(executable, () => 1), /release refused/)
+    const firstToken = calls[0]!.token
+    assert.equal(withWindowsInstallOperation(executable, () => 2), 2)
+    assert.deepEqual(calls.map((call) => call.action), ['acquire', 'release', 'release', 'acquire', 'release'])
+    assert.equal(calls[2]!.token, firstToken, 'the retry uses the original claim token')
+  } finally {
+    Object.defineProperty(process, 'platform', platform)
+    native.mock.restore()
+    syncBuiltinESMExports()
+  }
+})

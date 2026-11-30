@@ -26,11 +26,15 @@ const printer: Printer = {
 }
 
 const originalWorkspaceFindUnique = rootPrisma.workspace.findUnique
+const originalSettingFindUnique = rootPrisma.setting.findUnique
+// Notifications look up their workspace's language; no setting row means English.
+const noSetting = ((async () => null) as unknown) as typeof rootPrisma.setting.findUnique
 const originalGetWorkspaceId = printerManager.getWorkspaceId
 const originalGetPrinter = printerManager.getPrinter
 const originalGetLastJobName = printerManager.getLastJobName
 
 test.after(() => {
+  rootPrisma.setting.findUnique = originalSettingFindUnique
   rootPrisma.workspace.findUnique = originalWorkspaceFindUnique
   printerManager.getWorkspaceId = originalGetWorkspaceId
   printerManager.getPrinter = originalGetPrinter
@@ -39,6 +43,7 @@ test.after(() => {
 })
 
 test.beforeEach(() => {
+  rootPrisma.setting.findUnique = noSetting
   rootPrisma.workspace.findUnique = originalWorkspaceFindUnique
   printerManager.getWorkspaceId = originalGetWorkspaceId
   printerManager.getPrinter = originalGetPrinter

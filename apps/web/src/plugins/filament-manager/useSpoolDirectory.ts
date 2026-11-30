@@ -20,7 +20,7 @@ import { PAGE_SIZE_OPTIONS } from './constants'
 import { SPOOL_DIRECTORIES, type SpoolDirectoryKind } from './storageKeys'
 import {
   applyFilters, countActiveFilters, deriveFacets, groupSpools, sortSpools,
-  SPOOL_GROUP_OPTIONS, SPOOL_SORT_OPTIONS, STATUS_LABELS,
+  spoolGroupOptions, spoolSortOptions, STATUS_LABELS,
   type SpoolFilterState, type SpoolGroup, type SpoolGroupBy, type SpoolSort
 } from './filters'
 
@@ -69,8 +69,8 @@ interface SpoolDirectoryPrefs {
   filters: { types: string[]; brands: string[]; statuses: FilamentSpoolStatus[] }
 }
 
-const VALID_SORTS = new Set<string>(SPOOL_SORT_OPTIONS.map((option) => option.value))
-const VALID_GROUPS = new Set<string>(SPOOL_GROUP_OPTIONS.map((option) => option.value))
+const VALID_SORTS = new Set<string>(spoolSortOptions().map((option) => option.value))
+const VALID_GROUPS = new Set<string>(spoolGroupOptions().map((option) => option.value))
 const VALID_STATUSES = new Set<string>(Object.keys(STATUS_LABELS))
 const VALID_PAGE_SIZES = new Set<number>(PAGE_SIZE_OPTIONS.map((option) => option.value))
 

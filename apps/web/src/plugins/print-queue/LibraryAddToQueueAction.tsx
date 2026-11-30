@@ -9,9 +9,11 @@
 import { ListItemDecorator, MenuItem } from '@mui/joy'
 import PlaylistAddRounded from '@mui/icons-material/PlaylistAddRounded'
 import { isDirectPrintableFileName } from '@printstream/shared'
+import { useTr } from '../../localization/i18n'
 import { requestAddToQueue, requestSliceThenQueue } from './libraryAddStore'
 
 export function LibraryAddToQueueAction(props: Record<string, unknown>) {
+  const { tr } = useTr()
   const fileId = typeof props.fileId === 'string' ? props.fileId : null
   const name = typeof props.name === 'string' ? props.name : null
   const onAction = typeof props.onAction === 'function' ? (props.onAction as () => void) : undefined
@@ -31,7 +33,7 @@ export function LibraryAddToQueueAction(props: Record<string, unknown>) {
       }}
     >
       <ListItemDecorator><PlaylistAddRounded /></ListItemDecorator>
-      Add to queue
+      {tr('queue.add-to-queue')}
     </MenuItem>
   )
 }

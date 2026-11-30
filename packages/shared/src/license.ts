@@ -22,6 +22,8 @@
  * enum needs a `v: 2` token and a transition window, not a drive-by edit.
  */
 import { z } from 'zod'
+import { text, type LocalizedText } from './messages/catalogs.js'
+import { validationMessage } from './messages/validation.js'
 
 /**
  * What the key permits. `commercial` covers business use: held both by a
@@ -131,12 +133,12 @@ export function canUseSuggestions(status: Pick<LicenseStatus, 'valid'>): boolean
   return status.valid
 }
 
-/** Explain the local Help fallback without suggesting that the app licence expired. */
-export function inAppSupportUnavailabilityReason(status: Pick<LicenseStatus, 'valid' | 'edition' | 'updatesUntil' | 'updatesExpired'>): string | null {
+/** Explain the local Help fallback without suggesting that the app license expired, as catalog text. */
+export function inAppSupportUnavailabilityReason(status: Pick<LicenseStatus, 'valid' | 'edition' | 'updatesUntil' | 'updatesExpired'>): LocalizedText | null {
   if (hasInAppSupport(status)) return null
-  if (!status.valid) return 'In-app support requires a valid licence. You can contact us by email.'
-  if (status.edition !== 'commercial') return 'Community licences use email support.'
-  return 'Updates and in-app support for this licence have ended. Renew support or contact us by email.'
+  if (!status.valid) return text('license.support.requires-valid-license')
+  if (status.edition !== 'commercial') return text('license.support.community-uses-email')
+  return text('license.support.ended')
 }
 
 /**
@@ -197,7 +199,7 @@ export type LicenseCheckResponse = z.infer<typeof licenseCheckResponseSchema>
 
 /** Install a license key on a self-hosted deployment. */
 export const setLicenseRequestSchema = z.object({
-  key: z.string().trim().min(1, 'A license key is required.').max(4000)
+  key: z.string().trim().min(1, validationMessage('validation.license.key-required')).max(4000)
 })
 export type SetLicenseRequest = z.infer<typeof setLicenseRequestSchema>
 
@@ -288,7 +290,7 @@ export type LicenseEntitlementResponse = z.infer<typeof licenseEntitlementRespon
  * outcome.
  */
 export const communityLicenseRequestSchema = z.object({
-  email: z.string().trim().email('Enter the email address to send the key to.').max(320),
+  email: z.string().trim().email(validationMessage('validation.license.email-required')).max(320),
   /** Who the licence is made out to. Defaults to the address when omitted. */
   licensee: z.string().trim().min(1).max(120).optional(),
   /**

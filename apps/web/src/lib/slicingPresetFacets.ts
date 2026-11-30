@@ -20,16 +20,17 @@ import {
   type SlicingPresetSortDirection
 } from './slicingPresetDirectory'
 import { resolveProfileLayerHeight } from './slicingPresetSelection'
+import { tr } from '../localization/i18n'
 
 /** Selected values per facet id. A facet absent (or empty) constrains nothing. */
 export type SlicingPresetFacetSelections = Record<string, string[]>
 
 export interface SlicingPresetFacet {
   id: string
-  /** Field label, e.g. "Printer model". */
-  label: string
-  /** Select placeholder shown when nothing is picked, e.g. "All printer models". */
-  placeholder: string
+  /** Field label, e.g. "Printer model", in the shown language (a getter, read when rendered). */
+  readonly label: string
+  /** Select placeholder shown when nothing is picked, e.g. "All printer models", in the shown language. */
+  readonly placeholder: string
   /** The profile's display-ready values for this facet; empty means it matches no selection. */
   valuesOf: (profile: SlicingPresetSummary) => string[]
 }
@@ -41,14 +42,14 @@ function uniqueStrings(values: ReadonlyArray<string | undefined | null>): string
 const MACHINE_FACETS: ReadonlyArray<SlicingPresetFacet> = [
   {
     id: 'printerModel',
-    label: 'Printer model',
-    placeholder: 'All printer models',
+    get label() { return tr('settings.presets.facet.printer-model') },
+    get placeholder() { return tr('settings.presets.facet.all-printer-models') },
     valuesOf: (profile) => uniqueStrings(profile.printerModels ?? [])
   },
   {
     id: 'nozzle',
-    label: 'Nozzle',
-    placeholder: 'All nozzles',
+    get label() { return tr('settings.presets.facet.nozzle') },
+    get placeholder() { return tr('settings.presets.facet.all-nozzles') },
     // Rendered with its unit so the option reads as a nozzle size rather than a bare number.
     valuesOf: (profile) => uniqueStrings((profile.nozzleDiameters ?? []).map((diameter) => `${diameter} mm`))
   }
@@ -57,14 +58,14 @@ const MACHINE_FACETS: ReadonlyArray<SlicingPresetFacet> = [
 const PROCESS_FACETS: ReadonlyArray<SlicingPresetFacet> = [
   {
     id: 'compatiblePrinter',
-    label: 'Compatible printer',
-    placeholder: 'All printers',
+    get label() { return tr('settings.presets.facet.compatible-printer') },
+    get placeholder() { return tr('settings.presets.facet.all-printers') },
     valuesOf: (profile) => uniqueStrings(profile.compatiblePrinters ?? [])
   },
   {
     id: 'layerHeight',
-    label: 'Layer height',
-    placeholder: 'All layer heights',
+    get label() { return tr('settings.presets.facet.layer-height') },
+    get placeholder() { return tr('settings.presets.facet.all-layer-heights') },
     // The preset's real `layer_height`, falling back to the name token for presets
     // that carry none (3MF project profiles): same rule as the slice picker.
     valuesOf: (profile) => uniqueStrings([resolveProfileLayerHeight(profile)])
@@ -74,20 +75,20 @@ const PROCESS_FACETS: ReadonlyArray<SlicingPresetFacet> = [
 const FILAMENT_FACETS: ReadonlyArray<SlicingPresetFacet> = [
   {
     id: 'filamentType',
-    label: 'Material type',
-    placeholder: 'All material types',
+    get label() { return tr('settings.presets.facet.material-type') },
+    get placeholder() { return tr('settings.presets.facet.all-material-types') },
     valuesOf: (profile) => uniqueStrings([profile.filamentType])
   },
   {
     id: 'filamentVendor',
-    label: 'Brand',
-    placeholder: 'All brands',
+    get label() { return tr('settings.presets.facet.brand') },
+    get placeholder() { return tr('settings.presets.facet.all-brands') },
     valuesOf: (profile) => uniqueStrings([profile.filamentVendor])
   },
   {
     id: 'compatiblePrinter',
-    label: 'Compatible printer',
-    placeholder: 'All printers',
+    get label() { return tr('settings.presets.facet.compatible-printer') },
+    get placeholder() { return tr('settings.presets.facet.all-printers') },
     valuesOf: (profile) => uniqueStrings(profile.compatiblePrinters ?? [])
   }
 ]
@@ -101,8 +102,8 @@ export const SLICING_PRESET_FACETS: Record<SlicingPresetKind, ReadonlyArray<Slic
 /** Source is filtered separately because its default follows the data, but it remains groupable. */
 export const SLICING_PRESET_SOURCE_FACET: SlicingPresetFacet = {
   id: 'source',
-  label: 'Source',
-  placeholder: 'All sources',
+  get label() { return tr('settings.presets.source') },
+  get placeholder() { return tr('settings.presets.all-sources') },
   valuesOf: (profile) => [formatSlicingPresetSource(profile.source)]
 }
 
@@ -142,8 +143,8 @@ export interface SlicingPresetGroup {
   profiles: SlicingPresetSummary[]
 }
 
-/** Bucket for profiles carrying no value for the grouped facet; always sorted last. */
-const UNGROUPED_LABEL = 'Unspecified'
+/** Key of the bucket for profiles carrying no value for the grouped facet; always sorted last. */
+const UNGROUPED_KEY = ''
 
 /**
  * Buckets `profiles` by a facet's values.
@@ -161,16 +162,18 @@ export function groupSlicingPresetsByFacet(
   const buckets = new Map<string, SlicingPresetGroup>()
   for (const profile of profiles) {
     const values = facet.valuesOf(profile)
-    for (const label of values.length > 0 ? values : [UNGROUPED_LABEL]) {
-      const key = label.toLowerCase()
+    for (const value of values.length > 0 ? values : [null]) {
+      // Keyed by the value, or by the empty key for no value, never by the shown "Unspecified".
+      const key = value === null ? UNGROUPED_KEY : value.toLowerCase()
+      const label = value ?? tr('settings.presets.facet.unspecified')
       const bucket = buckets.get(key) ?? { key, label, profiles: [] }
       bucket.profiles.push(profile)
       buckets.set(key, bucket)
     }
   }
   return Array.from(buckets.values()).sort((left, right) => {
-    if (left.label === UNGROUPED_LABEL) return 1
-    if (right.label === UNGROUPED_LABEL) return -1
+    if (left.key === UNGROUPED_KEY) return 1
+    if (right.key === UNGROUPED_KEY) return -1
     return left.label.localeCompare(right.label, undefined, { numeric: true, sensitivity: 'base' })
   })
 }

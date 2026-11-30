@@ -3,6 +3,7 @@
  * placement. Helper volumes are excluded by collectWorldTriangles and reported to the caller.
  * A staged result is discarded if its source scene changes before the import finishes.
  */
+import { tr } from '../../../localization/i18n'
 import type { StagedImport } from '@printstream/shared'
 import * as THREE from 'three'
 import type { EditorImportStore } from './editorImportStore'
@@ -22,7 +23,7 @@ export async function stageEditorObjectAssembly(
 ): Promise<StagedObjectAssembly> {
   const soups = groups.map((group) => collectWorldTriangles(group))
   const length = soups.reduce((sum, soup) => sum + soup.length, 0)
-  if (length === 0) throw new Error('The selected objects have no printable geometry to assemble.')
+  if (length === 0) throw new Error(tr('editor.objects.assemble-no-geometry'))
 
   const combined = new Float32Array(length)
   let writeOffset = 0

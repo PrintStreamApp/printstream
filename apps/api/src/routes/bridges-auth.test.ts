@@ -12,6 +12,7 @@ import { bridgeSessionManager } from '../lib/bridge-session-manager.js'
 import { env } from '../lib/env.js'
 import { HttpError } from '../lib/http-error.js'
 import { prisma, rootPrisma } from '../lib/prisma.js'
+import { Prisma } from '@prisma/client'
 import { restorePrismaMethodsAfterEach } from '../test-utils/prisma-stubs.js'
 
 // Pin cloud mode: the bridge update routes and `buildBridgeUpdateSummary`
@@ -59,6 +60,7 @@ const unknownBridgeUpdate = {
   runnerAbiVersion: null,
   lastCheckedAt: null,
   lastError: null,
+  lastErrorText: null,
   manualUpdateCommand: null
 }
 
@@ -184,6 +186,7 @@ test('bridge list returns connected workspace bridges for settings managers', as
         latestAvailableVersion: true,
         lastUpdateCheckAt: true,
         lastUpdateError: true,
+        lastUpdateErrorText: true,
         lastSeenAt: true,
         lastCrashAt: true,
         lastCrashReason: true,
@@ -297,7 +300,9 @@ test('bridge connect notifies a connected bridge session that it is now connecte
       bridgeId: 'bridge-1',
       connected: true,
       workspaceId: 'workspace-1',
-      heartbeatIntervalSeconds: 15
+      heartbeatIntervalSeconds: 15,
+      // The test's Prisma stub has no settings, so the workspace's language reads as unset.
+      workspaceLanguage: null
     }])
   })
 })
@@ -556,7 +561,8 @@ test('bridge update check refreshes API-side compatibility status', async () => 
     assert.deepEqual(await response.json(), {
       accepted: false,
       status: 'current',
-      message: 'Bridge is current.'
+      message: 'Bridge is current.',
+      messageText: { key: 'bridges.update-result.current' }
     })
   })
 
@@ -565,6 +571,7 @@ test('bridge update check refreshes API-side compatibility status', async () => 
   assert.equal(persisted.data.updateStatus, 'current')
   assert.ok(persisted.data.lastUpdateCheckAt instanceof Date)
   assert.equal(persisted.data.lastUpdateError, null)
+  assert.equal((persisted.data as { lastUpdateErrorText?: unknown }).lastUpdateErrorText, Prisma.DbNull)
 })
 
 test('bridge update start asks the connected bridge to install an app update', async () => {
@@ -585,6 +592,7 @@ test('bridge update start asks the connected bridge to install an app update', a
     assert.equal(bridgeId, 'bridge-1')
     assert.equal(method, 'bridge.update.install')
     assert.equal(typeof (params as { requestedAt?: unknown }).requestedAt, 'string')
+    // An older bridge: its result has no catalog text, and the server relays it unchanged.
     return { accepted: false, status: 'current', message: 'Bridge is current.' }
   }) as typeof bridgeSessionManager.requestRpc
   let updateArgs: unknown = null
@@ -616,6 +624,88 @@ test('bridge update start asks the connected bridge to install an app update', a
   assert.equal(persisted.data.updateStatus, 'current')
   assert.ok(persisted.data.lastUpdateCheckAt instanceof Date)
   assert.equal(persisted.data.lastUpdateError, null)
+  assert.equal((persisted.data as { lastUpdateErrorText?: unknown }).lastUpdateErrorText, Prisma.DbNull)
+})
+
+test('a refused bridge update stores the bridge\'s catalog text beside its English', async () => {
+  prisma.bridge.findUnique = ((async () => ({
+    id: 'bridge-1',
+    version: '0.1.0',
+    releaseFingerprint: 'f'.repeat(64),
+    protocolVersion: 1,
+    runnerAbiVersion: 'node22-ffmpeg7-v1',
+    updateChannel: 'stable',
+    updateStatus: null,
+    latestAvailableVersion: null,
+    lastUpdateCheckAt: null,
+    lastUpdateError: null
+  })) as unknown) as typeof prisma.bridge.findUnique
+  bridgeSessionManager.isConnected = (() => true) as typeof bridgeSessionManager.isConnected
+  bridgeSessionManager.requestRpc = (async () => ({
+    accepted: false,
+    status: 'unknown',
+    message: 'This bridge build has no release fingerprint; updates are disabled.',
+    messageText: { key: 'bridges.update-result.no-fingerprint' }
+  })) as typeof bridgeSessionManager.requestRpc
+  let updateArgs: unknown = null
+  prisma.bridge.update = ((async (args: unknown) => {
+    updateArgs = args
+    return {}
+  }) as unknown) as typeof prisma.bridge.update
+
+  await withBridgesApp({
+    authEnabled: true,
+    actor: { type: 'user', userId: 'user-1' },
+    permissions: [SETTINGS_MANAGE_PERMISSION],
+    runtimePolicy: { demoMode: false }
+  }, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/bridges/bridge-1/update/start`, { method: 'POST' })
+    assert.equal(response.status, 200)
+  })
+
+  const persisted = updateArgs as { data: { lastUpdateError: string | null; lastUpdateErrorText: unknown } }
+  assert.equal(persisted.data.lastUpdateError, 'This bridge build has no release fingerprint; updates are disabled.')
+  assert.deepEqual(persisted.data.lastUpdateErrorText, { key: 'bridges.update-result.no-fingerprint' })
+})
+
+test('a refused update from an older bridge stores its English alone', async () => {
+  prisma.bridge.findUnique = ((async () => ({
+    id: 'bridge-1',
+    version: '0.1.0',
+    releaseFingerprint: 'f'.repeat(64),
+    protocolVersion: 1,
+    runnerAbiVersion: 'node22-ffmpeg7-v1',
+    updateChannel: 'stable',
+    updateStatus: null,
+    latestAvailableVersion: null,
+    lastUpdateCheckAt: null,
+    lastUpdateError: null
+  })) as unknown) as typeof prisma.bridge.findUnique
+  bridgeSessionManager.isConnected = (() => true) as typeof bridgeSessionManager.isConnected
+  bridgeSessionManager.requestRpc = (async () => ({
+    accepted: false,
+    status: 'unknown',
+    message: 'This bridge build has no release fingerprint; updates are disabled.'
+  })) as typeof bridgeSessionManager.requestRpc
+  let updateArgs: unknown = null
+  prisma.bridge.update = ((async (args: unknown) => {
+    updateArgs = args
+    return {}
+  }) as unknown) as typeof prisma.bridge.update
+
+  await withBridgesApp({
+    authEnabled: true,
+    actor: { type: 'user', userId: 'user-1' },
+    permissions: [SETTINGS_MANAGE_PERMISSION],
+    runtimePolicy: { demoMode: false }
+  }, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/bridges/bridge-1/update/start`, { method: 'POST' })
+    assert.equal(response.status, 200)
+  })
+
+  const persisted = updateArgs as { data: { lastUpdateError: string | null; lastUpdateErrorText: unknown } }
+  assert.equal(persisted.data.lastUpdateError, 'This bridge build has no release fingerprint; updates are disabled.')
+  assert.equal(persisted.data.lastUpdateErrorText, Prisma.DbNull)
 })
 
 const SELF_HOSTED_BUNDLE_UPDATE_MESSAGE =
@@ -658,7 +748,8 @@ test('bridge update check/start are inert no-ops on a self-hosted bundle', async
         assert.deepEqual(await response.json(), {
           accepted: false,
           status: 'current',
-          message: SELF_HOSTED_BUNDLE_UPDATE_MESSAGE
+          message: SELF_HOSTED_BUNDLE_UPDATE_MESSAGE,
+          messageText: { key: 'bridges.update-result.self-hosted-bundle' }
         }, `update/${action} should return the bundle no-op`)
       }
     })
@@ -772,7 +863,8 @@ test('bridge delete detaches the bridge and unassigns attached printers', async 
     bridgeId: 'bridge-1',
     connected: false,
     workspaceId: null,
-    heartbeatIntervalSeconds: 15
+    heartbeatIntervalSeconds: 15,
+    workspaceLanguage: null
   }])
 })
 

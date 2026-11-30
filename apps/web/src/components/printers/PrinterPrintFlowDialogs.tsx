@@ -17,6 +17,7 @@ import { PrintModal } from '../library/PrintModal'
 import { PrinterPickerDialog } from '../PrinterPickerDialog'
 import { LocalFilePrintGate } from './PrinterFormModal'
 import { LibraryPickerModal } from './LibraryPickerModal'
+import { useTr } from '../../localization/i18n'
 
 type Props = {
   flow: ReturnType<typeof usePrinterPrintFlow>
@@ -40,6 +41,7 @@ export function PrinterPrintFlowDialogs({
   canDispatchPrints,
   demoMode
 }: Props) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const {
     pickerForPrinter, setPickerForPrinter,
@@ -94,10 +96,10 @@ export function PrinterPrintFlowDialogs({
       {pageLocalPrinterPickerOpen && (
         <PrinterPickerDialog
           open
-          title="Choose a printer for the local file"
+          title={tr('printer.print-flow.local-file-printer-title')}
           entries={printers.map((printer) => ({
             printer,
-            disabledReason: printer.bridgeId ? undefined : 'Assign this printer to a bridge first.'
+            disabledReason: printer.bridgeId ? undefined : tr('printer.print-flow.assign-bridge-first')
           }))}
           selectedPrinterId={null}
           onClose={() => setPageLocalPrinterPickerOpen(false)}
@@ -172,8 +174,8 @@ export function PrinterPrintFlowDialogs({
           defaultPlate={resliceJob.plate ?? 1}
           initialSlicerTargetId={resliceJob.sliceSettings?.slicerTargetId}
           flowCopy={{
-            title: `Slice ${formatLibraryFileName(resliceJob.sourceProjectFileName ?? resliceJob.jobName)} again`,
-            description: 'These are the settings this print was sliced with. Change anything you like, then continue to printer selection.'
+            title: tr('printer.print-flow.reslice-title', { name: formatLibraryFileName(resliceJob.sourceProjectFileName ?? resliceJob.jobName) }),
+            description: tr('printer.print-flow.reslice-description')
           }}
           onClose={() => setResliceJob(null)}
         />

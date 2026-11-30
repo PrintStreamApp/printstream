@@ -19,6 +19,7 @@ import { HELPER_VOLUME_SPECS } from './helperVolumes'
 import { parseStlGeometryAsync } from './meshParseClient'
 import { primitivePartSoup, type PrimitiveKind } from './primitives'
 import { triangleSoupToBinaryStl } from './meshCut'
+import { tr } from '../../../localization/i18n'
 
 /**
  * The subtypes the "Add …" menu offers, in BambuStudio's order (`ADD_VOLUME_MENU_ITEMS` in
@@ -32,9 +33,39 @@ export const ADDED_PART_SUBTYPES: SceneEditPartSubtype[] = [
   'support_enforcer'
 ]
 
-/** Display label for an addable subtype. Helper volumes defer to their one spec table. */
+/**
+ * English label for an addable subtype, used as a new part's name in the project. Helper volumes
+ * defer to their one spec table. What the menus show is {@link ADDED_PART_DISPLAY_LABELS}.
+ */
 export function addedPartLabel(subtype: SceneEditPartSubtype): string {
   return subtype === 'normal_part' ? 'Part' : HELPER_VOLUME_SPECS[subtype].label
+}
+
+/** An addable subtype's name as the menus show it, in the shown language. */
+export const ADDED_PART_DISPLAY_LABELS: Record<SceneEditPartSubtype, () => string> = {
+  normal_part: () => tr('editor.added-part.part'),
+  negative_part: () => tr('editor.added-part.negative-part'),
+  modifier_part: () => tr('editor.added-part.modifier'),
+  support_blocker: () => tr('editor.added-part.support-blocker'),
+  support_enforcer: () => tr('editor.added-part.support-enforcer')
+}
+
+/** The context menu's "Add negative part" submenu title, one sentence per subtype. */
+export const ADDED_PART_ADD_LABELS: Record<SceneEditPartSubtype, () => string> = {
+  normal_part: () => tr('editor.added-part.add-part'),
+  negative_part: () => tr('editor.added-part.add-negative-part'),
+  modifier_part: () => tr('editor.added-part.add-modifier'),
+  support_blocker: () => tr('editor.added-part.add-support-blocker'),
+  support_enforcer: () => tr('editor.added-part.add-support-enforcer')
+}
+
+/** The toast after a part volume is added, one sentence per subtype. */
+export const ADDED_PART_ADDED_MESSAGES: Record<SceneEditPartSubtype, () => string> = {
+  normal_part: () => tr('editor.added-part.added-part'),
+  negative_part: () => tr('editor.added-part.added-negative-part'),
+  modifier_part: () => tr('editor.added-part.added-modifier'),
+  support_blocker: () => tr('editor.added-part.added-support-blocker'),
+  support_enforcer: () => tr('editor.added-part.added-support-enforcer')
 }
 
 /**

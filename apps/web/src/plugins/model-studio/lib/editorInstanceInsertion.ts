@@ -2,6 +2,7 @@
  * Adds any newly staged model to the active editor plate. Imports, primitives, cut halves, and
  * standalone Text use this shared placement gate so material and collision rules cannot drift.
  */
+import { tr } from '../../../localization/i18n'
 import * as THREE from 'three'
 import { toast } from '../../../lib/toast'
 import { printableMeshBox } from '../editorGeometry'
@@ -42,7 +43,7 @@ export interface EditorInstanceInsertionOptions {
  */
 export function insertEditorInstance(options: EditorInstanceInsertionOptions): boolean {
   if (options.projectFilamentCount === 0) {
-    toast.error('Add a material to the project before adding objects.')
+    toast.error(tr('editor.objects.add-material-to-project-first'))
     return false
   }
 

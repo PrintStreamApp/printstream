@@ -3,6 +3,7 @@
  * Beds share one tagged constructor across live and staged roots; an obsolete async instance
  * is disposed before it can enter either root. The hook owns cancellation and scene publication.
  */
+import { tr } from '../../../localization/i18n'
 import * as THREE from 'three'
 import { createBedModelObject } from './bedModel'
 import { createPreviewPlateSurface, disposeObject3D } from './threeMfScene'
@@ -127,7 +128,7 @@ export async function buildPlateInstances(context: BuildInstanceContext): Promis
       }
     } catch (error) {
       if (context.isCancelled()) return null
-      context.setViewerError(error instanceof Error ? error.message : 'Unable to load model geometry.')
+      context.setViewerError(error instanceof Error ? error.message : tr('editor.viewport.geometry-load-failed'))
     }
     // Yield near frame cadence so incremental loads paint and input stays responsive.
     if (instanceIndex < instances.length - 1 && performance.now() - lastPaintAt > 24) {

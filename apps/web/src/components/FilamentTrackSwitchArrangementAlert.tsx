@@ -21,13 +21,14 @@
 import { Alert, Stack, Typography } from '@mui/joy'
 import LightbulbOutlinedIcon from '@mui/icons-material/LightbulbOutlined'
 import { filamentTrackSwitchMoveSentence, type FilamentTrackSwitchMove } from '@printstream/shared'
+import { useTr } from '../localization/i18n'
 
 export interface FilamentTrackSwitchArrangementEntry {
   printerId: string
   /** Omitted when the dialog targets one printer and a heading would be noise. */
   printerName?: string | null
   moves: FilamentTrackSwitchMove[]
-  /** How this dialog names the slot behind a tray index ("AMS A Slot 2"). */
+  /** How this dialog names the slot behind a tray index ("AMS A slot 2"). */
   slotLabel: (trayIndex: number) => string
 }
 
@@ -36,16 +37,16 @@ export function FilamentTrackSwitchArrangementAlert({
 }: {
   entries: FilamentTrackSwitchArrangementEntry[]
 }) {
+  const { tr, trText } = useTr()
   const withMoves = entries.filter((entry) => entry.moves.length > 0)
   if (withMoves.length === 0) return null
 
   return (
     <Alert color="neutral" variant="soft" startDecorator={<LightbulbOutlinedIcon />}>
       <Stack spacing={1} sx={{ width: '100%' }}>
-        <Typography level="title-sm">A different spool arrangement would be faster</Typography>
+        <Typography level="title-sm">{tr('filament.track-switch.arrangement-title')}</Typography>
         <Typography level="body-sm">
-          This print can go ahead as it is. Moving the spools below to an AMS on the other Filament
-          Track Switch inlet would mean fewer filament changes.
+          {tr('filament.track-switch.arrangement-description')}
         </Typography>
         {withMoves.map((entry) => (
           <Stack key={entry.printerId} spacing={0.25}>
@@ -54,7 +55,7 @@ export function FilamentTrackSwitchArrangementAlert({
             ) : null}
             {entry.moves.map((move) => (
               <Typography key={move.filamentId} level="body-xs">
-                {filamentTrackSwitchMoveSentence(move, entry.slotLabel(move.trayIndex))}
+                {trText(filamentTrackSwitchMoveSentence(move, entry.slotLabel(move.trayIndex)))}
               </Typography>
             ))}
           </Stack>

@@ -11,6 +11,7 @@
 import type { SlicerFamily, SlicingCapabilities, SlicingPresetSummary } from '@printstream/shared'
 import { apiFetch } from '../../../lib/apiClient'
 import { getBrowserEnv } from '../../../lib/browserEnv'
+import { tr } from '../../../localization/i18n'
 
 /** The catalogue is effectively static per slicer image; keep it fresh for a few minutes. */
 const DEVELOPMENT = getBrowserEnv().devMode
@@ -67,7 +68,7 @@ export function publicSlicerTargetsQueryOptions() {
     queryKey: ['public-slicer-targets'] as const,
     queryFn: async ({ signal }: { signal?: AbortSignal }): Promise<PublicSlicerTargets> => {
       const body = await fetchWithStallGuard<PublicTargetsResponse>(
-        '/api/public/slicing/targets', signal, 'Loading slicer versions stalled: retrying.'
+        '/api/public/slicing/targets', signal, tr('editor.dialogs.public-slicing.targets-stalled')
       )
       return {
         configured: body.configured,
@@ -96,7 +97,7 @@ export function publicSlicingPresetsQueryOptions(targetId: string) {
     queryFn: async ({ signal }: { signal?: AbortSignal }): Promise<SlicingPresetSummary[]> => {
       const params = new URLSearchParams({ targetId })
       const body = await fetchWithStallGuard<{ profiles: SlicingPresetSummary[] }>(
-        `/api/public/slicing/profiles?${params.toString()}`, signal, 'Loading slicing presets stalled: retrying.'
+        `/api/public/slicing/profiles?${params.toString()}`, signal, tr('editor.dialogs.public-slicing.profiles-stalled')
       )
       return body.profiles
     },

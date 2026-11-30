@@ -8,7 +8,7 @@
 import { rm } from 'node:fs/promises'
 import type { Request } from 'express'
 import { z } from 'zod'
-import { slicingTargetSchema } from '@printstream/shared'
+import { slicingTargetSchema, text } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
 import { authorizePreparedSlicingConfiguration, preparedSlicingConfigurationDigest, preparedSlicingSourceExpiry } from '../lib/prepared-slicing-source.js'
 import { validatePreparedSlicingProject } from '../lib/prepared-slicing-validation.js'
@@ -20,6 +20,7 @@ import { visibleLibraryFilesWhere } from '../lib/library-visibility.js'
 import { LIBRARY_UPLOAD_SESSION_RETENTION_MS, sessionPaths, writeUploadSession, type LibraryUploadCompletion, type LibraryUploadSession } from '../lib/library-upload-sessions.js'
 import { requireRequestWorkspaceId } from '../lib/request-helpers.js'
 import type { toDto } from './library-dto.js'
+import { validationMessage } from '@printstream/shared'
 
 type LibraryDtoMapper = typeof toDto
 type DemoLibraryMutationGuard = (request: Request, row: { hidden: boolean }) => void
@@ -56,10 +57,10 @@ export const chunkUploadCompleteSchema = z.object({
 }).superRefine((value, context) => {
   if (!value.preparedSlicing) return
   if (value.snapshot !== true) {
-    context.addIssue({ code: z.ZodIssueCode.custom, path: ['snapshot'], message: 'Prepared slicing requires a snapshot upload' })
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['snapshot'], message: validationMessage('validation.library.prepared-slicing-snapshot-required') })
   }
   if (!value.targetFileId) {
-    context.addIssue({ code: z.ZodIssueCode.custom, path: ['targetFileId'], message: 'Prepared slicing requires its configuration base file' })
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['targetFileId'], message: validationMessage('validation.library.prepared-slicing-base-required') })
   }
 })
 
@@ -92,7 +93,7 @@ export async function createLibraryFileFromUpload(input: {
     targetFileId: input.targetFileId ?? null,
     request: input.request,
     auditAction: 'upload',
-    missingBridgeMessage: 'Select a bridge before uploading to the library',
+    missingBridgeMessage: text('error.library.select-bridge-before-uploading'),
     onBridgeProgress: input.onBridgeProgress,
     onBridgeComplete: input.onBridgeComplete,
     completionReceiptId: input.completionReceiptId ?? null
@@ -118,7 +119,7 @@ export async function completeLibraryUpload(input: {
   const { request, workspaceId, session, completionDigest, payload, toDto, assertDemoLibraryFileMutationAllowed } = input
   const uploadId = session.id
   if (session.receivedBytes !== session.sizeBytes) {
-    throw badRequest(`Upload is incomplete. Resume at byte ${session.receivedBytes}.`)
+    throw badRequest(text('error.uploads.incomplete', { offset: session.receivedBytes }))
   }
   const targetFileId = payload.targetFileId ?? null
   const staging = payload.snapshot === true
@@ -139,14 +140,14 @@ export async function completeLibraryUpload(input: {
       select: { id: true, name: true, hidden: true, ownerBridgeId: true, storedPath: true }
     })
     : null
-  if (targetFileId && !addressedFile) throw notFound('File not found')
+  if (targetFileId && !addressedFile) throw notFound(text('error.library.file-not-found'))
   const sourceLineageFile = payload.preparedSlicing
     ? await prisma.libraryFile.findFirst({
       where: { id: payload.preparedSlicing.sourceFileId, workspaceId, deletedAt: null },
       select: { id: true }
     })
     : null
-  if (payload.preparedSlicing && !sourceLineageFile) throw notFound('Source file not found')
+  if (payload.preparedSlicing && !sourceLineageFile) throw notFound(text('error.library.source-file-not-found'))
   // Only the versioning path mutates the addressed file. Staging reads its bridge and leaves it
   // alone, so the demo's read-only curated library does not block a demo user from slicing.
   if (addressedFile && !staging) assertDemoLibraryFileMutationAllowed(request, addressedFile)
@@ -348,7 +349,7 @@ async function stageLibraryUploadSnapshot(input: {
       where: { id: input.preparedSlicing.configurationBaseVersionId, libraryFileId: input.addressedFile.id },
       select: { name: true, ownerBridgeId: true, storedPath: true }
     })
-    if (!version) throw badRequest('The linked source project version no longer exists.')
+    if (!version) throw badRequest(text('error.library.source-version-gone'))
   }
   const authorization = input.preparedSlicing
     ? await authorizePreparedSlicingConfiguration({
@@ -442,7 +443,7 @@ async function resolveSnapshotOwnerBridgeId(
     if (folder?.ownerBridgeId) return folder.ownerBridgeId
   }
   // Library bytes are always bridge-owned, so there is no local fallback to stage into.
-  throw badRequest('Select a bridge before staging a snapshot')
+  throw badRequest(text('error.library.select-bridge-before-staging'))
 }
 
 /**
@@ -461,9 +462,9 @@ async function assertUploadDestinationAvailable(
       where: { id: session.folderId },
       select: { ownerBridgeId: true }
     })
-    if (!folder?.ownerBridgeId) throw notFound('Folder not found')
+    if (!folder?.ownerBridgeId) throw notFound(text('error.library.folder-not-found'))
     return
   }
   if (session.bridgeId) return
-  throw badRequest('Select a bridge before uploading to the library')
+  throw badRequest(text('error.library.select-bridge-before-uploading'))
 }

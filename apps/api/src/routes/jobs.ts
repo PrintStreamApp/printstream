@@ -31,7 +31,8 @@ import {
   printFromLibrarySchema,
   printJobSetupSchema,
   PRINTERS_CONTROL_CALIBRATE_SCOPE,
-  selectJobHistoryPage
+  selectJobHistoryPage,
+  text
 } from '@printstream/shared'
 import { annotateRequestAuditLog, printOverrideAuditMetadata } from '../lib/audit-logs.js'
 import { getRelatedAuditLogsForPrintJobs } from '../lib/audit-logs.js'
@@ -50,6 +51,7 @@ import { broadcastJobsChanged, broadcastPrintDispatchChanged } from '../lib/ws-r
 import { readRecordedPrintStartOptions } from '../lib/print-job-options.js'
 import { readRecordedPrintPauseSchedule } from '../lib/print-pause-schedule-scan.js'
 import { parseAmsMapping, reprintJobFromRow, toPrintJobKind } from '../lib/print-reprint.js'
+import { invalidRequest } from '../lib/validation-error.js'
 
 export const jobsRouter = Router()
 const RESLICE_UNAVAILABLE = { sourceProjectFileId: null, sourceProjectFileName: null, sliceSettings: null } as const
@@ -131,7 +133,7 @@ jobsRouter.get('/:id/thumbnail', requireRequestPermission(JOBS_VIEW_PERMISSION),
       thumbnailPath: true
     }
   })
-  if (!row) throw notFound('Job not found')
+  if (!row) throw notFound(text('error.jobs.not-found'))
 
   if (row.thumbnailPath) {
     const png = await readPrintJobThumbnail(row.thumbnailPath)
@@ -148,7 +150,7 @@ jobsRouter.get('/:id/thumbnail', requireRequestPermission(JOBS_VIEW_PERMISSION),
     return
   }
 
-  throw notFound('Thumbnail missing')
+  throw notFound(text('error.library.thumbnail-missing'))
 })
 
 jobsRouter.get('/:id/snapshot', requireRequestPermission(JOBS_VIEW_PERMISSION), async (request, response) => {
@@ -161,11 +163,11 @@ jobsRouter.get('/:id/snapshot', requireRequestPermission(JOBS_VIEW_PERMISSION), 
     },
     select: { snapshotPath: true }
   })
-  if (!row) throw notFound('Job not found')
-  if (!row.snapshotPath) throw notFound('Snapshot missing')
+  if (!row) throw notFound(text('error.jobs.not-found'))
+  if (!row.snapshotPath) throw notFound(text('error.jobs.snapshot-missing'))
 
   const image = await readPrintJobSnapshot(row.snapshotPath)
-  if (!image) throw notFound('Snapshot missing')
+  if (!image) throw notFound(text('error.jobs.snapshot-missing'))
 
   response.setHeader('Content-Type', 'image/jpeg')
   response.setHeader('Cache-Control', 'private, max-age=300')
@@ -207,7 +209,7 @@ jobsRouter.get('/history/tags', requireRequestPermission(JOBS_VIEW_PERMISSION), 
 jobsRouter.get('/history', requireRequestPermission(JOBS_VIEW_PERMISSION), async (request, response) => {
   const workspaceId = requireRequestWorkspaceId(request)
   const parsedQuery = jobHistoryQuerySchema.safeParse(request.query)
-  if (!parsedQuery.success) throw badRequest('Invalid job history query')
+  if (!parsedQuery.success) throw invalidRequest(parsedQuery.error)
   const rows = (await listJobs(workspaceId, undefined)).filter((row) => row.finishedAt != null)
   const activityByJobId = await getRelatedAuditLogsForPrintJobs(rows.map((row) => ({
     id: row.id,
@@ -261,8 +263,8 @@ jobsRouter.delete('/:id', requireRequestPermission(JOBS_DELETE_PERMISSION), asyn
       snapshotPath: true
     }
   })
-  if (!row) throw notFound('Job not found')
-  if (!row.finishedAt) throw badRequest('Only finished jobs can be deleted from history')
+  if (!row) throw notFound(text('error.jobs.not-found'))
+  if (!row.finishedAt) throw badRequest(text('error.jobs.delete-unfinished'))
 
   annotateRequestAuditLog(request, {
     action: 'delete-print-job',
@@ -287,7 +289,7 @@ jobsRouter.post('/:id/reprint', async (request, response) => {
   const workspaceId = requireRequestWorkspaceId(request)
   const parsed = reprintJobSchema.safeParse(request.body ?? {})
   if (!parsed.success) {
-    throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid re-print payload')
+    throw invalidRequest(parsed.error)
   }
 
   const row = await prisma.printJob.findFirst({
@@ -297,8 +299,8 @@ jobsRouter.post('/:id/reprint', async (request, response) => {
     },
     include: { printer: true }
   })
-  if (!row) throw notFound('Job not found')
-  if (!row.finishedAt) throw badRequest('Only finished jobs can be restarted from history')
+  if (!row) throw notFound(text('error.jobs.not-found'))
+  if (!row.finishedAt) throw badRequest(text('error.jobs.restart-unfinished'))
 
   const result = await reprintJobFromRow({
     row,

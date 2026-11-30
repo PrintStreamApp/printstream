@@ -9,7 +9,7 @@
  * to rebuild the project.
  */
 import { createHash } from 'node:crypto'
-import { isProjectSlicingPresetId, type CreateSlicingJob, type SlicingTarget } from '@printstream/shared'
+import { isProjectSlicingPresetId, type CreateSlicingJob, type SlicingTarget, text } from '@printstream/shared'
 import { canonicalJson } from './canonical-json.js'
 import { env } from './env.js'
 import { badRequest } from './http-error.js'
@@ -53,7 +53,7 @@ export async function authorizePreparedSlicingConfiguration(input: PreparedSlici
 }): Promise<PreparedSlicingAuthorization> {
   const machineId = input.target.printerProfileId
   if (!machineId || isProjectSlicingPresetId(machineId)) {
-    throw badRequest('Prepared slicing requires a resolvable printer preset.')
+    throw badRequest(text('error.slicing.prepared-slicing-requires-resolvable-printer'))
   }
   const requested = [
     { id: machineId, kind: 'machine' as const },
@@ -62,15 +62,15 @@ export async function authorizePreparedSlicingConfiguration(input: PreparedSlici
   ]
   const files = await resolveSlicingPresetFiles(input.workspaceId, requested)
   const byId = new Map(files.map((file) => [file.id, file]))
-  if (!byId.has(machineId)) throw badRequest('The selected printer preset could not be resolved.')
+  if (!byId.has(machineId)) throw badRequest(text('error.slicing.selected-printer-preset-could-not'))
   const processId = input.target.processProfileId
   if (processId && !isProjectSlicingPresetId(processId) && !byId.has(processId)) {
-    throw badRequest('The selected process preset could not be resolved.')
+    throw badRequest(text('error.slicing.selected-process-preset-could-not'))
   }
   for (const mapping of input.target.filamentMappings ?? []) {
     const id = mapping.profileId
     if (id && !isProjectSlicingPresetId(id) && !byId.has(id)) {
-      throw badRequest('A selected filament preset could not be resolved.')
+      throw badRequest(text('error.slicing.selected-filament-preset-could-not'))
     }
   }
 
@@ -80,7 +80,7 @@ export async function authorizePreparedSlicingConfiguration(input: PreparedSlici
       where: { id: input.target.printerId, workspaceId: input.workspaceId },
       select: { model: true }
     })
-    if (!printer) throw badRequest('The target printer no longer exists.')
+    if (!printer) throw badRequest(text('error.slicing.target-printer-no-longer-exists'))
     printerModel = printer.model
   }
   const machineProfile = byId.get(machineId)!
@@ -143,7 +143,7 @@ export async function resolvePreparedSlicingSource(input: {
     }
   })
   if (!proof) {
-    throw badRequest('The prepared project does not match this source and slicing configuration. Prepare it again.')
+    throw badRequest(text('error.slicing.prepared-project-does-not-match'))
   }
   return {
     ...proof.libraryFile,

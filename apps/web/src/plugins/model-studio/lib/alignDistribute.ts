@@ -25,6 +25,7 @@
  * applied here so a member that is already in place is reported as a zero offset and callers can
  * skip it wholesale.
  */
+import { tr } from '../../../localization/i18n'
 
 /** Which axis an operation works on. Z is legal: Studio offers align top/bottom/centre in Z. */
 export type AlignAxis = 'x' | 'y' | 'z'
@@ -109,7 +110,8 @@ export function distributeOffsets(members: ReadonlyArray<AlignMember>): Map<stri
 /** One entry in the Align/Distribute menu: what to call it and what it does. */
 export interface AlignDistributeOperation {
   id: string
-  label: string
+  /** The menu row, in the shown language. */
+  label: () => string
   axis: AlignAxis
   /** Absent for a distribute operation. */
   mode?: AlignMode
@@ -121,18 +123,18 @@ export interface AlignDistributeOperation {
  * `" (X)"`, with no `\t`, so wx never parses them as a shortcut).
  */
 export const ALIGN_DISTRIBUTE_OPERATIONS: ReadonlyArray<AlignDistributeOperation> = [
-  { id: 'distribute-x', label: 'Distribute left-right (X)', axis: 'x' },
-  { id: 'distribute-y', label: 'Distribute front-back (Y)', axis: 'y' },
-  { id: 'distribute-z', label: 'Distribute top-bottom (Z)', axis: 'z' },
-  { id: 'align-x-min', label: 'Align left (-X)', axis: 'x', mode: 'min' },
-  { id: 'align-x-center', label: 'Align left-right center (X)', axis: 'x', mode: 'center' },
-  { id: 'align-x-max', label: 'Align right (+X)', axis: 'x', mode: 'max' },
-  { id: 'align-y-min', label: 'Align front (-Y)', axis: 'y', mode: 'min' },
-  { id: 'align-y-center', label: 'Align front-back center (Y)', axis: 'y', mode: 'center' },
-  { id: 'align-y-max', label: 'Align back (+Y)', axis: 'y', mode: 'max' },
-  { id: 'align-z-min', label: 'Align bottom (-Z)', axis: 'z', mode: 'min' },
-  { id: 'align-z-center', label: 'Align top-bottom center (Z)', axis: 'z', mode: 'center' },
-  { id: 'align-z-max', label: 'Align top (+Z)', axis: 'z', mode: 'max' }
+  { id: 'distribute-x', label: () => tr('editor.align.distribute-x'), axis: 'x' },
+  { id: 'distribute-y', label: () => tr('editor.align.distribute-y'), axis: 'y' },
+  { id: 'distribute-z', label: () => tr('editor.align.distribute-z'), axis: 'z' },
+  { id: 'align-x-min', label: () => tr('editor.align.align-x-min'), axis: 'x', mode: 'min' },
+  { id: 'align-x-center', label: () => tr('editor.align.align-x-center'), axis: 'x', mode: 'center' },
+  { id: 'align-x-max', label: () => tr('editor.align.align-x-max'), axis: 'x', mode: 'max' },
+  { id: 'align-y-min', label: () => tr('editor.align.align-y-min'), axis: 'y', mode: 'min' },
+  { id: 'align-y-center', label: () => tr('editor.align.align-y-center'), axis: 'y', mode: 'center' },
+  { id: 'align-y-max', label: () => tr('editor.align.align-y-max'), axis: 'y', mode: 'max' },
+  { id: 'align-z-min', label: () => tr('editor.align.align-z-min'), axis: 'z', mode: 'min' },
+  { id: 'align-z-center', label: () => tr('editor.align.align-z-center'), axis: 'z', mode: 'center' },
+  { id: 'align-z-max', label: () => tr('editor.align.align-z-max'), axis: 'z', mode: 'max' }
 ]
 
 /**

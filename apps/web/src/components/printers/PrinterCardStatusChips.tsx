@@ -11,6 +11,7 @@ import type { PrinterModel, PrinterStatus } from '@printstream/shared'
 import { PrinterErrorChip } from './PrinterErrorChip'
 import { formatStageLabel } from '../../lib/printersViewHelpers'
 import { stageLabelColor } from '../printerJobProgressTone'
+import { useTr } from '../../localization/i18n'
 
 export interface PrinterCardStatusChipsProps {
   status: PrinterStatus | undefined
@@ -36,6 +37,8 @@ export function PrinterCardStatusChips({
   printerModel,
   printerSerial
 }: PrinterCardStatusChipsProps) {
+  const { tr } = useTr()
+  const hmsCount = status?.hmsErrors?.length ?? 0
   return (
     <>
       {!isIdleLikeStage && (
@@ -55,13 +58,13 @@ export function PrinterCardStatusChips({
           color={pendingStartWarning ? 'warning' : 'success'}
           sx={{ flexShrink: 0 }}
         >
-          {pendingStartWarning ? 'Start delayed' : 'Waiting to start'}
+          {pendingStartWarning ? tr('printer.dispatch.start-delayed') : tr('printer.dispatch.waiting-to-start')}
         </Chip>
       )}
       {isOnline && showHmsErrors && status?.hmsErrors && status.hmsErrors.length > 0 && (
         <PrinterErrorChip
-          chipLabel={status.hmsErrors.length > 1 ? `HMS ${status.hmsErrors.length}` : 'HMS'}
-          menuTitle={status.hmsErrors.length > 1 ? `${status.hmsErrors.length} HMS alerts` : 'HMS alert'}
+          chipLabel={hmsCount > 1 ? tr('printer.hms.chip-count', { count: hmsCount }) : tr('printer.hms.chip')}
+          menuTitle={tr('printer.hms.alert-count', { count: hmsCount })}
           errors={status.hmsErrors}
           printerModel={printerModel}
           printerSerial={printerSerial}
@@ -86,7 +89,7 @@ export function PrinterCardStatusChips({
             startDecorator={<WarningAmberRoundedIcon />}
             sx={{ flexShrink: 0 }}
           >
-            Connection issue
+            {tr('printer.connection.issue')}
           </Chip>
         </Tooltip>
       )}

@@ -459,7 +459,7 @@ test('a terminal missing-session state can explicitly retry the same upload stat
     if (url.includes('/complete') && method === 'POST') throw new DOMException('Request timed out.', 'TimeoutError')
     if (url.includes('/api/library/uploads/up_retry_status') && method === 'GET') {
       statusReads += 1
-      if (statusReads === 1) return json(404, { error: 'Upload session not found' })
+      if (statusReads === 1) return json(404, { error: 'Upload session not found.' })
       return json(200, {
         upload: {
           phase: 'completed', sizeBytes: 1, receivedBytes: 1, bridgeReceivedBytes: 1,
@@ -510,7 +510,7 @@ test('a missing authoritative upload session is terminal instead of polling fore
       throw new DOMException('Request timed out.', 'TimeoutError')
     }
     if (url.includes('/api/library/uploads/up_missing') && method === 'GET') {
-      return json(404, { error: 'Upload session not found' })
+      return json(404, { error: 'Upload session not found.' })
     }
     throw new Error(`Unexpected request ${method} ${url}`)
   }) as typeof fetch

@@ -39,6 +39,7 @@ import { usePromptDialog } from '../PromptDialogProvider'
 import { SettingsCatalogDialog } from '../settings/SettingsCatalogDialog'
 import { SettingsBaselineNote } from '../settings/SettingsBaselineNote'
 import type { SettingsCatalogAdapter } from '../settings/settingsCatalogAdapter'
+import { i18n, useTr } from '../../localization/i18n'
 
 export interface FilamentSettingsDialogProps {
   open: boolean
@@ -102,6 +103,7 @@ export type FilamentConfigResolver = (request: {
 
 
 export default function FilamentSettingsDialog(props: FilamentSettingsDialogProps): JSX.Element {
+  const { tr } = useTr()
   const { open, onClose, slicerTargetId, filamentProfileId, filamentProfileName, filamentPresetFullName, sourceFileId, projectFilamentId, initialOverrides, canEditOriginal, applyScope = 'slice', initialQuery, resolveConfig, onApply } = props
   const saveSlicingPreset = useSaveSlicingPreset(props.onPresetSaved)
   // The shell applies the develop-tier gate itself; this only tells it which mode it is in.
@@ -176,7 +178,7 @@ export default function FilamentSettingsDialog(props: FilamentSettingsDialogProp
       })
       .catch((err: unknown) => {
         if (cancelled) return
-        setError(err instanceof Error ? err.message : 'Failed to load filament settings')
+        setError(err instanceof Error ? err.message : i18n.t('library.materials.settings-load-failed'))
       })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
@@ -293,11 +295,11 @@ export default function FilamentSettingsDialog(props: FilamentSettingsDialogProp
     }
     if (isProjectChange(key)) {
       const value = asText(raw?.baseline[key])
-      return value === null ? null : { value, label: 'Preset value' }
+      return value === null ? null : { value, label: tr('library.materials.preset-value') }
     }
     if (isPresetOverride(key)) {
       const value = asText(raw?.parentBaseline[key])
-      return value === null ? null : { value, label: 'Inherited value' }
+      return value === null ? null : { value, label: tr('library.materials.inherited-value') }
     }
     return null
   }
@@ -345,7 +347,7 @@ export default function FilamentSettingsDialog(props: FilamentSettingsDialogProp
         onClose()
       })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save preset')
+      setError(err instanceof Error ? err.message : tr('library.presets.save-failed'))
     } finally {
       setSaving(false)
     }
@@ -354,10 +356,10 @@ export default function FilamentSettingsDialog(props: FilamentSettingsDialogProp
   const handleSaveAsPreset = async () => {
     if (!baseConfig) return
     const name = await promptText({
-      title: 'Save as custom filament preset',
-      label: 'Preset name',
-      initialValue: `${filamentProfileName} (custom)`,
-      confirmLabel: 'Save preset'
+      title: tr('library.materials.save-as-custom-preset'),
+      label: tr('library.presets.preset-name'),
+      initialValue: tr('library.presets.custom-name', { name: filamentProfileName }),
+      confirmLabel: tr('library.presets.save-preset')
     })
     if (!name || !name.trim()) return
     await savePreset(name.trim(), false)
@@ -399,14 +401,14 @@ export default function FilamentSettingsDialog(props: FilamentSettingsDialogProp
         prefix: isOverride ? (
           <Tooltip
             title={overridden
-              ? 'Overriding the printer setting: uncheck to use the printer value'
-              : 'Not overridden: check to set a filament-specific value'}
+              ? tr('library.materials.override-on')
+              : tr('library.materials.override-off')}
             variant="soft"
           >
             <Checkbox
               size="sm"
               checked={overridden}
-              slotProps={{ input: { 'aria-label': `Override ${option.label}` } }}
+              slotProps={{ input: { 'aria-label': tr('library.materials.override-label', { setting: option.label }) } }}
               // Mirrors BambuStudio's Field::set_na_value / set_last_meaningful_value:
               // unchecking stores nil, checking restores a real value (the catalog default,
               // which is what the printer would have used anyway).
@@ -433,14 +435,14 @@ export default function FilamentSettingsDialog(props: FilamentSettingsDialogProp
       onClose={onClose}
       catalog={filamentSettingsCatalog}
       initialQuery={initialQuery}
-      titlePrefix="Filament settings"
+      titlePrefix={tr('library.filament-settings.title-prefix')}
       presetName={filamentProfileName}
       subtitle={filamentPresetFullName && filamentPresetFullName !== filamentProfileName ? (
         <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: -0.5 }}>{filamentPresetFullName}</Typography>
       ) : undefined}
       header={baselineNoteText ? <SettingsBaselineNote note={baselineNoteText} /> : undefined}
       loading={loading}
-      loadingLabel="Loading filament settings…"
+      loadingLabel={tr('library.filament-settings.loading')}
       error={error}
       ready={baseConfig !== null}
       showDeveloperOptions={showDeveloperOptions}
@@ -454,7 +456,7 @@ export default function FilamentSettingsDialog(props: FilamentSettingsDialogProp
         onUpdatePreset: canEditOriginal ? () => void handleUpdateOriginal() : undefined,
         onSaveAsPreset: () => void handleSaveAsPreset(),
         apply: applyScope === 'preset' ? undefined : {
-          label: applyScope === 'project' ? 'Apply to this project' : 'Apply to this slice',
+          label: applyScope === 'project' ? tr('library.presets.apply-to-project') : tr('library.presets.apply-to-slice'),
           onApply: handleApply
         }
       }}

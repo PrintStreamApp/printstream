@@ -1,6 +1,7 @@
 import ArrowDownwardRoundedIcon from '@mui/icons-material/ArrowDownwardRounded'
 import ArrowUpwardRoundedIcon from '@mui/icons-material/ArrowUpwardRounded'
 import { Button } from '@mui/joy'
+import { useTr } from '../localization/i18n'
 
 export type TableSortDirection = 'asc' | 'desc'
 
@@ -17,7 +18,8 @@ export function SortableTableHeader({
   onClick: () => void
   align?: 'left' | 'right'
 }) {
-  const nextDirection = active && direction === 'asc' ? 'descending' : 'ascending'
+  const { tr } = useTr()
+  const sortsDescending = active && direction === 'asc'
 
   return (
     <Button
@@ -39,7 +41,9 @@ export function SortableTableHeader({
         textAlign: align,
         '--Button-gap': '0.2rem'
       }}
-      aria-label={`Sort by ${label.toLowerCase()} ${nextDirection}`}
+      aria-label={sortsDescending
+        ? tr('common.sort-by-descending', { label })
+        : tr('common.sort-by-ascending', { label })}
     >
       {label}
     </Button>

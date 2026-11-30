@@ -12,6 +12,7 @@ import { ProductAnnouncementContent } from './ProductAnnouncementContent'
 import { formatDateOnly } from '../lib/dateOnly'
 import { announcementArticleUrl } from '../lib/productAnnouncementsFeed'
 import { useProductAnnouncementsFeed } from '../hooks/useProductAnnouncementsFeed'
+import { useTr } from '../localization/i18n'
 
 /** Fetches on each opening; only a successful fetch can populate the persistent fallback. */
 export function ProductAnnouncementsDialog({ feedUrl, onClose, onRead, open = true }: {
@@ -20,6 +21,7 @@ export function ProductAnnouncementsDialog({ feedUrl, onClose, onRead, open = tr
   onRead?: (announcements: readonly ProductAnnouncement[]) => void
   open?: boolean
 }) {
+  const { tr } = useTr()
   const query = useProductAnnouncementsFeed(feedUrl, false, open)
 
   // Only rendered data is marked read: a failed/unfinished fetch cannot clear unseen news.
@@ -31,7 +33,7 @@ export function ProductAnnouncementsDialog({ feedUrl, onClose, onRead, open = tr
     <BackAwareModal open={open} onClose={onClose}>
       <ScrollableModalDialog sx={{ maxWidth: 600 }}>
         <ModalClose />
-        <DialogTitle>Announcements</DialogTitle>
+        <DialogTitle>{tr('announcements.title')}</DialogTitle>
         <ScrollableDialogBody>
           <Stack spacing={2}>
             {query.isError && (
@@ -39,17 +41,17 @@ export function ProductAnnouncementsDialog({ feedUrl, onClose, onRead, open = tr
                 <Stack spacing={1}>
                   <Typography level="body-sm">
                     {query.data
-                      ? 'Unable to refresh announcements. Showing the last saved copy.'
-                      : 'Announcements need an internet connection. We could not load the feed.'}
+                      ? tr('announcements.refresh-failed')
+                      : tr('announcements.load-failed')}
                   </Typography>
                   <Button size="sm" variant="outlined" color="neutral" onClick={() => void query.refetch()} sx={{ alignSelf: 'flex-start' }}>
-                    Retry
+                    {tr('common.retry')}
                   </Button>
                 </Stack>
               </Alert>
             )}
             {query.isPending && <ListSkeleton rows={2} />}
-            {query.isFetching && query.data && <Typography level="body-xs" textColor="text.tertiary">Checking for new announcements...</Typography>}
+            {query.isFetching && query.data && <Typography level="body-xs" textColor="text.tertiary">{tr('announcements.checking')}</Typography>}
             {query.data && (
               <Stack spacing={2.5} divider={<Divider />}>
                 {query.data.catalog.announcements.map((announcement) => (
@@ -62,7 +64,7 @@ export function ProductAnnouncementsDialog({ feedUrl, onClose, onRead, open = tr
                     </Stack>
                     <ProductAnnouncementContent announcement={announcement} presentation="dialog" />
                     <Link href={announcementArticleUrl(feedUrl, announcement.slug, window.location.href)} target="_blank" rel="noopener noreferrer" level="body-sm" sx={{ alignSelf: 'flex-start' }}>
-                      Open article
+                      {tr('announcements.open-article')}
                     </Link>
                   </Stack>
                 ))}
@@ -71,7 +73,7 @@ export function ProductAnnouncementsDialog({ feedUrl, onClose, onRead, open = tr
           </Stack>
         </ScrollableDialogBody>
         <DialogActions>
-          <Button autoFocus variant="plain" color="neutral" onClick={onClose}>Close</Button>
+          <Button autoFocus variant="plain" color="neutral" onClick={onClose}>{tr('common.close')}</Button>
         </DialogActions>
       </ScrollableModalDialog>
     </BackAwareModal>

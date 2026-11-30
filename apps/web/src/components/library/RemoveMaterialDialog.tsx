@@ -5,6 +5,7 @@ import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
 import { FilamentOptionLabel } from './FilamentOptionLabel'
 import { FormDialog } from '../FormDialog'
 import type { SliceProjectFilament } from './useMaterialSlots'
+import { useTr } from '../../localization/i18n'
 
 export const RemoveMaterialDialog = memo(function RemoveMaterialDialog({ materialId, filaments, colors, onClose, onRemove }: {
   materialId: number | null
@@ -13,6 +14,7 @@ export const RemoveMaterialDialog = memo(function RemoveMaterialDialog({ materia
   onClose: () => void
   onRemove: (materialId: number, replacementId: number) => void
 }) {
+  const { tr } = useTr()
   const [selection, setSelection] = useState<{ materialId: number; replacementId: number } | null>(null)
   const close = useCallback(() => {
     setSelection(null)
@@ -34,9 +36,9 @@ export const RemoveMaterialDialog = memo(function RemoveMaterialDialog({ materia
   return (
     <FormDialog
       open={material !== undefined}
-      title={`Remove material ${filaments.findIndex((entry) => entry.projectFilamentId === materialId) + 1}`}
+      title={tr('library.materials.remove-numbered', { number: filaments.findIndex((entry) => entry.projectFilamentId === materialId) + 1 })}
       onClose={close}
-      submitLabel="Replace and remove"
+      submitLabel={tr('library.materials.replace-and-remove')}
       submitDisabled={!validSelection}
       onSubmit={() => {
         if (materialId === null || replacementId == null || !validSelection) return
@@ -45,15 +47,15 @@ export const RemoveMaterialDialog = memo(function RemoveMaterialDialog({ materia
       }}
     >
       <Alert color="warning" startDecorator={<WarningAmberRoundedIcon />}>
-        Choose a remaining material to replace any objects, paint, or settings that use this material. Existing paint may use it even when no objects are assigned to it.
+        {tr('library.materials.remove-replace-help')}
       </Alert>
       {filaments.some((entry) => entry.mixedFilament?.componentIds.includes(materialId ?? -1)) && (
-        <Alert color="warning">Mixed-material recipes using this material will also change. Review their ratios and compatibility before slicing.</Alert>
+        <Alert color="warning">{tr('library.materials.remove-mixed-warning')}</Alert>
       )}
       <FormControl>
-        <FormLabel>Replacement material</FormLabel>
+        <FormLabel>{tr('library.materials.replacement')}</FormLabel>
         <Select
-          placeholder="Choose a material"
+          placeholder={tr('library.materials.choose-material')}
           value={replacementId ?? null}
           renderValue={(selected) => {
             const index = filaments.findIndex((entry) => entry.projectFilamentId === selected?.value)

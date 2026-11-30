@@ -144,7 +144,8 @@ test('a partially detected nozzle diameter blocks only on the known conflict', a
       printerModel: 'H2D',
       printerStatus: buildStatus({ nozzles: [{ extruderId: 0, diameter: '0.6' }] })
     }),
-    /Installed nozzle size does not match/
+    // The nozzle name is catalog text inside the sentence, so it reads in the reader's language.
+    /Installed nozzle size does not match the sliced file\. Right nozzle: sliced for 0\.4 mm, printer is set to 0\.6 mm\./
   )
 })
 
@@ -178,7 +179,8 @@ test('a tray nozzle mismatch blocks without the override and passes with it', as
 
   await assert.rejects(
     assertLibraryPrintCompatibilityForIndex(index, input),
-    /incompatible with the sliced file/
+    // Tray and nozzle names are catalog text with the English they always had.
+    /incompatible with the sliced file\. .*AMS A slot 1 feeds the Right nozzle, but this filament is assigned to the Left nozzle/
   )
   await assert.doesNotReject(assertLibraryPrintCompatibilityForIndex(index, {
     ...input,
@@ -496,7 +498,7 @@ test('a material Bambu prohibits on this hardware blocks dispatch', async () => 
       printerStatus: buildStatus({ amsFilamentType: 'TPU' }),
       amsMapping: [0]
     }),
-    /AMS A Slot 1: TPU is not supported by AMS/
+    /AMS A slot 1: TPU is not supported by AMS/
   )
 })
 

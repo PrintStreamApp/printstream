@@ -19,6 +19,7 @@
  * and it gates on a hard `fuzzy_match > 90`. Our catalogs are generated data, so the whole set is
  * indexable up front, keys included, with no score floor to fall off.
  */
+import { tr } from '../../localization/i18n'
 import {
   filamentSettingsCatalog,
   isProcessOptionVisibleInMode,
@@ -48,10 +49,15 @@ const CATALOGS: ReadonlyArray<{ kind: SettingsCatalogKind; catalog: ProcessSetti
 ]
 
 /** Human label for a kind, for the result group headings and the dialogs' titles. */
-export const SETTINGS_CATALOG_KIND_LABELS: Record<SettingsCatalogKind, string> = {
-  process: 'Process',
-  filament: 'Filament',
-  machine: 'Printer'
+const SETTINGS_CATALOG_KIND_LABELS: Record<SettingsCatalogKind, () => string> = {
+  process: () => tr('settings.search.kind-process'),
+  filament: () => tr('settings.search.kind-filament'),
+  machine: () => tr('settings.search.kind-machine')
+}
+
+/** The name a settings catalog kind is shown under, in the current language. */
+export function settingsCatalogKindLabel(kind: SettingsCatalogKind): string {
+  return SETTINGS_CATALOG_KIND_LABELS[kind]()
 }
 
 /**

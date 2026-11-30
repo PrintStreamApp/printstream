@@ -4,11 +4,11 @@
  */
 import { Option, Select } from '@mui/joy'
 import {
-  suggestionStatusLabels,
   suggestionStatusSchema,
   type SuggestionStatus
 } from '@printstream/shared'
-import { SUGGESTION_STATUS_COLORS } from './suggestionStatusColors'
+import { SUGGESTION_STATUS_COLORS, suggestionStatusLabel } from './suggestionStatusColors'
+import { useTr } from '../../localization/i18n'
 
 export function SuggestionStatusSelect({
   status,
@@ -19,6 +19,7 @@ export function SuggestionStatusSelect({
   disabled?: boolean
   onChange: (status: SuggestionStatus) => void
 }) {
+  const { tr } = useTr()
   return (
     <Select
       size="sm"
@@ -26,7 +27,7 @@ export function SuggestionStatusSelect({
       color={SUGGESTION_STATUS_COLORS[status]}
       value={status}
       disabled={disabled}
-      aria-label="Suggestion status"
+      aria-label={tr('suggestions.status-label')}
       // The listbox otherwise inherits the (narrow) trigger width and the
       // theme ellipsizes options; size it to its content instead.
       slotProps={{
@@ -41,7 +42,7 @@ export function SuggestionStatusSelect({
     >
       {suggestionStatusSchema.options.map((option) => (
         <Option key={option} value={option}>
-          {suggestionStatusLabels[option]}
+          {suggestionStatusLabel(option)}
         </Option>
       ))}
     </Select>

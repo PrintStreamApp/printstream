@@ -40,6 +40,7 @@ import {
   type PreparedSliceStageIdentity
 } from './lib/preparedSliceStageCache'
 import { currentSlicingPresetRevision } from '../../lib/slicingPresetRevision'
+import { tr } from '../../localization/i18n'
 
 type PlateThumbnail = { plateIndex: number; png: string }
 
@@ -298,10 +299,10 @@ export function useEditorSave({
     if (expected === null || current === expected) return true
 
     return await confirm({
-      title: 'This project changed since you opened it',
-      description: `Someone saved version ${current} while you had this open. Saving adds version ${current + 1} with your work; their changes stay in the version history but are not carried into yours.`,
-      confirmLabel: 'Save anyway',
-      cancelLabel: 'Cancel',
+      title: tr('editor.save.conflict-title'),
+      description: tr('editor.save.conflict-description', { current, next: current + 1 }),
+      confirmLabel: tr('editor.save.save-anyway'),
+      cancelLabel: tr('common.cancel'),
       color: 'warning'
     })
   }, [confirm, saveTarget])
@@ -324,7 +325,7 @@ export function useEditorSave({
         ? hasMaterials()
         : (sliceConfigRef.current?.projectFilaments?.length ?? 0) > 0
       if (!materialsPresent) {
-        const message = 'Add a material to the project before saving.'
+        const message = tr('editor.save.material-required')
         if (options?.onError) options.onError(message)
         else toast.error(message)
         return null
@@ -377,7 +378,7 @@ export function useEditorSave({
           return file
         } catch (error) {
           if (error instanceof Error && error.name === 'AbortError') return null
-          const message = extractErrorMessage(error, 'Unable to save the project.')
+          const message = extractErrorMessage(error, tr('editor.save.failed'))
           if (options?.onError) options.onError(message)
           else toast.error(message)
           return null
@@ -415,10 +416,10 @@ export function useEditorSave({
       let discard: boolean
       try {
         discard = await confirm({
-          title: 'Discard unsaved changes?',
-          description: 'This project has changes that have not been saved. Closing now will lose them.',
-          confirmLabel: 'Discard changes',
-          cancelLabel: 'Keep editing',
+          title: tr('editor.save.discard-title'),
+          description: tr('editor.save.discard-description'),
+          confirmLabel: tr('editor.save.discard-confirm'),
+          cancelLabel: tr('editor.save.keep-editing'),
           color: 'danger'
         })
       } finally {
@@ -509,7 +510,7 @@ export function useEditorSave({
     const sourceFileId = effectiveBaseFileId
     const configurationBaseFileId = contentBase?.fileId ?? effectiveBaseFileId
     if (saveTarget.isLibraryBacked && (!sourceFileId || !configurationBaseFileId)) {
-      throw new Error('The project source is no longer available; reopen it and slice again.')
+      throw new Error(tr('editor.save.source-unavailable'))
     }
     const stageInput = {
       sceneEdit: edit,
@@ -556,7 +557,7 @@ export function useEditorSave({
       } catch (error) {
         // Without this the promise rejects unhandled, `finally` un-busies the button, and the
         // editor sits there looking idle with the apply silently dropped.
-        toast.error(error instanceof Error ? error.message : 'Unable to apply the changes.')
+        toast.error(error instanceof Error ? error.message : tr('editor.save.apply-failed'))
       } finally {
         setSaving(false)
       }
@@ -599,12 +600,12 @@ export function useEditorSave({
             retarget,
             slicerTargetId: retarget ? sliceConfigRef.current?.selectedSlicerTargetId : undefined
           },
-          retarget ? `Saved a new version for ${retarget.printerModel}` : 'Saved a new version',
+          retarget ? tr('editor.save.saved-version-for', { printer: retarget.printerModel }) : tr('editor.save.saved-version'),
           lifecycle
         )
       } catch (error) {
         if (!(error instanceof Error && error.name === 'AbortError')) {
-          const message = extractErrorMessage(error, 'Unable to save the project.')
+          const message = extractErrorMessage(error, tr('editor.save.failed'))
           if (lifecycle.onError) lifecycle.onError(message)
           else toast.error(message)
         }
@@ -653,7 +654,7 @@ export function useEditorSave({
             retarget,
             slicerTargetId: retarget ? sliceConfigRef.current?.selectedSlicerTargetId : undefined
           },
-          `Saved “${name}”`,
+          tr('editor.save.saved-name', { name }),
           lifecycle
         )
         if (!saved) return
@@ -671,7 +672,7 @@ export function useEditorSave({
         onSavedAs?.(saved)
       } catch (error) {
         if (!(error instanceof Error && error.name === 'AbortError')) {
-          const message = extractErrorMessage(error, 'Unable to save the project.')
+          const message = extractErrorMessage(error, tr('editor.save.failed'))
           if (lifecycle.onError) lifecycle.onError(message)
           else toast.error(message)
         }
@@ -715,7 +716,7 @@ export function useEditorSave({
             // not an openable project: see the shared index parser's model-kind doc.
             objectExport: true
           },
-          `Exported “${name}”`,
+          tr('editor.save.exported-name', { name }),
           { asProject: false }
         )
       } finally {
@@ -741,7 +742,7 @@ export function useEditorSave({
     if (!exportState) return
     // Same BambuStudio parity rule as saving: a project needs a material.
     if ((sliceConfigRef.current?.projectFilaments?.length ?? 0) === 0) {
-      toast.error('Add a material to the project before exporting.')
+      toast.error(tr('editor.save.material-required-export'))
       return
     }
     void (async () => {
@@ -765,9 +766,9 @@ export function useEditorSave({
           }
           const bytes = await saveTarget.exportBytes(payload)
           downloadBlob(new Blob([bytes as BlobPart], { type: 'model/3mf' }), fileName)
-          toast.success(`Exported ${fileName}.`)
+          toast.success(tr('editor.save.exported-file', { name: fileName }))
         } catch (error) {
-          toast.error(error instanceof Error ? error.message : 'Unable to export the object.')
+          toast.error(error instanceof Error ? error.message : tr('editor.save.export-failed'))
       } finally {
         setSaving(false)
       }

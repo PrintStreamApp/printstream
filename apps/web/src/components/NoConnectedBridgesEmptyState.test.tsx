@@ -34,7 +34,7 @@ test('NoConnectedBridgesEmptyState offers a bridges CTA when settings can be ope
   fireEvent.click(view.getByRole('button', { name: 'Open bridges' }))
 
   assert.equal(opened, true)
-  assert.equal(view.queryByText('A workspace manager can connect one in Settings > Bridges.'), null)
+  assert.equal(view.queryByText('A workspace manager can connect one in Settings → Bridges.'), null)
 })
 
 test('NoConnectedBridgesEmptyState points read-only users to a workspace manager', () => {
@@ -48,5 +48,5 @@ test('NoConnectedBridgesEmptyState points read-only users to a workspace manager
   )
 
   assert.equal(view.queryByRole('button', { name: 'Open bridges' }), null)
-  assert.equal(view.getByText(/A workspace manager can connect one in Settings > Bridges\./).textContent?.includes('A workspace manager can connect one in Settings > Bridges.'), true)
+  assert.equal(view.getByText(/A workspace manager can connect one in Settings → Bridges\./).textContent?.includes('A workspace manager can connect one in Settings → Bridges.'), true)
 })

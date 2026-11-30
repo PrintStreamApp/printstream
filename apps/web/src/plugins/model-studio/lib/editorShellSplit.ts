@@ -4,6 +4,7 @@
  * objects normalizes each shell independently; Split to parts keeps all shells in one vanilla
  * 3MF so their relative positions and per-solid identities survive normalization.
  */
+import { tr } from '../../../localization/i18n'
 import { buildVanillaThreeMfEntries } from '@printstream/shared/three-mf'
 import type { StagedImport } from '@printstream/shared'
 import * as THREE from 'three'
@@ -22,10 +23,10 @@ export function prepareEditorShellSplit(
 ): { shells: Float32Array[]; error: null } | { shells: null; error: string } {
   const shells = splitTriangleSoup(collectWorldTriangles(group))
   if (shells.length < 2) {
-    return { shells: null, error: `${name} is already a single connected part.` }
+    return { shells: null, error: tr('editor.split.single-part', { name }) }
   }
   if (shells.length > MAX_SPLIT_SHELLS) {
-    return { shells: null, error: `${name} has ${shells.length} shells, too many to split into ${target}.` }
+    return { shells: null, error: target === 'objects' ? tr('editor.split.too-many-objects', { name, count: shells.length }) : tr('editor.split.too-many-parts', { name, count: shells.length }) }
   }
   return { shells, error: null }
 }

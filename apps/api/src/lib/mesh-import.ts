@@ -25,7 +25,8 @@
  */
 import yauzl, { type Entry } from 'yauzl'
 
-import type { StagedImportFormat } from '@printstream/shared'
+import { text, type StagedImportFormat } from '@printstream/shared'
+import { badRequest } from './http-error.js'
 import { parseFbxMesh } from './fbx-import.js'
 import { decodeTextureImage } from './texture-image.js'
 
@@ -81,6 +82,23 @@ export async function parseImportedMesh(
   companions: ReadonlyArray<{ name: string; bytes: Uint8Array }> = [],
   options: { sourceAppearance?: boolean } = {}
 ): Promise<ImportedMesh> {
+  try {
+    return await parseImportedMeshFormat(buffer, format, companions, options)
+  } catch (error) {
+    // A parser's refusal is about the user's file: answer 400 with its catalog text (as the 3MF path
+    // in three-mf-mesh-extract.ts does) instead of letting it fall through as a bare 500.
+    if (error instanceof ModelImportError) throw badRequest(error.text ?? error.message)
+    throw error
+  }
+}
+
+/** {@link parseImportedMesh}'s per-format dispatch, before refusals become HTTP errors. */
+async function parseImportedMeshFormat(
+  buffer: Buffer,
+  format: Exclude<StagedImportFormat, '3mf'>,
+  companions: ReadonlyArray<{ name: string; bytes: Uint8Array }>,
+  options: { sourceAppearance?: boolean }
+): Promise<ImportedMesh> {
   switch (format) {
     case 'stl': return parseStlMesh(buffer)
     case 'step': return tessellateStepMesh(buffer)
@@ -93,7 +111,7 @@ export async function parseImportedMesh(
     case 'fbx': return parseFbxMesh(buffer, options)
     case 'amf': {
       if (!isZippedAmf(buffer) && buffer.byteLength > MAX_AMF_SOURCE_BYTES) {
-        throw new ModelImportError('AMF is too large to import')
+        throw new ModelImportError(text('editor.import.amf-too-large'))
       }
       return parseAmfMesh(isZippedAmf(buffer) ? await readZippedAmf(buffer) : buffer.toString('utf8'))
     }
@@ -156,7 +174,7 @@ function readZippedAmf(buffer: Buffer): Promise<string> {
         // A fast reject on the DECLARED size; the measured check below is the real guarantee,
         // because a crafted archive can understate `uncompressedSize`.
         if (entry.uncompressedSize > MAX_AMF_SOURCE_BYTES) {
-          finish(new ModelImportError('AMF is too large to import'))
+          finish(new ModelImportError(text('editor.import.amf-too-large')))
           return
         }
         zipFile.openReadStream(entry, (streamError, stream) => {
@@ -170,7 +188,7 @@ function readZippedAmf(buffer: Buffer): Promise<string> {
             total += chunk.length
             if (total > MAX_AMF_SOURCE_BYTES) {
               stream.destroy()
-              finish(new ModelImportError('AMF is too large to import'))
+              finish(new ModelImportError(text('editor.import.amf-too-large')))
               return
             }
             chunks.push(chunk)

@@ -6,6 +6,7 @@
 import React from 'react'
 import { Box, Slider, Tooltip } from '@mui/joy'
 import type { GcodeLayerEventMarker } from './lib/gcodeLayerEvents'
+import { useTr } from '../../localization/i18n'
 
 /** Pointer target around each compact marker glyph. */
 export const GCODE_LAYER_EVENT_HIT_SIZE_PX = 28
@@ -23,6 +24,7 @@ export interface GcodeLayerSliderProps {
 }
 
 export function GcodeLayerSlider({ layerCount, value, markers, onChange, orientation = 'vertical' }: GcodeLayerSliderProps) {
+  const { tr } = useTr()
   const maxLayer = Math.max(0, layerCount - 1)
   const horizontal = orientation === 'horizontal'
   return (
@@ -44,20 +46,20 @@ export function GcodeLayerSlider({ layerCount, value, markers, onChange, orienta
         max={maxLayer}
         value={value}
         onChange={(_event, next) => onChange(typeof next === 'number' ? next : next[0] ?? 0)}
-        aria-label="G-code layer"
+        aria-label={tr('editor.preview.layer-slider.label')}
         sx={{ position: 'absolute', inset: 0 }}
       />
       {markers.map((marker) => {
         const position = maxLayer === 0 ? 0 : (marker.layer / maxLayer) * 100
-        const layerLabel = `layer ${marker.layer + 1} (${Number(marker.z.toFixed(2))} mm)`
+        const at = { layer: marker.layer + 1, z: Number(marker.z.toFixed(2)) }
         const changeLabel = marker.filamentChanges.length === 1
           ? marker.filamentChanges[0]!.filamentId == null
-            ? `Filament change at ${layerLabel}`
-            : `Filament change to material ${marker.filamentChanges[0]!.filamentId} at ${layerLabel}`
-          : `${marker.filamentChanges.length} filament changes at ${layerLabel}`
+            ? tr('editor.preview.layer-slider.filament-change', at)
+            : tr('editor.preview.layer-slider.filament-change-to', { ...at, material: marker.filamentChanges[0]!.filamentId })
+          : tr('editor.preview.layer-slider.filament-changes', { ...at, count: marker.filamentChanges.length })
         const pauseLabel = marker.pauseCount === 1
-          ? `Pause at ${layerLabel}`
-          : `${marker.pauseCount} pauses at ${layerLabel}`
+          ? tr('editor.preview.layer-slider.pause', at)
+          : tr('editor.preview.layer-slider.pauses', { ...at, count: marker.pauseCount })
         return (
           <Box key={marker.layer}>
             {marker.filamentChanges.length > 0 && (

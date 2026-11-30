@@ -5,6 +5,7 @@
  * are chosen before its updater runs, so a deferred or repeated React update cannot mint extra
  * IDs or focus the wrong plate. Naming and settings are inert edits; reorder skips no-op drops.
  */
+import { tr } from '../../localization/i18n'
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
 import type { TextPromptDialogOptions } from '../../components/PromptDialogProvider'
 import type { PlateSettingsDraft } from './PlateSettingsDialog'
@@ -78,11 +79,11 @@ export function useEditorPlateManagement({
     const plate = stateRef.current?.plates.find((entry) => entry.index === index)
     if (!plate) return
     const name = await promptText({
-      title: `Rename plate ${index}`,
-      label: 'Plate name',
+      title: tr('editor.plate-name.rename-title', { index }),
+      label: tr('editor.plate-name.label'),
       placeholder: defaultPlateName(index),
       initialValue: plateDisplayName(plate.name, index),
-      confirmLabel: 'Rename'
+      confirmLabel: tr('common.rename')
     })
     if (name === null) return
     const nextName = resolvePlateRename(name, index)

@@ -17,7 +17,8 @@ import {
   printerConnectionValidationInputSchema,
   printerMutationInputSchema,
   printerReorderSchema,
-  printerStatsResponseSchema
+  printerStatsResponseSchema,
+  text
 } from '@printstream/shared'
 import { registerPrinterActiveObjectsRoute } from './printer-active-objects-route.js'
 import { registerPrinterCommandRoutes } from './printer-command-routes.js'
@@ -45,23 +46,25 @@ import { assertPrinterMutationsAllowed } from '../lib/demo-mode.js'
 import { requireRequestPermission } from '../lib/authorization.js'
 import { listPrinters } from '../lib/printer-list.js'
 import { requireRequestWorkspaceId, requireRouteParam } from '../lib/request-helpers.js'
+import { validationMessage } from '@printstream/shared'
+import { invalidRequest } from '../lib/validation-error.js'
 
 export const printersRouter = Router()
 
 const printerConnectionValidationRequestSchema = printerConnectionValidationInputSchema.extend({
-  bridgeId: z.string({ required_error: 'Bridge assignment is required' }).trim().min(1, 'Bridge assignment is required')
+  bridgeId: z.string({ required_error: validationMessage('validation.printers.bridge-required') }).trim().min(1, validationMessage('validation.printers.bridge-required'))
 })
 
 async function assertBridgeAssignmentExists(bridgeId: string | null | undefined): Promise<void> {
   if (!bridgeId) {
-    throw badRequest('Bridge assignment is required')
+    throw badRequest(text('error.printers.bridge-required'))
   }
   const bridge = await prisma.bridge.findUnique({
     where: { id: bridgeId },
     select: { id: true }
   })
   if (!bridge) {
-    throw badRequest('Bridge not found')
+    throw badRequest(text('error.bridges.not-found'))
   }
 }
 
@@ -90,7 +93,7 @@ printersRouter.get('/status', requireRequestPermission(PRINTERS_VIEW_PERMISSION)
 printersRouter.get('/:id/stats', requireRequestPermission(PRINTERS_VIEW_PERMISSION), async (request, response) => {
   const printerId = requireRouteParam(request.params.id, 'Printer id')
   const stats = await readPrinterStats(printerId, parseStatsDateRangeQuery(request.query))
-  if (!stats) throw notFound('Printer not found')
+  if (!stats) throw notFound(text('error.printers.not-found'))
   response.json(printerStatsResponseSchema.parse({ stats }))
 })
 
@@ -142,7 +145,7 @@ printersRouter.post('/validate', requireRequestPermission(PRINTERS_MANAGE_PERMIS
   requireRequestWorkspaceId(request)
   const parsed = printerConnectionValidationRequestSchema.safeParse(request.body)
   if (!parsed.success) {
-    throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid printer validation payload')
+    throw invalidRequest(parsed.error)
   }
 
   await assertBridgeAssignmentExists(parsed.data.bridgeId)
@@ -158,7 +161,7 @@ printersRouter.post('/', requireRequestPermission(PRINTERS_MANAGE_PERMISSION), a
   assertPrinterMutationsAllowed(request)
   const parsed = printerMutationInputSchema.safeParse(request.body)
   if (!parsed.success) {
-    throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid printer payload')
+    throw invalidRequest(parsed.error)
   }
   await assertBridgeAssignmentExists(parsed.data.bridgeId)
   const workspaceId = requireRequestWorkspaceId(request)
@@ -212,11 +215,11 @@ printersRouter.patch('/:id', requireRequestPermission(PRINTERS_MANAGE_PERMISSION
   assertPrinterMutationsAllowed(request)
   const printerId = requireRouteParam(request.params.id, 'Printer id')
   const existing = await prisma.printer.findUnique({ where: { id: printerId } })
-  if (!existing) throw notFound('Printer not found')
+  if (!existing) throw notFound(text('error.printers.not-found'))
   const current = toPrinterDto(existing)
   const parsed = printerMutationInputSchema.safeParse({ ...current, ...request.body })
   if (!parsed.success) {
-    throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid printer payload')
+    throw invalidRequest(parsed.error)
   }
   await assertBridgeAssignmentExists(parsed.data.bridgeId)
   const updated = await prisma.printer.update({
@@ -268,7 +271,7 @@ printersRouter.delete('/:id', requireRequestPermission(PRINTERS_MANAGE_PERMISSIO
   assertPrinterMutationsAllowed(request)
   const printerId = requireRouteParam(request.params.id, 'Printer id')
   const existing = await prisma.printer.findUnique({ where: { id: printerId } })
-  if (!existing) throw notFound('Printer not found')
+  if (!existing) throw notFound(text('error.printers.not-found'))
   annotateRequestAuditLog(request, {
     action: 'delete-printer',
     resource: 'printer',
@@ -290,7 +293,7 @@ printersRouter.post('/reorder', requireRequestPermission(PRINTERS_MANAGE_PERMISS
   assertPrinterMutationsAllowed(request)
   const parsed = printerReorderSchema.safeParse(request.body)
   if (!parsed.success) {
-    throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid reorder payload')
+    throw invalidRequest(parsed.error)
   }
   await prisma.$transaction(
     parsed.data.orderedIds.map((id, index) =>

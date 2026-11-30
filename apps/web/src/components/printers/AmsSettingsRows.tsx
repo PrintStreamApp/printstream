@@ -16,6 +16,7 @@
  */
 import { Button, Chip, Stack, Typography } from '@mui/joy'
 import type { ReactNode } from 'react'
+import { useTr } from '../../localization/i18n'
 
 /** The shared grid: label column that wraps, controls that drop below it on a phone. */
 function AmsSettingsRowLayout({
@@ -61,7 +62,14 @@ export function AmsSettingsRow({
   unsupported?: boolean
   onToggle: (nextValue: boolean) => void
 }) {
-  const stateLabel = unsupported ? 'Unsupported' : value == null ? 'Unknown' : value ? 'On' : 'Off'
+  const { tr } = useTr()
+  const stateLabel = unsupported
+    ? tr('ams.settings.state-unsupported')
+    : value == null
+      ? tr('ams.settings.state-unknown')
+      : value
+        ? tr('ams.settings.state-on')
+        : tr('ams.settings.state-off')
   const color: 'neutral' | 'success' = !unsupported && value ? 'success' : 'neutral'
 
   return (
@@ -69,7 +77,7 @@ export function AmsSettingsRow({
       <Chip size="sm" variant="soft" color={color}>{stateLabel}</Chip>
       {!unsupported && (
         <Button size="sm" variant="soft" disabled={disabled} onClick={() => onToggle(!(value ?? false))}>
-          {value ? 'Disable' : 'Enable'}
+          {value ? tr('ams.settings.disable') : tr('ams.settings.enable')}
         </Button>
       )}
     </AmsSettingsRowLayout>
@@ -93,13 +101,14 @@ export function AmsOrderResetRow({
   disabled: boolean
   onReset: () => void
 }) {
+  const { tr } = useTr()
   return (
     <AmsSettingsRowLayout
-      title="Arrange AMS order"
-      description="Disconnects every AMS unit at once. Reconnect them one at a time, in the order you want them numbered."
+      title={tr('ams.settings.arrange-order-title')}
+      description={tr('ams.settings.arrange-order-description')}
     >
       <Button size="sm" variant="soft" color="warning" disabled={disabled} onClick={onReset}>
-        Reset
+        {tr('common.reset')}
       </Button>
     </AmsSettingsRowLayout>
   )

@@ -6,7 +6,7 @@
  */
 import type { Request, Router } from 'express'
 import { z } from 'zod'
-import { LIBRARY_MANAGE_PERMISSION, LIBRARY_VIEW_PERMISSION, type LibraryFolder } from '@printstream/shared'
+import { LIBRARY_MANAGE_PERMISSION, LIBRARY_VIEW_PERMISSION, type LibraryFolder, text } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
 import { prisma } from '../lib/prisma.js'
 import { isUniqueConstraintError } from '../lib/prisma-errors.js'
@@ -15,6 +15,8 @@ import { deleteLibraryFolderTree } from '../lib/library-files.js'
 import { broadcastLibraryChanged } from '../lib/ws-resource-events.js'
 import { requireRequestPermission } from '../lib/authorization.js'
 import { requireRequestWorkspaceId, requireRouteParam } from '../lib/request-helpers.js'
+import { validationMessage } from '@printstream/shared'
+import { invalidRequest } from '../lib/validation-error.js'
 
 /** Register folder CRUD routes in their existing order before any file-id routes. */
 export function registerLibraryFolderRoutes(
@@ -42,16 +44,16 @@ export function registerLibraryFolderRoutes(
 
   router.post('/folders', requireRequestPermission(LIBRARY_MANAGE_PERMISSION), async (request, response) => {
     const parsed = createFolderSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid folder payload')
+    if (!parsed.success) throw invalidRequest(parsed.error)
     const workspaceId = requireRequestWorkspaceId(request)
     const parentId = parsed.data.parentId ?? null
     let ownerBridgeId: string | null = parsed.data.bridgeId ?? null
     if (parentId) {
       const parent = await prisma.libraryFolder.findUnique({ where: { id: parentId } })
-      if (!parent?.ownerBridgeId) throw notFound('Parent folder not found')
+      if (!parent?.ownerBridgeId) throw notFound(text('error.library.parent-folder-not-found'))
       ownerBridgeId = parent.ownerBridgeId
     }
-    if (!ownerBridgeId) throw badRequest('Select a bridge before creating a folder')
+    if (!ownerBridgeId) throw badRequest(text('error.library.select-bridge-before-creating-folder'))
     try {
       const created = await prisma.libraryFolder.create({
         data: { workspaceId, ownerBridgeId, name: parsed.data.name, parentId }
@@ -69,7 +71,7 @@ export function registerLibraryFolderRoutes(
       broadcastLibraryChanged()
       response.status(201).json({ folder: toFolderDto(created) })
     } catch (error) {
-      if (isUniqueConstraintError(error)) throw conflict('A folder with that name already exists here')
+      if (isUniqueConstraintError(error)) throw conflict(text('error.library.folder-name-taken'))
       throw error
     }
   })
@@ -81,39 +83,39 @@ export function registerLibraryFolderRoutes(
       parentId: z.string().nullable().optional()
     })
     .refine((data) => data.name !== undefined || data.parentId !== undefined || data.bridgeId !== undefined, {
-      message: 'Provide name, parentId, or bridgeId'
+      message: validationMessage('validation.library.folder-update-empty')
     })
 
   /** Rename and/or move a folder. Moving into a descendant is rejected. */
   router.patch('/folders/:id', requireRequestPermission(LIBRARY_MANAGE_PERMISSION), async (request, response) => {
     const folderId = requireRouteParam(request.params.id, 'Folder id')
     const parsed = updateFolderSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid folder payload')
+    if (!parsed.success) throw invalidRequest(parsed.error)
     const folder = await prisma.libraryFolder.findUnique({ where: { id: folderId } })
-    if (!folder?.ownerBridgeId) throw notFound('Folder not found')
+    if (!folder?.ownerBridgeId) throw notFound(text('error.library.folder-not-found'))
 
     const data: { name?: string; parentId?: string | null; ownerBridgeId?: string | null } = {}
     if (parsed.data.name !== undefined) data.name = parsed.data.name
     if (parsed.data.parentId !== undefined) {
       const newParentId = parsed.data.parentId
-      if (newParentId === folder.id) throw badRequest('A folder cannot be its own parent')
+      if (newParentId === folder.id) throw badRequest(text('error.library.folder-own-parent'))
       if (newParentId) {
         const parent = await prisma.libraryFolder.findUnique({ where: { id: newParentId } })
-        if (!parent?.ownerBridgeId) throw notFound('Parent folder not found')
+        if (!parent?.ownerBridgeId) throw notFound(text('error.library.parent-folder-not-found'))
         if (parent.ownerBridgeId !== folder.ownerBridgeId) {
-          throw badRequest('Folders cannot be moved across bridge roots')
+          throw badRequest(text('error.library.folder-across-bridges'))
         }
         if (await isDescendant(newParentId, folder.id)) {
-          throw badRequest('Cannot move a folder into one of its descendants')
+          throw badRequest(text('error.library.folder-into-descendant'))
         }
       }
       data.parentId = newParentId
     }
     if (parsed.data.bridgeId !== undefined) {
       const nextBridgeId = parsed.data.bridgeId ?? null
-      if (!nextBridgeId) throw badRequest('Select a bridge before moving a folder')
+      if (!nextBridgeId) throw badRequest(text('error.library.select-bridge-before-moving-folder'))
       if (nextBridgeId !== folder.ownerBridgeId) {
-        throw badRequest('Folders cannot be moved across bridge roots')
+        throw badRequest(text('error.library.folder-across-bridges'))
       }
       data.ownerBridgeId = nextBridgeId
     }
@@ -141,7 +143,7 @@ export function registerLibraryFolderRoutes(
       broadcastLibraryChanged()
       response.json({ folder: toFolderDto(updated) })
     } catch (error) {
-      if (isUniqueConstraintError(error)) throw conflict('A folder with that name already exists here')
+      if (isUniqueConstraintError(error)) throw conflict(text('error.library.folder-name-taken'))
       throw error
     }
   })
@@ -158,9 +160,9 @@ export function registerLibraryFolderRoutes(
       where: { id: folderId },
       include: { _count: { select: { files: true, children: true } } }
     })
-    if (!folder) throw notFound('Folder not found')
+    if (!folder) throw notFound(text('error.library.folder-not-found'))
     if (!recursive && (folder._count.files > 0 || folder._count.children > 0)) {
-      throw conflict('Folder is not empty')
+      throw conflict(text('error.library.folder-not-empty'))
     }
     const { deletedFiles } = await deleteLibraryFolderTree(folder.id, {
       assertFileDeletable: (row) => assertDemoLibraryFileMutationAllowed(request, row)

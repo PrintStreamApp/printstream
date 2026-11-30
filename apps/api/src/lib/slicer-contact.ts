@@ -21,6 +21,7 @@
  * is conclusive, while an unreachable one may just be restarting, and killing a 20-minute slice
  * over a 3-second blip would be its own bug.
  */
+import { text, type LocalizedText } from '@printstream/shared'
 import type { SlicerProgressResult } from './slicer-client.js'
 
 /**
@@ -82,42 +83,82 @@ export function slicerContactLostForMs(state: SlicerContactState, nowMs: number)
  *
  * Both messages name a next action, because both are recoverable by re-slicing: the point of
  * failing early is that the user gets to make that call in seconds rather than half an hour.
+ * Returned as catalog text; the job stores its English rendering as `error` beside it.
  */
 export function slicerContactGiveUpMessage(
   state: SlicerContactState,
   nowMs: number,
   grace?: { unknownMs?: number; unreachableMs?: number }
-): string | null {
+): LocalizedText | null {
   const unknownMs = grace?.unknownMs ?? UNKNOWN_JOB_GRACE_MS
   const unreachableMs = grace?.unreachableMs ?? UNREACHABLE_GRACE_MS
   const lostForMs = slicerContactLostForMs(state, nowMs)
   if (state.kind === 'unknown' && lostForMs >= unknownMs) {
-    return 'The slicer service restarted while this slice was running, so the slice was lost. Slice again to retry.'
+    return text('slicing.progress.lost-restarted')
   }
   if (state.kind === 'unreachable' && lostForMs >= unreachableMs) {
-    return `Lost contact with the slicer service for ${Math.round(lostForMs / 1000)}s, so this slice was abandoned. Check the slicer service, then slice again.`
+    return text('slicing.progress.lost-unreachable', { seconds: Math.round(lostForMs / 1000) })
   }
   return null
 }
 
 /**
- * The periodic status line for a job, shown to the USER (the web renders the newest system line
- * verbatim). While in contact it reassures with the elapsed time; once contact is lost it must NOT
- * claim progress, it reports the silence instead, so the status tells the truth from the first
- * missed poll rather than only at the give-up point.
+ * A heartbeat status line: the catalog text the web renders, and the English `text` older clients
+ * read. The English is kept exactly as servers before catalog text wrote it ("Slicing... 2m
+ * elapsed", "(4s)"), because older web builds recognize a heartbeat by matching it, so it differs
+ * from the catalog's English in the ellipsis and the unit space.
+ */
+export interface SlicerHeartbeatLine {
+  readonly text: LocalizedText
+  readonly english: string
+}
+
+/**
+ * The pre-catalog English elapsed label ("45s", "8m", "8m 20s"), kept for the heartbeat's legacy
+ * `text` and the catalog text's `elapsed` value, which older web builds insert as written.
+ */
+function legacyElapsedLabel(elapsedSeconds: number): string {
+  const minutes = Math.floor(elapsedSeconds / 60)
+  const seconds = elapsedSeconds % 60
+  if (minutes <= 0) return `${elapsedSeconds}s`
+  if (seconds === 0) return `${minutes}m`
+  return `${minutes}m ${seconds}s`
+}
+
+/**
+ * The periodic status line for a job, shown to the USER (the web renders the newest system line).
+ * While in contact it reassures with the elapsed time; once contact is lost it must NOT claim
+ * progress, it reports the silence instead, so the status tells the truth from the first missed
+ * poll rather than only at the give-up point.
  *
- * `elapsedLabel` is the caller's already-formatted total elapsed time (e.g. "8m 20s").
+ * `elapsedSeconds` is the job's whole-second total elapsed time. The catalog text carries it twice:
+ * as `elapsedSeconds`, which the web formats the reader's way, and as `elapsed`, the English label
+ * older web builds insert as written.
  */
 export function slicerContactHeartbeat(
   state: SlicerContactState,
   nowMs: number,
-  elapsedLabel: string
-): string {
+  elapsedSeconds: number
+): SlicerHeartbeatLine {
+  const elapsed = legacyElapsedLabel(elapsedSeconds)
+
   // The healthy case is the one users see, so it reads as progress, not as an overrun: "still
   // processing" said something was wrong eight seconds in.
-  if (state.kind === null) return `Slicing... ${elapsedLabel} elapsed`
+  if (state.kind === null) {
+    return {
+      text: text('slicing.progress.heartbeat', { elapsed, elapsedSeconds }),
+      english: `Slicing... ${elapsed} elapsed`
+    }
+  }
   const lostSeconds = Math.round(slicerContactLostForMs(state, nowMs) / 1000)
-  return state.kind === 'unknown'
-    ? `The slicer service is no longer tracking this job (${lostSeconds}s); it may have restarted. ${elapsedLabel} elapsed`
-    : `Lost contact with the slicer service (${lostSeconds}s). ${elapsedLabel} elapsed`
+  if (state.kind === 'unknown') {
+    return {
+      text: text('slicing.progress.heartbeat-untracked', { seconds: lostSeconds, elapsed, elapsedSeconds }),
+      english: `The slicer service is no longer tracking this job (${lostSeconds}s); it may have restarted. ${elapsed} elapsed`
+    }
+  }
+  return {
+    text: text('slicing.progress.heartbeat-unreachable', { seconds: lostSeconds, elapsed, elapsedSeconds }),
+    english: `Lost contact with the slicer service (${lostSeconds}s). ${elapsed} elapsed`
+  }
 }

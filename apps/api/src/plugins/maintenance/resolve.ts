@@ -20,6 +20,8 @@
  */
 import {
   evaluateMaintenanceTask,
+  renderText,
+  text,
   isCustomMaintenanceTaskKey,
   resolveMaintenanceSchedule,
   type MaintenanceIntervals,
@@ -82,8 +84,8 @@ function buildTriggerDtos(
 function customDefinition(row: MaintenanceTaskRow): MaintenanceTaskDefinition {
   return {
     key: row.taskKey,
-    title: row.customTitle ?? 'Custom maintenance task',
-    summary: 'Added for this printer.',
+    title: text('maintenance.task.custom.title'),
+    summary: text('maintenance.task.custom.summary'),
     lubricant: (row.customLubricant as MaintenanceLubricant | null) ?? 'none',
     intervalDays: row.intervalDays ?? undefined,
     intervalPrintHours: row.intervalPrintHours ?? undefined,
@@ -178,11 +180,13 @@ function buildTaskDto(
 
   return {
     key: definition.key,
-    title: definition.title,
-    summary: definition.summary,
+    // The DTO carries English (older clients read it); the web shows the catalog task in the
+    // reader's language by looking it up in the shared schedule. A custom task's title is the user's.
+    title: source === 'custom' && override?.customTitle ? override.customTitle : renderText('en-US', definition.title),
+    summary: renderText('en-US', definition.summary),
     lubricant: definition.lubricant,
     source,
-    intervalNote: definition.intervalNote ?? null,
+    intervalNote: definition.intervalNote ? renderText('en-US', definition.intervalNote) : null,
     intervals,
     catalogIntervals,
     customized,

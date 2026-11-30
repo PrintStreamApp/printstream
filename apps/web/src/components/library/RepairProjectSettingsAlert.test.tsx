@@ -132,7 +132,7 @@ test('a failed in-editor repair is visually distinct, not just different text', 
     repairInEditorError: 'Material 3 could not be matched.'
   })
 
-  assert.ok(screen.getByText(/Couldn’t repair this project/i), 'the title must change')
+  assert.ok(screen.getByText(/Could not repair this project/i), 'the title must change')
   assert.ok(screen.getByRole('button', { name: /try again/i }), 'the action must re-label')
   assert.ok(container.querySelector('.MuiAlert-colorDanger'), 'the alert must switch to danger')
 })

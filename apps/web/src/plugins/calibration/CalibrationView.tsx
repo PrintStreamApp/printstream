@@ -31,22 +31,24 @@ import { calibrationKindLabel, calibrationValueLabel, calibrationPrinterTargetLa
 import { suppressJobToast } from '../../lib/dialogToastSuppression'
 import { PluginSlot } from '../../plugin/PluginSlot'
 import { SavedCalibrationDirectory } from './SavedCalibrationDirectory'
+import { tr, trTextOr, useTr } from '../../localization/i18n'
+import { filamentColorDisplayName } from '../../lib/filamentColor'
 
-const STATUS_LABELS: Record<CalibrationRun['status'], { label: string; color: 'neutral' | 'primary' | 'success' | 'warning' | 'danger' }> = {
-  slicing: { label: 'Slicing', color: 'primary' },
-  readyToPrint: { label: 'Ready to print', color: 'primary' },
-  printing: { label: 'Printing', color: 'primary' },
-  awaitingResult: { label: 'Awaiting result', color: 'warning' },
-  saved: { label: 'Saved', color: 'success' },
-  failed: { label: 'Failed', color: 'danger' }
+const STATUS_LABELS: Record<CalibrationRun['status'], { label: () => string; color: 'neutral' | 'primary' | 'success' | 'warning' | 'danger' }> = {
+  slicing: { label: () => tr('calibration.status.slicing'), color: 'primary' },
+  readyToPrint: { label: () => tr('calibration.status.ready-to-print'), color: 'primary' },
+  printing: { label: () => tr('calibration.status.printing'), color: 'primary' },
+  awaitingResult: { label: () => tr('calibration.status.awaiting-result'), color: 'warning' },
+  saved: { label: () => tr('calibration.status.saved'), color: 'success' },
+  failed: { label: () => tr('calibration.status.failed'), color: 'danger' }
 }
 
 /** One-line "what happens next" guidance per status, so a run reads as a step-by-step flow. */
-const NEXT_STEP: Record<CalibrationRun['status'], string | null> = {
-  slicing: 'Preparing your calibration print…',
-  readyToPrint: 'Ready. Clear the plate, then print it.',
-  printing: 'Printing… measure the result and enter it once it finishes.',
-  awaitingResult: 'Measure the print, then enter the result to save it.',
+const NEXT_STEP: Record<CalibrationRun['status'], (() => string) | null> = {
+  slicing: () => tr('calibration.next-step.slicing'),
+  readyToPrint: () => tr('calibration.next-step.ready-to-print'),
+  printing: () => tr('calibration.next-step.printing'),
+  awaitingResult: () => tr('calibration.next-step.awaiting-result'),
   saved: null,
   failed: null
 }
@@ -73,6 +75,7 @@ function buildIdentitySuggestions(
 }
 
 export function CalibrationView() {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const [showNew, setShowNew] = useState(false)
   const [showManual, setShowManual] = useState(false)
@@ -140,23 +143,23 @@ export function CalibrationView() {
 
   return (
     <Stack spacing={pageSectionStackSpacing}>
-      <Typography level="h3" startDecorator={<ScienceRoundedIcon />}>Calibration</Typography>
+      <Typography level="h3" startDecorator={<ScienceRoundedIcon />}>{tr('calibration.view.title')}</Typography>
 
       <Stack spacing={1}>
         <PageSectionHeading
           icon={<ScienceRoundedIcon />}
-          title="Runs"
-          description="Find the best settings for a material."
+          title={tr('calibration.view.runs-title')}
+          description={tr('calibration.view.runs-description')}
           count={unfinishedRuns.length}
-          actions={<Button size="sm" startDecorator={<AddRoundedIcon />} onClick={() => setShowNew(true)} disabled={printers.length === 0}>New calibration</Button>}
+          actions={<Button size="sm" startDecorator={<AddRoundedIcon />} onClick={() => setShowNew(true)} disabled={printers.length === 0}>{tr('calibration.new.title')}</Button>}
           actionsInline
         />
         {unfinishedRuns.length === 0 ? (
           <EmptyState
             compact
             icon={<ScienceRoundedIcon />}
-            title="No unfinished calibrations"
-            description="Start a calibration to print a test."
+            title={tr('calibration.view.empty-title')}
+            description={tr('calibration.view.empty-description')}
           />
         ) : (
         <Stack spacing={1}>
@@ -164,25 +167,25 @@ export function CalibrationView() {
             const badge = STATUS_LABELS[run.status]
             const automatic = isAutomaticPressureAdvance(run.parameters)
             const nextStep = automatic && run.status === 'printing'
-              ? 'The printer is measuring pressure advance with Micro Lidar.'
+              ? tr('calibration.next-step.automatic-printing')
               : automatic && run.status === 'awaitingResult'
-                ? 'Review the measured value and choose where it applies.'
-                : NEXT_STEP[run.status]
+                ? tr('calibration.next-step.automatic-awaiting-result')
+                : NEXT_STEP[run.status]?.()
             return (
               <Card key={run.id} variant="outlined" orientation="horizontal" sx={{ alignItems: 'center', gap: 1.5 }}>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                   <Typography level="title-sm">{runTitle(run)}</Typography>
                   <Typography level="body-xs" textColor="text.tertiary">
-                    {printerName.get(run.printerId ?? '') ?? 'Printer'} · {run.printerModel} · {run.nozzleDiameter} mm
+                    {printerName.get(run.printerId ?? '') ?? tr('calibration.new.printer-fallback')} · {run.printerModel} · {tr('calibration.result.nozzle-option', { diameter: run.nozzleDiameter })}
                     {run.resultValue != null ? ` · ${calibrationValueLabel(run.kind, run.resultValue)}` : ''}
                   </Typography>
-                  {run.errorMessage ? <Typography level="body-xs" color="danger">{run.errorMessage}</Typography> : null}
+                  {run.errorMessage ? <Typography level="body-xs" color="danger">{trTextOr(run.errorText, run.errorMessage)}</Typography> : null}
                   {!run.errorMessage && nextStep ? (
                     <Typography level="body-xs" textColor="text.secondary" sx={{ mt: 0.25 }}>{nextStep}</Typography>
                   ) : null}
                 </Box>
-                <Chip size="sm" variant="soft" color={badge.color}>{badge.label}</Chip>
-                {run.status === 'readyToPrint' ? <Button size="sm" onClick={() => setReadyRun(run)}>Print</Button> : null}
+                <Chip size="sm" variant="soft" color={badge.color}>{badge.label()}</Chip>
+                {run.status === 'readyToPrint' ? <Button size="sm" onClick={() => setReadyRun(run)}>{tr('calibration.view.print')}</Button> : null}
                 {run.status === 'awaitingResult' ? (
                   <Button
                     size="sm"
@@ -190,10 +193,10 @@ export function CalibrationView() {
                     color="primary"
                     onClick={() => setResultRun(run)}
                   >
-                    {automatic ? 'Save result' : 'Enter result'}
+                    {automatic ? tr('calibration.result.save-result') : tr('calibration.view.enter-result')}
                   </Button>
                 ) : null}
-                <IconButton size="sm" variant="plain" color="danger" aria-label="Delete run" onClick={() => removeRun.mutate(run.id)}><DeleteRoundedIcon /></IconButton>
+                <IconButton size="sm" variant="plain" color="danger" aria-label={tr('calibration.view.delete-run')} onClick={() => removeRun.mutate(run.id)}><DeleteRoundedIcon /></IconButton>
               </Card>
             )
           })}
@@ -204,9 +207,9 @@ export function CalibrationView() {
       <Stack spacing={1}>
         <PageSectionHeading
           icon={<TuneRoundedIcon />}
-          title="Saved values"
-          helpText="Applied automatically to matching materials. Values saved for a specific spool take priority."
-          actions={<Button size="sm" startDecorator={<AddRoundedIcon />} onClick={() => setShowManual(true)}>Add saved value</Button>}
+          title={tr('calibration.view.saved-title')}
+          helpText={tr('calibration.view.saved-help')}
+          actions={<Button size="sm" startDecorator={<AddRoundedIcon />} onClick={() => setShowManual(true)}>{tr('calibration.result.title-add')}</Button>}
           actionsInline
           count={results.length}
         />
@@ -218,7 +221,7 @@ export function CalibrationView() {
                 {/* 64, not 48: the theme gives a row's outer cells a wider gutter than the
                     gaps between columns, and a fixed-layout table would squeeze the
                     action button rather than grow the column. */}
-                <tr><th>Test</th><th>Value</th><th>Applies to</th><th>Printer</th><th aria-label="Actions" style={{ width: 64 }} /></tr>
+                <tr><th>{tr('calibration.view.column-test')}</th><th>{tr('calibration.view.column-value')}</th><th>{tr('calibration.view.column-applies-to')}</th><th>{tr('calibration.view.column-printer')}</th><th aria-label={tr('calibration.view.column-actions')} style={{ width: 64 }} /></tr>
               </thead>
               <tbody>
                 {pageResults.map((result) => (
@@ -230,17 +233,17 @@ export function CalibrationView() {
                         <PluginSlot
                           name="calibration.spoolTarget"
                           context={{ spoolId: result.spoolId }}
-                          fallback={<Typography level="body-sm">Specific spool</Typography>}
+                          fallback={<Typography level="body-sm">{tr('calibration.view.specific-spool')}</Typography>}
                         />
                       ) : (
                         <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }}>
-                          {[result.brand, result.filamentType, result.materialSubtype, result.colorName]
+                          {[result.brand, result.filamentType, result.materialSubtype, filamentColorDisplayName(result.colorName)]
                             .filter((value): value is string => Boolean(value))
                             .map((value) => <Chip key={value} size="sm" variant="soft">{value}</Chip>)}
                         </Stack>
                       )}
                     </td>
-                    <td>{calibrationPrinterTargetLabel(result, printerName)} · {result.nozzleDiameter} mm</td>
+                    <td>{calibrationPrinterTargetLabel(result, printerName)} · {tr('calibration.result.nozzle-option', { diameter: result.nozzleDiameter })}</td>
                     <td>
                       <Stack direction="row" spacing={0.25} justifyContent="flex-end">
                         {(
@@ -248,13 +251,13 @@ export function CalibrationView() {
                             size="sm"
                             variant="plain"
                             color="neutral"
-                            aria-label="Edit saved value"
+                            aria-label={tr('calibration.view.edit-saved-value')}
                             onClick={() => setEditingResult(result)}
                           >
                             <EditRoundedIcon />
                           </IconButton>
                         )}
-                        <IconButton size="sm" variant="plain" color="danger" aria-label="Delete saved value" onClick={() => removeResult.mutate(result.id)}><DeleteRoundedIcon /></IconButton>
+                        <IconButton size="sm" variant="plain" color="danger" aria-label={tr('calibration.view.delete-saved-value')} onClick={() => removeResult.mutate(result.id)}><DeleteRoundedIcon /></IconButton>
                       </Stack>
                     </td>
                   </tr>

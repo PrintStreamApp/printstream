@@ -33,9 +33,10 @@ import { NestedViewHeader } from '../../../components/NestedViewHeader'
 import { PageSectionHeading, pageSectionStackSpacing } from '../../../components/dashboard/PageSectionHeading'
 import { PaginatedSection } from '../../../components/PaginationFooter'
 import { formatDateTime } from '../../../lib/time'
+import { useTr } from '../../../localization/i18n'
 import {
   LIST_PAGE_SIZE_OPTIONS,
-  ORDER_SORT_OPTIONS,
+  orderSortOptions,
   type OrderListPrintLauncher,
   type OrderSortValue
 } from '../ordersViewHelpers'
@@ -136,6 +137,7 @@ export function OrdersListRoute({
   canStartOrderPrint: boolean
   loading: boolean
 }) {
+  const { tr } = useTr()
   return (
     // No wrapper heading above the two tables: the page heading plus the Orders/Templates switch
     // already name this route, and the open/completed counts it used to restate now sit on the
@@ -143,15 +145,15 @@ export function OrdersListRoute({
     <Stack spacing={pageSectionStackSpacing}>
       {orders.length === 0 && !loading ? (
         <EmptyBlock
-          title="No production orders"
-          message="Create one from a template to track production."
+          title={tr('orders.routes.no-orders-title')}
+          message={tr('orders.routes.no-orders-message')}
         />
       ) : (
         <Stack spacing={pageSectionStackSpacing}>
           <OrdersTableSection
             icon={<PendingActionsRoundedIcon />}
-            title="Active orders"
-            description="Open orders still working through their prints."
+            title={tr('orders.routes.active-title')}
+            description={tr('orders.routes.active-description')}
             count={openOrders.length}
             orders={filteredOpenOrders}
             visibleOrders={visibleOpenOrders}
@@ -159,9 +161,9 @@ export function OrdersListRoute({
             pageCount={activeOrdersPageCount}
             pageSize={activeOrdersPageSize}
             searchValue={activeOrderSearch}
-            searchPlaceholder="Search order, template, notes, or file"
-            emptyMessage="No active orders right now."
-            filteredEmptyMessage="No active orders match that search."
+            searchPlaceholder={tr('orders.routes.active-search-placeholder')}
+            emptyMessage={tr('orders.routes.active-empty')}
+            filteredEmptyMessage={tr('orders.routes.active-filtered-empty')}
             onSearchChange={onActiveOrderSearchChange}
             onPageChange={onActiveOrdersPageChange}
             onPageSizeChange={onActiveOrdersPageSizeChange}
@@ -185,8 +187,8 @@ export function OrdersListRoute({
           />
           <OrdersTableSection
             icon={<TaskAltRoundedIcon />}
-            title="Completed orders"
-            description="Every print confirmed or closed out."
+            title={tr('orders.routes.completed-title')}
+            description={tr('orders.routes.completed-description')}
             count={completedOrders.length}
             orders={filteredCompletedOrders}
             visibleOrders={visibleCompletedOrders}
@@ -194,9 +196,9 @@ export function OrdersListRoute({
             pageCount={completedOrdersPageCount}
             pageSize={completedOrdersPageSize}
             searchValue={completedOrderSearch}
-            searchPlaceholder="Search completed orders"
-            emptyMessage="No completed orders yet."
-            filteredEmptyMessage="No completed orders match that search."
+            searchPlaceholder={tr('orders.routes.completed-search-placeholder')}
+            emptyMessage={tr('orders.routes.completed-empty')}
+            filteredEmptyMessage={tr('orders.routes.completed-filtered-empty')}
             onSearchChange={onCompletedOrderSearchChange}
             onPageChange={onCompletedOrdersPageChange}
             onPageSizeChange={onCompletedOrdersPageSizeChange}
@@ -264,14 +266,15 @@ export function TemplatesListRoute({
   canManageOrders: boolean
   loading: boolean
 }) {
+  const { tr } = useTr()
   return (
     <Stack spacing={1.5}>
       {/* Heads itself: this route is nested under the orders list, so the `Orders /` crumb is the
           way back rather than a peer tab in the page header. */}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'flex-start' }}>
         <NestedViewHeader
-          crumbs={[{ label: 'Orders', onClick: onBack }, { label: 'Templates' }]}
-          description={`${templates.length} saved template${templates.length === 1 ? '' : 's'} to create orders from.`}
+          crumbs={[{ label: tr('orders.view.title'), onClick: onBack }, { label: tr('orders.view.templates') }]}
+          description={tr('orders.routes.templates-description', { count: templates.length })}
         />
         <Button
           size="sm"
@@ -280,31 +283,31 @@ export function TemplatesListRoute({
           onClick={onCreateTemplate}
           sx={{ flexShrink: 0 }}
         >
-          New template
+          {tr('orders.routes.new-template')}
         </Button>
       </Stack>
       {templates.length > 0 && (
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
           <FormControl sx={{ flex: 1 }}>
             <Input
-              aria-label="Search templates"
+              aria-label={tr('orders.routes.templates-search-aria')}
               value={templateSearch}
               onChange={(event) => onTemplateSearchChange(event.target.value)}
-              placeholder="Search name, code, notes, or file"
+              placeholder={tr('orders.routes.templates-search-placeholder')}
             />
           </FormControl>
           <FormControl sx={{ minWidth: { xs: '100%', sm: 180 } }}>
             <Select
-              aria-label="Templates rows per page"
+              aria-label={tr('orders.routes.templates-page-size-aria')}
               value={templatesPageSize}
               onChange={(_event, value) => {
                 if (!value) return
                 onTemplatesPageSizeChange(value)
               }}
-              renderValue={(option) => `Rows: ${option?.value ?? templatesPageSize} per page`}
+              renderValue={(option) => tr('orders.routes.rows-per-page-value', { count: option?.value ?? templatesPageSize })}
             >
               {LIST_PAGE_SIZE_OPTIONS.map((value) => (
-                <Option key={value} value={value}>{value} rows per page</Option>
+                <Option key={value} value={value}>{tr('common.rows-per-page', { count: value })}</Option>
               ))}
             </Select>
           </FormControl>
@@ -312,14 +315,14 @@ export function TemplatesListRoute({
       )}
       {templates.length === 0 && !loading ? (
         <EmptyBlock
-          title="No templates yet"
-          message="Create a template for frequently printed plates and quantities."
+          title={tr('orders.routes.no-templates-title')}
+          message={tr('orders.routes.no-templates-message')}
         />
       ) : filteredTemplates.length === 0 ? (
-        <SectionEmptyState title="No templates found" message="No templates match that search." />
+        <SectionEmptyState title={tr('orders.routes.templates-not-found-title')} message={tr('orders.routes.templates-not-found-message')} />
       ) : (
         <PaginatedSection
-          showingLabel={`Showing ${safeTemplatesPage * templatesPageSize + 1}-${Math.min(filteredTemplates.length, (safeTemplatesPage + 1) * templatesPageSize)} of ${filteredTemplates.length}`}
+          showingLabel={tr('common.showing-range', { start: safeTemplatesPage * templatesPageSize + 1, end: Math.min(filteredTemplates.length, (safeTemplatesPage + 1) * templatesPageSize), total: filteredTemplates.length })}
           previousDisabled={safeTemplatesPage === 0}
           nextDisabled={safeTemplatesPage >= templatesPageCount - 1}
           onPrevious={() => onTemplatesPageChange(Math.max(0, safeTemplatesPage - 1))}
@@ -385,6 +388,7 @@ export function OrderDetailRoute({
   canStartOrderPrint: boolean
   loading: boolean
 }) {
+  const { tr } = useTr()
   const { orderId } = useParams<{ orderId: string }>()
   const order = orders.find((entry) => entry.id === orderId) ?? null
 
@@ -394,11 +398,11 @@ export function OrderDetailRoute({
 
   return (
     <Stack spacing={1.5}>
-      <DetailHeader kind="Order" title={order.name} subtitle={`From template: ${order.templateName}`} onBack={onBack} />
+      <DetailHeader kind="Order" title={order.name} subtitle={tr('orders.routes.from-template', { name: order.templateName })} onBack={onBack} />
       <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap' }}>
-        <Chip size="sm" variant="soft">Created {formatDateTime(order.createdAt)}</Chip>
-        <Chip size="sm" variant="soft">Updated {formatDateTime(order.updatedAt)}</Chip>
-        {order.completedAt && <Chip size="sm" color="success" variant="soft">Completed {formatDateTime(order.completedAt)}</Chip>}
+        <Chip size="sm" variant="soft">{tr('orders.routes.created-at', { date: formatDateTime(order.createdAt) })}</Chip>
+        <Chip size="sm" variant="soft">{tr('orders.routes.updated-at', { date: formatDateTime(order.updatedAt) })}</Chip>
+        {order.completedAt && <Chip size="sm" color="success" variant="soft">{tr('orders.routes.completed-at', { date: formatDateTime(order.completedAt) })}</Chip>}
       </Stack>
       <OrderCard
         order={order}
@@ -494,6 +498,7 @@ export function OrdersTableSection({
   canManageOrders: boolean
   canStartOrderPrint: boolean
 }) {
+  const { tr } = useTr()
   return (
     <Stack spacing={1}>
       <PageSectionHeading icon={icon} title={title} description={description} count={count} />
@@ -502,14 +507,14 @@ export function OrdersTableSection({
         searchValue={searchValue}
         onSearchChange={onSearchChange}
         searchPlaceholder={searchPlaceholder}
-        searchAriaLabel="Search orders"
+        searchAriaLabel={tr('orders.routes.search-aria')}
         pageSizeValue={pageSize}
-        pageSizeOptions={LIST_PAGE_SIZE_OPTIONS.map((value) => ({ value, label: `${value} rows per page` }))}
+        pageSizeOptions={LIST_PAGE_SIZE_OPTIONS.map((value) => ({ value, label: tr('common.rows-per-page', { count: value }) }))}
         onPageSizeChange={onPageSizeChange}
-        pageSizeAriaLabel="Orders rows per page"
-        pageSizeRenderValue={(value) => `${value} per page`}
+        pageSizeAriaLabel={tr('orders.routes.page-size-aria')}
+        pageSizeRenderValue={(value) => tr('common.per-page', { count: value })}
         sortValue={sortValue}
-        sortOptions={ORDER_SORT_OPTIONS}
+        sortOptions={orderSortOptions()}
         onSortValueChange={(value) => {
           onPageChange(0)
           onSortValueChange(value as OrderSortValue)
@@ -519,17 +524,17 @@ export function OrdersTableSection({
           onPageChange(0)
           onSortDirectionChange(direction)
         }}
-        sortAriaLabel="Sort orders by"
+        sortAriaLabel={tr('orders.routes.sort-aria')}
       />
 
       {orders.length === 0 ? (
         <SectionEmptyState
-          title={searchValue.trim() ? 'No matching orders' : 'Nothing here yet'}
+          title={searchValue.trim() ? tr('orders.routes.no-matching-orders') : tr('orders.routes.nothing-yet')}
           message={searchValue.trim() ? filteredEmptyMessage : emptyMessage}
         />
       ) : (
         <PaginatedSection
-          showingLabel={`Showing ${page * pageSize + 1}-${Math.min(orders.length, (page + 1) * pageSize)} of ${orders.length}`}
+          showingLabel={tr('common.showing-range', { start: page * pageSize + 1, end: Math.min(orders.length, (page + 1) * pageSize), total: orders.length })}
           previousDisabled={page === 0}
           nextDisabled={page >= pageCount - 1}
           onPrevious={() => onPageChange(Math.max(0, page - 1))}

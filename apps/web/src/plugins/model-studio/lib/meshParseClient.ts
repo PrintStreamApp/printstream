@@ -38,6 +38,7 @@ import * as THREE from 'three'
 import type { MeshParseRequest, MeshParseResponse, ParsedMeshEntry } from './meshParseWorker'
 import { applyMeshPaint } from './meshParseCore'
 import { parseStlGeometry, parseThreeMfModelEntry } from './threeMfScene'
+import { errorFromWire, text, withText } from '../../../localization/textError'
 
 /** The FILE could not be parsed. Retried on the main thread only where that runs different code. */
 export class MeshParseDataError extends Error {}
@@ -158,7 +159,12 @@ function handleMessage(entry: PoolWorker, message: MeshParseResponse): void {
     if (task.timer) clearTimeout(task.timer)
     task.timer = null
     if (message.kind === 'result') task.resolve(message.entries)
-    else task.reject(message.dataError ? new MeshParseDataError(message.error) : new Error(message.error))
+    else {
+      const wire = { message: message.error, text: message.text }
+      task.reject(message.dataError
+        ? errorFromWire(wire, (reason) => new MeshParseDataError(reason))
+        : errorFromWire(wire, (reason) => new Error(reason)))
+    }
   }
   pump()
 }
@@ -319,7 +325,7 @@ export async function parseStlGeometryAsync(bytes: Uint8Array): Promise<THREE.Bu
   try {
     const entries = await runOnWorker('stl', bytes)
     const entry = entries[0]
-    if (!entry) throw new MeshParseDataError('Empty STL parse result')
+    if (!entry) throw withText(new MeshParseDataError(), text('editor.mesh-parse.stl-empty'))
     return reconstruct(entry)
   } catch (error) {
     // No main-thread retry for a bad file: `parseStlGeometry` IS the worker's `buildStlGeometry`,

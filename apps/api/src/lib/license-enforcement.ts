@@ -32,7 +32,7 @@
  * (keeps a subscription key alive), and the web's `LicenseSettingsSection` /
  * `LicenseBanner`, which render the mode this module reports.
  */
-import type { LicenseEnforcement, LicenseStatus } from '@printstream/shared'
+import { renderText, text, type LicenseEnforcement, type LicenseStatus, type LocalizedText } from '@printstream/shared'
 import { conflict } from './http-error.js'
 import { isNativeDeployment, isSelfHostedDeployment } from './deployment-mode.js'
 import { requestLicensedPrinters } from './license-entitlement-client.js'
@@ -68,20 +68,25 @@ const FIRST_RUN_KEY = LICENSE_FIRST_RUN_SETTING_KEY
 const LEGACY_NATIVE_FIRST_RUN_KEY = scopeSettingKeyForWorkspace(null, 'license.nativeFirstRunAt')
 const CACHE_TTL_MS = 60_000
 
-export const NATIVE_LIMITED_MESSAGE =
-  'The evaluation period has ended: enter a commercial license under Settings → License to continue. The native app requires a commercial license; community keys cover the Docker build only.'
-
-export const SELF_HOSTED_LIMITED_MESSAGE =
-  'This install needs a license to keep adding printers and starting prints. Add a free community key (personal, non-commercial use) or a commercial key under Settings → License.'
 
 /** True when this build enforces a license at all. */
 export function isLicenseEnforced(): boolean {
   return isSelfHostedDeployment()
 }
 
-/** The message shown when this build drops to `limited`. */
+/** The message shown when this build drops to `limited`, as catalog text. */
+export function licenseLimitedText(): LocalizedText {
+  return isNativeDeployment()
+    ? text('error.license.native-evaluation-ended')
+    : text('error.license.self-hosted-needs-license')
+}
+
+/**
+ * {@link licenseLimitedText} in English, for the print guard's `reason`, which is plain text the
+ * dispatch path passes on as it is.
+ */
 export function licenseLimitedMessage(): string {
-  return isNativeDeployment() ? NATIVE_LIMITED_MESSAGE : SELF_HOSTED_LIMITED_MESSAGE
+  return renderText('en-US', licenseLimitedText())
 }
 
 /**
@@ -200,7 +205,7 @@ export async function assertLicenseAllowsPrinterAdd(): Promise<void> {
   if (!isLicenseEnforced()) return
   const enforcement = await getLicenseEnforcement()
   if (enforcement.mode === 'limited') {
-    throw conflict(licenseLimitedMessage())
+    throw conflict(licenseLimitedText())
   }
 }
 
@@ -254,10 +259,9 @@ export function registerLicenseEnforcement(): void {
       // The far end's reason is more useful than the generic cap message: it
       // names the actual obstacle (declined card, no subscription, key bound to
       // another install) and therefore where to go to fix it.
-      throw conflict(result.message ?? licenseLimitedMessage())
+      throw conflict(result.message ?? licenseLimitedText())
     },
-    describeLimit: (limit) =>
-      `Your license covers ${limit} printer${limit === 1 ? '' : 's'}. Add printers to your plan, or upgrade your license, to connect more.`,
+    describeLimit: (limit) => text('error.license.printer-limit', { count: limit }),
     // The other half of metering: removing a printer credits it back, so a
     // self-hosted fleet costs what it currently is rather than its high-water
     // mark. Idempotent on the total, so the fire after an ADD (where

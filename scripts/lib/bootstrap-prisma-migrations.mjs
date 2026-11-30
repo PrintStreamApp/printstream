@@ -157,10 +157,28 @@ export function lastCreatedObject(sql) {
 }
 
 /**
- * Whether a folder is the mount point of something in `/proc/self/mountinfo` text (a Docker
- * volume or bind mount), so a backup written there outlives the container.
+ * Whether a folder lies on a mounted volume (a Docker or Podman volume, a bind mount, a
+ * Kubernetes volume) rather than the container's own filesystem, from `/proc/self/mountinfo`
+ * text: the longest mount point containing the folder must be something other than `/`. A
+ * subfolder of a mounted volume counts; a folder the image created does not.
  */
-export function isMountPoint(mountinfo, directory) {
-  const normalized = directory.replace(/\/+$/, '') || '/'
-  return mountinfo.split('\n').some((line) => line.split(' ')[4] === normalized)
+export function isOnMountedVolume(mountinfo, directory) {
+  const target = (directory.replace(/\/+$/, '') || '/')
+  let longest = null
+  for (const line of mountinfo.split('\n')) {
+    const mountPoint = line.split(' ')[4]
+    if (!mountPoint) continue
+    const contains = mountPoint === '/' || target === mountPoint || target.startsWith(`${mountPoint}/`)
+    if (contains && (longest === null || mountPoint.length > longest.length)) longest = mountPoint
+  }
+  return longest !== null && longest !== '/'
+}
+
+/**
+ * Whether this process runs in a container, where a folder that is not a mounted volume vanishes
+ * with the container: Docker (`/.dockerenv`), Podman and other OCI runtimes (`/run/.containerenv`),
+ * or Kubernetes (its service environment variable).
+ */
+export function runsInContainer(exists, environment) {
+  return exists('/.dockerenv') || exists('/run/.containerenv') || Boolean(environment.KUBERNETES_SERVICE_HOST)
 }

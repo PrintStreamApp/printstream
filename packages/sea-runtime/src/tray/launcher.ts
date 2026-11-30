@@ -15,12 +15,13 @@
  * `entries` is optional rather than required.
  */
 import { withWindowsInstallOperation } from '../windows-install-operation.js'
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { StandaloneAppIdentity } from '../paths.js'
 import { runCommand } from '../service/exec.js'
 import { trayIconIcoBuffer, trayIconPngBuffer } from './icons.js'
 import { windowsVbsCommandLiteral, windowsWscriptPath } from '../windows-hidden-launch.js'
+import { psSingleQuote } from '../powershell-quote.js'
 
 export { windowsWscriptPath } from '../windows-hidden-launch.js'
 
@@ -157,12 +158,62 @@ function installWindowsLauncher(
     writeFileSync(iconPath, trayIconIcoBuffer())
     for (const entry of entries) {
       const vbsPath = ensureWindowsLaunchVbs(exePath, entry.args, entry.vbsName)
-      const script = buildShortcutScript(
-        windowsShortcutPath(identity, entry), windowsWscriptPath(), vbsPath, iconPath, entry.description
-      )
-      runCommand('powershell', ['-NoProfile', '-Command', script], { allowFailure: true })
+      const linkPath = windowsShortcutPath(identity, entry)
+      ensureWindowsShortcut({
+        linkPath,
+        script: buildShortcutScript(linkPath, windowsWscriptPath(), vbsPath, iconPath, entry.description),
+        stampPath: `${vbsPath}.shortcut`
+      })
     }
   })
+}
+
+/**
+ * Creates or updates one Start Menu shortcut, only when it would change. The bridge service calls
+ * the installer on every start, and the shortcut's description is in the host's language, so
+ * without this every start would rewrite the shortcut (a PowerShell run and a Start Menu change)
+ * even though nothing about it changed.
+ *
+ * The generated script is the whole of what the shortcut says (link, target, arguments, icon and
+ * description), so a stamp holding the last script that ran is compared, and the shortcut is
+ * rewritten when the script differs (a new language, an upgrade that moved a path) or the link is
+ * gone (the user deleted it).
+ *
+ * @param options.linkPath the `.lnk` file the script saves
+ * @param options.script the PowerShell from {@link buildShortcutScript}
+ * @param options.stampPath where the last successful script is kept, in the install directory
+ * @param options.runScript runs the script and says whether it succeeded; PowerShell by default,
+ *   injectable for tests
+ * @returns whether the shortcut was (re)written
+ */
+export function ensureWindowsShortcut(options: {
+  linkPath: string
+  script: string
+  stampPath: string
+  runScript?: (script: string) => boolean
+}): boolean {
+  const runScript = options.runScript
+    ?? ((script: string) => runCommand('powershell', ['-NoProfile', '-Command', script], { allowFailure: true }) !== null)
+  if (existsSync(options.linkPath) && readTextOrNull(options.stampPath) === options.script) return false
+
+  // Recorded only after a successful save, so a failed run is retried on the next start.
+  if (runScript(options.script)) {
+    try {
+      writeFileSync(options.stampPath, options.script)
+    } catch {
+      // Without the stamp the next start rewrites the shortcut once more; nothing breaks.
+    }
+  }
+  return true
+}
+
+/** A file's text, or null when it is missing or unreadable. */
+function readTextOrNull(file: string): string | null {
+  try {
+    return readFileSync(file, 'utf8')
+  } catch {
+    return null
+  }
 }
 
 /** Exported so CI can parse it: this is PowerShell that nothing else checks. */
@@ -187,6 +238,19 @@ function linuxDesktopPath(identity: StandaloneAppIdentity, entry: TrayLauncherEn
   return `/usr/share/applications/${identity.appId}${suffix}.desktop`
 }
 
+/**
+ * A `.desktop` file string value with the escapes the Desktop Entry spec defines (`\\`, `\n`,
+ * `\t`, `\r`), so translated text with a line break or a backslash cannot end the line or
+ * change the meaning of what follows.
+ */
+export function desktopEntryValue(value: string): string {
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/\n/g, '\\n')
+    .replace(/\t/g, '\\t')
+    .replace(/\r/g, '\\r')
+}
+
 function installLinuxLauncher(
   identity: StandaloneAppIdentity, exePath: string, entries: TrayLauncherEntry[]
 ): void {
@@ -197,8 +261,8 @@ function installLinuxLauncher(
     const desktopEntry = [
       '[Desktop Entry]',
       'Type=Application',
-      `Name=${entryLabel(identity, entry)}`,
-      `Comment=${entry.description}`,
+      `Name=${desktopEntryValue(entryLabel(identity, entry))}`,
+      `Comment=${desktopEntryValue(entry.description)}`,
       `Exec=${exePath} ${entry.args.join(' ')}`,
       `Icon=${iconPath}`,
       'Terminal=false',
@@ -209,6 +273,5 @@ function installLinuxLauncher(
   }
 }
 
-function psQuote(value: string): string {
-  return value.replaceAll("'", "''")
-}
+/** Shortcut descriptions are host text in the shown language; see {@link psSingleQuote}. */
+const psQuote = psSingleQuote

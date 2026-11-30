@@ -1,7 +1,7 @@
 /**
  * List (table) view of spools for desktop-style scanning. Each row shows the
- * colour + title, material, a remaining bar, where it's loaded, status, and the
- * overflow actions menu.
+ * colour + title, material, a remaining bar, where it's loaded (printer, then
+ * slot beneath), status, and the overflow actions menu.
  *
  * In selection mode a leading checkbox column appears, rows toggle their
  * selection on click, and the per-row actions column is hidden in favour of the
@@ -12,7 +12,8 @@ import { Box, Checkbox, Chip, Sheet, Stack, Table, Typography } from '@mui/joy'
 import type { FilamentSpool } from '@printstream/shared'
 import { SpoolColorSwatch, SpoolRemaining } from './SpoolVisuals'
 import { SpoolActionsMenu } from './SpoolActionsMenu'
-import { STATUS_COLORS, STATUS_LABELS, formatLoadedLocation, spoolTitle } from './filters'
+import { STATUS_COLORS, STATUS_LABELS, formatLoadedLocation, loadedLocationParts, spoolTitle } from './filters'
+import { useTr } from '../../localization/i18n'
 
 export function SpoolList({
   spools,
@@ -37,6 +38,7 @@ export function SpoolList({
   selectedIds?: Set<string>
   onToggleSelect?: (spool: FilamentSpool) => void
 }) {
+  const { tr } = useTr()
   const picking = onPick != null
   const canAct = !picking && !selectable && Boolean(onEdit && onAdjust && onUnassign && onRecycle)
   const rowClick = picking ? onPick : selectable ? onToggleSelect : undefined
@@ -48,19 +50,19 @@ export function SpoolList({
             {/* 64, not 48: the theme gives a row's outer cells a wider gutter
                 than the gaps between columns, and a fixed-layout table would
                 squeeze the checkbox rather than grow the column. */}
-            {selectable && <th style={{ width: 64 }} aria-label="Select" />}
-            <th style={{ width: '30%' }}>Spool</th>
-            <th style={{ width: 120 }}>Material type</th>
-            <th style={{ width: 110 }}>Brand</th>
-            <th style={{ width: '20%' }}>Remaining</th>
-            <th>Loaded</th>
-            <th style={{ width: 104 }}>Status</th>
-            {canAct && <th style={{ width: 56 }} aria-label="Actions" />}
+            {selectable && <th style={{ width: 64 }} aria-label={tr('spools.list.select')} />}
+            <th style={{ width: '30%' }}>{tr('spools.list.spool')}</th>
+            <th style={{ width: 120 }}>{tr('spools.field.material-type')}</th>
+            <th style={{ width: 110 }}>{tr('spools.field.brand')}</th>
+            <th style={{ width: '20%' }}>{tr('spools.sort.remaining')}</th>
+            <th>{tr('spools.status.loaded')}</th>
+            <th style={{ width: 104 }}>{tr('spools.field.status')}</th>
+            {canAct && <th style={{ width: 56 }} aria-label={tr('spools.list.actions')} />}
           </tr>
         </thead>
         <tbody>
           {spools.map((spool) => {
-            const loaded = formatLoadedLocation(spool)
+            const loaded = loadedLocationParts(spool)
             return (
               <tr
                 key={spool.id}
@@ -74,7 +76,7 @@ export function SpoolList({
                       checked={selectedIds?.has(spool.id) ?? false}
                       onClick={(event) => event.stopPropagation()}
                       onChange={() => onToggleSelect?.(spool)}
-                      slotProps={{ input: { 'aria-label': `Select ${spoolTitle(spool)}` } }}
+                      slotProps={{ input: { 'aria-label': tr('spools.list.select-spool', { spool: spoolTitle(spool) }) } }}
                     />
                   </td>
                 )}
@@ -100,13 +102,21 @@ export function SpoolList({
                     netWeightGrams={spool.netWeightGrams}
                   />
                 </td>
-                <td>
-                  <Typography level="body-sm" textColor={loaded ? undefined : 'text.tertiary'} noWrap>
-                    {loaded ?? '–'}
-                  </Typography>
+                <td title={formatLoadedLocation(spool) ?? undefined}>
+                  {/* Printer and slot on separate lines, like the Remaining cell's two lines: on one
+                      line a long printer name pushed the slot ("AMS B slot 1") off the column's end,
+                      worst in Japanese and the longer European languages. */}
+                  {loaded ? (
+                    <Stack sx={{ minWidth: 0 }}>
+                      <Typography level="body-sm" noWrap>{loaded.printer}</Typography>
+                      {loaded.slot ? <Typography level="body-xs" textColor="text.tertiary" noWrap>{loaded.slot}</Typography> : null}
+                    </Stack>
+                  ) : (
+                    <Typography level="body-sm" textColor="text.tertiary" noWrap>–</Typography>
+                  )}
                 </td>
                 <td>
-                  <Chip size="sm" variant="soft" color={STATUS_COLORS[spool.status]}>{STATUS_LABELS[spool.status]}</Chip>
+                  <Chip size="sm" variant="soft" color={STATUS_COLORS[spool.status]}>{STATUS_LABELS[spool.status]()}</Chip>
                 </td>
                 {canAct && onEdit && onAdjust && onUnassign && onRecycle && (
                   <td>

@@ -18,10 +18,37 @@
  *
  * Counterpart: `src/lib/appStaleness.ts`, whose reload only does anything because
  * navigations are network-first here.
+ *
+ * One sub-resource route sits after the navigation route: the translated catalogs, kept out of
+ * the precache and cached when first loaded under the worker (see `chunkFileName` and the catalog
+ * route below).
  */
 import type { VitePWAOptions } from 'vite-plugin-pwa'
 
 type WorkboxOptions = Partial<VitePWAOptions>['workbox']
+
+/**
+ * A translated wording catalog's module: `messages/<identity>.json`, public or private. `en-US`
+ * never gets a chunk of its own (it is bundled as the synchronous fallback), so every match is a
+ * translated catalog that loads on demand.
+ */
+const TRANSLATED_CATALOG_MODULE = /[\\/]messages[\\/][a-z]{2}-[A-Z]{2}\.json$/
+
+/**
+ * Names the build's chunks (`build.rolldownOptions.output.chunkFileNames`). A translated catalog
+ * gets a `catalog-` prefix so the service worker can tell it apart by name alone (see the
+ * `globIgnores` and the catalog route below); every other chunk keeps Vite's default name.
+ *
+ * @param chunk the chunk being named; only its entry module matters.
+ * @returns the file name pattern for that chunk.
+ */
+export function chunkFileName(chunk: { facadeModuleId: string | null }): string {
+  const translatedCatalog = chunk.facadeModuleId !== null && TRANSLATED_CATALOG_MODULE.test(chunk.facadeModuleId)
+  if (translatedCatalog) {
+    return 'assets/catalog-[name]-[hash].js'
+  }
+  return 'assets/[name]-[hash].js'
+}
 
 export const workboxConfig: WorkboxOptions = {
   cleanupOutdatedCaches: true,
@@ -31,7 +58,11 @@ export const workboxConfig: WorkboxOptions = {
   // in the 3MF editor. Precaching it would make every install pay that download up front
   // (and trip the size limit above, which fails the build); it is fetched on demand.
   // The served-build probe must describe the network, never the worker's precache.
-  globIgnores: ['**/occt-import-js*.wasm', '**/build-id.json'],
+  // The translated catalogs come to about 1 MB gzipped and a user reads one language, so they are
+  // not precached: every install would otherwise download all of them. The catalog route below
+  // caches the one in use instead. The pattern takes only the `catalog-xx-XX-` shape the route
+  // matches, so no other chunk can drop out of the precache without being cached there.
+  globIgnores: ['**/occt-import-js*.wasm', '**/build-id.json', '**/assets/catalog-[a-z][a-z]-[A-Z][A-Z]-*.js'],
   // OFF, and it must stay off. vite-plugin-pwa defaults it to `index.html`, which
   // registers a precache-first NavigationRoute BEFORE any `runtimeCaching` entry. Workbox
   // takes the first matching route, so leaving it set silently turns the route below into
@@ -81,6 +112,28 @@ export const workboxConfig: WorkboxOptions = {
         fetchDidSucceed: async ({ response }: { response: Response }) => {
           if (response.ok) return response
           throw new Error(`Navigation request failed with ${response.status}`)
+        }
+      }]
+    }
+  }, {
+    // The translated catalogs left out of the precache (see `globIgnores`). Cache-first is safe
+    // because the names are content-hashed: a URL's bytes never change. Self-contained for the
+    // same reason as the matcher above.
+    urlPattern: ({ url }) => /^\/assets\/catalog-[a-z]{2}-[A-Z]{2}-[\w-]+\.js$/.test(url.pathname),
+    handler: 'CacheFirst',
+    options: {
+      cacheName: 'printstream-catalogs',
+      // Nothing else prunes a runtime cache (`cleanupOutdatedCaches` only touches precaches), and
+      // each build renames its catalogs, so the cap keeps the newest few: the shown language's
+      // public and private catalog across a language switch and a couple of builds.
+      expiration: { maxEntries: 8, purgeOnQuotaError: true },
+      plugins: [{
+        // The API answers an unknown path with `index.html` and a 200, and cache-first would keep
+        // that page under a catalog's URL for the whole build. Only a script is kept. Self-contained,
+        // like the matcher.
+        cacheWillUpdate: async ({ response }: { response: Response }) => {
+          const isScript = (response.headers.get('content-type') ?? '').includes('javascript')
+          return response.status === 200 && isScript ? response : null
         }
       }]
     }

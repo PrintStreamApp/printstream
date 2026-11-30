@@ -5,10 +5,11 @@ export const LOW_REMAIN_PERCENT = 25
 
 export const PLUGIN_NAME = 'filament-manager'
 
+/** Page sizes offered by the spool directory; the toolbar labels them. */
 export const PAGE_SIZE_OPTIONS = [
-  { value: 24, label: '24 per page' },
-  { value: 48, label: '48 per page' },
-  { value: 96, label: '96 per page' }
+  { value: 24 },
+  { value: 48 },
+  { value: 96 }
 ] as const
 
 // Compatibility re-export for filament-manager callers. The values are app-wide

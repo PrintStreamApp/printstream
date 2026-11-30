@@ -96,7 +96,7 @@ import { PluginSlot } from '../plugin/PluginSlot'
 import { formatLibraryFileName } from '../lib/libraryDisplay'
 import { parseLibraryDragItem } from '../lib/libraryDragItem'
 import { isPreviewFirstLibraryFile, isUnslicedThreeMfFile } from '../lib/libraryFileTags'
-import { LIBRARY_GROUP_OPTIONS, type LibraryGroupBy } from '../lib/libraryDirectory'
+import { libraryGroupOptions, type LibraryGroupBy } from '../lib/libraryDirectory'
 import { getMeshThumbnailProvider } from '../lib/modelThumbnailRegistry'
 import { buildLibraryBreadcrumb, buildLibraryFavoritesRoute, buildLibraryFolderRoute, fromBridgeFolderId, isBridgeFolderId, isLibraryFavoritesPath, toBridgeFolderId } from '../lib/libraryNavigation'
 import { buildWorkspacePath } from '../lib/workspaceRoute'
@@ -116,16 +116,18 @@ import { useLibrarySelection } from '../hooks/useLibrarySelection'
 import {
   buildCreateSlicingJobBody,
   LIBRARY_PAGE_SIZE_OPTIONS,
-  LIBRARY_SORT_OPTIONS,
+  librarySortOptions,
   parseLibraryGroup,
   parseLibrarySort,
   parseLibraryViewMode,
-  PUBLIC_DEMO_LIBRARY_UPLOAD_NOTICE,
+  publicDemoLibraryUploadNotice,
   toHistoryPrintFile,
   type SliceFileSubmitAction,
   type SliceFileSubmitInput
 } from '../lib/libraryViewHelpers'
 import { PrintModal } from '../components/library/PrintModal'
+import { useTr } from '../localization/i18n'
+import { FittedPageHeader, type FittedPageHeaderFit } from '../components/FittedPageHeader'
 import { SliceFileModal } from '../components/library/SliceFileModal'
 import { SliceResultModal, SliceThenPrintModal } from '../components/library/SliceThenPrintModal'
 import { ListSkeleton } from '../components/ListSkeleton'
@@ -178,6 +180,7 @@ type SliceResultTarget = SliceThenPrintTarget & {
  * grouping: the on-disk layout under `LIBRARY_DIR` stays flat.
  */
 export function LibraryView() {
+  const { tr } = useTr()
   const createSlots = usePluginSlots('library.create')
   const { confirm } = usePromptDialog()
   const navigate = useNavigate()
@@ -268,7 +271,7 @@ export function LibraryView() {
   // returned page client-side (and owns the metadata filters).
   const [sort, setSort] = useLocalStorageState<LibrarySort>(librarySortKey, { key: 'name', dir: 'asc' }, parseLibrarySort)
   const [group, setGroup] = useLocalStorageState<LibraryGroupBy>(libraryGroupKey, 'none', parseLibraryGroup, String)
-  // "Favorite Files" is its own route (bookmarkable + in history). Derive the mode
+  // "Favorite files" is its own route (bookmarkable + in history). Derive the mode
   // from the path rather than local state; the toggle navigates to/from it.
   const favoritesOnly = isLibraryFavoritesPath(location.pathname)
 
@@ -356,8 +359,8 @@ export function LibraryView() {
     : null
   const bridgeResourceUnavailable = Boolean(!bridgeRootMode && activeBridgeId && activeBridge && !activeBridge.connected)
   const bridgeResourceUnavailableReason = activeBridgeName
-    ? `${activeBridgeName} is disconnected. Reconnect the bridge to open files, previews, and downloads.`
-    : 'The selected bridge is disconnected. Reconnect the bridge to open files, previews, and downloads.'
+    ? tr('library.bridge-disconnected-named', { name: activeBridgeName })
+    : tr('library.bridge-disconnected')
   const showGlobalRootBreadcrumb = bridgeEntries.length !== 1
   const bridgeFolders = useMemo(
     () => bridgeEntries.map((bridge) => ({ id: toBridgeFolderId(bridge.id), name: bridge.name, parentId: null } satisfies LibraryFolder)),
@@ -515,9 +518,9 @@ export function LibraryView() {
       setSliceTarget(full)
     } catch (error) {
       opts?.onDiscard?.()
-      toast.error(error instanceof Error ? error.message : 'Could not open the editor. Try again.')
+      toast.error(error instanceof Error ? error.message : tr('library.editor-open-failed'))
     }
-  }, [])
+  }, [tr])
 
   /**
    * Create the normal hidden project scaffold, then import one library model
@@ -526,7 +529,7 @@ export function LibraryView() {
    */
   const openImportedModelInStudio = useCallback(async (libraryFileId: string) => {
     if (createSlots.length === 0) {
-      toast.error('Model Studio is not enabled for this workspace.')
+      toast.error(tr('library.model-studio-disabled'))
       return
     }
     try {
@@ -543,9 +546,9 @@ export function LibraryView() {
         }
       })
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not open the imported model in Model Studio.')
+      toast.error(error instanceof Error ? error.message : tr('library.imported-model-open-failed'))
     }
-  }, [activeBridgeId, createSlots.length, currentFolderId, openSliceForSavedFile])
+  }, [activeBridgeId, createSlots.length, currentFolderId, openSliceForSavedFile, tr])
 
   /**
    * Deep link into the slice/print flow: `?slice=<fileId>&sliceFlow=print`.
@@ -587,10 +590,10 @@ export function LibraryView() {
   const uploadItems = useCallback((items: LibraryUploadTreeItem[], destination: LibraryUploadDestination) => {
     enqueueLibraryUploads(items, destination, {
       validateItem: demoMode
-        ? (item) => (item.file.size > 15 * 1024 * 1024 ? 'Demo uploads are limited to 15 MB.' : null)
+        ? (item) => (item.file.size > 15 * 1024 * 1024 ? tr('library.demo.upload-limit') : null)
         : undefined
     })
-  }, [demoMode])
+  }, [demoMode, tr])
 
   const startSlicingJob = useMutation({
     meta: { suppressGlobalErrorToast: true },
@@ -656,16 +659,16 @@ export function LibraryView() {
       invalidateAll()
       toast.success({
         message: files.length === 1
-          ? `Moved "${formatLibraryFileName(files[0]?.name ?? '')}" to the recycle bin`
-          : `Moved ${files.length} files to the recycle bin`,
+          ? tr('library.recycle.moved-one', { name: formatLibraryFileName(files[0]?.name ?? '') })
+          : tr('library.recycle.moved-many', { count: files.length }),
         action: {
-          label: 'Undo',
+          label: tr('library.undo'),
           onClick: async () => {
             await apiFetch('/api/library/recycle-bin/restore', {
               method: 'POST',
               body: { fileIds: files.map((file) => file.id) }
             }).catch((error: unknown) => {
-              toast.error(error instanceof Error ? error.message : 'Failed to restore files')
+              toast.error(error instanceof Error ? error.message : tr('library.recycle.restore-failed'))
             })
             invalidateAll()
           }
@@ -673,7 +676,7 @@ export function LibraryView() {
       })
     },
     onError: (error: Error) => {
-      toast.error(error.message || 'Failed to move files to the recycle bin')
+      toast.error(error.message || tr('library.recycle.move-failed'))
     }
   })
 
@@ -689,7 +692,7 @@ export function LibraryView() {
       )
     },
     onError: (error: Error) => {
-      toast.error(error.message || 'Failed to update favorite')
+      toast.error(error.message || tr('library.favorite-update-failed'))
     },
     onSettled: invalidateAll
   })
@@ -806,22 +809,26 @@ export function LibraryView() {
 
   // Files and folders are peer upload sources, so Upload names a menu category
   // rather than silently choosing files when the wide half is clicked.
-  const uploadMenuButton = (
+  // Upload is the header's secondary action: when the header does not fit beside the heading (a
+  // long translation, a narrow phone), it is the one that drops to its icon. See FittedPageHeader.
+  const renderUploadMenuButton = (fit: FittedPageHeaderFit) => (
     <ActionMenuButton
-      ariaLabel="Upload"
+      ariaLabel={tr('library.upload.menu')}
       size="sm"
-      label="Upload"
+      label={<Box component="span" sx={fit.hiddenWhenCompactSx}>{tr('library.upload.menu')}</Box>}
+      tooltip={fit.compact ? tr('library.upload.menu') : undefined}
       startDecorator={<FileUploadRoundedIcon />}
+      sx={fit.iconOnlyButtonWhenCompactSx}
       // Every upload path needs the same bridge storage.
       disabled={bridgeResourceUnavailable}
     >
       <MenuItem onClick={() => inputRef.current?.click()}>
         <ListItemDecorator><FileUploadRoundedIcon /></ListItemDecorator>
-        Upload files…
+        {tr('library.upload.files')}
       </MenuItem>
       <MenuItem onClick={() => folderInputRef.current?.click()}>
         <ListItemDecorator><DriveFolderUploadRoundedIcon /></ListItemDecorator>
-        Upload folder…
+        {tr('library.upload.folder')}
       </MenuItem>
       {/* Extra ways to get bytes into the library (today: import from a URL). Renders
           nothing when no plugin contributes, so the menu keeps its two core items. */}
@@ -836,34 +843,34 @@ export function LibraryView() {
     ? (
         <EmptyState
           icon={<SearchRoundedIcon />}
-          title="No matches found"
-          description="Try a different search."
+          title={tr('library.empty.no-matches-title')}
+          description={tr('library.empty.no-matches-description')}
         />
       )
     : favoritesOnly
       ? (
           <EmptyState
             icon={<StarBorderRoundedIcon />}
-            title="No favorite files yet"
-            description="Choose Favorite from a file's menu to keep it here."
+            title={tr('library.picker.no-favorites-title')}
+            description={tr('library.picker.no-favorites-description')}
           />
         )
     : bridgeRootMode
       ? (
           <EmptyState
             icon={<FolderOpenRoundedIcon />}
-            title="No bridges connected"
-            description="Connect a bridge to organize files by bridge."
+            title={tr('library.empty.no-bridges-title')}
+            description={tr('library.empty.no-bridges-description')}
           />
         )
       : (
           <EmptyState
             icon={<FolderOpenRoundedIcon />}
-            title={currentFolderId ? 'This folder is empty' : 'Your library is empty'}
+            title={currentFolderId ? tr('library.empty.folder-title') : tr('library.empty.library-title')}
             description={
               currentFolderId
-                ? 'Upload a file or create a folder.'
-                : 'Upload a 3MF or G-code file to get started.'
+                ? tr('library.empty.folder-description')
+                : tr('library.empty.library-description')
             }
           />
         )
@@ -901,7 +908,7 @@ export function LibraryView() {
         <Dropdown>
           <MenuButton
             slots={{ root: IconButton }}
-            slotProps={{ root: { size: 'sm', variant: 'plain', color: 'neutral', 'aria-label': 'Folder actions' } }}
+            slotProps={{ root: { size: 'sm', variant: 'plain', color: 'neutral', 'aria-label': tr('library.folder-actions') } }}
           >
             <MoreVertIcon />
           </MenuButton>
@@ -915,7 +922,7 @@ export function LibraryView() {
           <Dropdown>
             <MenuButton
               slots={{ root: IconButton }}
-              slotProps={{ root: { size: 'sm', variant: 'plain', color: 'neutral', 'aria-label': 'File actions' } }}
+              slotProps={{ root: { size: 'sm', variant: 'plain', color: 'neutral', 'aria-label': tr('library.file-actions') } }}
             >
               <MoreVertIcon />
             </MenuButton>
@@ -934,25 +941,25 @@ export function LibraryView() {
         <MenuItem onClick={() => {
           onAction?.()
           setRenameFolderTarget(folder)
-        }}><ListItemDecorator><EditRoundedIcon /></ListItemDecorator> Rename</MenuItem>
+        }}><ListItemDecorator><EditRoundedIcon /></ListItemDecorator> {tr('common.rename')}</MenuItem>
         <MenuItem onClick={() => {
           onAction?.()
           setMoveFolderTarget(folder)
-        }}><ListItemDecorator><DriveFileMoveRoundedIcon /></ListItemDecorator> Move</MenuItem>
+        }}><ListItemDecorator><DriveFileMoveRoundedIcon /></ListItemDecorator> {tr('library.folders.move')}</MenuItem>
         <MenuItem
           color="danger"
           onClick={async () => {
             onAction?.()
             const confirmed = await confirm({
-              title: 'Delete folder?',
-              description: `Delete folder "${folder.name}" and everything inside it? Any files and subfolders it contains will be permanently deleted.`,
-              confirmLabel: 'Delete folder',
+              title: tr('library.folders.delete-title'),
+              description: tr('library.folders.delete-description', { name: folder.name }),
+              confirmLabel: tr('library.folders.delete-folder'),
               color: 'danger'
             })
             if (!confirmed) return
             removeFolder.mutate(folder.id)
           }}
-        ><ListItemDecorator><DeleteRoundedIcon /></ListItemDecorator> Delete</MenuItem>
+        ><ListItemDecorator><DeleteRoundedIcon /></ListItemDecorator> {tr('common.delete')}</MenuItem>
       </>
     )
   }
@@ -969,7 +976,7 @@ export function LibraryView() {
             }}
             disabled={bridgeResourceUnavailable}
           >
-            <ListItemDecorator><PrintRoundedIcon /></ListItemDecorator> Print
+            <ListItemDecorator><PrintRoundedIcon /></ListItemDecorator> {tr('library.actions.print')}
           </MenuItem>
         )}
         {canUploadLibrary && isUnslicedThreeMfFile(file) && (
@@ -979,7 +986,7 @@ export function LibraryView() {
             setSliceVersionId(null)
             setSliceFlow('library')
             setSliceTarget(file)
-          }} disabled={bridgeResourceUnavailable}><ListItemDecorator><DesignServicesRoundedIcon /></ListItemDecorator> Edit</MenuItem>
+          }} disabled={bridgeResourceUnavailable}><ListItemDecorator><DesignServicesRoundedIcon /></ListItemDecorator> {tr('common.edit')}</MenuItem>
         )}
         {canDispatchPrints && canViewPrinters && canUploadLibrary && isUnslicedThreeMfFile(file) && (
           <MenuItem onClick={() => {
@@ -989,7 +996,7 @@ export function LibraryView() {
             // Same slice-then-print flow as picking a 3MF in the printers' Print dialog.
             setSliceFlow('print')
             setSliceTarget(file)
-          }} disabled={bridgeResourceUnavailable}><ListItemDecorator><PrintRoundedIcon /></ListItemDecorator> Print</MenuItem>
+          }} disabled={bridgeResourceUnavailable}><ListItemDecorator><PrintRoundedIcon /></ListItemDecorator> {tr('library.actions.print')}</MenuItem>
         )}
         {!bridgeResourceUnavailable && (
           <PluginSlot
@@ -1015,7 +1022,7 @@ export function LibraryView() {
         {canDownloadLibrary && (
           bridgeResourceUnavailable ? (
             <MenuItem disabled>
-              <ListItemDecorator><DownloadRoundedIcon /></ListItemDecorator> Download unavailable while bridge is offline
+              <ListItemDecorator><DownloadRoundedIcon /></ListItemDecorator> {tr('library.actions.download-unavailable')}
             </MenuItem>
           ) : (
             <MenuItem
@@ -1024,14 +1031,14 @@ export function LibraryView() {
               download={file.name}
               onClick={() => onAction?.()}
             >
-              <ListItemDecorator><DownloadRoundedIcon /></ListItemDecorator> Download
+              <ListItemDecorator><DownloadRoundedIcon /></ListItemDecorator> {tr('library.actions.download')}
             </MenuItem>
           )
         )}
         {canViewLibrary && <MenuItem onClick={() => {
           onAction?.()
           setHistoryTarget(file)
-        }}><ListItemDecorator><HistoryRoundedIcon /></ListItemDecorator> History</MenuItem>}
+        }}><ListItemDecorator><HistoryRoundedIcon /></ListItemDecorator> {tr('library.actions.history')}</MenuItem>}
         {canViewLibrary && (
           <MenuItem onClick={() => {
             onAction?.()
@@ -1040,33 +1047,33 @@ export function LibraryView() {
             <ListItemDecorator>
               {file.favorite ? <StarRoundedIcon /> : <StarBorderRoundedIcon />}
             </ListItemDecorator>
-            {file.favorite ? 'Unfavorite' : 'Favorite'}
+            {file.favorite ? tr('library.actions.unfavorite') : tr('library.actions.favorite')}
           </MenuItem>
         )}
-        {canManageLibrary && <MenuItem onClick={() => { onAction?.(); openTags([file.id]) }}><ListItemDecorator><LabelIcon /></ListItemDecorator>Assign tags</MenuItem>}
+        {canManageLibrary && <MenuItem onClick={() => { onAction?.(); openTags([file.id]) }}><ListItemDecorator><LabelIcon /></ListItemDecorator>{tr('library.actions.assign-tags')}</MenuItem>}
         {canManageLibrary && <MenuItem onClick={() => {
           onAction?.()
           setRenameTarget(file)
-        }}><ListItemDecorator><EditRoundedIcon /></ListItemDecorator> Rename</MenuItem>}
+        }}><ListItemDecorator><EditRoundedIcon /></ListItemDecorator> {tr('common.rename')}</MenuItem>}
         {canManageLibrary && <MenuItem onClick={() => {
           onAction?.()
           setMoveTarget(file)
-        }}><ListItemDecorator><DriveFileMoveRoundedIcon /></ListItemDecorator> Move</MenuItem>}
+        }}><ListItemDecorator><DriveFileMoveRoundedIcon /></ListItemDecorator> {tr('library.folders.move')}</MenuItem>}
         {canManageLibrary && (
           <MenuItem
             color="danger"
             onClick={async () => {
               onAction?.()
               const confirmed = await confirm({
-                title: 'Move to recycle bin?',
-                description: `Move "${formatLibraryFileName(file.name)}" to the recycle bin? It can be restored from there.`,
-                confirmLabel: 'Move to recycle bin',
+                title: tr('library.recycle.confirm-title'),
+                description: tr('library.recycle.confirm-one', { name: formatLibraryFileName(file.name) }),
+                confirmLabel: tr('library.recycle.move-to-bin'),
                 color: 'danger'
               })
               if (!confirmed) return
               void moveFilesToRecycleBin([file])
             }}
-          ><ListItemDecorator><DeleteRoundedIcon /></ListItemDecorator> Move to recycle bin</MenuItem>
+          ><ListItemDecorator><DeleteRoundedIcon /></ListItemDecorator> {tr('library.recycle.move-to-bin')}</MenuItem>
         )}
       </>
     )
@@ -1075,11 +1082,11 @@ export function LibraryView() {
   const moveSelectedFilesToRecycleBin = async () => {
     if (selectedVisibleFiles.length === 0) return
     const confirmed = await confirm({
-      title: 'Move to recycle bin?',
+      title: tr('library.recycle.confirm-title'),
       description: selectedVisibleFiles.length === 1
-        ? `Move "${formatLibraryFileName(selectedVisibleFiles[0]?.name ?? '')}" to the recycle bin? It can be restored from there.`
-        : `Move ${selectedVisibleFiles.length} selected files to the recycle bin? They can be restored from there.`,
-      confirmLabel: 'Move to recycle bin',
+        ? tr('library.recycle.confirm-one', { name: formatLibraryFileName(selectedVisibleFiles[0]?.name ?? '') })
+        : tr('library.recycle.confirm-many', { count: selectedVisibleFiles.length }),
+      confirmLabel: tr('library.recycle.move-to-bin'),
       color: 'danger'
     })
     if (!confirmed) return
@@ -1098,14 +1105,14 @@ export function LibraryView() {
       }}
       cancelDisabled={recycleFiles.isPending}
     >
-      <Button size="sm" variant="soft" startDecorator={<LabelIcon />} disabled={!selectedVisibleFiles.length} onClick={() => openTags(selectedVisibleFiles.map((file) => file.id))}>Tags</Button>
+      <Button size="sm" variant="soft" startDecorator={<LabelIcon />} disabled={!selectedVisibleFiles.length} onClick={() => openTags(selectedVisibleFiles.map((file) => file.id))}>{tr('tags.label')}</Button>
       <Button
         size="sm"
         startDecorator={<DriveFileMoveRoundedIcon />}
         disabled={selectedVisibleFiles.length === 0 || recycleFiles.isPending}
         onClick={() => setMoveSelectionTarget(selectedVisibleFiles)}
       >
-        Move{selectedVisibleFiles.length > 0 ? ` (${selectedVisibleFiles.length})` : ''}
+        {selectedVisibleFiles.length > 0 ? tr('library.bulk.move-count', { count: selectedVisibleFiles.length }) : tr('library.folders.move')}
       </Button>
       <Button
         size="sm"
@@ -1115,7 +1122,7 @@ export function LibraryView() {
         loading={recycleFiles.isPending}
         onClick={() => void moveSelectedFilesToRecycleBin()}
       >
-        Recycle{selectedVisibleFiles.length > 0 ? ` (${selectedVisibleFiles.length})` : ''}
+        {selectedVisibleFiles.length > 0 ? tr('library.bulk.recycle-count', { count: selectedVisibleFiles.length }) : tr('library.bulk.recycle')}
       </Button>
     </BulkSelectionActions>
   ) : null
@@ -1164,8 +1171,8 @@ export function LibraryView() {
       {authBootstrapQuery.isSuccess && !canViewLibrary && (
         <EmptyState
           icon={<FolderOpenRoundedIcon />}
-          title="Library access required"
-          description="Your account can open the app shell, but not the shared library."
+          title={tr('library.access-required-title')}
+          description={tr('library.access-required-description')}
         />
       )}
       {authBootstrapQuery.isSuccess && canViewLibrary && (
@@ -1173,7 +1180,7 @@ export function LibraryView() {
       {demoMode && (
         <Alert color="neutral" variant="outlined" startDecorator={<InfoOutlinedIcon />}>
           <Typography level="body-sm">
-            {PUBLIC_DEMO_LIBRARY_UPLOAD_NOTICE}
+            {publicDemoLibraryUploadNotice()}
           </Typography>
         </Alert>
       )}
@@ -1188,50 +1195,51 @@ export function LibraryView() {
         <Alert color="neutral" variant="soft" startDecorator={<InfoOutlinedIcon />}>
           <Typography level="body-sm">
             {allFolderSearch
-              ? `Showing the first ${browseFileLimitLabel} matches. Refine your search to narrow the results.`
-              : `Showing the first ${browseFileLimitLabel} files here. Open a subfolder or use search to find the rest.`}
+              ? tr('library.truncated-search', { limit: browseFileLimitLabel })
+              : tr('library.truncated-folder', { limit: browseFileLimitLabel })}
           </Typography>
         </Alert>
       )}
       <Stack spacing={1}>
-        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ flexWrap: 'wrap', gap: 1 }}>
-          <Typography level="h3" startDecorator={<FolderCopyRoundedIcon />}>Library</Typography>
-          {!showNoConnectedBridgesPlaceholder && showPrimaryLibraryActions && (
-            <Stack
-              direction="row"
-              spacing={1}
-              useFlexGap
-              sx={{
-                flexWrap: 'wrap',
-                justifyContent: { xs: 'flex-start', sm: 'flex-end' }
-              }}
-            >
-              {!bridgeRootMode && (canManageLibrary || (canUploadLibrary && createSlots.length > 0)) && (
-                <ActionMenuButton label="New" ariaLabel="Create new" size="sm" startDecorator={<AddRoundedIcon />} sx={{ display: { xs: 'inline-flex', sm: 'none' } }}>
-                  {canUploadLibrary && (
-                    <PluginSlot name="library.create" context={{ folderId: currentFolderId, bridgeId: activeBridgeId, onSaved: invalidateAll, onRequestSlice: openSliceForSavedFile, presentation: 'menu-item' }} />
+        <FittedPageHeader
+          icon={<FolderCopyRoundedIcon />}
+          title={tr('library.title')}
+          signature={[
+            tr('library.title'),
+            tr('library.new'),
+            tr('library.folders.new-folder'),
+            tr('library.upload.menu')
+          ].join('|')}
+          actions={!showNoConnectedBridgesPlaceholder && showPrimaryLibraryActions
+            ? (fit) => (
+                <>
+                  {!bridgeRootMode && (canManageLibrary || (canUploadLibrary && createSlots.length > 0)) && (
+                    <ActionMenuButton label={tr('library.new')} ariaLabel={tr('library.create-new')} size="sm" startDecorator={<AddRoundedIcon />} sx={{ display: { xs: 'inline-flex', sm: 'none' } }}>
+                      {canUploadLibrary && (
+                        <PluginSlot name="library.create" context={{ folderId: currentFolderId, bridgeId: activeBridgeId, onSaved: invalidateAll, onRequestSlice: openSliceForSavedFile, presentation: 'menu-item' }} />
+                      )}
+                      {canManageLibrary && (
+                        <MenuItem onClick={() => setCreatingFolder(true)}>
+                          <ListItemDecorator><CreateNewFolderRoundedIcon /></ListItemDecorator>
+                          {tr('library.new-folder-menu')}
+                        </MenuItem>
+                      )}
+                    </ActionMenuButton>
                   )}
-                  {canManageLibrary && (
-                    <MenuItem onClick={() => setCreatingFolder(true)}>
-                      <ListItemDecorator><CreateNewFolderRoundedIcon /></ListItemDecorator>
-                      New Folder
-                    </MenuItem>
+                  {canManageLibrary && !bridgeRootMode && <Button size="sm" variant="soft" sx={{ display: { xs: 'none', sm: 'inline-flex' } }} startDecorator={<CreateNewFolderRoundedIcon />} onClick={() => setCreatingFolder(true)}>{tr('library.folders.new-folder')}</Button>}
+                  {canUploadLibrary && !bridgeRootMode && (
+                    <Box sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>
+                      <PluginSlot
+                        name="library.create"
+                        context={{ folderId: currentFolderId, bridgeId: activeBridgeId, onSaved: invalidateAll, onRequestSlice: openSliceForSavedFile }}
+                      />
+                    </Box>
                   )}
-                </ActionMenuButton>
-              )}
-              {canManageLibrary && !bridgeRootMode && <Button size="sm" variant="soft" sx={{ display: { xs: 'none', sm: 'inline-flex' } }} startDecorator={<CreateNewFolderRoundedIcon />} onClick={() => setCreatingFolder(true)}>New folder</Button>}
-              {canUploadLibrary && !bridgeRootMode && (
-                <Box sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>
-                  <PluginSlot
-                    name="library.create"
-                    context={{ folderId: currentFolderId, bridgeId: activeBridgeId, onSaved: invalidateAll, onRequestSlice: openSliceForSavedFile }}
-                  />
-                </Box>
-              )}
-              {canUploadLibrary && !bridgeRootMode && uploadMenuButton}
-            </Stack>
-          )}
-        </Stack>
+                  {canUploadLibrary && !bridgeRootMode && renderUploadMenuButton(fit)}
+                </>
+              )
+            : undefined}
+        />
 
         {canUploadLibrary && !bridgeRootMode && !showNoConnectedBridgesPlaceholder && (
           <>
@@ -1276,10 +1284,10 @@ export function LibraryView() {
 
       {showNoConnectedBridgesPlaceholder ? (
         <NoConnectedBridgesEmptyState
-          title="Connect a bridge to use the library"
-          description="Connect a bridge in Settings to browse printer-local files and send prints from your library."
-          managedTitle="Your library is starting up"
-          managedDescription="Your library will be available once PrintStream's services are running."
+          title={tr('library.no-bridge.title')}
+          description={tr('library.no-bridge.description')}
+          managedTitle={tr('library.no-bridge.managed-title')}
+          managedDescription={tr('library.no-bridge.managed-description')}
           canOpenBridgesSettings={canOpenBridgesSettings}
           onOpenBridgesSettings={() => workspaceSlug && navigate(buildWorkspacePath(workspaceSlug, '/settings/bridges'))}
         />
@@ -1293,7 +1301,7 @@ export function LibraryView() {
             // label for the folder breadcrumb while it's active.
             <Stack direction="row" spacing={0.75} alignItems="center" sx={{ minWidth: 0 }}>
               <StarRoundedIcon htmlColor="gold" fontSize="small" />
-              <Typography level="title-md" noWrap>Favorite Files</Typography>
+              <Typography level="title-md" noWrap>{tr('library.favorites.title')}</Typography>
             </Stack>
           ) : (
             <LibraryBreadcrumb
@@ -1305,12 +1313,12 @@ export function LibraryView() {
           )}
         </Box>
         {!bridgeRootMode && (
-          <Tooltip title={favoritesOnly ? 'Showing favorites only' : 'Show favorites only'} variant="soft">
+          <Tooltip title={favoritesOnly ? tr('library.favorites.showing-only') : tr('library.favorites.show-only')} variant="soft">
             <IconButton
               size="sm"
               variant={favoritesOnly ? 'solid' : 'plain'}
               color={favoritesOnly ? 'warning' : 'neutral'}
-              aria-label="Show favorites only"
+              aria-label={tr('library.favorites.show-only')}
               aria-pressed={favoritesOnly}
               onClick={() => navigate(favoritesOnly
                 ? buildLibraryFolderRoute(workspaceSlug ?? '', null, activeBridgeId)
@@ -1324,8 +1332,8 @@ export function LibraryView() {
         {canManageLibrary && !bridgeRootMode && (
           <Tooltip
             title={recycledFileCount > 0
-              ? `Recycle bin (${recycledFileCount} ${recycledFileCount === 1 ? 'file' : 'files'})`
-              : 'Recycle bin'}
+              ? tr('library.recycle-bin.tooltip-count', { count: recycledFileCount })
+              : tr('library.recycle-bin.title')}
             variant="soft"
           >
             {/* The count is on the BADGE and in the label, not only the tooltip: a tooltip needs a
@@ -1337,8 +1345,8 @@ export function LibraryView() {
                 variant="plain"
                 color="neutral"
                 aria-label={recycledFileCount > 0
-                  ? `Recycle bin, ${recycledFileCount} ${recycledFileCount === 1 ? 'file' : 'files'}`
-                  : 'Recycle bin'}
+                  ? tr('library.recycle-bin.label-count', { count: recycledFileCount })
+                  : tr('library.recycle-bin.title')}
                 onClick={() => setRecycleBinOpen(true)}
               >
                 <RestoreFromTrashRoundedIcon />
@@ -1352,9 +1360,9 @@ export function LibraryView() {
         pinStorageKey="library"
         searchValue={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Search files and folders"
-        searchAriaLabel="Search library"
-        searchEndDecorator={<SearchScopeToggle allFolders={searchAllFolders} onChange={setSearchAllFolders} />}
+        searchPlaceholder={tr('library.toolbar.search-placeholder')}
+        searchAriaLabel={tr('library.toolbar.search-label')}
+        searchEndDecorator={(fit) => <SearchScopeToggle allFolders={searchAllFolders} onChange={setSearchAllFolders} fit={fit} />}
         selection={canManageLibrary && !bridgeRootMode ? {
           active: selectionMode,
           checked: allVisibleFilesSelected,
@@ -1363,8 +1371,8 @@ export function LibraryView() {
           onActivate: () => setSelectionMode(true),
           onChange: setAllVisibleFilesSelected,
           ariaLabel: !selectionMode
-            ? 'Select library files'
-            : allVisibleFilesSelected ? 'Clear all visible library files' : 'Select all visible library files'
+            ? tr('library.selection.select')
+            : allVisibleFilesSelected ? tr('library.selection.clear-all-visible') : tr('library.selection.select-all-visible')
         } : undefined}
         filters={{
           activeCount: activeMetadataFilterCount,
@@ -1373,18 +1381,18 @@ export function LibraryView() {
           disabled: libraryFacetsEmpty(libraryFilters),
           children: <LibraryMetadataFilters filters={libraryFilters} />
         }}
-        grouping={{ value: group, options: LIBRARY_GROUP_OPTIONS, onChange: setGroup }}
+        grouping={{ value: group, options: libraryGroupOptions(), onChange: setGroup }}
         pageSizeValue={pageSize}
-        pageSizeOptions={LIBRARY_PAGE_SIZE_OPTIONS.map((value) => ({ value, label: `${value} per page` }))}
+        pageSizeOptions={LIBRARY_PAGE_SIZE_OPTIONS.map((value) => ({ value, label: tr('common.per-page', { count: value }) }))}
         onPageSizeChange={(value) => setPageSize(value as (typeof LIBRARY_PAGE_SIZE_OPTIONS)[number])}
-        pageSizeAriaLabel="Items per page"
-        pageSizeRenderValue={(value) => `${value} per page`}
+        pageSizeAriaLabel={tr('common.items-per-page')}
+        pageSizeRenderValue={(value) => tr('common.per-page', { count: value })}
         sortValue={sort.key}
-        sortOptions={LIBRARY_SORT_OPTIONS}
+        sortOptions={librarySortOptions()}
         onSortValueChange={(key) => setSort({ ...sort, key })}
         sortDirection={sort.dir}
         onSortDirectionChange={(dir) => setSort({ ...sort, dir })}
-        sortAriaLabel="Sort library by"
+        sortAriaLabel={tr('library.toolbar.sort-label')}
         viewMode={viewMode}
         onViewModeChange={setViewMode}
       />
@@ -1396,7 +1404,7 @@ export function LibraryView() {
         loadingNode={
           <Stack direction="row" spacing={1} alignItems="center" justifyContent="center" sx={{ py: 6 }}>
             <CircularProgress size="sm" />
-            <Typography level="body-sm" textColor="text.tertiary">Loading library…</Typography>
+            <Typography level="body-sm" textColor="text.tertiary">{tr('library.loading')}</Typography>
           </Stack>
         }
         group={group}
@@ -1711,7 +1719,7 @@ export function LibraryView() {
           }}
         >
           <Typography level="title-lg" startDecorator={<DriveFolderUploadRoundedIcon />}>
-            Drop files or folders to upload
+            {tr('library.upload.drop-here')}
           </Typography>
         </Sheet>
       )}

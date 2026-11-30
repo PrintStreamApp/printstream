@@ -5,22 +5,24 @@
  * Counterpart: api/plugins/calibration/build-3mf.ts authors the marker and bands.
  */
 import { createHash } from 'node:crypto'
+import { text } from '@printstream/shared'
 import { rename, rm } from 'node:fs/promises'
 import { readAllZipEntries, readZipEntryText, writeZip } from './zip-io.js'
 import { applyRetractionCalibration } from './retraction-calibration-gcode.js'
+import { SliceFailure } from './slice-failure.js'
 
 const MARKER = 'Metadata/printstream_retraction_calibration.json'
 
 /** Reject invalid opt-in metadata; absence alone means an ordinary slice. */
 export async function isRetractionCalibration(inputPath: string): Promise<boolean> {
-  let text: string
+  let marker: string
   try {
-    text = await readZipEntryText(inputPath, MARKER)
+    marker = await readZipEntryText(inputPath, MARKER)
   } catch (error) {
     if (error instanceof Error && error.message === `Entry not found: ${MARKER}`) return false
     throw error
   }
-  if (JSON.parse(text).version !== 1) throw new Error('Unsupported retraction calibration version')
+  if (JSON.parse(marker).version !== 1) throw new SliceFailure(text('slicer.error.retraction-calibration-version'))
   return true
 }
 
@@ -28,10 +30,10 @@ export async function isRetractionCalibration(inputPath: string): Promise<boolea
 export async function rewriteRetractionCalibration(outputPath: string): Promise<void> {
   const entries = await readAllZipEntries(outputPath)
   const toolpaths = entries.filter((entry) => /^Metadata\/plate_\d+\.gcode$/.test(entry.name))
-  if (toolpaths.length !== 1) throw new Error('Retraction calibration requires one sliced plate')
+  if (toolpaths.length !== 1) throw new SliceFailure(text('slicer.error.retraction-calibration-one-plate'))
   const toolpath = toolpaths[0]!
   const result = applyRetractionCalibration(toolpath.buffer.toString('utf8'))
-  if (!result.pairs) throw new Error('The slicer did not preserve the retraction calibration bands')
+  if (!result.pairs) throw new SliceFailure(text('slicer.error.retraction-calibration-bands-lost'))
   toolpath.buffer = Buffer.from(result.gcode)
   const checksumName = `${toolpath.name}.md5`
   const checksum = Buffer.from(createHash('md5').update(toolpath.buffer).digest('hex'))

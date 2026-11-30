@@ -7,6 +7,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { extractErrorMessage, type TagEntityKind, type WorkspaceTag } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
 import { FormDialog } from '../FormDialog'
+import { useTr } from '../../localization/i18n'
 
 export function TagEditDialog({ kind, tag, groups, existingColors, onClose }: {
   kind: TagEntityKind
@@ -15,6 +16,7 @@ export function TagEditDialog({ kind, tag, groups, existingColors, onClose }: {
   existingColors: string[]
   onClose: () => void
 }) {
+  const { tr } = useTr()
   const [name, setName] = useState(tag?.name ?? '')
   const [color, setColor] = useState(() => tag?.color ?? suggestTagColor(existingColors))
   const [group, setGroup] = useState(tag?.group ?? '')
@@ -32,22 +34,22 @@ export function TagEditDialog({ kind, tag, groups, existingColors, onClose }: {
 
   return (
     <FormDialog
-      title={tag ? 'Edit tag' : 'Create tag'}
-      description={tag ? 'Changes apply everywhere this tag is used.' : undefined}
+      title={tag ? tr('tags.edit-tag') : tr('tags.create-tag')}
+      description={tag ? tr('tags.edit-description') : undefined}
       onClose={onClose}
       onSubmit={() => save.mutate()}
-      submitLabel="Save"
+      submitLabel={tr('common.save')}
       submitDisabled={!name.trim() || !/^#[0-9a-f]{6}$/i.test(color)}
       busy={save.isPending}
       error={save.isError ? extractErrorMessage(save.error) : undefined}
     >
       <FormControl>
-        <FormLabel>Name</FormLabel>
+        <FormLabel>{tr('tags.name')}</FormLabel>
         <Input value={name} onChange={(event) => setName(event.target.value)} slotProps={{ input: { maxLength: 80 } }} />
       </FormControl>
       <TagColorPicker color={color} existingColors={existingColors} onChange={setColor} />
       <FormControl>
-        <FormLabel>Group (optional)</FormLabel>
+        <FormLabel>{tr('tags.group-optional')}</FormLabel>
         <Autocomplete freeSolo options={groups} inputValue={group} onInputChange={(_event, value) => setGroup(value)} />
       </FormControl>
     </FormDialog>

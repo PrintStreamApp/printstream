@@ -86,6 +86,8 @@ import {
   type UploadProgress
 } from './state'
 import { ProgressBar } from '../../components/ProgressBar'
+import { trTextOr, useTr } from '../../localization/i18n'
+import { RichText } from '../../localization/RichText'
 
 const UPDATES_QUERY_KEY_PREFIX = ['firmware-updates', 'updates'] as const
 const UPLOAD_QUERY_KEY_PREFIX = ['firmware-updates', 'upload'] as const
@@ -248,6 +250,7 @@ function FirmwareUpdateDetailsDialog({
   printerName: string
   onClose: () => void
 }) {
+  const { tr } = useTr()
   const { canManagePrinters, scopeKey } = useFirmwarePermissions()
   useFirmwareProgressSync()
   const updatesQuery = useUpdatesQuery(scopeKey)
@@ -281,7 +284,7 @@ function FirmwareUpdateDetailsDialog({
           printerId,
           status: 'preparing',
           progress: 0,
-          message: `Preparing firmware ${version}…`,
+          message: tr('firmware.dialog.preparing-version', { version }),
           error: null,
           firmwareFilename: null,
           firmwareVersion: version
@@ -304,7 +307,9 @@ function FirmwareUpdateDetailsDialog({
           if (!current) return current
           return {
             ...current,
-            message: 'Cancelling firmware upload…'
+            message: tr('firmware.dialog.cancelling'),
+            // The server's catalog text would win over this line, so it goes with it.
+            messageText: null
           }
         }
       )
@@ -332,12 +337,14 @@ function FirmwareUpdateDetailsDialog({
   const prerequisiteInstallable = selectedPrerequisite
     ? isInstallableVersionSelected(installableVersions, selectedPrerequisite.requiredVersion)
     : false
+  // The build's name goes into the sentence in the reader's language; an older server sends only English.
+  const prerequisiteLabel = selectedPrerequisite ? trTextOr(selectedPrerequisite.labelText, selectedPrerequisite.label) : ''
 
   return (
     <Modal open onClose={onClose}>
       <ModalDialog sx={{ maxWidth: 520, width: '100%' }}>
         <ModalClose />
-        <DialogTitle>Firmware update: {printerName}</DialogTitle>
+        <DialogTitle>{tr('firmware.dialog.title', { printer: printerName })}</DialogTitle>
         <DialogContent>
           <Stack spacing={1.5}>
             {/* isFetching, not isLoading: a stale-cache initialData render can leave
@@ -348,7 +355,7 @@ function FirmwareUpdateDetailsDialog({
                 <ListSkeleton rows={2} />
               ) : (
                 <Typography level="body-sm" textColor="text.tertiary">
-                  No firmware information is available for this printer yet.
+                  {tr('firmware.dialog.no-information')}
                 </Typography>
               )
             )}
@@ -357,33 +364,41 @@ function FirmwareUpdateDetailsDialog({
               <>
                 <Stack direction="row" spacing={2}>
                   <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography level="body-xs" textColor="text.tertiary">Installed</Typography>
+                    <Typography level="body-xs" textColor="text.tertiary">{tr('firmware.dialog.installed')}</Typography>
                     <Typography level="body-md">{update.currentVersion ?? '–'}</Typography>
                   </Box>
                   <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography level="body-xs" textColor="text.tertiary">Latest</Typography>
+                    <Typography level="body-xs" textColor="text.tertiary">{tr('firmware.dialog.latest')}</Typography>
                     <Typography level="body-md">{update.latestVersion ?? '–'}</Typography>
                   </Box>
                 </Stack>
 
                 {pendingPublishedVersion && (
                   <Alert color="neutral" variant="soft" startDecorator={<InfoOutlinedIcon />}>
-                    Firmware {pendingPublishedVersion} has been announced, but Bambu Lab has not published a
-                    downloadable package for this printer yet. The latest version PrintStream can upload is{' '}
-                    {update.latestVersion ?? 'not currently available'}.
+                    {update.latestVersion
+                      ? tr('firmware.dialog.announced', { announced: pendingPublishedVersion, latest: update.latestVersion })
+                      : tr('firmware.dialog.announced-none-available', { announced: pendingPublishedVersion })}
                   </Alert>
                 )}
 
                 {offlineBlocked && offlineMinimum && (
                   <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
                     <Box>
-                      <Typography level="title-sm">Update online first</Typography>
+                      <Typography level="title-sm">{tr('firmware.dialog.update-online-first')}</Typography>
                       <Typography level="body-sm">
-                        This printer is on {update.currentVersion ?? 'an older firmware'}. Bambu only adds the
-                        on-screen <strong>Update Offline</strong> option from firmware {offlineMinimum} onward, so
-                        PrintStream can't stage a package it can flash yet. Update it once with Bambu Handy or Bambu
-                        Studio (temporarily leaving LAN-only mode if needed); after that, PrintStream can manage
-                        updates over your LAN.
+                        {update.currentVersion ? (
+                          <RichText
+                            i18nKey="firmware.dialog.offline-blocked"
+                            values={{ current: update.currentVersion, minimum: offlineMinimum }}
+                            tags={{ strong: (children) => <strong>{children}</strong> }}
+                          />
+                        ) : (
+                          <RichText
+                            i18nKey="firmware.dialog.offline-blocked-unknown-current"
+                            values={{ minimum: offlineMinimum }}
+                            tags={{ strong: (children) => <strong>{children}</strong> }}
+                          />
+                        )}
                       </Typography>
                     </Box>
                   </Alert>
@@ -392,7 +407,7 @@ function FirmwareUpdateDetailsDialog({
                 {moduleFirmware.length > 0 && (
                   <Box>
                     <Typography level="body-xs" textColor="text.tertiary" sx={{ mb: 0.5 }}>
-                      Module firmware
+                      {tr('firmware.dialog.module-firmware')}
                     </Typography>
                     <Stack spacing={0.25}>
                       {moduleFirmware.map((module) => (
@@ -405,14 +420,14 @@ function FirmwareUpdateDetailsDialog({
                       ))}
                     </Stack>
                     <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
-                      AMS and controller firmware ship inside the main firmware package; flashing the printer updates them too.
+                      {tr('firmware.dialog.module-firmware-note')}
                     </Typography>
                   </Box>
                 )}
 
                 {versionsLoadState === 'ready' && (
                   <FormControl size="sm">
-                    <FormLabel>Version to install</FormLabel>
+                    <FormLabel>{tr('firmware.dialog.version-to-install')}</FormLabel>
                     <Select
                       value={selectedVersion ?? ''}
                       onChange={(_event, value) => {
@@ -422,27 +437,30 @@ function FirmwareUpdateDetailsDialog({
                       {installableVersions.map((v) => {
                         const isLatest = v.version === update.latestVersion
                         const isCurrent = v.version === update.currentVersion
-                        const tags = [
-                          isLatest ? 'latest' : null,
-                          isCurrent ? 'installed' : null
-                        ].filter(Boolean)
+                        const label = isLatest && isCurrent
+                          ? tr('firmware.dialog.option-latest-installed', { version: v.version })
+                          : isLatest
+                            ? tr('firmware.dialog.option-latest', { version: v.version })
+                            : isCurrent
+                              ? tr('firmware.dialog.option-installed', { version: v.version })
+                              : v.version
                         return (
                           <Option key={v.version} value={v.version}>
-                            {v.version}{tags.length > 0 ? ` (${tags.join(', ')})` : ''}
+                            {label}
                           </Option>
                         )
                       })}
                     </Select>
                     {isDowngrade && (
                       <Typography level="body-xs" color="warning" sx={{ mt: 0.5 }}>
-                        Installing an older firmware than the latest published version.
+                        {tr('firmware.dialog.downgrade')}
                       </Typography>
                     )}
                   </FormControl>
                 )}
 
                 {versionsLoadState === 'loading' && (
-                  <FirmwareLoadingRow label="Loading available firmware versions…" />
+                  <FirmwareLoadingRow label={tr('firmware.dialog.loading-versions')} />
                 )}
 
                 {/* Suppressed while offline-blocked: that alert already explains why
@@ -450,21 +468,22 @@ function FirmwareUpdateDetailsDialog({
                     separate problems. */}
                 {versionsLoadState === 'unavailable' && !offlineBlocked && !pendingPublishedVersion && (
                   <Alert color="neutral" variant="soft" startDecorator={<InfoOutlinedIcon />}>
-                    No downloadable firmware versions are available for this printer right now.
+                    {tr('firmware.dialog.no-versions')}
                   </Alert>
                 )}
 
                 {!offlineBlocked && selectedPrerequisite && (
                   <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
                     <Box>
-                      <Typography level="title-sm">Install {selectedPrerequisite.requiredVersion} first</Typography>
+                      <Typography level="title-sm">{tr('firmware.dialog.install-first', { version: selectedPrerequisite.requiredVersion })}</Typography>
                       <Typography level="body-sm">
-                        {selectedVersion} can't be flashed directly from {update.currentVersion ?? 'the current firmware'}.
-                        Bambu requires the {selectedPrerequisite.label} ({selectedPrerequisite.requiredVersion}) as an
-                        intermediate step
                         {prerequisiteInstallable
-                          ? '.'
-                          : ", which isn't available to upload here yet: download it from Bambu Lab and flash it from the printer screen."}
+                          ? (update.currentVersion
+                            ? tr('firmware.dialog.prerequisite', { selected: selectedVersion ?? '', current: update.currentVersion, label: prerequisiteLabel, required: selectedPrerequisite.requiredVersion })
+                            : tr('firmware.dialog.prerequisite-unknown-current', { selected: selectedVersion ?? '', label: prerequisiteLabel, required: selectedPrerequisite.requiredVersion }))
+                          : (update.currentVersion
+                            ? tr('firmware.dialog.prerequisite-unavailable', { selected: selectedVersion ?? '', current: update.currentVersion, label: prerequisiteLabel, required: selectedPrerequisite.requiredVersion })
+                            : tr('firmware.dialog.prerequisite-unavailable-unknown-current', { selected: selectedVersion ?? '', label: prerequisiteLabel, required: selectedPrerequisite.requiredVersion }))}
                       </Typography>
                       {prerequisiteInstallable && (
                         <Button
@@ -474,7 +493,7 @@ function FirmwareUpdateDetailsDialog({
                           sx={{ mt: 1 }}
                           onClick={() => setSelectedVersion(selectedPrerequisite.requiredVersion)}
                         >
-                          Switch to {selectedPrerequisite.requiredVersion}
+                          {tr('firmware.dialog.switch-to', { version: selectedPrerequisite.requiredVersion })}
                         </Button>
                       )}
                     </Box>
@@ -484,60 +503,57 @@ function FirmwareUpdateDetailsDialog({
                 {selectedReleaseNotes && (
                   <Box>
                     <Typography level="body-xs" textColor="text.tertiary" sx={{ mb: 0.5 }}>
-                      Release notes ({selectedVersion})
+                      {tr('firmware.dialog.release-notes', { version: selectedVersion ?? '' })}
                     </Typography>
                     <FirmwareReleaseNotes markdown={selectedReleaseNotes} />
                   </Box>
                 )}
 
                 <Typography level="body-xs" textColor="text.tertiary">
-                  PrintStream uploads firmware to the printer's SD card. After the upload completes, open
-                  Settings &gt; Firmware on the printer screen to flash it.
+                  {tr('firmware.dialog.upload-explainer')}
                 </Typography>
 
                 {!canManagePrinters && (
                   <Alert color="neutral" variant="soft" startDecorator={<InfoOutlinedIcon />}>
-                    Printer management permission is required to upload or cancel firmware uploads.
+                    {tr('firmware.dialog.permission-required')}
                   </Alert>
                 )}
 
                 {update && !update.online && (
                   <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
-                    This printer is offline. Connect it before uploading firmware.
+                    {tr('firmware.dialog.offline')}
                   </Alert>
                 )}
                 {sdMissing && (
                   <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
-                    No SD card detected. Insert one before uploading firmware.
+                    {tr('firmware.dialog.no-sd-card')}
                   </Alert>
                 )}
 
                 {pendingInstall && (
                   <Alert color={uploadedVersionIsLatest ? 'success' : 'warning'} variant="soft" startDecorator={uploadedVersionIsLatest ? <CheckCircleOutlineRoundedIcon /> : <WarningAmberRoundedIcon />}>
-                    Firmware {progress?.firmwareVersion} is already on the SD card but is not installed yet.
-                    Open Settings &gt; Firmware on the printer screen to flash it.
-                    {!uploadedVersionIsLatest && update?.latestVersion && (
-                      <> After that, {update.latestVersion} will still be available to upload.</>
-                    )}
+                    {!uploadedVersionIsLatest && update?.latestVersion
+                      ? tr('firmware.dialog.pending-install-then-latest', { version: progress?.firmwareVersion ?? '', latest: update.latestVersion })
+                      : tr('firmware.dialog.pending-install', { version: progress?.firmwareVersion ?? '' })}
                   </Alert>
                 )}
 
                 {progress && progress.status !== 'idle' && !(pendingInstall && progress.status === 'complete') && (
                   <Stack spacing={0.5}>
                     <Typography level="body-xs" textColor="text.secondary">
-                      {progress.message || progress.status}
+                      {trTextOr(progress.messageText, progress.message) || progress.status}
                     </Typography>
                     {(progress.status === 'downloading' || progress.status === 'uploading') && (
                       <ProgressBar value={progress.progress} />
                     )}
                     {progress.status === 'cancelled' && (
-                      <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>{progress.message}</Alert>
+                      <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>{trTextOr(progress.messageText, progress.message)}</Alert>
                     )}
                     {progress.status === 'error' && progress.error && (
-                      <Alert color="danger" variant="soft" startDecorator={<ErrorOutlineRoundedIcon />}>{progress.error}</Alert>
+                      <Alert color="danger" variant="soft" startDecorator={<ErrorOutlineRoundedIcon />}>{trTextOr(progress.errorText, progress.error)}</Alert>
                     )}
                     {progress.status === 'complete' && (
-                      <Alert color="success" variant="soft" startDecorator={<CheckCircleOutlineRoundedIcon />}>{progress.message}</Alert>
+                      <Alert color="success" variant="soft" startDecorator={<CheckCircleOutlineRoundedIcon />}>{trTextOr(progress.messageText, progress.message)}</Alert>
                     )}
                   </Stack>
                 )}
@@ -547,7 +563,7 @@ function FirmwareUpdateDetailsDialog({
         </DialogContent>
         <DialogActions>
           <Button variant="plain" color="neutral" onClick={onClose}>
-            Close
+            {tr('common.close')}
           </Button>
           {canManagePrinters && busy ? (
             <Button
@@ -556,7 +572,7 @@ function FirmwareUpdateDetailsDialog({
               loading={cancelUpload.isPending}
               onClick={() => cancelUpload.mutate()}
             >
-              Cancel upload
+              {tr('firmware.dialog.cancel-upload')}
             </Button>
           ) : canManagePrinters ? (
             <Button
@@ -567,7 +583,7 @@ function FirmwareUpdateDetailsDialog({
                 if (selectedVersion) startUpload.mutate(selectedVersion)
               }}
             >
-              {selectedVersion ? `Upload ${selectedVersion}` : 'Upload'}
+              {selectedVersion ? tr('firmware.dialog.upload-version', { version: selectedVersion }) : tr('firmware.dialog.upload')}
             </Button>
           ) : null}
         </DialogActions>
@@ -610,6 +626,7 @@ function FirmwareUpdateChip({ printerId, printerName }: { printerId: string; pri
 }
 
 function FirmwareUpdateMenuItem({ printerId, isOnline }: { printerId: string; isOnline: boolean }) {
+  const { tr } = useTr()
   const { canViewPrinters, loading } = useFirmwarePermissions()
 
   if (loading || !canViewPrinters) return null
@@ -619,7 +636,7 @@ function FirmwareUpdateMenuItem({ printerId, isOnline }: { printerId: string; is
   // disabled when offline).
   return (
     <MenuItem disabled={!isOnline} onClick={() => requestFirmwareDialogOpen(printerId)}>
-      Firmware updates…
+      {tr('firmware.menu.firmware-updates')}
     </MenuItem>
   )
 }

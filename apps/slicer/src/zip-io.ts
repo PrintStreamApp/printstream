@@ -10,11 +10,13 @@
 import { createWriteStream } from 'node:fs'
 import yazl from 'yazl'
 import yauzl, { type Entry, type ZipFile } from 'yauzl'
+import { text } from '@printstream/shared'
+import { SliceFailure } from './slice-failure.js'
 
 export async function openZip(filePath: string): Promise<ZipFile> {
   return await new Promise((resolve, reject) => {
     yauzl.open(filePath, { lazyEntries: true }, (error, zipFile) => {
-      if (error || !zipFile) reject(error ?? new Error('Failed to open 3MF'))
+      if (error || !zipFile) reject(error ?? new SliceFailure(text('slicer.error.three-mf-unreadable')))
       else resolve(zipFile)
     })
   })

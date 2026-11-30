@@ -17,6 +17,7 @@ import {
 } from '../lib/nativeAppPromotion'
 import { isNativeApp } from '../native/bridge'
 import { BackAwareModal } from './BackAwareModal'
+import { useTr } from '../localization/i18n'
 
 export function NativeAppPromotionDialog({
   authenticated,
@@ -25,6 +26,7 @@ export function NativeAppPromotionDialog({
   authenticated: boolean
   onBrowseDownloads: () => void
 }) {
+  const { tr } = useTr()
   const evaluated = useRef(false)
   const [candidate, setCandidate] = useState<NativeAppPromotion | null>(null)
   const [open, setOpen] = useState(false)
@@ -93,17 +95,17 @@ export function NativeAppPromotionDialog({
           {candidate.platform === 'android'
             ? <AndroidRoundedIcon color="primary" fontSize="medium" />
             : <DesktopWindowsRoundedIcon color="primary" fontSize="medium" />}
-          {candidate.platform === 'android' ? 'Take PrintStream with you' : 'PrintStream for Windows'}
+          {candidate.platform === 'android' ? tr('native-app.promotion.android-title') : tr('native-app.promotion.windows-title')}
         </DialogTitle>
         <DialogContent sx={{ m: 0 }}>
           <Typography level="body-sm" textColor="text.tertiary">
             {candidate.platform === 'android'
-              ? 'Keep printers, jobs, and your library close at hand with native notifications and saved server connections.'
-              : 'Keep printers, jobs, and your library close at hand with native notifications, saved server connections, and model-site browsing.'}
+              ? tr('native-app.promotion.android-description')
+              : tr('native-app.promotion.windows-description')}
           </Typography>
         </DialogContent>
         <DialogActions sx={{ pt: 0 }}>
-          <Button variant="plain" color="neutral" onClick={dismiss}>Not now</Button>
+          <Button variant="plain" color="neutral" onClick={dismiss}>{tr('native-app.promotion.not-now')}</Button>
           <Button
             variant="solid"
             color="primary"
@@ -113,7 +115,7 @@ export function NativeAppPromotionDialog({
               onBrowseDownloads()
             }}
           >
-            View app downloads
+            {tr('native-app.promotion.view-downloads')}
           </Button>
         </DialogActions>
       </ModalDialog>

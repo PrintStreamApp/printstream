@@ -4,7 +4,7 @@
  * more weight than an idle one. Cancelled jobs remain visible but do not enter
  * the success-rate denominator.
  */
-import type { WorkspacePrinterOutcome } from '@printstream/shared'
+import { text, type LocalizedText, type WorkspacePrinterOutcome } from '@printstream/shared'
 import { formatPrinterModelLabel } from './slicingPresetMatching'
 
 export type ReliabilityOutcome = {
@@ -15,6 +15,31 @@ export type ReliabilityOutcome = {
   successfulPrints: number
   failedPrints: number
   cancelledPrints: number
+}
+
+/**
+ * Each outcome count as its own plural text ("1 successful", "2 failed"), so a language can make
+ * the word agree with its number; the sentences below only arrange the three.
+ */
+function outcomeCountTexts(outcome: ReliabilityOutcome): Record<'successful' | 'failed' | 'cancelled', LocalizedText> {
+  return {
+    successful: text('printer.reliability.successful-count', { count: outcome.successfulPrints }),
+    failed: text('printer.reliability.failed-count', { count: outcome.failedPrints }),
+    cancelled: text('printer.reliability.cancelled-count', { count: outcome.cancelledPrints })
+  }
+}
+
+/** The line under an outcome bar: successful and failed, plus cancelled when there were any. */
+export function outcomeSummaryText(outcome: ReliabilityOutcome): LocalizedText {
+  const { successful, failed, cancelled } = outcomeCountTexts(outcome)
+  return outcome.cancelledPrints > 0
+    ? text('printer.reliability.outcomes-summary-with-cancelled', { successful, failed, cancelled })
+    : text('printer.reliability.outcomes-summary', { successful, failed })
+}
+
+/** The outcome bar's accessible name: the printer or model and all three counts. */
+export function outcomeBarLabelText(outcome: ReliabilityOutcome): LocalizedText {
+  return text('printer.reliability.outcomes-bar-label', { name: outcome.name, ...outcomeCountTexts(outcome) })
 }
 
 /** Sort by recorded failure rate, then by sample size and name. */

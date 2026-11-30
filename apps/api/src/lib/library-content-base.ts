@@ -21,6 +21,7 @@
  */
 import { prisma } from './prisma.js'
 import { notFound } from './http-error.js'
+import { text } from '@printstream/shared'
 
 /** The pin as it crosses the wire; mirrors `contentBase` in the shared slicing schema. */
 export interface LibraryContentBase {
@@ -45,13 +46,13 @@ export async function resolvePinnedContentBase(
       where: { id: contentBase.versionId, workspaceId, libraryFileId: contentBase.fileId },
       select: { ownerBridgeId: true, storedPath: true }
     })
-    if (!version) throw notFound('The version this project was opened from is no longer available')
+    if (!version) throw notFound(text('error.library.version-project-was-opened-from'))
     return version
   }
   const file = await prisma.libraryFile.findFirst({
     where: { id: contentBase.fileId, workspaceId },
     select: { ownerBridgeId: true, storedPath: true }
   })
-  if (!file) throw notFound('The file this project was opened from is no longer available')
+  if (!file) throw notFound(text('error.library.file-project-was-opened-from'))
   return file
 }

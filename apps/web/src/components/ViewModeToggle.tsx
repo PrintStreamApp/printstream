@@ -8,6 +8,7 @@
  */
 import { Box, IconButton, ToggleButtonGroup } from '@mui/joy'
 import type { DirectoryViewMode } from './DirectoryControls'
+import { useTr } from '../localization/i18n'
 
 export function ViewModeToggle({
   viewMode,
@@ -16,6 +17,7 @@ export function ViewModeToggle({
   viewMode: DirectoryViewMode
   onViewModeChange: (mode: DirectoryViewMode) => void
 }) {
+  const { tr } = useTr()
   return (
     <ToggleButtonGroup
       size="sm"
@@ -27,11 +29,11 @@ export function ViewModeToggle({
         // mode in that case (a view mode is always selected).
         if (value) onViewModeChange(value as DirectoryViewMode)
       }}
-      aria-label="View mode"
+      aria-label={tr('directory.view-mode')}
       sx={{ flexShrink: 0 }}
     >
-      <IconButton value="list" aria-label="List view" title="List view"><ListViewIcon /></IconButton>
-      <IconButton value="icon" aria-label="Icon view" title="Icon view"><IconViewIcon /></IconButton>
+      <IconButton value="list" aria-label={tr('library.view.list')} title={tr('library.view.list')}><ListViewIcon /></IconButton>
+      <IconButton value="icon" aria-label={tr('library.view.icon')} title={tr('library.view.icon')}><IconViewIcon /></IconButton>
     </ToggleButtonGroup>
   )
 }

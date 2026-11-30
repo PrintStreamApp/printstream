@@ -131,7 +131,7 @@ async function installOne(id: string): Promise<boolean> {
         const fraction = progress.totalBytes != null && progress.totalBytes > 0 && progress.receivedBytes != null
           ? progress.receivedBytes / progress.totalBytes
           : undefined
-        reportInstall(id, progress.label, fraction)
+        reportInstall(id, progress.labelText, fraction)
         // Phase changes only. A byte-level log on a 220 MB download would bury
         // everything else in the boot log.
         if (progress.phase === 'downloading' && progress.receivedBytes != null) return
@@ -142,7 +142,7 @@ async function installOne(id: string): Promise<boolean> {
     console.log(`[slicer] engine ${id} is ready.`)
     return true
   } catch (error) {
-    failInstall(id, error instanceof Error ? error.message : 'Install failed')
+    failInstall(id, error)
     console.warn(
       '[slicer] could not install an engine. Slicing with it stays unavailable until it is installed from Settings.',
       { engineId: id, error }

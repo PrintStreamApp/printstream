@@ -11,6 +11,8 @@
  * something they have no way to obtain. `null` while the probe is still out, so a
  * flash of the wrong answer never appears.
  */
+import { tr } from '../../localization/i18n'
+
 export function getBrowserAssistStatusCopy(extensionDetected: boolean | null) {
   if (extensionDetected == null) {
     return null
@@ -19,12 +21,12 @@ export function getBrowserAssistStatusCopy(extensionDetected: boolean | null) {
   return extensionDetected
     ? {
         color: 'success' as const,
-        title: 'Browser helper is connected',
-        message: 'Open the model page and use the PrintStream button there to send a file straight over.'
+        title: tr('remote-imports.assist.helper-connected-title'),
+        message: tr('remote-imports.assist.helper-connected-message')
       }
     : {
         color: 'neutral' as const,
-        title: 'Use an app or download manually',
-        message: 'The desktop and Android apps can capture the download. In this browser, download the file yourself and upload it to the library.'
+        title: tr('remote-imports.assist.no-helper-title'),
+        message: tr('remote-imports.assist.no-helper-message')
       }
 }

@@ -6,6 +6,7 @@
  */
 import type { TrianglePaintChannel } from './threeMfScene'
 import { analyzeSoupTopology } from './meshTopology'
+import { text, withText } from '../../../localization/textError'
 
 export const SIMPLIFY_DETAIL_LEVELS = [
   { value: 'extraHigh', label: 'Extra high', maxError: 1e-3 },
@@ -63,7 +64,7 @@ export function simplifyTargetTriangleCount(triangleCount: number, ratio: number
 
 /** Index one connected topology and build compact source adjacency for later paint remapping. */
 export function indexPaintedTriangleSoup(soup: Float32Array, paint: SimplifyPaint): IndexedPaintMesh {
-  if (soup.length % 9 !== 0) throw new Error('The selected volume has invalid triangle data.')
+  if (soup.length % 9 !== 0) throw withText(new Error(), text('editor.simplify.invalid-triangles'))
   const positions: number[] = []
   const indices = new Uint32Array(soup.length / 3)
   const vertexIds = new Map<string, number>()
@@ -179,7 +180,7 @@ export async function simplifyTriangleSoup(
 ): Promise<SimplifyResult> {
   const { MeshoptSimplifier } = await import('meshoptimizer/simplifier')
   await MeshoptSimplifier.ready
-  if (!MeshoptSimplifier.supported) throw new Error('Mesh simplification is not supported in this browser.')
+  if (!MeshoptSimplifier.supported) throw withText(new Error(), text('editor.simplify.unsupported-browser'))
 
   const mesh = indexPaintedTriangleSoup(soup, paint)
   const sourceTriangles = mesh.indices.length / 3

@@ -31,6 +31,7 @@ import { useAuthBootstrapQuery } from '../../lib/authQuery'
 import { AddMaintenanceTaskDialog } from './AddMaintenanceTaskDialog'
 import { MaintenanceTaskDialog } from './MaintenanceTaskDialog'
 import { MaintenanceTaskRow } from './MaintenanceTaskRow'
+import { localizeMaintenanceResponse } from './maintenanceText'
 import {
   completeMaintenanceTask,
   createMaintenanceTask,
@@ -41,8 +42,11 @@ import {
   resetMaintenanceTask,
   useMaintenanceSync
 } from './api'
+import { RichText } from '../../localization/RichText'
+import { useTr } from '../../localization/i18n'
 
 export function MaintenanceSection(props: Record<string, unknown>) {
+  const { tr } = useTr()
   const printerId = typeof props.printerId === 'string' ? props.printerId : null
   useMaintenanceSync()
   const queryClient = useQueryClient()
@@ -136,19 +140,20 @@ export function MaintenanceSection(props: Record<string, unknown>) {
   if (!printerId) return null
   if (maintenanceQuery.error) return null
 
-  const data = maintenanceQuery.data
+  // The catalog's wording in the shown language (the API sends English).
+  const data = localizeMaintenanceResponse(maintenanceQuery.data)
   const dueCount = data?.tasks.filter((task) => task.status === 'due').length ?? 0
 
   return (
     <Stack spacing={1.5}>
       <PageSectionHeading
         icon={<BuildRoundedIcon />}
-        title="Maintenance"
-        description="When this printer is next due for lubrication and the other servicing Bambu recommends."
+        title={tr('maintenance.section.title')}
+        description={tr('maintenance.section.description')}
         count={dueCount > 0 ? dueCount : undefined}
         actions={canManage ? (
           <Button size="sm" variant="soft" startDecorator={<AddRoundedIcon />} onClick={handleOpenAdd}>
-            Add task
+            {tr('maintenance.add.submit')}
           </Button>
         ) : undefined}
       />
@@ -158,10 +163,11 @@ export function MaintenanceSection(props: Record<string, unknown>) {
       {data && data.schedule.generic && (
         <Alert color="warning" variant="soft">
           <Typography level="body-sm">
-            No published schedule for {data.printerModel || 'this model'} yet, so these are general intervals rather than
-            Bambu's for this machine. Check{' '}
-            <Link href={data.schedule.wikiUrl} target="_blank" rel="noreferrer">Bambu's maintenance guide</Link>
-            {' '}and adjust them to match.
+            <RichText
+              i18nKey={data.printerModel ? 'maintenance.section.generic-schedule' : 'maintenance.section.generic-schedule-unknown-model'}
+              values={{ model: data.printerModel }}
+              tags={{ link: (children) => <Link href={data.schedule.wikiUrl} target="_blank" rel="noreferrer">{children}</Link> }}
+            />
           </Typography>
         </Alert>
       )}
@@ -173,8 +179,8 @@ export function MaintenanceSection(props: Record<string, unknown>) {
       {data && data.tasks.length === 0 && (
         <EmptyState
           icon={<BuildRoundedIcon />}
-          title="No maintenance tasks"
-          description="Add a task to track this printer's maintenance."
+          title={tr('maintenance.section.empty-title')}
+          description={tr('maintenance.section.empty-description')}
         />
       )}
 
@@ -195,8 +201,11 @@ export function MaintenanceSection(props: Record<string, unknown>) {
 
       {data && !data.schedule.generic && (
         <Typography level="body-xs" textColor="text.tertiary">
-          Intervals recommended by Bambu for the {data.schedule.label}.{' '}
-          <Link href={data.schedule.wikiUrl} target="_blank" rel="noreferrer">Read the maintenance guide</Link>
+          <RichText
+            i18nKey="maintenance.section.recommended-for"
+            values={{ label: data.schedule.label }}
+            tags={{ link: (children) => <Link href={data.schedule.wikiUrl} target="_blank" rel="noreferrer">{children}</Link> }}
+          />
         </Typography>
       )}
 

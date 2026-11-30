@@ -1,3 +1,5 @@
+import { tr } from '../../localization/i18n'
+
 export interface RemoteImportErrorGuidance {
   title: string
   steps: string[]
@@ -14,12 +16,12 @@ export function getRemoteImportErrorGuidance(message: string | null | undefined)
   }
 
   return {
-    title: 'Manual download required',
+    title: tr('remote-imports.guidance.title'),
     steps: [
-      'Open the model on MakerWorld and download the 3MF in your browser.',
-      'Return to the PrintStream Library, choose Upload files, and select the downloaded file.'
+      tr('remote-imports.guidance.step-download'),
+      tr('remote-imports.guidance.step-upload')
     ],
-    note: 'Completing the security check in your browser does not grant PrintStream access to retry this URL.',
+    note: tr('remote-imports.guidance.note'),
     requiresManualIntervention: true
   }
 }

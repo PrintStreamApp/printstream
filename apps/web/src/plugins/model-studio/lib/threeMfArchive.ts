@@ -13,6 +13,7 @@
  * uncompressed project, hence the compressed and inflated limits enforced by the ZIP client.
  */
 import { unzipArchiveBytes } from './zipArchiveClient'
+import { text, withText } from '../../../localization/textError'
 import { CUSTOM_GCODE_PER_LAYER_ENTRY, THREE_MF_SLICE_INFO_ENTRY as SLICE_INFO_ENTRY, type ThreeMfSceneEntries,
   LAYER_CONFIG_RANGES_ENTRY,
   LAYER_HEIGHTS_PROFILE_ENTRY
@@ -86,9 +87,10 @@ export async function openThreeMfArchiveBytes(bytes: Uint8Array): Promise<ThreeM
 /** The same refusal `openThreeMfArchive` raises for an over-size file, without reading it. */
 export function assertThreeMfSizeWithinLimit(byteLength: number): void {
   if (byteLength > MAX_CLIENT_THREE_MF_BYTES) {
-    throw new ThreeMfArchiveError(
-      `This file is ${Math.round(byteLength / (1024 * 1024))} MB. The editor can open projects up to ${Math.round(MAX_CLIENT_THREE_MF_BYTES / (1024 * 1024))} MB.`
-    )
+    throw withText(new ThreeMfArchiveError(), text('editor.project.too-large', {
+      size: Math.round(byteLength / (1024 * 1024)),
+      limit: Math.round(MAX_CLIENT_THREE_MF_BYTES / (1024 * 1024))
+    }))
   }
 }
 
@@ -104,7 +106,7 @@ export function assertThreeMfSizeWithinLimit(byteLength: number): void {
  */
 export function threeMfArchiveFromEntries(entries: Record<string, Uint8Array>): ThreeMfArchive {
   if (!entries[ROOT_MODEL_ENTRY]) {
-    throw new ThreeMfArchiveError('This file does not look like a 3MF project (no 3D/3dmodel.model inside).')
+    throw withText(new ThreeMfArchiveError(), text('editor.project.no-model-entry'))
   }
   return createArchive(entries)
 }
@@ -176,6 +178,6 @@ async function inflateArchive(bytes: Uint8Array): Promise<Record<string, Uint8Ar
   try {
     return await unzipArchiveBytes(bytes)
   } catch {
-    throw new ThreeMfArchiveError('This file could not be opened as a 3MF archive.')
+    throw withText(new ThreeMfArchiveError(), text('editor.project.not-3mf-archive'))
   }
 }

@@ -9,6 +9,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { PrinterStatsResponse } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
 import { statsDateRangeSearch, type StatsDateRangeSelection } from '../../lib/statsDateRange'
+import { useTr } from '../../localization/i18n'
 import { StatsDateRangePicker } from '../StatsDateRangePicker'
 import { PageSectionHeading } from '../dashboard/PageSectionHeading'
 import { PrinterStatsCardGrid } from './PrinterSummaryCards'
@@ -23,6 +24,7 @@ export function PrinterDetailStatsSection({
   dateRange: StatsDateRangeSelection
   onDateRangeChange: (range: StatsDateRangeSelection) => void
 }) {
+  const { tr } = useTr()
   const statsQuery = useQuery({
     queryKey: ['printer-stats', printerId, dateRange?.from ?? 'all', dateRange?.to ?? 'all'],
     queryFn: ({ signal }) => apiFetch<PrinterStatsResponse>(
@@ -35,23 +37,23 @@ export function PrinterDetailStatsSection({
     <Stack spacing={1.5}>
       <PageSectionHeading
         icon={<QueryStatsRoundedIcon />}
-        title="Print stats"
+        title={tr('printer.stats.title')}
         description={dateRange
-          ? 'Retained job totals and runtime for the selected period.'
-          : 'Lifetime print totals and runtime.'}
+          ? tr('printer.stats.description-period')
+          : tr('printer.stats.description-lifetime')}
         actions={<StatsDateRangePicker value={dateRange} onChange={onDateRangeChange} />}
       />
 
       {statsQuery.isLoading && (
         <Stack direction="row" spacing={1} alignItems="center">
           <CircularProgress size="sm" />
-          <Typography level="body-sm" textColor="text.tertiary">Loading printer stats…</Typography>
+          <Typography level="body-sm" textColor="text.tertiary">{tr('printer.stats.loading')}</Typography>
         </Stack>
       )}
 
       {statsQuery.error && (
         <Alert color="danger" variant="soft">
-          Printer stats could not be loaded right now.
+          {tr('printer.stats.error')}
         </Alert>
       )}
 

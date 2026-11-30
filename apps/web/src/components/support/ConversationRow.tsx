@@ -8,8 +8,10 @@ import { Card, Chip, Stack, Typography } from '@mui/joy'
 import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded'
 import type { SupportConversation } from '@printstream/shared'
 import { formatConversationTime, SUPPORT_KIND_META } from './supportKinds'
+import { useTr } from '../../localization/i18n'
 
 export function ConversationRow({ conversation, onOpen }: { conversation: SupportConversation; onOpen: () => void }) {
+  const { tr } = useTr()
   const kindMeta = SUPPORT_KIND_META[conversation.kind]
   const hasUnread = conversation.unreadCount > 0
 
@@ -48,12 +50,12 @@ export function ConversationRow({ conversation, onOpen }: { conversation: Suppor
         </Chip>
         {hasUnread && (
           <Chip size="sm" variant="solid" color="primary">
-            {conversation.unreadCount} new
+            {tr('support.unread-count', { count: conversation.unreadCount })}
           </Chip>
         )}
         {conversation.status === 'resolved' && (
           <Chip size="sm" variant="soft" color="success" startDecorator={<CheckCircleRoundedIcon />}>
-            Resolved
+            {tr('support.resolved')}
           </Chip>
         )}
         <Typography level="body-xs" textColor="text.tertiary" sx={{ ml: 'auto' }}>

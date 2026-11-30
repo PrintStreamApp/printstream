@@ -5,6 +5,7 @@
 import { Button, Chip, Sheet, Slider, Stack, Typography } from '@mui/joy'
 import { TOOL_PANEL_ANCHOR } from './editorPanels'
 import { TOOL_PANEL_Z_INDEX } from './editorLayers'
+import { useTr } from '../../localization/i18n'
 
 export interface BrimEarsPanelProps {
   /** Brim ears are only supported on in-project objects (not imported meshes). */
@@ -16,6 +17,7 @@ export interface BrimEarsPanelProps {
 }
 
 export function BrimEarsPanel({ paintTargetIsObject, brimEarDiameter, setBrimEarDiameter, onClear, onDone }: BrimEarsPanelProps) {
+  const { tr } = useTr()
   return (
     <Sheet
       variant="soft"
@@ -26,15 +28,15 @@ export function BrimEarsPanel({ paintTargetIsObject, brimEarDiameter, setBrimEar
         display: 'flex', flexDirection: 'column', gap: 0.75
       }}
     >
-      <Typography level="title-sm">Brim ears</Typography>
+      <Typography level="title-sm">{tr('editor.tools.brim-ears')}</Typography>
       {!paintTargetIsObject ? (
         <Typography level="body-xs" textColor="text.tertiary">
-          Select a model to place brim ears.
+          {tr('editor.brim-ears.select-model')}
         </Typography>
       ) : (
         <>
           <Stack direction="row" spacing={1} alignItems="center">
-            <Typography level="body-xs" textColor="text.tertiary" sx={{ whiteSpace: 'nowrap' }}>Ear size</Typography>
+            <Typography level="body-xs" textColor="text.tertiary" sx={{ whiteSpace: 'nowrap' }}>{tr('editor.brim-ears.ear-size')}</Typography>
             <Slider
               size="sm"
               min={2}
@@ -42,20 +44,19 @@ export function BrimEarsPanel({ paintTargetIsObject, brimEarDiameter, setBrimEar
               step={0.5}
               value={brimEarDiameter}
               onChange={(_event, value) => setBrimEarDiameter(value as number)}
-              aria-label="Brim ear diameter"
+              aria-label={tr('editor.brim-ears.diameter')}
               sx={{ flex: 1, minWidth: 0 }}
             />
             <Chip size="sm" variant="soft" color="neutral">{brimEarDiameter} mm</Chip>
           </Stack>
           <Typography level="body-xs" textColor="text.tertiary">
-            Click the model near the bed to add an ear; click an ear to remove it.
-            Ears print only when the process Brim type is set to "Brim ears".
+            {tr('editor.brim-ears.hint')}
           </Typography>
           <Stack direction="row" spacing={0.75} justifyContent="space-between">
             <Button size="sm" variant="plain" color="danger" onClick={onClear}>
-              Clear all
+              {tr('editor.paint.clear-all')}
             </Button>
-            <Button size="sm" onClick={onDone}>Done</Button>
+            <Button size="sm" onClick={onDone}>{tr('common.done')}</Button>
           </Stack>
         </>
       )}

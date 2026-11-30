@@ -35,8 +35,10 @@ import { BAMBU_CLOUD_ACCOUNT_SETTINGS_PATH } from './settings-route'
 import { useBambuCloudSyncCheck } from './useBambuCloudSyncCheck'
 import { invalidateBambuCloudSyncQueries } from './syncQueryInvalidation'
 import { describeOutstanding, describeOutstandingLabel } from './syncStatusText'
+import { useTr } from '../../localization/i18n'
 
 export function BambuCloudSyncStatus(): JSX.Element | null {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const [dismissed, setDismissed] = useState(false)
   const location = useLocation()
@@ -52,7 +54,7 @@ export function BambuCloudSyncStatus(): JSX.Element | null {
     mutationFn: async () => await apiFetch('/api/plugins/bambu-cloud-sync/sync', { method: 'POST' }),
     onSuccess: async () => {
       await invalidateBambuCloudSyncQueries(queryClient)
-      toast.show({ message: 'Presets synced with Bambu Cloud.', tone: 'success' })
+      toast.show({ message: tr('bambu-cloud.status.synced-toast'), tone: 'success' })
     },
     onError: (error) => {
       toast.show({ message: extractErrorMessage(error), tone: 'danger' })
@@ -74,10 +76,10 @@ export function BambuCloudSyncStatus(): JSX.Element | null {
       <StatusControl
         tone="warning"
         count={importable + uploadable + pending}
-        tooltip="Bambu Lab sign-in expired. Reconnect in Bambu account settings."
+        tooltip={tr('bambu-cloud.status.expired-tooltip')}
       >
         <MenuItem disabled={!accountSettingsPath} onClick={() => accountSettingsPath && navigate(accountSettingsPath)}>
-          Reconnect Bambu account
+          {tr('bambu-cloud.status.reconnect-account')}
         </MenuItem>
       </StatusControl>
     )
@@ -91,10 +93,10 @@ export function BambuCloudSyncStatus(): JSX.Element | null {
       <StatusControl
         tone="warning"
         count={pending}
-        tooltip={`${pending} deleted preset${pending === 1 ? '' : 's'} to review in Bambu account settings.`}
+        tooltip={tr('bambu-cloud.status.deleted-to-review', { count: pending })}
       >
         <MenuItem disabled={!accountSettingsPath} onClick={() => accountSettingsPath && navigate(accountSettingsPath)}>
-          Review Bambu account sync
+          {tr('bambu-cloud.status.review-sync')}
         </MenuItem>
       </StatusControl>
     )
@@ -105,14 +107,14 @@ export function BambuCloudSyncStatus(): JSX.Element | null {
       tone="primary"
       count={importable + uploadable}
       busy={syncMutation.isPending}
-      tooltip={`${describeOutstandingLabel(importable, uploadable)}. ${describeOutstanding(importable, uploadable, pending, check.checkedAt)}`}
+      tooltip={tr('bambu-cloud.outstanding.with-label', { label: describeOutstandingLabel(importable, uploadable), details: describeOutstanding(importable, uploadable, pending, check.checkedAt) })}
       onDismiss={() => setDismissed(true)}
     >
       {/* Disabled while in flight rather than disabling the trigger: this is the action that must
           not run twice, and the trigger is also the only way to reach Hide. */}
       <MenuItem disabled={syncMutation.isPending} onClick={() => syncMutation.mutate()}>
         <ListItemDecorator><CloudSyncRoundedIcon /></ListItemDecorator>
-        {syncMutation.isPending ? 'Syncing…' : `Sync ${describeOutstandingLabel(importable, uploadable)}`}
+        {syncMutation.isPending ? tr('bambu-cloud.status.syncing-short') : tr('bambu-cloud.status.sync-label', { label: describeOutstandingLabel(importable, uploadable) })}
       </MenuItem>
     </StatusControl>
   )
@@ -141,11 +143,12 @@ function StatusControl({ tone, count, tooltip, busy, onDismiss, children }: {
   onDismiss?: () => void
   children?: ReactNode
 }): JSX.Element {
+  const { tr } = useTr()
   // Choosing a menu item closes the menu, so a "Syncing…" label in there is invisible the instant
   // it becomes true. A cloud sync is not instant and only reports at the END (a toast), so without
   // this the control sat unchanged and the work looked like it had not started. The spinner
   // replaces the icon in place, keeping the badge and the row height.
-  const label = busy ? 'Syncing presets with Bambu Cloud…' : tooltip
+  const label = busy ? tr('bambu-cloud.syncing') : tooltip
   return (
     // Dropdown gives the clickaway, Escape and keyboard nav a bare anchored Menu has none of.
     // The Tooltip goes INSIDE it, on the button: Dropdown is a context provider rather than a
@@ -173,7 +176,7 @@ function StatusControl({ tone, count, tooltip, busy, onDismiss, children }: {
         {onDismiss ? (
           <MenuItem onClick={onDismiss}>
             <ListItemDecorator><CloseRoundedIcon /></ListItemDecorator>
-            Hide until next time
+            {tr('bambu-cloud.status.hide-until-next-time')}
           </MenuItem>
         ) : null}
       </Menu>

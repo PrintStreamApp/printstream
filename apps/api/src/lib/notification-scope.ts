@@ -7,7 +7,7 @@
  * (keyed by the message's `workspaceId`, which platform-scope messages omit).
  */
 import type { Request } from 'express'
-import { AUTHENTICATION_REQUIRED_MESSAGE } from './authorization.js'
+import { AUTHENTICATION_REQUIRED_TEXT } from './authorization.js'
 import { unauthorized } from './http-error.js'
 import type { ApiPluginContext, PluginSettingStore } from '../plugin/types.js'
 
@@ -41,7 +41,7 @@ export function messageNotificationScope(context: ApiPluginContext, workspaceId:
  */
 export function assertPlatformScopeActor(request: Request): void {
   if (request.auth.actor.type !== 'user' || !request.auth.actor.isPlatformUser) {
-    throw unauthorized(AUTHENTICATION_REQUIRED_MESSAGE)
+    throw unauthorized(AUTHENTICATION_REQUIRED_TEXT)
   }
 }
 

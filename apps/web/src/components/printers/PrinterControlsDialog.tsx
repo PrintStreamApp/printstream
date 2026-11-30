@@ -48,6 +48,21 @@ import {
 } from '../../lib/printersViewHelpers'
 import { CONTROLLABLE_LIGHT_NODES } from '../../lib/printerViewConstants'
 import { type PrinterControlsDialogTab } from '../../lib/printerViewTypes'
+import { useTr } from '../../localization/i18n'
+
+/**
+ * A nozzle's name in the controls: right and left on a dual-nozzle printer, else just the nozzle.
+ *
+ * @param tr the component's translator.
+ */
+function nozzleLabel(
+  tr: (key: string) => string,
+  dualNozzles: boolean,
+  extruderId: number
+): string {
+  if (!dualNozzles) return tr('printer.controls.nozzle')
+  return extruderId === 0 ? tr('printer.controls.right-nozzle') : tr('printer.controls.left-nozzle')
+}
 
 export function PrinterControlsDialog({
   printer,
@@ -66,6 +81,7 @@ export function PrinterControlsDialog({
   onClose: () => void
   onSubmit: (command: PrinterControlCommand) => void
 }) {
+  const { tr } = useTr()
   const nozzles = printerNozzles(status)
   const [temperatureInputs, setTemperatureInputs] = useState<Record<string, string>>(() => {
     const initial: Record<string, string> = {}
@@ -108,9 +124,9 @@ export function PrinterControlsDialog({
     <Modal open onClose={onClose}>
       <ScrollableModalDialog sx={{ width: { xs: '96vw', sm: 720 }, maxWidth: '100%' }}>
         <ModalClose />
-        <Typography level="h4">Controls for {printer.name}</Typography>
+        <Typography level="h4">{tr('printer.controls.title', { name: printer.name })}</Typography>
         <Typography level="body-sm" textColor="text.tertiary" sx={{ mb: 1 }}>
-          Only controls that are safe and supported for the current printer state are enabled.
+          {tr('printer.controls.safe-only')}
         </Typography>
 
         <Tabs
@@ -128,20 +144,20 @@ export function PrinterControlsDialog({
               columnGap: 0.75
             }}
           >
-            <Tab value="printer">Lights</Tab>
-            <Tab value="speed">Speed</Tab>
-            <Tab value="temperature">Temperatures</Tab>
-            {status.nozzleRack != null && <Tab value="nozzles">Nozzles</Tab>}
-            {status.filamentTrackSwitch?.installed === true && <Tab value="trackSwitch">Track switch</Tab>}
-            {hasFanControls && <Tab value="fans">Fans</Tab>}
-            <Tab value="motion">Motion</Tab>
-            {hasExtruderControls && <Tab value="extruder">Extruder</Tab>}
+            <Tab value="printer">{tr('printer.controls.tab-lights')}</Tab>
+            <Tab value="speed">{tr('printer.controls.tab-speed')}</Tab>
+            <Tab value="temperature">{tr('printer.controls.tab-temperatures')}</Tab>
+            {status.nozzleRack != null && <Tab value="nozzles">{tr('printer.controls.tab-nozzles')}</Tab>}
+            {status.filamentTrackSwitch?.installed === true && <Tab value="trackSwitch">{tr('printer.controls.tab-track-switch')}</Tab>}
+            {hasFanControls && <Tab value="fans">{tr('printer.controls.tab-fans')}</Tab>}
+            <Tab value="motion">{tr('printer.controls.tab-motion')}</Tab>
+            {hasExtruderControls && <Tab value="extruder">{tr('printer.controls.tab-extruder')}</Tab>}
           </TabList>
 
           <ScrollableDialogBody>
             <Stack spacing={1.25}>
               {activeTab === 'printer' && (
-                <DialogSection title="Lights" wrapInSheet={false}>
+                <DialogSection title={tr('printer.controls.tab-lights')} wrapInSheet={false}>
                   <Sheet variant="soft" sx={{ p: 1.25, borderRadius: 'md' }}>
                     <Stack spacing={1}>
                       {controllableLights.map((node) => {
@@ -163,7 +179,7 @@ export function PrinterControlsDialog({
                               disabled={!status.online || submitting}
                               onClick={() => onSubmit({ type: 'light', node, on: !lightOn })}
                             >
-                              {lightOn ? 'Turn off' : 'Turn on'}
+                              {lightOn ? tr('printer.controls.turn-off') : tr('printer.controls.turn-on')}
                             </Button>
                           </Stack>
                         )
@@ -176,13 +192,13 @@ export function PrinterControlsDialog({
                               {formatLightMode(status.lightModes.work)}
                             </Typography>
                           </Box>
-                          <Chip size="sm" variant="soft" color="neutral">Read-only</Chip>
+                          <Chip size="sm" variant="soft" color="neutral">{tr('printer.controls.read-only')}</Chip>
                         </Stack>
                       )}
                     </Stack>
                     {!status.online && (
                       <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 1 }}>
-                        Printer actions are only available while the printer is connected.
+                        {tr('printer.controls.actions-need-connection')}
                       </Typography>
                     )}
                   </Sheet>
@@ -190,9 +206,9 @@ export function PrinterControlsDialog({
               )}
 
               {activeTab === 'speed' && (
-                <DialogSection title="Print speed" wrapInSheet={false}>
+                <DialogSection title={tr('printer.controls.print-speed')} wrapInSheet={false}>
                   <Sheet variant="soft" sx={{ p: 1.25, borderRadius: 'md' }}>
-                    <ButtonGroup size="sm" orientation="vertical" aria-label="Print speed" sx={{ width: '100%', '& > *': { minWidth: 0 } }}>
+                    <ButtonGroup size="sm" orientation="vertical" aria-label={tr('printer.controls.print-speed')} sx={{ width: '100%', '& > *': { minWidth: 0 } }}>
                       {[1, 2, 3, 4].map((level) => (
                         <Button
                           key={level}
@@ -208,7 +224,7 @@ export function PrinterControlsDialog({
                     </ButtonGroup>
                     {!canAdjustPrintSpeed && (
                       <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 1 }}>
-                        Print speed can only be changed while a print is active.
+                        {tr('printer.controls.speed-needs-print')}
                       </Typography>
                     )}
                   </Sheet>
@@ -216,15 +232,11 @@ export function PrinterControlsDialog({
               )}
 
               {activeTab === 'temperature' && (
-                <DialogSection title="Temperatures" wrapInSheet={false}>
+                <DialogSection title={tr('printer.controls.tab-temperatures')} wrapInSheet={false}>
                   <Sheet variant="soft" sx={{ p: 1.25, borderRadius: 'md' }}>
                     <Stack spacing={1}>
                       {nozzles.map((nozzle) => {
-                const label = capabilities.dualNozzles
-                  ? nozzle.extruderId === 0
-                    ? 'Right nozzle'
-                    : 'Left nozzle'
-                  : 'Nozzle'
+                const label = nozzleLabel(tr, capabilities.dualNozzles, nozzle.extruderId)
                 const inputKey = `nozzle:${nozzle.extruderId}`
                 const parsedTarget = parseIntegerInput(temperatureInputs[inputKey] ?? '', 0, 320)
                 const hardwareSummary = formatNozzleHardwareSummary(nozzle)
@@ -256,7 +268,7 @@ export function PrinterControlsDialog({
                           textColor="text.tertiary"
                           sx={{ minWidth: 0, flexBasis: { xs: '100%', sm: 'auto' }, textAlign: { xs: 'right', sm: 'left' } }}
                         >
-                          Now {formatTemperatureValue(nozzle.currentTemp)} · Target {formatTemperatureValue(nozzle.targetTemp)}
+                          {tr('printer.controls.now-target', { now: formatTemperatureValue(nozzle.currentTemp), target: formatTemperatureValue(nozzle.targetTemp) })}
                         </Typography>
                       </Stack>
                     </Box>
@@ -273,7 +285,7 @@ export function PrinterControlsDialog({
                         disabled={!status.online || parsedTarget == null || submitting}
                         onClick={() => parsedTarget != null && onSubmit({ type: 'setNozzleTemperature', extruderId: nozzle.extruderId, target: parsedTarget })}
                       >
-                        Set
+                        {tr('printer.controls.set')}
                       </Button>
                       <Button
                         size="sm"
@@ -281,7 +293,7 @@ export function PrinterControlsDialog({
                         disabled={!status.online || submitting}
                         onClick={() => onSubmit({ type: 'setNozzleTemperature', extruderId: nozzle.extruderId, target: 0 })}
                       >
-                        Off
+                        {tr('printer.controls.off')}
                       </Button>
                     </Stack>
                   </Stack>
@@ -299,9 +311,9 @@ export function PrinterControlsDialog({
                       justifyContent: { xs: 'space-between', sm: 'flex-start' }
                     }}
                   >
-                    <Typography level="body-sm">Bed</Typography>
+                    <Typography level="body-sm">{tr('printer.controls.bed')}</Typography>
                     <Typography level="body-xs" textColor="text.tertiary" sx={{ minWidth: 0, textAlign: { xs: 'right', sm: 'left' } }}>
-                      Now {formatTemperatureValue(status.bedTemp)} · Target {formatTemperatureValue(status.bedTarget)}
+                      {tr('printer.controls.now-target', { now: formatTemperatureValue(status.bedTemp), target: formatTemperatureValue(status.bedTarget) })}
                     </Typography>
                   </Stack>
                 </Box>
@@ -321,7 +333,7 @@ export function PrinterControlsDialog({
                       if (parsedTarget != null) onSubmit({ type: 'setBedTemperature', target: parsedTarget })
                     }}
                   >
-                    Set
+                    {tr('printer.controls.set')}
                   </Button>
                   <Button
                     size="sm"
@@ -329,7 +341,7 @@ export function PrinterControlsDialog({
                     disabled={!status.online || submitting}
                     onClick={() => onSubmit({ type: 'setBedTemperature', target: 0 })}
                   >
-                    Off
+                    {tr('printer.controls.off')}
                   </Button>
                 </Stack>
                       </Stack>
@@ -346,9 +358,9 @@ export function PrinterControlsDialog({
                         justifyContent: { xs: 'space-between', sm: 'flex-start' }
                       }}
                     >
-                      <Typography level="body-sm">Chamber</Typography>
+                      <Typography level="body-sm">{tr('printer.controls.chamber')}</Typography>
                       <Typography level="body-xs" textColor="text.tertiary" sx={{ minWidth: 0, textAlign: { xs: 'right', sm: 'left' } }}>
-                        Now {formatTemperatureValue(status.chamberTemp)} · Target {formatTemperatureValue(status.chamberTarget)}
+                        {tr('printer.controls.now-target', { now: formatTemperatureValue(status.chamberTemp), target: formatTemperatureValue(status.chamberTarget) })}
                       </Typography>
                     </Stack>
                   </Box>
@@ -368,7 +380,7 @@ export function PrinterControlsDialog({
                         if (parsedTarget != null) onSubmit({ type: 'setChamberTemperature', target: parsedTarget })
                       }}
                     >
-                      Set
+                      {tr('printer.controls.set')}
                     </Button>
                     <Button
                       size="sm"
@@ -376,14 +388,14 @@ export function PrinterControlsDialog({
                       disabled={!status.online || submitting}
                       onClick={() => onSubmit({ type: 'setChamberTemperature', target: 0 })}
                     >
-                      Off
+                      {tr('printer.controls.off')}
                     </Button>
                   </Stack>
                         </Stack>
                       )}
                       {!status.online && (
                         <Typography level="body-xs" textColor="text.tertiary">
-                          Temperature controls are only available while the printer is connected.
+                          {tr('printer.controls.temperature-needs-connection')}
                         </Typography>
                       )}
                     </Stack>
@@ -400,13 +412,13 @@ export function PrinterControlsDialog({
               )}
 
               {activeTab === 'fans' && hasFanControls && (
-                <DialogSection title="Fans" wrapInSheet={false}>
+                <DialogSection title={tr('printer.controls.tab-fans')} wrapInSheet={false}>
                   <Sheet variant="soft" sx={{ p: 1.25, borderRadius: 'md' }}>
                     <Stack spacing={1}>
                       {([
-                { fan: 'part', label: 'Part fan', supported: capabilities.partFan, current: status.partFanPercent },
-                { fan: 'aux', label: 'Aux fan', supported: capabilities.auxFan, current: status.auxFanPercent },
-                { fan: 'chamber', label: 'Chamber fan', supported: capabilities.chamberFan, current: status.chamberFanPercent }
+                { fan: 'part', label: tr('printer.controls.part-fan'), supported: capabilities.partFan, current: status.partFanPercent },
+                { fan: 'aux', label: tr('printer.controls.aux-fan'), supported: capabilities.auxFan, current: status.auxFanPercent },
+                { fan: 'chamber', label: tr('printer.controls.chamber-fan'), supported: capabilities.chamberFan, current: status.chamberFanPercent }
               ] as const)
                 .filter((entry) => entry.supported)
                 .map((entry) => {
@@ -426,7 +438,7 @@ export function PrinterControlsDialog({
                         >
                           <Typography level="body-sm">{entry.label}</Typography>
                           <Typography level="body-xs" textColor="text.tertiary" sx={{ minWidth: 0, textAlign: { xs: 'right', sm: 'left' } }}>
-                            Current {formatPercentValue(entry.current)}
+                            {tr('printer.controls.current', { value: formatPercentValue(entry.current) })}
                           </Typography>
                         </Stack>
                       </Box>
@@ -443,7 +455,7 @@ export function PrinterControlsDialog({
                           disabled={!status.online || parsedPercent == null || submitting}
                           onClick={() => parsedPercent != null && onSubmit({ type: 'setFanSpeed', fan: entry.fan, percent: parsedPercent })}
                         >
-                          Set
+                          {tr('printer.controls.set')}
                         </Button>
                         <Button
                           size="sm"
@@ -451,7 +463,7 @@ export function PrinterControlsDialog({
                           disabled={!status.online || submitting}
                           onClick={() => onSubmit({ type: 'setFanSpeed', fan: entry.fan, percent: 0 })}
                         >
-                          Off
+                          {tr('printer.controls.off')}
                         </Button>
                       </Stack>
                     </Stack>
@@ -459,7 +471,7 @@ export function PrinterControlsDialog({
                 })}
                       {!status.online && (
                         <Typography level="body-xs" textColor="text.tertiary">
-                          Fan controls are only available while the printer is connected.
+                          {tr('printer.controls.fans-need-connection')}
                         </Typography>
                       )}
                     </Stack>
@@ -469,8 +481,8 @@ export function PrinterControlsDialog({
 
               {activeTab === 'motion' && (
                 <DialogSection
-                  title="Motion control"
-                  description={`Current stage: ${formatStageLabel(status)}`}
+                  title={tr('printer.controls.motion-title')}
+                  description={tr('printer.controls.current-stage', { stage: formatStageLabel(status) })}
                   wrapInSheet={false}
                 >
                   <Sheet variant="soft" sx={{ p: 1.25, borderRadius: 'md' }}>
@@ -483,7 +495,7 @@ export function PrinterControlsDialog({
                             variant={motionStep === step ? 'solid' : 'soft'}
                             onClick={() => setMotionStep(step as 1 | 10)}
                           >
-                            {step} mm
+                            {tr('printer.controls.step-mm', { step })}
                           </Button>
                         ))}
                       </ButtonGroup>
@@ -503,7 +515,7 @@ export function PrinterControlsDialog({
                 <Button
                   size="sm"
                   sx={{ minHeight: 64 }}
-                  aria-label={`Move Y positive ${motionStep} millimeters`}
+                  aria-label={tr('printer.controls.move-y-positive', { step: motionStep })}
                   disabled={!canUseMotion || submitting}
                   onClick={() => onSubmit({ type: 'moveAxis', axis: 'Y', distanceMm: motionStep })}
                 >
@@ -513,17 +525,17 @@ export function PrinterControlsDialog({
                 <Button
                   size="sm"
                   sx={{ minHeight: 64 }}
-                  aria-label={`Move X negative ${motionStep} millimeters`}
+                  aria-label={tr('printer.controls.move-x-negative', { step: motionStep })}
                   disabled={!canUseMotion || submitting}
                   onClick={() => onSubmit({ type: 'moveAxis', axis: 'X', distanceMm: negativeMotionStep })}
                 >
                   <ArrowBackRoundedIcon fontSize="small" />
                 </Button>
-                <Button size="sm" variant="soft" sx={{ minHeight: 64 }} disabled={!canUseMotion || submitting} onClick={() => onSubmit({ type: 'homeAxes' })}>Home</Button>
+                <Button size="sm" variant="soft" sx={{ minHeight: 64 }} disabled={!canUseMotion || submitting} onClick={() => onSubmit({ type: 'homeAxes' })}>{tr('printer.controls.home')}</Button>
                 <Button
                   size="sm"
                   sx={{ minHeight: 64 }}
-                  aria-label={`Move X positive ${motionStep} millimeters`}
+                  aria-label={tr('printer.controls.move-x-positive', { step: motionStep })}
                   disabled={!canUseMotion || submitting}
                   onClick={() => onSubmit({ type: 'moveAxis', axis: 'X', distanceMm: motionStep })}
                 >
@@ -533,7 +545,7 @@ export function PrinterControlsDialog({
                 <Button
                   size="sm"
                   sx={{ minHeight: 64 }}
-                  aria-label={`Move Y negative ${motionStep} millimeters`}
+                  aria-label={tr('printer.controls.move-y-negative', { step: motionStep })}
                   disabled={!canUseMotion || submitting}
                   onClick={() => onSubmit({ type: 'moveAxis', axis: 'Y', distanceMm: negativeMotionStep })}
                 >
@@ -546,7 +558,7 @@ export function PrinterControlsDialog({
                 <Button
                   size="sm"
                   sx={{ flex: 1, minHeight: 64, minWidth: 128 }}
-                  aria-label={`Move the bed up ${motionStep} millimeters`}
+                  aria-label={tr('printer.controls.move-bed-up', { step: motionStep })}
                   disabled={!canUseMotion || submitting}
                   onClick={() => onSubmit({ type: 'moveAxis', axis: 'Z', distanceMm: negativeMotionStep })}
                 >
@@ -555,7 +567,7 @@ export function PrinterControlsDialog({
                 <Button
                   size="sm"
                   sx={{ flex: 1, minHeight: 64, minWidth: 128 }}
-                  aria-label={`Move the bed down ${motionStep} millimeters`}
+                  aria-label={tr('printer.controls.move-bed-down', { step: motionStep })}
                   disabled={!canUseMotion || submitting}
                   onClick={() => onSubmit({ type: 'moveAxis', axis: 'Z', distanceMm: motionStep })}
                 >
@@ -565,7 +577,7 @@ export function PrinterControlsDialog({
                     </Stack>
                     {!canUseMotion && (
                       <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 1 }}>
-                        Motion control is only available while the printer is idle.
+                        {tr('printer.controls.motion-needs-idle')}
                       </Typography>
                     )}
                   </Sheet>
@@ -573,22 +585,18 @@ export function PrinterControlsDialog({
               )}
 
               {activeTab === 'extruder' && hasExtruderControls && (
-                <DialogSection title="Extruder control" wrapInSheet={false}>
+                <DialogSection title={tr('printer.controls.extruder-title')} wrapInSheet={false}>
                   <Sheet variant="soft" sx={{ p: 1.25, borderRadius: 'md' }}>
                     <Stack spacing={1}>
                       {nozzles.map((nozzle) => {
-                  const label = capabilities.dualNozzles
-                    ? nozzle.extruderId === 0
-                      ? 'Right nozzle'
-                      : 'Left nozzle'
-                    : 'Nozzle'
+                  const label = nozzleLabel(tr, capabilities.dualNozzles, nozzle.extruderId)
                   const canControlThisExtruder = canUseExtruderControl(status, nozzle.extruderId)
                   return (
                     <Stack key={`extruder:${nozzle.extruderId}`} direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
                       <Box sx={{ flex: 1, minWidth: 0 }}>
                         <Typography level="body-sm">{label}</Typography>
                         <Typography level="body-xs" textColor="text.tertiary">
-                          Current {formatTemperatureValue(nozzle.currentTemp)}
+                          {tr('printer.controls.current', { value: formatTemperatureValue(nozzle.currentTemp) })}
                         </Typography>
                       </Box>
                       <Stack spacing={1} sx={{ flexShrink: 0 }}>
@@ -598,14 +606,14 @@ export function PrinterControlsDialog({
                           disabled={!canControlThisExtruder || submitting}
                           onClick={() => onSubmit({ type: 'extrudeFilament', extruderId: nozzle.extruderId, distanceMm: negativeMotionStep })}
                         >
-                          Retract {motionStep} mm
+                          {tr('printer.controls.retract-mm', { step: motionStep })}
                         </Button>
                         <Button
                           size="sm"
                           disabled={!canControlThisExtruder || submitting}
                           onClick={() => onSubmit({ type: 'extrudeFilament', extruderId: nozzle.extruderId, distanceMm: motionStep })}
                         >
-                          Extrude {motionStep} mm
+                          {tr('printer.controls.extrude-mm', { step: motionStep })}
                         </Button>
                       </Stack>
                     </Stack>
@@ -613,7 +621,7 @@ export function PrinterControlsDialog({
                       })}
                       {!canUseAnyExtruderControl && (
                         <Typography level="body-xs" textColor="text.tertiary">
-                          Extruder control requires an idle printer and a nozzle temperature of at least {PRINTER_EXTRUDER_CONTROL_MIN_TEMP_C}°C.
+                          {tr('printer.controls.extruder-needs', { temperature: PRINTER_EXTRUDER_CONTROL_MIN_TEMP_C })}
                         </Typography>
                       )}
                     </Stack>
@@ -625,7 +633,7 @@ export function PrinterControlsDialog({
         </Tabs>
 
         <Stack direction="row" justifyContent="flex-end" spacing={1} sx={{ mt: 2 }}>
-          <Button variant="plain" onClick={onClose}>Close</Button>
+          <Button variant="plain" onClick={onClose}>{tr('common.close')}</Button>
         </Stack>
       </ScrollableModalDialog>
     </Modal>

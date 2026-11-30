@@ -20,6 +20,7 @@ import {
   type PrinterStatus,
   type QueueItem
 } from '@printstream/shared'
+import { plateTypeDisplayLabel } from '../../lib/slicingPresetMatching'
 
 /** `match`/`mismatch` are definite; `unknown` = constrained but undeterminable (e.g. printer hides its nozzle); `na` = the item imposes no such constraint. */
 export type AspectState = 'match' | 'mismatch' | 'unknown' | 'na'
@@ -101,7 +102,8 @@ export function matchPrinterAspects(
   const nozzleLabel = item.nozzleDiameters.length === 0
     ? null
     : `${(nozzles.length > 0 ? nozzles : requiredNozzles).join('/')} mm`
-  const plateLabel = normalizePlateType(printer.currentPlateType) ?? normalizePlateType(item.plateType)
+  const plateType = normalizePlateType(printer.currentPlateType) ?? normalizePlateType(item.plateType)
+  const plateLabel = plateType ? plateTypeDisplayLabel(plateType) : null
   const materialLabel = item.requiredFilaments.length === 0
     ? null
     : `${item.requiredFilaments.length - (matchResult?.missing.length ?? item.requiredFilaments.length)}/${item.requiredFilaments.length}`

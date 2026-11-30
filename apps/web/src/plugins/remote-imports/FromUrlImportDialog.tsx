@@ -12,6 +12,7 @@ import { BrowserAssistPanel } from './BrowserAssistPanel'
 import { CandidatePicker } from './CandidatePicker'
 import type { RemoteImportErrorGuidance } from './errorGuidance'
 import type { RemoteImportsController } from './useRemoteImportsController'
+import { tr, trTextOr, useTr } from '../../localization/i18n'
 
 export function FromUrlImportDialog({
   controller,
@@ -22,6 +23,7 @@ export function FromUrlImportDialog({
   open: boolean
   onClose: () => void
 }) {
+  const { tr } = useTr()
   const {
     url,
     setUrl,
@@ -56,10 +58,10 @@ export function FromUrlImportDialog({
   return (
     <FormDialog
       open={open}
-      title="Import from URL"
-      description="Paste a supported model page or direct printable-file URL."
+      title={tr('remote-imports.url.title')}
+      description={tr('remote-imports.url.description')}
       submitLabel={showUrlImportActions
-        ? primaryPrintAction ? 'Import and print' : 'Import only'
+        ? primaryPrintAction ? tr('remote-imports.url.import-and-print') : tr('remote-imports.url.import-only')
         : null}
       submitDisabled={!readiness.canImport || (primaryPrintAction && !readiness.canPrint)}
       busy={busy}
@@ -72,12 +74,12 @@ export function FromUrlImportDialog({
           startDecorator={primaryPrintAction ? <CloudDownloadRoundedIcon /> : <PrintRoundedIcon />}
           onClick={() => startServerImport(!primaryPrintAction)}
         >
-          {primaryPrintAction ? 'Import only' : 'Import and print'}
+          {primaryPrintAction ? tr('remote-imports.url.import-only') : tr('remote-imports.url.import-and-print')}
         </Button>
       ) : null}
     >
       <FormControl>
-        <FormLabel>Source URL</FormLabel>
+        <FormLabel>{tr('remote-imports.url.source-url')}</FormLabel>
         <Input
           autoFocus
           value={url}
@@ -96,7 +98,7 @@ export function FromUrlImportDialog({
                   openPrintSetup: false
                 })}
               >
-                Open in app
+                {tr('remote-imports.url.open-in-app')}
               </Button>
             ) : (
               <Button
@@ -108,15 +110,15 @@ export function FromUrlImportDialog({
                 variant="soft"
                 startDecorator={<LaunchRoundedIcon />}
               >
-                Open page
+                {tr('remote-imports.url.open-page')}
               </Button>
             )
           )}
         />
         <FormHelperText>
           {isNativeApp()
-            ? 'A pasted MakerWorld model page uses the workspace Bambu account. Browsing from the Upload menu uses its own website session instead.'
-            : 'MakerWorld and Printables model pages, plus direct links to supported printable files.'}
+            ? tr('remote-imports.url.helper-native')
+            : tr('remote-imports.url.helper')}
         </FormHelperText>
       </FormControl>
 
@@ -124,15 +126,15 @@ export function FromUrlImportDialog({
         <Alert size="sm" variant="soft" color="neutral" startDecorator={<ExtensionRoundedIcon />}>
           <Typography level="body-sm">
             {resolution.strategy === 'browser-assist'
-              ? `The files below are still from the previous page. This ${formatProviderName(resolution.provider)} page has no file PrintStream can fetch on its own.`
-              : 'The files below are still from the previous page. This URL has no file PrintStream can fetch on its own.'}
+              ? tr('remote-imports.url.stale-provider', { provider: formatProviderName(resolution.provider) })
+              : tr('remote-imports.url.stale-url')}
           </Typography>
         </Alert>
       )}
 
       {pickerCandidates.length > 0 && (
         <FormControl>
-          <FormLabel>Provider file</FormLabel>
+          <FormLabel>{tr('remote-imports.url.provider-file')}</FormLabel>
           <CandidatePicker
             candidates={pickerCandidates}
             selectedUrl={candidateUrl}
@@ -140,8 +142,8 @@ export function FromUrlImportDialog({
           />
           <FormHelperText>
             {pickerCandidates.length > 1
-              ? 'Pick the file to import from the provider page.'
-              : 'This is the file that will be imported.'}
+              ? tr('remote-imports.url.pick-file')
+              : tr('remote-imports.url.single-file')}
           </FormHelperText>
         </FormControl>
       )}
@@ -150,10 +152,10 @@ export function FromUrlImportDialog({
         <Alert variant="soft" color="success" startDecorator={<ExtensionRoundedIcon />}>
           <Stack spacing={0.5}>
             <Typography level="title-sm">
-              Extension provided {providerCandidates.length} file{providerCandidates.length > 1 ? 's' : ''}
+              {tr('remote-imports.url.extension-provided', { count: providerCandidates.length })}
             </Typography>
             <Typography level="body-sm">
-              Files were handed over from {formatProviderName(resolution.provider)}. Pick one above, then import.
+              {tr('remote-imports.url.handed-over', { provider: formatProviderName(resolution.provider) })}
             </Typography>
           </Stack>
         </Alert>
@@ -170,7 +172,7 @@ export function FromUrlImportDialog({
         >
           <Stack spacing={0.5}>
             <Typography level="title-sm">{formatResolutionTitle(resolution)}</Typography>
-            <Typography level="body-sm">{resolution.message}</Typography>
+            <Typography level="body-sm">{trTextOr(resolution.messageText, resolution.message)}</Typography>
           </Stack>
         </Alert>
       ) : null}
@@ -184,10 +186,12 @@ export function FromUrlImportDialog({
         >
           <Typography level="body-sm">
             {!makerWorld.enabled
-              ? 'MakerWorld imports are turned off for this workspace. Turn them on in the remote imports plugin settings, or use the browser helper extension.'
+              ? tr('remote-imports.url.makerworld-off')
               : !makerWorld.accountConnected
-                  ? 'Connect a Bambu Lab account for this workspace to import MakerWorld models.'
-                  : `Pasted MakerWorld links download as the connected Bambu Lab account${makerWorld.accountLabel ? ` (${makerWorld.accountLabel})` : ''}. The app's Browse MakerWorld window uses its own separate sign-in.`}
+                  ? tr('remote-imports.url.makerworld-connect-account')
+                  : makerWorld.accountLabel
+                    ? tr('remote-imports.url.makerworld-downloads-as-account', { account: makerWorld.accountLabel })
+                    : tr('remote-imports.url.makerworld-downloads-as')}
           </Typography>
         </Alert>
       )}
@@ -216,9 +220,9 @@ export function FromUrlImportDialog({
       {challengeTestMode && canUseNativeMakerWorldImport && !displayedErrorMessage && (
         <Alert color="warning" variant="soft">
           <Stack spacing={0.75}>
-            <Typography level="title-sm">MakerWorld challenge test mode</Typography>
+            <Typography level="title-sm">{tr('remote-imports.url.challenge-title')}</Typography>
             <Typography level="body-sm">
-              Run the forced interactive challenge, then download its test 3MF through the real desktop import path.
+              {tr('remote-imports.url.challenge-description')}
             </Typography>
             <Button
               size="sm"
@@ -232,7 +236,7 @@ export function FromUrlImportDialog({
               })}
               sx={{ alignSelf: 'flex-start' }}
             >
-              Run challenge test
+              {tr('remote-imports.url.challenge-run')}
             </Button>
           </Stack>
         </Alert>
@@ -250,6 +254,7 @@ function RemoteImportErrorAlert({
   guidance: RemoteImportErrorGuidance | null
   nativeImport: { pending: boolean; onStart(): void } | null
 }) {
+  const { tr } = useTr()
   return (
     <Alert color="danger" variant="soft">
       <Stack spacing={0.75}>
@@ -272,10 +277,10 @@ function RemoteImportErrorAlert({
                   startDecorator={<LaunchRoundedIcon />}
                   onClick={nativeImport.onStart}
                 >
-                  Open MakerWorld download
+                  {tr('remote-imports.error.open-makerworld-download')}
                 </Button>
                 <Typography level="body-xs" sx={{ mt: 0.75 }}>
-                  Complete any security check and click Download. PrintStream will import the downloaded 3MF.
+                  {tr('remote-imports.error.complete-check')}
                 </Typography>
               </Box>
             )}
@@ -287,13 +292,17 @@ function RemoteImportErrorAlert({
 }
 
 function formatResolutionTitle(resolution: ReturnType<typeof detectRemoteImportUrl>): string {
-  if (resolution.strategy === 'server-download') return `${formatProviderName(resolution.provider)} direct file`
-  if (resolution.strategy === 'browser-assist') return `${formatProviderName(resolution.provider)} model page`
-  return 'Unsupported URL'
+  if (resolution.strategy === 'server-download') {
+    // A link to a file on any other site has no provider name to show: one whole label for it.
+    if (resolution.provider !== 'makerworld' && resolution.provider !== 'printables') return tr('remote-imports.resolution.direct-file-link')
+    return tr('remote-imports.resolution.direct-file', { provider: formatProviderName(resolution.provider) })
+  }
+  if (resolution.strategy === 'browser-assist') return tr('remote-imports.resolution.model-page', { provider: formatProviderName(resolution.provider) })
+  return tr('remote-imports.resolution.unsupported')
 }
 
 function formatProviderName(provider: ReturnType<typeof detectRemoteImportUrl>['provider']): string {
   if (provider === 'makerworld') return 'MakerWorld'
   if (provider === 'printables') return 'Printables'
-  return 'Generic'
+  return tr('remote-imports.provider.generic')
 }

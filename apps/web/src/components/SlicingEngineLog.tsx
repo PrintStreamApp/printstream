@@ -26,8 +26,10 @@ import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded'
 import { useSlicingJob } from '../hooks/useSlicingJob'
 import { selectEngineLogLines } from '../lib/slicingEngineLog'
 import { useCopyToClipboard } from '../lib/useCopyToClipboard'
+import { useTr } from '../localization/i18n'
 
 export function SlicingEngineLog({ jobId }: { jobId: string }) {
+  const { tr } = useTr()
   const [open, setOpen] = useState(false)
   const { copied, copy } = useCopyToClipboard()
   // Same query key as the dialogs watching this job, so opening the log costs no extra request.
@@ -50,7 +52,7 @@ export function SlicingEngineLog({ jobId }: { jobId: string }) {
           startDecorator={open ? <ExpandLessRoundedIcon /> : <ExpandMoreRoundedIcon />}
           onClick={() => setOpen((current) => !current)}
         >
-          {open ? 'Hide engine log' : 'Show engine log'}
+          {open ? tr('slicing.engine-log.hide') : tr('slicing.engine-log.show')}
         </Button>
         {open && all.length > 0 && (
           <Button
@@ -61,7 +63,7 @@ export function SlicingEngineLog({ jobId }: { jobId: string }) {
             startDecorator={<ContentCopyRoundedIcon />}
             onClick={() => void copy(all.map((line) => line.text).join('\n'))}
           >
-            {copied ? 'Copied' : 'Copy'}
+            {copied ? tr('common.copied') : tr('common.copy')}
           </Button>
         )}
       </Stack>
@@ -73,7 +75,7 @@ export function SlicingEngineLog({ jobId }: { jobId: string }) {
         >
           <Box sx={{ maxHeight: 240, overflow: 'auto', p: 1 }}>
             {jobQuery.isLoading && (
-              <Typography level="body-xs" textColor="text.tertiary">Loading the engine log…</Typography>
+              <Typography level="body-xs" textColor="text.tertiary">{tr('slicing.engine-log.loading')}</Typography>
             )}
             {/* A failed fetch must never be reported as an empty log. "The engine produced no
                 output" is a claim about the SLICE, and making it when the request errored (an API
@@ -81,12 +83,12 @@ export function SlicingEngineLog({ jobId }: { jobId: string }) {
                 the truth on the one surface that exists to show the engine's own words. */}
             {jobQuery.isError && (
               <Typography level="body-xs" textColor="danger.300">
-                The engine log could not be loaded: {extractErrorMessage(jobQuery.error)}
+                {tr('slicing.engine-log.load-failed', { error: extractErrorMessage(jobQuery.error) })}
               </Typography>
             )}
             {!jobQuery.isLoading && !jobQuery.isError && all.length === 0 && (
               <Typography level="body-xs" textColor="text.tertiary">
-                The engine produced no output for this slice.
+                {tr('slicing.engine-log.empty')}
               </Typography>
             )}
             {shown.map((line, index) => (
@@ -107,7 +109,7 @@ export function SlicingEngineLog({ jobId }: { jobId: string }) {
 
       {open && hidden > 0 && (
         <Typography level="body-xs" textColor="text.tertiary">
-          Showing the last {shown.length} of {all.length} lines. Copy takes all of them.
+          {tr('slicing.engine-log.truncated', { shown: shown.length, count: all.length })}
         </Typography>
       )}
     </Stack>

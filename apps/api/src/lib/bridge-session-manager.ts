@@ -140,6 +140,19 @@ class BridgeSessionManager {
     }
   }
 
+  /**
+   * Fire-and-forget send to every connected bridge paired with `workspaceId`. Returns how many
+   * sockets took it.
+   */
+  sendToWorkspace(workspaceId: string, message: BridgeRuntimeOutboundMessage): number {
+    let sent = 0
+    for (const [bridgeId, active] of this.connections) {
+      if (active.connection.workspaceId !== workspaceId) continue
+      if (this.sendMessage(bridgeId, message)) sent += 1
+    }
+    return sent
+  }
+
   /** Fire-and-forget printer command; returns `false` like {@link sendMessage}. */
   sendCommand(bridgeId: string, printer: Printer, payload: Record<string, unknown>): boolean {
     return this.sendMessage(bridgeId, {

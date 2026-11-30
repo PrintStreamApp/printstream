@@ -15,6 +15,7 @@
  */
 import type { SettingsBaselineOrigin } from './settings-baseline.js'
 import { z } from 'zod'
+import { text, type LocalizedText } from './messages/localized-text.js'
 import { alignProcessConfigToLayout } from './process-variant-layout.js'
 import { processSettingsCatalog } from './generated/process-settings.generated.js'
 
@@ -653,7 +654,8 @@ export function plateSkirtCollisionRisk(
 /** A value correction Bambu applies after an out-of-range entry. */
 export interface ProcessValidationIssue {
   key: string
-  message: string
+  /** What was corrected, as catalog text. */
+  message: LocalizedText
   /** Deterministic corrections to apply (key -> serialized value). */
   fix: ProcessConfig
 }
@@ -669,9 +671,9 @@ export function validateProcessConfig(config: ProcessConfig): ProcessValidationI
   const issues: ProcessValidationIssue[] = []
 
   if (c.has('layer_height') && c.num('layer_height') < EPSILON) {
-    issues.push({ key: 'layer_height', message: 'Too small layer height. Reset to 0.2', fix: { layer_height: '0.2' } })
+    issues.push({ key: 'layer_height', message: text('process.validation.layer-height-too-small'), fix: { layer_height: '0.2' } })
   } else if (c.has('layer_height') && c.num('layer_height') > 0.6 + EPSILON) {
-    issues.push({ key: 'layer_height', message: 'Too large layer height. Reset to 0.2', fix: { layer_height: '0.2' } })
+    issues.push({ key: 'layer_height', message: text('process.validation.layer-height-too-large'), fix: { layer_height: '0.2' } })
   }
 
   if (c.has('seam_slope_start_height')) {
@@ -679,54 +681,54 @@ export function validateProcessConfig(config: ProcessConfig): ProcessValidationI
     const raw = c.percent('seam_slope_start_height')
     const reset = isPct ? raw >= 100 : raw >= c.num('layer_height')
     if (reset) {
-      issues.push({ key: 'seam_slope_start_height', message: 'Should not be larger than layer height. Reset to 10%', fix: { seam_slope_start_height: '10%' } })
+      issues.push({ key: 'seam_slope_start_height', message: text('process.validation.seam-slope-start-height'), fix: { seam_slope_start_height: '10%' } })
     }
   }
 
   if (c.has('ironing_spacing') && c.num('ironing_spacing') < 0.05) {
-    issues.push({ key: 'ironing_spacing', message: 'Too small ironing spacing. Reset to 0.1', fix: { ironing_spacing: '0.1' } })
+    issues.push({ key: 'ironing_spacing', message: text('process.validation.ironing-spacing'), fix: { ironing_spacing: '0.1' } })
   }
   if (c.has('support_ironing_spacing') && c.num('support_ironing_spacing') < 0.05) {
-    issues.push({ key: 'support_ironing_spacing', message: 'Too small support ironing spacing. Reset to 0.1', fix: { support_ironing_spacing: '0.1' } })
+    issues.push({ key: 'support_ironing_spacing', message: text('process.validation.support-ironing-spacing'), fix: { support_ironing_spacing: '0.1' } })
   }
 
   if (c.has('initial_layer_print_height') && c.num('initial_layer_print_height') < EPSILON) {
-    issues.push({ key: 'initial_layer_print_height', message: 'Zero initial layer height is invalid. Reset to 0.2', fix: { initial_layer_print_height: '0.2' } })
+    issues.push({ key: 'initial_layer_print_height', message: text('process.validation.initial-layer-print-height'), fix: { initial_layer_print_height: '0.2' } })
   }
 
   if (c.has('xy_hole_compensation') && Math.abs(c.num('xy_hole_compensation')) > 2) {
-    issues.push({ key: 'xy_hole_compensation', message: 'Value out of range; reset to 0', fix: { xy_hole_compensation: '0' } })
+    issues.push({ key: 'xy_hole_compensation', message: text('process.validation.xy-hole-compensation'), fix: { xy_hole_compensation: '0' } })
   }
   if (c.has('xy_contour_compensation') && Math.abs(c.num('xy_contour_compensation')) > 2) {
-    issues.push({ key: 'xy_contour_compensation', message: 'Value out of range; reset to 0', fix: { xy_contour_compensation: '0' } })
+    issues.push({ key: 'xy_contour_compensation', message: text('process.validation.xy-contour-compensation'), fix: { xy_contour_compensation: '0' } })
   }
   if (c.bool('enable_circle_compensation')) {
     if (c.num('xy_hole_compensation') !== 0 || c.num('xy_contour_compensation') !== 0) {
-      issues.push({ key: 'enable_circle_compensation', message: 'Auto circle compensation disables manual XY compensation', fix: { xy_hole_compensation: '0', xy_contour_compensation: '0' } })
+      issues.push({ key: 'enable_circle_compensation', message: text('process.validation.enable-circle-compensation'), fix: { xy_hole_compensation: '0', xy_contour_compensation: '0' } })
     }
   }
 
   if (c.has('elefant_foot_compensation') && c.num('elefant_foot_compensation') > 1) {
-    issues.push({ key: 'elefant_foot_compensation', message: 'Too large elephant foot compensation; reset to 0', fix: { elefant_foot_compensation: '0' } })
+    issues.push({ key: 'elefant_foot_compensation', message: text('process.validation.elefant-foot-compensation'), fix: { elefant_foot_compensation: '0' } })
   }
 
   if (c.bool('interlocking_beam') && c.num('interlocking_beam_width') <= 0) {
-    issues.push({ key: 'interlocking_beam_width', message: "Interlocking beam width can't be zero. Reset to 0.01 mm", fix: { interlocking_beam_width: '0.01' } })
+    issues.push({ key: 'interlocking_beam_width', message: text('process.validation.interlocking-beam-width'), fix: { interlocking_beam_width: '0.01' } })
   }
 
   if (c.has('infill_lock_depth') && c.has('skin_infill_depth') && c.num('infill_lock_depth') > c.num('skin_infill_depth')) {
     const half = c.num('skin_infill_depth') / 2
-    issues.push({ key: 'infill_lock_depth', message: 'Lock depth should be smaller than skin depth. Reset to 50% of skin depth', fix: { infill_lock_depth: String(half) } })
+    issues.push({ key: 'infill_lock_depth', message: text('process.validation.infill-lock-depth'), fix: { infill_lock_depth: String(half) } })
   }
 
   if (c.enum('print_sequence') === 'by object' && skirtCanCollideWithByObjectPrinting(config)) {
-    issues.push({ key: 'skirt_height', message: 'While printing by object, reset skirt layers to 1 to avoid collision', fix: { skirt_height: '1' } })
+    issues.push({ key: 'skirt_height', message: text('process.validation.skirt-height'), fix: { skirt_height: '1' } })
   }
 
   if (c.bool('enable_support')) {
     const validSet = isTreeSupport(c.enum('support_type')) ? SUPPORT_STYLE_TREE : SUPPORT_STYLE_NORMAL
     if (!validSet.includes(c.enum('support_style'))) {
-      issues.push({ key: 'support_style', message: 'Support style is not valid for the selected support type; reset to Default', fix: { support_style: 'default' } })
+      issues.push({ key: 'support_style', message: text('process.validation.support-style'), fix: { support_style: 'default' } })
     }
   }
 

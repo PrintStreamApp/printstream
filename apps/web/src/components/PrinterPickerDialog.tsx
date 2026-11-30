@@ -37,7 +37,8 @@ import { PrinterHardwareChips } from './printers/PrinterHardwareChips'
 import { stageLabelColor } from './printerJobProgressTone'
 import { usePrinterStatuses } from '../hooks/usePrinterStatuses'
 import { formatStageLabel } from '../lib/printersViewHelpers'
-import { formatPlateTypeLabel, formatPrinterModelLabel } from '../lib/slicingPresetMatching'
+import { formatPrinterModelLabel, plateTypeDisplayLabel } from '../lib/slicingPresetMatching'
+import { useTr } from '../localization/i18n'
 
 /** One selectable machine, plus whatever the calling surface knows about it. */
 export interface PrinterPickerEntry {
@@ -51,7 +52,7 @@ export interface PrinterPickerEntry {
   disabledReason?: string
 }
 
-const PAGE_SIZE_OPTIONS = [10, 25, 50].map((value) => ({ value, label: `${value} per page` }))
+const PAGE_SIZE_VALUES = [10, 25, 50]
 type PrinterSort = 'match' | 'name' | 'model'
 
 export function PrinterPickerDialog({
@@ -60,7 +61,7 @@ export function PrinterPickerDialog({
   entries,
   selectedPrinterId,
   onSelect,
-  title = 'Choose a printer',
+  title,
   anyOption
 }: {
   open: boolean
@@ -77,6 +78,7 @@ export function PrinterPickerDialog({
    */
   anyOption?: { label: string; description?: string }
 }) {
+  const { tr } = useTr()
   const tagFilter = useTagFilter('printer', 'printerPicker', 'printer-picker')
   const { matches: matchesTags, searchText: tagSearchText } = tagFilter
   const [search, setSearch] = useState('')
@@ -105,7 +107,7 @@ export function PrinterPickerDialog({
     return [printer.id, {
       nozzleLabels: resolvePrinterNozzleSizeLabels(status, printer.currentNozzleDiameters),
       nozzleSizeLabel: formatPrinterNozzleSizesLabel(status, printer.currentNozzleDiameters),
-      plateTypeLabel: plateType ? formatPlateTypeLabel(plateType) : null
+      plateTypeLabel: plateType ? plateTypeDisplayLabel(plateType) : null
     }] as const
   })), [entries, statuses])
 
@@ -159,10 +161,10 @@ export function PrinterPickerDialog({
   }, [search, models, nozzleSizes, sort, direction, pageSize, tagFilter.value])
 
   const sortOptions = useMemo(() => [
-    ...(hasRanks ? [{ value: 'match' as const, label: 'Best match' }] : []),
-    { value: 'name' as const, label: 'Name' },
-    { value: 'model' as const, label: 'Model' }
-  ], [hasRanks])
+    ...(hasRanks ? [{ value: 'match' as const, label: tr('printer.picker.sort-best-match') }] : []),
+    { value: 'name' as const, label: tr('printer.picker.sort-name') },
+    { value: 'model' as const, label: tr('printer.picker.sort-model') }
+  ], [hasRanks, tr])
 
   // Group headings are drawn from the PAGE, so a heading never promises rows the page does not
   // hold. When grouped, the heading takes over the model duty and the rows drop their model chip.
@@ -187,7 +189,7 @@ export function PrinterPickerDialog({
     <Modal open={open} onClose={onClose}>
       <ScrollableModalDialog sx={{ maxWidth: 640, width: '100%' }}>
         <ModalClose />
-        <DialogTitle>{title}</DialogTitle>
+        <DialogTitle>{title ?? tr('printer.picker.title')}</DialogTitle>
         <Stack spacing={1.5} sx={{ pt: 1, minHeight: 0, flex: 1 }}>
           <DirectoryPrimaryToolbar
             pinStorageKey="printer-picker"
@@ -195,8 +197,8 @@ export function PrinterPickerDialog({
             tagFilter={tagFilter}
             searchValue={search}
             onSearchChange={setSearch}
-            searchPlaceholder="Search printers…"
-            searchAriaLabel="Search printers by name, model, nozzle size, plate or address"
+            searchPlaceholder={tr('printer.picker.search-printers-placeholder')}
+            searchAriaLabel={tr('printer.picker.search-printers-label')}
             filters={modelFacets.length > 1 || nozzleFacets.length > 1 ? {
               activeCount: models.length + nozzleSizes.length,
               onClear: () => { setModels([]); setNozzleSizes([]) },
@@ -205,12 +207,12 @@ export function PrinterPickerDialog({
                 <>
                   {modelFacets.length > 1 && (
                     <FormControl>
-                      <FormLabel>Model</FormLabel>
+                      <FormLabel>{tr('printer.picker.filter-model')}</FormLabel>
                       <Select
                         multiple
                         value={models}
                         onChange={(_event, value) => setModels(value)}
-                        placeholder="All models"
+                        placeholder={tr('printer.picker.all-models')}
                         renderValue={() => (models.length === 0 ? null : models.join(', '))}
                         slotProps={{ listbox: { disablePortal: true } }}
                       >
@@ -222,12 +224,12 @@ export function PrinterPickerDialog({
                   )}
                   {nozzleFacets.length > 1 && (
                     <FormControl>
-                      <FormLabel>Nozzle</FormLabel>
+                      <FormLabel>{tr('printer.picker.filter-nozzle')}</FormLabel>
                       <Select
                         multiple
                         value={nozzleSizes}
                         onChange={(_event, value) => setNozzleSizes(value)}
-                        placeholder="All nozzle sizes"
+                        placeholder={tr('printer.picker.all-nozzle-sizes')}
                         renderValue={() => (nozzleSizes.length === 0 ? null : nozzleSizes.join(', '))}
                         slotProps={{ listbox: { disablePortal: true } }}
                       >
@@ -244,21 +246,21 @@ export function PrinterPickerDialog({
               value: group,
               onChange: (value) => setGroup(value),
               options: [
-                { value: 'model', label: 'Group by model' },
-                { value: 'none', label: 'No grouping' }
+                { value: 'model', label: tr('printer.picker.group-by-model') },
+                { value: 'none', label: tr('printer.picker.no-grouping') }
               ]
             } : undefined}
             pageSizeValue={pageSize}
-            pageSizeOptions={PAGE_SIZE_OPTIONS}
+            pageSizeOptions={PAGE_SIZE_VALUES.map((value) => ({ value, label: tr('printer.picker.per-page', { count: value }) }))}
             onPageSizeChange={setPageSize}
-            pageSizeAriaLabel="Printers per page"
-            pageSizeRenderValue={(value) => `${value} per page`}
+            pageSizeAriaLabel={tr('printer.picker.printers-per-page')}
+            pageSizeRenderValue={(value) => tr('printer.picker.per-page', { count: Number(value) })}
             sortValue={sort}
             sortOptions={sortOptions}
             onSortValueChange={(value) => setSort(value as PrinterSort)}
             sortDirection={direction}
             onSortDirectionChange={setDirection}
-            sortAriaLabel="Sort printers"
+            sortAriaLabel={tr('printer.picker.sort-printers')}
           />
           <ScrollableDialogBody>
             <Stack spacing={0.75}>
@@ -274,14 +276,14 @@ export function PrinterPickerDialog({
                 <EmptyState
                   compact
                   icon={<Printer3dRoundedIcon />}
-                  title={entries.length === 0 ? 'No printers yet' : 'No matching printers'}
+                  title={entries.length === 0 ? tr('printer.picker.no-printers-title') : tr('printer.picker.no-matching-printers-title')}
                   description={entries.length === 0
-                    ? 'Add a printer to choose one here.'
-                    : 'Try a different search, or clear the filters.'}
+                    ? tr('printer.picker.no-printers-description')
+                    : tr('printer.picker.no-matching-printers-description')}
                 />
               ) : (
                 <PaginatedSection
-                  showingLabel={`Showing ${start + 1}–${Math.min(start + pageSize, total)} of ${total}`}
+                  showingLabel={tr('printer.picker.showing-range', { first: start + 1, last: Math.min(start + pageSize, total), total })}
                   previousDisabled={page <= 1}
                   nextDisabled={start + pageSize >= total}
                   onPrevious={() => setPage((current) => Math.max(1, current - 1))}
@@ -337,7 +339,7 @@ export function PrinterPickerDialog({
           </ScrollableDialogBody>
         </Stack>
         <DialogActions buttonFlex="0 1 auto" sx={{ pt: 1, justifyContent: 'flex-end' }}>
-          <Button type="button" variant="plain" color="neutral" onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="plain" color="neutral" onClick={onClose}>{tr('common.cancel')}</Button>
         </DialogActions>
       </ScrollableModalDialog>
     </Modal>

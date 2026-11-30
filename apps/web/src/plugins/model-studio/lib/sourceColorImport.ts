@@ -5,6 +5,7 @@
 import type { StagedImportFormat } from '@printstream/shared'
 import type { QuantizedSourceColors } from '@printstream/shared/three-mf'
 import type { FilamentOption } from '../../../components/library/PlateGcodeSections'
+import { tr } from '../../../localization/i18n'
 
 export const APPEND_SOURCE_COLOR = 'append' as const
 export type SourceColorMapping = number | typeof APPEND_SOURCE_COLOR
@@ -102,7 +103,7 @@ export function planSourceColorImport(
     const optionId = templateId == null ? undefined : materialOptionIds?.[templateId]
     const cluster = choice.quantized.clusters[index]
     if (!template || !optionId || !cluster) {
-      return { ok: false, error: 'A matching material preset is needed before a new filament can be appended.' }
+      return { ok: false, error: tr('editor.dialogs.source-colors.preset-needed') }
     }
 
     nextFilamentId += 1
@@ -115,11 +116,11 @@ export function planSourceColorImport(
   }
 
   if (nextFilamentId > 255) {
-    return { ok: false, error: 'This colour mapping would exceed the project limit of 255 filaments.' }
+    return { ok: false, error: tr('editor.dialogs.source-colors.filament-limit') }
   }
   const baseFilamentId = filamentIds[0] ?? filaments[0]?.id
   if (baseFilamentId == null) {
-    return { ok: false, error: 'Add a material to the project before importing this model.' }
+    return { ok: false, error: tr('editor.dialogs.source-colors.no-material') }
   }
 
   return { ok: true, filamentIds, baseFilamentId, appended }

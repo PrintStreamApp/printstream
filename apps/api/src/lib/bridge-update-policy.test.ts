@@ -313,3 +313,40 @@ test('buildBridgeUpdateSummary keeps protocol and runner compatibility gates', a
     await rm(releasesDir, { recursive: true, force: true })
   }
 })
+
+test('buildBridgeUpdateSummary carries a stored update error as catalog text beside its English', async () => {
+  const releasesDir = await mkdtemp(path.join(tmpdir(), 'bridge-builds-'))
+  try {
+    await writePointer(releasesDir)
+    const english = 'This bridge build has no release fingerprint; updates are disabled.'
+    const withText = buildBridgeUpdateSummary({
+      releaseFingerprint: FP,
+      lastUpdateError: english,
+      lastUpdateErrorText: { key: 'bridges.update-result.no-fingerprint' }
+    }, { releasesDir })
+    assert.equal(withText.lastError, english)
+    assert.deepEqual(withText.lastErrorText, { key: 'bridges.update-result.no-fingerprint' })
+
+    // An older bridge's English-only reason, and a malformed stored value, both show the English.
+    for (const lastUpdateErrorText of [null, { notAKey: true }, { key: '' }]) {
+      const summary = buildBridgeUpdateSummary({ releaseFingerprint: FP, lastUpdateError: english, lastUpdateErrorText }, { releasesDir })
+      assert.equal(summary.lastError, english)
+      assert.equal(summary.lastErrorText, null)
+    }
+
+    // A rolled-back build rewrote the English and left the earlier reason's text: the English wins.
+    const stale = buildBridgeUpdateSummary({
+      releaseFingerprint: FP,
+      lastUpdateError: 'Bridge update download failed.',
+      lastUpdateErrorText: { key: 'bridges.update-result.no-fingerprint' }
+    }, { releasesDir })
+    assert.equal(stale.lastError, 'Bridge update download failed.')
+    assert.equal(stale.lastErrorText, null)
+
+    // Text with no English reason beside it is never shown on its own.
+    const orphan = buildBridgeUpdateSummary({ releaseFingerprint: FP, lastUpdateError: null, lastUpdateErrorText: { key: 'bridges.update-result.no-fingerprint' } }, { releasesDir })
+    assert.equal(orphan.lastErrorText, null)
+  } finally {
+    await rm(releasesDir, { recursive: true, force: true })
+  }
+})

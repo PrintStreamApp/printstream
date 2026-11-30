@@ -40,6 +40,7 @@ import { findParentBuiltinPreset } from './localPresetBaseline'
 import { flattenLocalPreset } from './localPresetInheritance'
 import { listLocalSlicingPresets } from './localSlicingPresets'
 import type { ClientThreeMfProject } from './clientThreeMfProject'
+import { tr } from '../../../localization/i18n'
 
 /** The project's own values at a filament slot, read from the in-tab archive. Null when absent. */
 function readProjectFilamentSlot(project: ClientThreeMfProject, projectFilamentId: number) {
@@ -75,9 +76,9 @@ export function buildLocalFilamentConfigResolver(input: {
   const resolveBuiltinFilament = input.resolveBuiltin ?? resolveBuiltinFilamentViaApi
   return async ({ filamentProfileId, targetId, projectFilamentId }) => {
     if (isProjectSlicingPresetId(filamentProfileId)) {
-      if (!projectFilamentId || projectFilamentId < 1) throw new Error('Filament profile could not be resolved')
+      if (!projectFilamentId || projectFilamentId < 1) throw new Error(tr('editor.resolver.filament-unresolved'))
       const project = readProjectFilamentSlot(input.project, projectFilamentId)
-      if (!project) throw new Error('Filament profile could not be resolved')
+      if (!project) throw new Error(tr('editor.resolver.filament-unresolved'))
       // Baseline, in order of fidelity: (1) a built-in with the EXACT slot preset name; (2) the
       // built-in PARENT of a workspace custom preset (unavailable here); (3) nothing resolvable ->
       // fall back to the slot's changed-from-system keys. Same three-tier rule as the process
@@ -180,6 +181,6 @@ export function buildLocalFilamentConfigResolver(input: {
         declaresOverrides: slot?.declaresOverrides
       }
     }
-    throw new Error('Filament profile could not be resolved')
+    throw new Error(tr('editor.resolver.filament-unresolved'))
   }
 }

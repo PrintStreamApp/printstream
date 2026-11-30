@@ -6,14 +6,43 @@
  */
 import * as THREE from 'three'
 import { mergeVertices } from 'three-stdlib'
+import { tr } from '../../../localization/i18n'
 
 export type PrimitiveKind = 'cube' | 'cylinder' | 'sphere' | 'cone'
 
+/**
+ * Each primitive's English name, used where it becomes data: the staged file name and the part or
+ * object name written into the project. What the menus show is {@link PRIMITIVE_DISPLAY_LABELS}.
+ */
 export const PRIMITIVE_LABELS: Record<PrimitiveKind, string> = {
   cube: 'Cube',
   cylinder: 'Cylinder',
   sphere: 'Sphere',
   cone: 'Cone'
+}
+
+/** Each primitive's name as the menus show it, in the shown language. */
+export const PRIMITIVE_DISPLAY_LABELS: Record<PrimitiveKind, () => string> = {
+  cube: () => tr('editor.primitive.cube'),
+  cylinder: () => tr('editor.primitive.cylinder'),
+  sphere: () => tr('editor.primitive.sphere'),
+  cone: () => tr('editor.primitive.cone')
+}
+
+/** The "Add cube" row of the object list's add menu, one sentence per shape. */
+export const PRIMITIVE_ADD_LABELS: Record<PrimitiveKind, () => string> = {
+  cube: () => tr('editor.primitive.add-cube'),
+  cylinder: () => tr('editor.primitive.add-cylinder'),
+  sphere: () => tr('editor.primitive.add-sphere'),
+  cone: () => tr('editor.primitive.add-cone')
+}
+
+/** The toast after a primitive object is added, one sentence per shape. */
+export const PRIMITIVE_ADDED_MESSAGES: Record<PrimitiveKind, () => string> = {
+  cube: () => tr('editor.primitive.added-cube'),
+  cylinder: () => tr('editor.primitive.added-cylinder'),
+  sphere: () => tr('editor.primitive.added-sphere'),
+  cone: () => tr('editor.primitive.added-cone')
 }
 
 /** Default sizes (mm), matching Bambu Studio's primitives. */

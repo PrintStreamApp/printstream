@@ -13,7 +13,8 @@ import {
   printerModelSchema,
   isMeshLibraryFileKind,
   type LibraryThreeMfScene as LibraryThreeMfSceneDto,
-  type ThreeMfIndex as LibraryThreeMfIndexDto
+  type ThreeMfIndex as LibraryThreeMfIndexDto,
+  text
 } from '@printstream/shared'
 import { THREE_MF_INDEX_PARSER_VERSION, toThreeMfIndexDto } from '@printstream/shared/three-mf'
 import {
@@ -120,12 +121,12 @@ export async function sendLibraryFileArchive(
   try {
     onDisk = await resolveLibraryFilePath(row)
   } catch {
-    throw notFound('File missing on disk')
+    throw notFound(text('error.library.file-missing-on-disk'))
   }
 
   const stats = await stat(onDisk).catch(() => null)
   if (stats && stats.size > MAX_ARCHIVE_RESPONSE_BYTES) {
-    throw badRequest('This project is too large to open in the editor.')
+    throw badRequest(text('error.library.project-too-large-for-editor'))
   }
 
   // Through `sendModelBuffer`, NOT a bare `createReadStream().pipe()`. A raw pipe is what
@@ -147,7 +148,7 @@ export async function sendLibraryFileDownload(
   try {
     onDisk = await resolveLibraryFilePath(row)
   } catch {
-    throw notFound('File missing on disk')
+    throw notFound(text('error.library.file-missing-on-disk'))
   }
   response.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(row.name)}"`)
   createReadStream(onDisk).pipe(response)
@@ -277,12 +278,12 @@ export async function sendLibraryFileThumbnail(
   if (isMeshLibraryFileKind(row.kind)) {
     if (sendNotModifiedIfLibraryFileFresh(request, response, row, 'mesh-thumbnail')) return
     const cached = await readMeshThumbnailCache(row)
-    if (!cached) throw notFound('Thumbnail not rendered yet')
+    if (!cached) throw notFound(text('error.library.thumbnail-not-rendered'))
     response.setHeader('Content-Type', 'image/png')
     response.send(cached)
     return
   }
-  if (row.kind !== '3mf' && row.kind !== 'gcode') throw notFound('No thumbnail available')
+  if (row.kind !== '3mf' && row.kind !== 'gcode') throw notFound(text('error.library.no-thumbnail'))
   const signal = requestAbortSignal(request, response)
   const plateIndex = parsePlateIndexQuery(request.query.plate)
   if (sendNotModifiedIfLibraryFileFresh(request, response, row, `thumbnail:${plateIndex}`)) return
@@ -301,7 +302,7 @@ export async function sendLibraryFileThumbnail(
   }
   if (row.ownerBridgeId) {
     const buffer = await readBridgeLibraryThumbnail(row, plateIndex, signal)
-    if (!buffer) throw notFound('Thumbnail missing')
+    if (!buffer) throw notFound(text('error.library.thumbnail-missing'))
     response.setHeader('Content-Type', 'image/png')
     response.send(buffer)
     return
@@ -312,7 +313,7 @@ export async function sendLibraryFileThumbnail(
   try {
     onDisk = await resolveLibraryFilePath(row)
   } catch {
-    throw notFound('File missing on disk')
+    throw notFound(text('error.library.file-missing-on-disk'))
   }
   try {
     const index = await readPlateIndex(onDisk, signal)
@@ -328,7 +329,7 @@ export async function sendLibraryFileThumbnail(
     response.send(buffer)
   } catch (error) {
     if ((error as Error).name === 'AbortError') return
-    throw notFound('Thumbnail missing')
+    throw notFound(text('error.library.thumbnail-missing'))
   }
 }
 
@@ -339,7 +340,7 @@ export async function sendLibraryFileScene(
 ): Promise<void> {
   // gcode.3mf still embeds the model (3D/3dmodel.model), so it has a plated mesh scene
   // too: used for the client-rendered thumbnail fallback when no plate PNG is embedded.
-  if (row.kind !== '3mf' && row.kind !== 'gcode') throw notFound('No plated 3D scene available')
+  if (row.kind !== '3mf' && row.kind !== 'gcode') throw notFound(text('error.library.no-plated-scene'))
   const plateIndex = parsePlateIndexQuery(request.query.plate)
   // Optional target-printer override: show the selected printer's bed + unprintable
   // zones rather than the file's embedded machine. Part of the ETag so switching
@@ -351,7 +352,7 @@ export async function sendLibraryFileScene(
   try {
     onDisk = await resolveLibraryFilePath(row)
   } catch {
-    throw notFound('File missing on disk')
+    throw notFound(text('error.library.file-missing-on-disk'))
   }
 
   const signal = requestAbortSignal(request, response)
@@ -360,7 +361,7 @@ export async function sendLibraryFileScene(
     response.json(scene satisfies LibraryThreeMfSceneDto)
   } catch (error) {
     if ((error as Error).name === 'AbortError') return
-    throw notFound(error instanceof Error && error.message ? error.message : 'No plated 3D scene available')
+    throw notFound(error instanceof Error && error.message ? error.message : text('error.library.no-plated-scene'))
   }
 }
 
@@ -369,7 +370,7 @@ export async function sendLibraryFilePlateGcode(
   response: Response,
   row: { kind: string; ownerBridgeId?: string | null; storedPath: string; sizeBytes: number; uploadedAt: Date }
 ): Promise<void> {
-  if (row.kind !== '3mf' && row.kind !== 'gcode') throw notFound('No plate preview available')
+  if (row.kind !== '3mf' && row.kind !== 'gcode') throw notFound(text('error.library.no-plate-preview'))
   const signal = requestAbortSignal(request, response)
   const plateIndex = parsePlateIndexQuery(request.query.plate)
   if (sendNotModifiedIfLibraryFileFresh(request, response, row, `plate-gcode:${plateIndex}`)) return
@@ -378,7 +379,7 @@ export async function sendLibraryFilePlateGcode(
   try {
     onDisk = await resolveLibraryFilePath(row)
   } catch {
-    throw notFound('File missing on disk')
+    throw notFound(text('error.library.file-missing-on-disk'))
   }
 
   let entryPath: string | null = null
@@ -399,6 +400,6 @@ export async function sendLibraryFilePlateGcode(
     await sendModelBuffer(request, response, buffer, 'text/plain; charset=utf-8')
   } catch (error) {
     if ((error as Error).name === 'AbortError') return
-    throw notFound('Plate G-code missing')
+    throw notFound(text('error.library.plate-gcode-missing'))
   }
 }

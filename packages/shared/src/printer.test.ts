@@ -1,21 +1,21 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  getAmsLoadFilamentAvailability,
-  getAmsRescanAvailability,
-  getAmsUnloadFilamentAvailability,
-  getCheckAssistantAvailability,
-  getConfirmAmsFilamentExtrudedAvailability,
-  getExternalSpoolLoadAvailability,
-  getExternalSpoolUnloadAvailability,
-  getIgnoreHmsErrorAvailability,
-  getJumpToLiveViewAvailability,
-  getLoadFilamentAvailability,
-  getNozzleRackControlAvailability,
-  getPauseAvailability,
+  getAmsLoadFilamentAvailability as getAmsLoadFilamentAvailabilityText,
+  getAmsRescanAvailability as getAmsRescanAvailabilityText,
+  getAmsUnloadFilamentAvailability as getAmsUnloadFilamentAvailabilityText,
+  getCheckAssistantAvailability as getCheckAssistantAvailabilityText,
+  getConfirmAmsFilamentExtrudedAvailability as getConfirmAmsFilamentExtrudedAvailabilityText,
+  getExternalSpoolLoadAvailability as getExternalSpoolLoadAvailabilityText,
+  getExternalSpoolUnloadAvailability as getExternalSpoolUnloadAvailabilityText,
+  getIgnoreHmsErrorAvailability as getIgnoreHmsErrorAvailabilityText,
+  getJumpToLiveViewAvailability as getJumpToLiveViewAvailabilityText,
+  getLoadFilamentAvailability as getLoadFilamentAvailabilityText,
+  getNozzleRackControlAvailability as getNozzleRackControlAvailabilityText,
+  getPauseAvailability as getPauseAvailabilityText,
   getPausedPrinterActions,
   getPrinterRecoveryActions,
-  getRetryAmsFilamentChangeAvailability,
+  getRetryAmsFilamentChangeAvailability as getRetryAmsFilamentChangeAvailabilityText,
   isPausedFilamentRunoutWarning,
   canUseExtruderControl,
   canUseMotionControl,
@@ -26,8 +26,8 @@ import {
   getPrinterControlCapabilities,
   getPrinterPrintStartOptions,
   getPrinterPrintOptionCapabilities,
-  getResumeAvailability,
-  getStopAvailability,
+  getResumeAvailability as getResumeAvailabilityText,
+  getStopAvailability as getStopAvailabilityText,
   printerInputSchema,
   printerPrintOptionsSchema,
   supportsPrinterChamberTemperatureDisplay,
@@ -40,6 +40,32 @@ import {
   postUploadStartDelayMs,
   classifyLibraryFileKind
 } from './printer.js'
+import { renderText } from './messages/catalogs.js'
+import type { PrinterActionAvailability } from './printer-actions.js'
+
+/** Renders an availability check's reason in English, so the assertions read as the user does. */
+function inEnglish<Args extends unknown[]>(check: (...args: Args) => PrinterActionAvailability) {
+  return (...args: Args) => {
+    const result = check(...args)
+    return { allowed: result.allowed, reason: result.reason ? renderText('en-US', result.reason) : null }
+  }
+}
+const getAmsLoadFilamentAvailability = inEnglish(getAmsLoadFilamentAvailabilityText)
+const getAmsRescanAvailability = inEnglish(getAmsRescanAvailabilityText)
+const getAmsUnloadFilamentAvailability = inEnglish(getAmsUnloadFilamentAvailabilityText)
+const getCheckAssistantAvailability = inEnglish(getCheckAssistantAvailabilityText)
+const getConfirmAmsFilamentExtrudedAvailability = inEnglish(getConfirmAmsFilamentExtrudedAvailabilityText)
+const getExternalSpoolLoadAvailability = inEnglish(getExternalSpoolLoadAvailabilityText)
+const getExternalSpoolUnloadAvailability = inEnglish(getExternalSpoolUnloadAvailabilityText)
+const getIgnoreHmsErrorAvailability = inEnglish(getIgnoreHmsErrorAvailabilityText)
+const getJumpToLiveViewAvailability = inEnglish(getJumpToLiveViewAvailabilityText)
+const getLoadFilamentAvailability = inEnglish(getLoadFilamentAvailabilityText)
+const getNozzleRackControlAvailability = inEnglish(getNozzleRackControlAvailabilityText)
+const getPauseAvailability = inEnglish(getPauseAvailabilityText)
+const getRetryAmsFilamentChangeAvailability = inEnglish(getRetryAmsFilamentChangeAvailabilityText)
+const getResumeAvailability = inEnglish(getResumeAvailabilityText)
+const getStopAvailability = inEnglish(getStopAvailabilityText)
+
 
 test('printer support helpers expose model-specific capabilities', () => {
   assert.deepEqual(getPrinterDisplayCapabilities('P1S'), {

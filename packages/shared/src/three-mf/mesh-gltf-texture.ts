@@ -7,6 +7,7 @@
  * texture sampler. Hosts still provide the actual image decoder.
  */
 import { ModelImportError } from './imported-mesh.js'
+import { text } from '../messages/localized-text.js'
 import type { DecodedTextureImage, TexturedTriangle, TextureWrapMode } from './mesh-texture.js'
 import { MAX_MODEL_TEXTURE_PIXELS } from './texture-resources.js'
 import type { GltfDocument, GltfPrimitive, GltfTextureTransform } from './mesh-gltf.js'
@@ -44,9 +45,9 @@ export function gltfPrimitiveAppearance(
   const transform = textureInfo.extensions?.KHR_texture_transform
   const texCoord = transform?.texCoord ?? textureInfo.texCoord ?? 0
   const accessor = primitive.attributes?.[`TEXCOORD_${texCoord}`]
-  if (accessor == null) throw new ModelImportError('glTF textured primitive is missing texture coordinates')
+  if (accessor == null) throw new ModelImportError(text('editor.import.gltf-texture-coordinates-missing'))
   const uvs = readTextureCoordinates(json, buffers, accessor)
-  if (uvs.length !== vertexCount * 2) throw new ModelImportError('glTF texture coordinates do not match its positions')
+  if (uvs.length !== vertexCount * 2) throw new ModelImportError(text('editor.import.gltf-texture-coordinates-mismatch'))
   applyTextureTransform(uvs, transform)
   const wrapping = gltfTextureWrapping(json, textureInfo.index)
   return { factor, hasExplicitFactor: pbr?.baseColorFactor != null, texture: image, uvs, ...wrapping }
@@ -91,7 +92,7 @@ function gltfWrapMode(value: number | undefined): TextureWrapMode {
   if (value == null || value === 10497) return 'repeat'
   if (value === 33071) return 'clamp'
   if (value === 33648) return 'mirrored-repeat'
-  throw new ModelImportError('glTF texture uses an invalid wrapping mode')
+  throw new ModelImportError(text('editor.import.gltf-texture-wrap-invalid'))
 }
 
 /** Count decoded textured primitive instances so the parser can share its subdivision target. */
@@ -128,12 +129,12 @@ export async function decodeReferencedGltfTextureImages(
   let decodedPixels = 0
   for (const source of sources) {
     const image = (json.images ?? [])[source]
-    if (!image) throw new ModelImportError('glTF file is missing a texture image')
+    if (!image) throw new ModelImportError(text('editor.import.gltf-texture-image-missing'))
     const resource = gltfImageResource(json, buffers, image, source)
     const pixels = await decodeTexture(resource.name, resource.bytes)
     decodedPixels += pixels.width * pixels.height
     if (decodedPixels > MAX_MODEL_TEXTURE_PIXELS) {
-      throw new ModelImportError('glTF textures exceed the decoded pixel limit')
+      throw new ModelImportError(text('editor.import.gltf-textures-too-large'))
     }
     decoded.set(source, pixels)
   }
@@ -143,7 +144,7 @@ export async function decodeReferencedGltfTextureImages(
 /** Decode a `data:` URI without relying on Node's Buffer in browser consumers. */
 export function decodeGltfDataUri(uri: string): Uint8Array {
   const comma = uri.indexOf(',')
-  if (comma < 0) throw new ModelImportError('glTF file could not be read')
+  if (comma < 0) throw new ModelImportError(text('editor.import.gltf-unreadable'))
   const payload = uri.slice(comma + 1)
   try {
     if (!/;base64$/i.test(uri.slice(0, comma))) {
@@ -154,7 +155,7 @@ export function decodeGltfDataUri(uri: string): Uint8Array {
     for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
     return bytes
   } catch {
-    throw new ModelImportError('glTF file could not be read')
+    throw new ModelImportError(text('editor.import.gltf-unreadable'))
   }
 }
 
@@ -179,15 +180,15 @@ const isPrintableGltfPrimitive = (primitive: GltfPrimitive): boolean =>
 /** Resolve a core PNG/JPEG source, refusing extension-only codecs instead of dropping colour. */
 function gltfTextureSource(json: GltfDocument, textureIndex: number): number | undefined {
   const texture = (json.textures ?? [])[textureIndex]
-  if (!texture) throw new ModelImportError('glTF file is missing a texture')
+  if (!texture) throw new ModelImportError(text('editor.import.gltf-texture-missing'))
   if (texture.source != null) return texture.source
   if (texture.extensions?.KHR_texture_basisu != null) {
-    throw new ModelImportError('This glTF uses a Basis Universal texture, which cannot be imported')
+    throw new ModelImportError(text('editor.import.gltf-texture-basis'))
   }
   if (texture.extensions?.EXT_texture_webp != null) {
-    throw new ModelImportError('This glTF uses a WebP texture without a PNG/JPEG fallback, which cannot be imported')
+    throw new ModelImportError(text('editor.import.gltf-texture-webp'))
   }
-  throw new ModelImportError('glTF file is missing a texture image')
+  throw new ModelImportError(text('editor.import.gltf-texture-image-missing'))
 }
 
 function gltfImageResource(
@@ -198,17 +199,17 @@ function gltfImageResource(
 ): { name: string; bytes: Uint8Array } {
   if (image.uri != null) {
     if (!image.uri.startsWith('data:')) {
-      throw new ModelImportError('This glTF refers to a separate image file, so only a self-contained .glb or .gltf can import textures')
+      throw new ModelImportError(text('editor.import.gltf-texture-external'))
     }
     const mime = /^data:([^;,]+)/i.exec(image.uri)?.[1]?.toLowerCase() ?? ''
     return { name: gltfImageName(index, mime), bytes: decodeGltfDataUri(image.uri) }
   }
   const view = image.bufferView == null ? undefined : (json.bufferViews ?? [])[image.bufferView]
   const buffer = view ? buffers[view.buffer] : undefined
-  if (!view || !buffer) throw new ModelImportError('glTF file is missing a texture image')
+  if (!view || !buffer) throw new ModelImportError(text('editor.import.gltf-texture-image-missing'))
   const start = view.byteOffset ?? 0
   const length = view.byteLength ?? 0
-  if (start < 0 || length < 1 || start + length > buffer.byteLength) throw new ModelImportError('glTF texture image is truncated')
+  if (start < 0 || length < 1 || start + length > buffer.byteLength) throw new ModelImportError(text('editor.import.gltf-texture-image-truncated'))
   return { name: gltfImageName(index, image.mimeType), bytes: buffer.subarray(start, start + length) }
 }
 
@@ -216,13 +217,13 @@ function gltfImageName(index: number, mimeType: string | undefined): string {
   const normalized = mimeType?.toLowerCase()
   if (normalized === 'image/png') return `texture-${index}.png`
   if (normalized === 'image/jpeg') return `texture-${index}.jpg`
-  throw new ModelImportError('glTF texture must be PNG or JPEG')
+  throw new ModelImportError(text('editor.import.gltf-texture-format'))
 }
 
 function normalizedColorFactor(value: readonly number[] | undefined): [number, number, number, number] {
   if (value == null) return [1, 1, 1, 1]
   if (value.length !== 4 || value.some((channel) => !Number.isFinite(channel))) {
-    throw new ModelImportError('glTF contains an invalid base colour factor')
+    throw new ModelImportError(text('editor.import.gltf-base-color-invalid'))
   }
   // Filament paint is opaque, so glTF alpha cannot erase an otherwise printable base colour.
   return [
@@ -239,7 +240,7 @@ function applyTextureTransform(uvs: number[], transform: GltfTextureTransform | 
   const [scaleU, scaleV] = transform.scale ?? [1, 1]
   const rotation = transform.rotation ?? 0
   if (![offsetU, offsetV, scaleU, scaleV, rotation].every(Number.isFinite)) {
-    throw new ModelImportError('glTF contains an invalid texture transform')
+    throw new ModelImportError(text('editor.import.gltf-texture-transform-invalid'))
   }
   const cosine = Math.cos(rotation)
   const sine = Math.sin(rotation)

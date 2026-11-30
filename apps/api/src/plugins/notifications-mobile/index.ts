@@ -1,7 +1,7 @@
 /** Android notification plugin: personal enrolment, test delivery, and native FCM event fan-out. */
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { mobilePushRegistrationSchema, mobileRelayGrantSchema } from '@printstream/shared'
+import { mobilePushRegistrationSchema, mobileRelayGrantSchema, text } from '@printstream/shared'
 import type { ApiPlugin } from '../../plugin/types.js'
 import { annotateRequestAuditLog, skipRequestAuditLog } from '../../lib/audit-logs.js'
 import { badRequest, forbidden } from '../../lib/http-error.js'
@@ -37,7 +37,7 @@ export const notificationsMobilePlugin: ApiPlugin = {
       // This high-frequency, best-effort gesture has no durable state to audit.
       skipRequestAuditLog(request)
       const parsed = mobileDismissalSchema.safeParse(request.body)
-      if (!parsed.success) throw badRequest('Invalid notification dismissal')
+      if (!parsed.success) throw badRequest(text('validation.request-invalid'))
       const devices = await subscriptions.read(parsed.data.scope)
       const device = devices.find((entry) => entry.bindingId === parsed.data.bindingId)
       if (!device || device.userId.startsWith('anonymous:')) {
@@ -62,7 +62,7 @@ export const notificationsMobilePlugin: ApiPlugin = {
     context.router.use(async (request, _response, next) => {
       const account = requestNativeNotificationAccount(request)
       if (!await mayReceiveMobileNotifications(context, account, request.workspace?.id ?? null)) {
-        throw forbidden('Notification enrolment requires membership in this scope.')
+        throw forbidden(text('error.notifications-mobile.notification-enrolment-requires-membership'))
       }
       next()
     })
@@ -71,29 +71,29 @@ export const notificationsMobilePlugin: ApiPlugin = {
     context.router.post('/status', async (request, response) => {
       skipRequestAuditLog(request) // Read-only; tokens must stay out of URLs/logs.
       const parsed = mobilePushRegistrationSchema.safeParse(request.body)
-      if (!parsed.success) throw badRequest('Invalid device registration')
+      if (!parsed.success) throw badRequest(text('validation.request-invalid'))
       const userId = requestNativeNotificationAccount(request)
       const devices = await subscriptions.read(request.workspace?.id ?? null)
       response.json({ configured: isMobilePushConfigured(), registered: devices.some((entry) =>
         entry.userId === userId && entry.bindingId === parsed.data.bindingId && entry.token === parsed.data.token) })
     })
     context.router.post('/subscriptions', async (request, response) => {
-      if (!isMobilePushConfigured()) throw badRequest('Native push is not configured on this server.')
+      if (!isMobilePushConfigured()) throw badRequest(text('error.notifications-mobile.native-push-not-configured'))
       const parsed = mobilePushRegistrationSchema.safeParse(request.body)
-      if (!parsed.success) throw badRequest('Invalid device registration')
+      if (!parsed.success) throw badRequest(text('validation.request-invalid'))
       const origin = readRequestOrigin(request)
       if (parsed.data.transport !== transport || (transport === 'relay' && !mobileRelayGrantSchema.safeParse(parsed.data.token).success)) {
-        throw badRequest('Device enrollment does not match this server transport.')
+        throw badRequest(text('error.notifications-mobile.device-enrollment-does-not'))
       }
       if (transport === 'relay') {
-        if (!parsed.data.encryptionPublicKey) throw badRequest('Device enrollment is missing relay encryption.')
+        if (!parsed.data.encryptionPublicKey) throw badRequest(text('error.notifications-mobile.device-enrollment-missing-relay'))
         try {
           parseRelayEncryptionPublicKey(parsed.data.encryptionPublicKey)
         } catch {
-          throw badRequest('Device enrollment has an invalid relay encryption key.')
+          throw badRequest(text('error.notifications-mobile.device-enrollment-invalid-relay'))
         }
       }
-      if (!origin) throw badRequest('Server origin is required')
+      if (!origin) throw badRequest(text('error.notifications-mobile.server-origin-required'))
       const userId = requestNativeNotificationAccount(request)
       await subscriptions.update(request.workspace?.id ?? null, (entries) => [
         ...entries.filter((entry) => entry.token !== parsed.data.token && entry.bindingId !== parsed.data.bindingId),
@@ -104,7 +104,7 @@ export const notificationsMobilePlugin: ApiPlugin = {
     })
     context.router.delete('/subscriptions', async (request, response) => {
       const parsed = mobilePushRegistrationSchema.pick({ bindingId: true }).safeParse(request.body)
-      if (!parsed.success) throw badRequest('Invalid device registration')
+      if (!parsed.success) throw badRequest(text('validation.request-invalid'))
       const userId = requestNativeNotificationAccount(request)
       await subscriptions.update(request.workspace?.id ?? null, (entries) => entries.filter((entry) =>
         !(entry.userId === userId && entry.bindingId === parsed.data.bindingId)))
@@ -137,7 +137,7 @@ export const notificationsMobilePlugin: ApiPlugin = {
       const accepted = await deliver({ id: randomUUID(), category: 'system', level: 'info', title: 'PrintStream notifications are ready',
         body: 'Print updates and alerts will appear here, even when the app is closed.', timestamp: new Date().toISOString(),
         workspaceId: request.workspace?.id, targetUserIds: [userId], url })
-      if (!accepted) throw badRequest('No device accepted the test. Check enrolment and server push configuration.')
+      if (!accepted) throw badRequest(text('error.notifications-mobile.no-device-accepted-test'))
       annotateRequestAuditLog(request, { action: 'test-mobile-push', resource: 'notifications', summary: 'Requested a native test notification.' })
       response.status(202).json({ accepted })
     })

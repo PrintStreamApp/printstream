@@ -12,9 +12,11 @@
 import { Button, IconButton, Tooltip } from '@mui/joy'
 import PlaylistAddRounded from '@mui/icons-material/PlaylistAddRounded'
 import { isDirectPrintableFileName } from '@printstream/shared'
+import { useTr } from '../../localization/i18n'
 import { requestAddToQueue, requestSliceThenQueue } from './libraryAddStore'
 
 export function OrdersAddToQueueAction(props: Record<string, unknown>) {
+  const { tr } = useTr()
   const libraryFileId = typeof props.libraryFileId === 'string' ? props.libraryFileId : null
   const fileName = typeof props.fileName === 'string' ? props.fileName : null
   const orderId = typeof props.orderId === 'string' ? props.orderId : null
@@ -45,15 +47,15 @@ export function OrdersAddToQueueAction(props: Record<string, unknown>) {
         disabled={disabled}
         onClick={enqueue}
       >
-        Add to queue
+        {tr('queue.add-to-queue')}
       </Button>
     )
   }
 
   return (
-    <Tooltip title="Add to queue">
+    <Tooltip title={tr('queue.add-to-queue')}>
       <span>
-        <IconButton size="sm" variant="soft" color="neutral" aria-label="Add to queue" disabled={disabled} onClick={enqueue}>
+        <IconButton size="sm" variant="soft" color="neutral" aria-label={tr('queue.add-to-queue')} disabled={disabled} onClick={enqueue}>
           <PlaylistAddRounded />
         </IconButton>
       </span>

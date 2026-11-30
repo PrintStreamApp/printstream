@@ -15,7 +15,7 @@
  * `runnerUpdateRequired`: pull a newer image, after which bundle updates
  * resume.
  */
-import type { BridgeUpdateActionResult } from '@printstream/shared'
+import { text, type BridgeUpdateActionResult } from '@printstream/shared'
 import { env } from './env.js'
 import {
   cleanupConfirmedBridgeReleases,
@@ -26,12 +26,16 @@ import {
 import { activateBridgeBundle, stageBridgeBundle, verifyBridgeBundleBytes } from './update-bundle-store.js'
 import { resolveBridgeReleaseUrl } from './update-signing.js'
 import {
+  bridgeUpdateResult,
   describeBridgeBuild,
   fetchCurrentBridgeBuild,
   shortBridgeFingerprint,
   type BridgeUpdateDriver,
   type BridgeUpdateInstallOptions
 } from './update-driver.js'
+
+/** The command that updates this packaging's image, shown in its results (never translated). */
+const PULL_COMMAND = 'docker compose pull && docker compose up -d'
 
 export function createDockerBundleUpdateDriver(): BridgeUpdateDriver {
   return {
@@ -47,17 +51,16 @@ export function createDockerBundleUpdateDriver(): BridgeUpdateDriver {
       }
       const build = evaluation.build
       if (!build.bundle) {
-        return {
-          accepted: false,
-          status: 'updateAvailable',
-          message: `Bridge build ${describeBridgeBuild(build)} is current on the server, but no app bundle is published yet. Update this Docker bridge by pulling a new image: docker compose pull && docker compose up -d.`
-        }
+        return bridgeUpdateResult(false, 'updateAvailable', text('bridges.update-result.no-bundle', {
+          build: describeBridgeBuild(build),
+          command: PULL_COMMAND
+        }))
       }
 
       const bundleUrl = resolveBridgeReleaseUrl(build.bundle.url, env.BRIDGE_SERVER_URL)
       const response = await fetch(bundleUrl)
       if (!response.ok) {
-        return { accepted: false, status: 'updateAvailable', message: `Bridge update download failed with HTTP ${response.status}.` }
+        return bridgeUpdateResult(false, 'updateAvailable', text('bridges.update-result.download-failed', { status: response.status }))
       }
       const verifiedBytes = verifyBridgeBundleBytes({
         release: build,
@@ -77,7 +80,7 @@ export function createDockerBundleUpdateDriver(): BridgeUpdateDriver {
       if (options.ignoreHoldBack) {
         await clearHeldBackBridgeBuild(env.BRIDGE_RELEASES_DIR)
       }
-      return { accepted: true, status: 'updateAvailable', message: `Bridge build ${describeBridgeBuild(build)} installed. Restarting bridge to activate it.` }
+      return bridgeUpdateResult(true, 'updateAvailable', text('bridges.update-result.installed', { build: describeBridgeBuild(build) }))
     },
 
     async confirmHealthy(): Promise<void> {
@@ -103,7 +106,7 @@ async function evaluateCurrentBuild(options: BridgeUpdateInstallOptions = {}): P
   const ownFingerprint = env.BRIDGE_RELEASE_FINGERPRINT
   if (!ownFingerprint) {
     return {
-      result: { accepted: false, status: 'unknown', message: 'This bridge build has no release fingerprint; updates are disabled.' },
+      result: bridgeUpdateResult(false, 'unknown', text('bridges.update-result.no-fingerprint')),
       installable: false,
       build: null
     }
@@ -112,7 +115,7 @@ async function evaluateCurrentBuild(options: BridgeUpdateInstallOptions = {}): P
   const build = await fetchCurrentBridgeBuild(env.BRIDGE_SERVER_URL)
   if (!build) {
     return {
-      result: { accepted: false, status: 'unknown', message: 'The server has not promoted a bridge build yet.' },
+      result: bridgeUpdateResult(false, 'unknown', text('bridges.update-result.no-server-build')),
       installable: false,
       build
     }
@@ -124,11 +127,7 @@ async function evaluateCurrentBuild(options: BridgeUpdateInstallOptions = {}): P
   const requiredAbi = build.bundle?.minimumRunnerAbiVersion ?? build.minimumRunnerAbiVersion
   if (requiredAbi !== env.BRIDGE_RUNNER_ABI_VERSION) {
     return {
-      result: {
-        accepted: false,
-        status: 'runnerUpdateRequired',
-        message: 'A newer bridge runner image is required: docker compose pull && docker compose up -d.'
-      },
+      result: bridgeUpdateResult(false, 'runnerUpdateRequired', text('bridges.update-result.runner-image-required', { command: PULL_COMMAND })),
       installable: false,
       build
     }
@@ -136,7 +135,7 @@ async function evaluateCurrentBuild(options: BridgeUpdateInstallOptions = {}): P
   if (build.sourceFingerprint === ownFingerprint) {
     await clearStaleHoldBack(build.sourceFingerprint)
     return {
-      result: { accepted: false, status: 'current', message: 'Bridge matches the server build.' },
+      result: bridgeUpdateResult(false, 'current', text('bridges.update-result.matches-server')),
       installable: false,
       build
     }
@@ -148,18 +147,14 @@ async function evaluateCurrentBuild(options: BridgeUpdateInstallOptions = {}): P
     await clearHeldBackBridgeBuild(env.BRIDGE_RELEASES_DIR)
   } else if (heldBack === build.sourceFingerprint && !options.ignoreHoldBack) {
     return {
-      result: {
-        accepted: false,
-        status: 'updateHeldBack',
-        message: `Bridge build ${describeBridgeBuild(build)} failed its health check and is held back; it retries when the server build changes or an update is started manually.`
-      },
+      result: bridgeUpdateResult(false, 'updateHeldBack', text('bridges.update-result.held-back', { build: describeBridgeBuild(build) })),
       installable: false,
       build
     }
   }
 
   return {
-    result: { accepted: false, status: 'updateAvailable', message: `Bridge build ${describeBridgeBuild(build)} is available.` },
+    result: bridgeUpdateResult(false, 'updateAvailable', text('bridges.update-result.available', { build: describeBridgeBuild(build) })),
     installable: true,
     build
   }

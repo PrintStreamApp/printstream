@@ -12,7 +12,8 @@ import type { PrinterView } from '@printstream/shared'
 import { Printer3dRoundedIcon } from '../Printer3dRoundedIcon'
 import { SplitButton } from '../SplitButton'
 import { PluginSlot } from '../../plugin/PluginSlot'
-import { formatPrinterViewSelectValue, OVERVIEW_VIEW_LABEL } from '../../lib/printersViewHelpers'
+import { formatPrinterViewSelectValue, overviewViewLabel } from '../../lib/printersViewHelpers'
+import { useTr } from '../../localization/i18n'
 import { NEW_VIEW_OPTION_VALUE, OVERVIEW_VIEW_OPTION_VALUE } from '../../lib/printerViewConstants'
 
 type SavedViewSelectProps = {
@@ -33,27 +34,28 @@ function SavedPrinterViewSelect({
   onSelectView,
   mobile
 }: SavedViewSelectProps) {
+  const { tr } = useTr()
   return (
     <Select
       size="sm"
       value={activeViewId ?? OVERVIEW_VIEW_OPTION_VALUE}
       onChange={onSelectView}
       sx={mobile ? { flex: '1 1 0', minWidth: 0 } : { minWidth: 168, flex: '0 0 auto' }}
-      renderValue={() => `View: ${formatPrinterViewSelectValue(activeViewId, views, defaultViewId, isOverviewDefault)}`}
-      slotProps={{ button: { 'aria-label': 'Saved printer views' } }}
+      renderValue={() => tr('printer.view.select-value', { name: formatPrinterViewSelectValue(activeViewId, views, defaultViewId, isOverviewDefault) })}
+      slotProps={{ button: { 'aria-label': tr('printer.view.saved-views') } }}
     >
       <Option value={NEW_VIEW_OPTION_VALUE}>
         <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
           <AddIcon fontSize="small" />
-          <span>New view…</span>
+          <span>{tr('printer.view.new-view-option')}</span>
         </Box>
       </Option>
       <Option value={OVERVIEW_VIEW_OPTION_VALUE}>
-        {isOverviewDefault ? `${OVERVIEW_VIEW_LABEL} (Default)` : OVERVIEW_VIEW_LABEL}
+        {isOverviewDefault ? tr('printer.view.default-suffix', { name: overviewViewLabel() }) : overviewViewLabel()}
       </Option>
       {views.map((view) => (
         <Option key={view.id} value={view.id}>
-          {defaultViewId === view.id ? `${view.name} (Default)` : view.name}
+          {defaultViewId === view.id ? tr('printer.view.default-suffix', { name: view.name }) : view.name}
         </Option>
       ))}
     </Select>
@@ -68,23 +70,24 @@ function PrintSourceButton({
   onPrintFromLibrary: () => void
   onPrintFromLocalFile: () => void
 }) {
+  const { tr } = useTr()
   return (
     <SplitButton
       size="sm"
-      label="Print"
-      ariaLabel="print"
-      menuAriaLabel="More print sources"
+      label={tr('printer.print.button')}
+      ariaLabel={tr('printer.print.button-aria')}
+      menuAriaLabel={tr('printer.print.more-sources')}
       startDecorator={<PrintRoundedIcon />}
       onClick={onPrintFromLibrary}
       groupSx={{ flex: '0 0 auto', minWidth: 0 }}
     >
       <MenuItem onClick={onPrintFromLibrary}>
         <ListItemDecorator><FolderCopyRoundedIcon /></ListItemDecorator>
-        Print from library…
+        {tr('printer.print.from-library')}
       </MenuItem>
       <MenuItem onClick={onPrintFromLocalFile}>
         <ListItemDecorator><UploadFileRoundedIcon /></ListItemDecorator>
-        Print from local file…
+        {tr('printer.print.from-local-file')}
       </MenuItem>
       <PluginSlot name="printers.print.menu" />
     </SplitButton>
@@ -114,6 +117,7 @@ export function PrinterOverviewHeader({
   onPrintFromLibrary: () => void
   onPrintFromLocalFile: () => void
 }) {
+  const { tr } = useTr()
   const viewSelectProps = { activeViewId, views, defaultViewId, isOverviewDefault, onSelectView }
 
   return (
@@ -125,7 +129,7 @@ export function PrinterOverviewHeader({
         justifyContent="space-between"
         sx={{ flexWrap: 'wrap' }}
       >
-        <Typography level="h3" startDecorator={<Printer3dRoundedIcon />}>Printers</Typography>
+        <Typography level="h3" startDecorator={<Printer3dRoundedIcon />}>{tr('printer.overview.title')}</Typography>
         <Stack
           direction="row"
           spacing={1}
@@ -141,19 +145,19 @@ export function PrinterOverviewHeader({
             onClick={onOpenViewSettings}
             sx={{ flex: '0 0 auto' }}
           >
-            View settings
+            {tr('printer.detail.view-settings')}
           </Button>
           {canManagePrinters && <Divider orientation="vertical" sx={{ alignSelf: 'stretch', mx: 0.25 }} />}
           {canManagePrinters && (
             <Button
               size="sm"
-              aria-label="Add printer"
+              aria-label={tr('printer.overview.add-printer')}
               startDecorator={<AddIcon />}
               sx={{ flex: '0 0 auto', minWidth: 0 }}
               disabled={!hasBridges}
               onClick={onAddPrinter}
             >
-              Add
+              {tr('common.add')}
             </Button>
           )}
           {canDispatchPrints && <Divider orientation="vertical" sx={{ alignSelf: 'stretch', mx: 0.25 }} />}
@@ -170,12 +174,12 @@ export function PrinterOverviewHeader({
           {canManagePrinters && (
             <Button
               size="sm"
-              aria-label="Add printer"
+              aria-label={tr('printer.overview.add-printer')}
               onClick={onAddPrinter}
               startDecorator={<AddIcon />}
               sx={{ flex: '0 0 auto' }}
             >
-              Add
+              {tr('common.add')}
             </Button>
           )}
           {canDispatchPrints && (
@@ -194,7 +198,7 @@ export function PrinterOverviewHeader({
             onClick={onOpenViewSettings}
             sx={{ flex: '0 0 auto', minWidth: 132, px: 1.5 }}
           >
-            View settings
+            {tr('printer.detail.view-settings')}
           </Button>
         </Stack>
       </Stack>

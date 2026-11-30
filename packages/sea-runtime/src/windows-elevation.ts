@@ -14,6 +14,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { commandSucceeds, runCommand } from './service/exec.js'
+import { POWERSHELL_SCRIPT_BOM, psSingleQuote } from './powershell-quote.js'
 
 /** `net session` succeeds only in an elevated process. */
 export function processIsElevated(): boolean {
@@ -83,6 +84,31 @@ export function relaunchSelfElevatedWindows(args: string[], options: { hidden?: 
 /** The operator's answer to the uninstall keep-or-delete-data question. */
 export type UninstallChoice = 'purge' | 'keep' | 'cancel'
 
+/** The uninstall question's wording, already in the language the host shows. */
+export interface UninstallPromptText {
+  /** Window title, e.g. "Uninstall PrintStream". */
+  title: string
+  /** First line, e.g. "Remove PrintStream from this computer?". */
+  question: string
+  /** Second paragraph: what each choice keeps or deletes. */
+  detail: string
+  keepData: string
+  deleteAll: string
+  cancel: string
+}
+
+/** The uninstall question in English, for a caller that passes no translated text. */
+export function englishUninstallPromptText(appName: string): UninstallPromptText {
+  return {
+    title: `Uninstall ${appName}`,
+    question: `Remove ${appName} from this computer?`,
+    detail: 'Keep your data, or also delete everything (including your library files)? Deleting cannot be undone.',
+    keepData: 'Keep data',
+    deleteAll: 'Delete all data',
+    cancel: 'Cancel'
+  }
+}
+
 /**
  * Asks whether to keep or delete data on uninstall, so the choice is presented
  * once in the uninstall flow itself, the same for the tray, Settings → Apps,
@@ -93,9 +119,9 @@ export type UninstallChoice = 'purge' | 'keep' | 'cancel'
  * System-DPI aware so it is crisp. Returns the button pressed via exit code;
  * defaults to 'cancel' on any failure.
  */
-export function promptWindowsUninstallChoice(appName: string): UninstallChoice {
-  const q = appName.replaceAll("'", "''")
-  const script = `${'﻿'}$ErrorActionPreference = 'Stop'
+export function promptWindowsUninstallChoice(appName: string, text: UninstallPromptText = englishUninstallPromptText(appName)): UninstallChoice {
+  const q = psSingleQuote
+  const script = `${POWERSHELL_SCRIPT_BOM}$ErrorActionPreference = 'Stop'
 Add-Type -Name Win32 -Namespace UninstUi -MemberDefinition '
   [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr hWnd, int nCmdShow);
   [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr hWnd);
@@ -109,8 +135,11 @@ $script:result = 12
 $form = New-Object System.Windows.Forms.Form
 $form.AutoScaleDimensions = New-Object System.Drawing.SizeF(96, 96)
 $form.AutoScaleMode = [System.Windows.Forms.AutoScaleMode]::Dpi
-$form.Text = 'Uninstall ${q}'
+$form.Text = '${q(text.title)}'
 $form.ClientSize = New-Object System.Drawing.Size(460, 200)
+# Grow (never shrink) to fit a translated label row wider than the English one.
+$form.AutoSize = $true
+$form.AutoSizeMode = 'GrowOnly'
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
@@ -118,39 +147,44 @@ $form.MinimizeBox = $false
 $form.TopMost = $true
 
 $label = New-Object System.Windows.Forms.Label
-$label.Text = 'Remove ${q} from this computer?' + [Environment]::NewLine + [Environment]::NewLine + 'Keep your data, or also delete everything (including your library files)? Deleting cannot be undone.'
+$label.Text = '${q(text.question)}' + [Environment]::NewLine + [Environment]::NewLine + '${q(text.detail)}'
 $label.Location = New-Object System.Drawing.Point(20, 20)
-$label.Size = New-Object System.Drawing.Size(440, 80)
+# Wrap at 440 px and grow downward to fit, so a longer translation is never clipped.
+$label.MaximumSize = New-Object System.Drawing.Size(440, 0)
+$label.AutoSize = $true
 $form.Controls.Add($label)
 
-# AutoSize buttons (with generous left-to-right spacing) so the labels can never
-# be clipped, whatever the DPI scale.
+# AutoSize buttons in a left-to-right flow panel, so the labels can never be clipped
+# or overlap, whatever the DPI scale or the length of the translated wording.
 $pad = New-Object System.Windows.Forms.Padding(12, 6, 12, 6)
+$buttons = New-Object System.Windows.Forms.FlowLayoutPanel
+$buttons.FlowDirection = 'LeftToRight'
+$buttons.WrapContents = $false
+$buttons.AutoSize = $true
+$buttons.Location = New-Object System.Drawing.Point(20, ([Math]::Max(150, $label.Bottom + 24)))
+$form.Controls.Add($buttons)
 
 $keep = New-Object System.Windows.Forms.Button
-$keep.Text = 'Keep data'
+$keep.Text = '${q(text.keepData)}'
 $keep.AutoSize = $true
 $keep.Padding = $pad
-$keep.Location = New-Object System.Drawing.Point(20, 150)
 $keep.add_Click({ $script:result = 11; $form.Close() })
-$form.Controls.Add($keep)
+$buttons.Controls.Add($keep)
 $form.AcceptButton = $keep
 
 $purge = New-Object System.Windows.Forms.Button
-$purge.Text = 'Delete all data'
+$purge.Text = '${q(text.deleteAll)}'
 $purge.AutoSize = $true
 $purge.Padding = $pad
-$purge.Location = New-Object System.Drawing.Point(160, 150)
 $purge.add_Click({ $script:result = 10; $form.Close() })
-$form.Controls.Add($purge)
+$buttons.Controls.Add($purge)
 
 $cancel = New-Object System.Windows.Forms.Button
-$cancel.Text = 'Cancel'
+$cancel.Text = '${q(text.cancel)}'
 $cancel.AutoSize = $true
 $cancel.Padding = $pad
-$cancel.Location = New-Object System.Drawing.Point(330, 150)
 $cancel.add_Click({ $script:result = 12; $form.Close() })
-$form.Controls.Add($cancel)
+$buttons.Controls.Add($cancel)
 $form.CancelButton = $cancel
 
 $script:shown = $false
@@ -176,6 +210,7 @@ exit $script:result
   }
   const scriptPath = path.join(workDir, 'choice.ps1')
   try {
+    // The script starts with a BOM, so Windows PowerShell 5.1 reads its translated text as UTF-8.
     writeFileSync(scriptPath, script, 'utf8')
     const result = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath], {
       windowsHide: true

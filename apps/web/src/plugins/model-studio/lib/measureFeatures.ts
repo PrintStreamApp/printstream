@@ -30,6 +30,7 @@
  */
 import * as THREE from 'three'
 import { getMeasurement } from './measureBetween'
+import { tr } from '../../../localization/i18n'
 
 /**
  * One measurable feature, in the space its positions were given in.
@@ -819,16 +820,16 @@ export function measureFeatureLabel(feature: MeasureFeature, source?: MeasureFea
     // A point derived FROM something is named after what it came from, which is the only way the
     // user can tell a free point on a face from a vertex.
     switch (source.kind) {
-      case 'edge': return 'Point on edge'
-      case 'circle': return isCircleCentrePick(feature, source) ? 'Center of circle' : 'Point on circle'
-      case 'plane': return 'Point on plane'
+      case 'edge': return tr('editor.measure.point-on-edge')
+      case 'circle': return isCircleCentrePick(feature, source) ? tr('editor.measure.center-of-circle') : tr('editor.measure.point-on-circle')
+      case 'plane': return tr('editor.measure.point-on-plane')
       default: break
     }
   }
   switch (feature.kind) {
-    case 'point': return 'Vertex'
-    case 'edge': return 'Edge'
-    case 'circle': return 'Circle'
-    case 'plane': return 'Plane'
+    case 'point': return tr('editor.measure.vertex')
+    case 'edge': return tr('editor.measure.edge')
+    case 'circle': return tr('editor.measure.circle')
+    case 'plane': return tr('editor.measure.plane')
   }
 }

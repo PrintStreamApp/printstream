@@ -39,6 +39,7 @@ import { registerLibraryCurrentPreviewRoutes } from './library-current-preview.j
 import { registerLibraryReprintRoute } from './library-reprint.js'
 import { registerLibraryArchivedVersionDeleteRoute, registerLibraryArchivedVersionRestoreRoute, registerLibraryCurrentVersionDeleteRoute } from './library-version-mutations.js'
 import { registerLibraryCurrentFileDownloadRoute, registerLibraryCurrentFileMediaRoutes, registerLibraryCurrentFileMetadataRoutes } from './library-current-file-reads.js'
+import { text } from '@printstream/shared'
 
 
 // Created synchronously at module load: a one-time directory ensure, and keeping
@@ -46,7 +47,7 @@ import { registerLibraryCurrentFileDownloadRoute, registerLibraryCurrentFileMedi
 // bundle (Node single-executable apps are CJS-only).
 mkdirSync(libraryDir, { recursive: true })
 
-const DEMO_LIBRARY_MUTATION_MESSAGE = 'Curated demo library files are read-only in the public demo.'
+const DEMO_LIBRARY_MUTATION_TEXT = text('error.demo.library-read-only')
 
 export const libraryRouter = Router()
 
@@ -117,6 +118,6 @@ registerLibraryReprintRoute(libraryRouter, readLibraryThreeMfIndex)
 
 function assertDemoLibraryFileMutationAllowed(request: Request, row: { hidden: boolean }): void {
   if (requestHasDemoModeRestrictions(request) && !row.hidden) {
-    throw forbidden(DEMO_LIBRARY_MUTATION_MESSAGE)
+    throw forbidden(DEMO_LIBRARY_MUTATION_TEXT)
   }
 }

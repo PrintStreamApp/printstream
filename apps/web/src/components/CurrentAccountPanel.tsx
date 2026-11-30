@@ -38,6 +38,7 @@ import {
 import { AuthSessionList } from './AuthSessionList'
 import { isNativeApp, PrintStreamInstance } from '../native/bridge'
 import { NativeWelcomeButton } from '../native/NativeWelcomeButton'
+import { useTr } from '../localization/i18n'
 
 /**
  * Self-service account surface for signed-in end users.
@@ -53,6 +54,7 @@ export function CurrentAccountPanel({
   showHeading?: boolean
   showSectionNav?: boolean
 } = {}) {
+  const { tr } = useTr()
   const navigate = useNavigate()
   const location = useLocation()
   const queryClient = useQueryClient()
@@ -215,36 +217,36 @@ export function CurrentAccountPanel({
   const accountMessageSlots = usePluginSlots(ACCOUNT_MESSAGES_SLOT)
   const showsAccountNotificationsSection = isAuthenticatedUser && accountNotificationSlots.length > 0
   const accountHeadingTitle = isAuthenticatedUser
-    ? 'User account'
+    ? tr('account.heading.user')
     : actorType === 'service-account'
-      ? 'Service account session'
-      : 'Account'
+      ? tr('account.heading.service-account')
+      : tr('account.heading.account')
   const accountHeadingDescription = isAuthenticatedUser
-    ? 'Update your profile, manage your current browser session, review other signed-in devices, and control provider-managed sign-in methods.'
+    ? tr('account.heading.user-description')
     : actorType === 'service-account'
-      ? 'This browser is authenticated with a service-account token rather than a user session.'
-      : 'Sign in to manage this account.'
+      ? tr('account.heading.service-account-description')
+      : tr('account.heading.signed-out-description')
   const sections = useMemo<SectionNavEntry[]>(() => {
     if (!showSectionNav || !isAuthenticatedUser) {
       return []
     }
 
     const nextSections: SectionNavEntry[] = [
-      { id: 'general', label: 'General' },
-      { id: 'profile', label: 'Profile' }
+      { id: 'general', label: tr('account.sections.general') },
+      { id: 'profile', label: tr('account.sections.profile') }
     ]
 
     if (showsAccountNotificationsSection) {
-      nextSections.push({ id: 'notifications', label: 'Notifications' })
+      nextSections.push({ id: 'notifications', label: tr('account.sections.notifications') })
     }
 
     if (showsAccountSecuritySection) {
-      nextSections.push({ id: 'security', label: 'Security' })
+      nextSections.push({ id: 'security', label: tr('account.sections.security') })
     }
 
-    nextSections.push({ id: 'sessions', label: 'Sessions' })
+    nextSections.push({ id: 'sessions', label: tr('account.sections.sessions') })
     return nextSections
-  }, [isAuthenticatedUser, showSectionNav, showsAccountNotificationsSection, showsAccountSecuritySection])
+  }, [isAuthenticatedUser, showSectionNav, showsAccountNotificationsSection, showsAccountSecuritySection, tr])
 
   async function handleProfileSave() {
     if (!currentProfile) {
@@ -277,8 +279,8 @@ export function CurrentAccountPanel({
       <AccountDestinationCard
         to={buildAccountPath(location.pathname, ACCOUNT_MESSAGES_SUBPATH)}
         icon={<ForumRoundedIcon />}
-        title="Messages"
-        description="Your conversations with the PrintStream team: questions, feedback, and bug reports."
+        title={tr('account.messages.title')}
+        description={tr('account.messages.description')}
       />
     </Box>
   ) : null
@@ -286,7 +288,7 @@ export function CurrentAccountPanel({
   if (shouldOpenPlatformAccount) {
     return (
       <Stack spacing={pageSectionStackSpacing}>
-        {showHeading && <Typography level="h3">Account</Typography>}
+        {showHeading && <Typography level="h3">{tr('account.heading.account')}</Typography>}
 
         {bootstrapError && (
           <Alert color="danger" variant="soft" startDecorator={<ErrorOutlineRoundedIcon />}>
@@ -298,15 +300,15 @@ export function CurrentAccountPanel({
 
         <PageSectionHeading
           icon={<ManageAccountsRoundedIcon />}
-          title="Open your platform account"
-          description="Support users manage their own account only from the platform workspace. Continue there to view or edit your account."
+          title={tr('account.platform.title')}
+          description={tr('account.platform.description')}
         />
 
         <Card variant="outlined">
           <CardContent>
             <Stack spacing={1.5}>
               <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
-                Support users manage their own account only from the platform workspace.
+                {tr('account.platform.notice')}
               </Alert>
               {openPlatformAccountError && (
                 <Alert color="danger" variant="soft" startDecorator={<ErrorOutlineRoundedIcon />}>
@@ -315,7 +317,7 @@ export function CurrentAccountPanel({
               )}
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="flex-end">
                 <Button onClick={() => openPlatformAccountMutation.mutate()} loading={openPlatformAccountMutation.isPending}>
-                  Open platform account
+                  {tr('account.platform.open')}
                 </Button>
               </Stack>
             </Stack>
@@ -327,8 +329,8 @@ export function CurrentAccountPanel({
 
   return (
     <Stack spacing={pageSectionStackSpacing}>
-      {sections.length > 0 && <SectionNav aria-label="Account sections" sections={sections} mb={0} />}
-      {isNativeApp() && <NativeWelcomeButton label="Change server" />}
+      {sections.length > 0 && <SectionNav aria-label={tr('account.sections.nav-label')} sections={sections} mb={0} />}
+      {isNativeApp() && <NativeWelcomeButton label={tr('account.change-server')} />}
 
       {showHeading && (
         <AccountPageHeading
@@ -342,7 +344,7 @@ export function CurrentAccountPanel({
               onClick={() => logoutMutation.mutate()}
               sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}
             >
-              Sign out
+              {tr('account.sign-out')}
             </Button>
           ) : undefined}
         />
@@ -369,7 +371,7 @@ export function CurrentAccountPanel({
                   loading={logoutMutation.isPending}
                   onClick={() => logoutMutation.mutate()}
                 >
-                  Sign out
+                  {tr('account.sign-out')}
                 </Button>
               ) : undefined}
             />
@@ -383,7 +385,7 @@ export function CurrentAccountPanel({
 
           {actorType === 'service-account' && (
             <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
-              Service-account access is bearer-token based. Remove that token from the client or browser context to fully sign out.
+              {tr('account.service-account-notice')}
             </Alert>
           )}
         </Stack>
@@ -396,8 +398,8 @@ export function CurrentAccountPanel({
           <Stack spacing={1.25}>
             <PageSectionHeading
               icon={<BadgeRoundedIcon />}
-              title="Profile"
-              description="How your account appears to everyone else in PrintStream."
+              title={tr('account.sections.profile')}
+              description={tr('account.profile.description')}
             />
 
           <Card variant="outlined">
@@ -411,19 +413,19 @@ export function CurrentAccountPanel({
 
                 {selfProfileQuery.isLoading && !currentProfile ? (
                   <Typography level="body-sm" textColor="text.tertiary">
-                    Loading your profile…
+                    {tr('account.profile.loading')}
                   </Typography>
                 ) : (
                   <Stack spacing={1.25}>
                     <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} alignItems={{ xs: 'stretch', md: 'flex-end' }}>
                       <FormControl sx={{ flex: 1 }}>
-                        <FormLabel>Display name</FormLabel>
+                        <FormLabel>{tr('account.profile.display-name')}</FormLabel>
                         <Input
                           value={profileDisplayName}
                           onChange={(event) => setProfileDisplayName(event.target.value)}
                           onInput={(event) => setProfileDisplayName((event.target as HTMLInputElement).value)}
                           disabled={updateProfileMutation.isPending}
-                          placeholder="Optional"
+                          placeholder={tr('account.profile.optional')}
                         />
                       </FormControl>
                       <Button
@@ -432,13 +434,13 @@ export function CurrentAccountPanel({
                         disabled={!hasProfileChanges}
                         sx={{ flexShrink: 0 }}
                       >
-                        Save display name
+                        {tr('account.profile.save-display-name')}
                       </Button>
                     </Stack>
 
                     {hasProfileChanges && !updateProfileMutation.isPending && (
                       <Alert color="primary" variant="soft" startDecorator={<InfoOutlinedIcon />}>
-                        Your display name update only affects how your account appears inside PrintStream.
+                        {tr('account.profile.display-name-note')}
                       </Alert>
                     )}
                   </Stack>
@@ -455,8 +457,8 @@ export function CurrentAccountPanel({
           <Stack spacing={1.25}>
             <PageSectionHeading
               icon={<NotificationsRoundedIcon />}
-              title="Notifications"
-              description="Choose how alerts reach you personally. Shared destinations, such as a team chat channel, are configured per workspace by an admin."
+              title={tr('account.sections.notifications')}
+              description={tr('account.notifications.description')}
             />
 
             <PluginSlot name="account.notifications" />
@@ -469,8 +471,8 @@ export function CurrentAccountPanel({
           <Stack spacing={1.25}>
             <PageSectionHeading
               icon={<ShieldRoundedIcon />}
-              title="Security"
-              description="Review and manage the sign-in methods trusted on this account."
+              title={tr('account.sections.security')}
+              description={tr('account.security.description')}
             />
 
             <StaticPluginSlot
@@ -485,7 +487,7 @@ export function CurrentAccountPanel({
             />
             {!selfHosted && isAuthenticatedUser && (
               <Button component="a" href="/delete-account" variant="plain" color="danger" sx={{ alignSelf: 'flex-start' }}>
-                Delete account and personal data
+                {tr('account.delete-account')}
               </Button>
             )}
           </Stack>
@@ -497,8 +499,8 @@ export function CurrentAccountPanel({
           <Stack spacing={1.25}>
             <PageSectionHeading
               icon={<DevicesRoundedIcon />}
-              title="Active sessions"
-              description="Review other browsers or devices that still have access to this account."
+              title={tr('account.sessions.title')}
+              description={tr('account.sessions.description')}
               count={sessions.length}
             />
 
@@ -513,18 +515,18 @@ export function CurrentAccountPanel({
 
                 {!authSessionsQuery.isLoading && sessions.length > 0 && (
                   <Alert color="success" variant="soft" startDecorator={<CheckCircleOutlineRoundedIcon />}>
-                    Review any browser or device you no longer recognize and revoke it here.
+                    {tr('account.sessions.review-notice')}
                   </Alert>
                 )}
 
                 {authSessionsQuery.isLoading ? (
                   <Typography level="body-sm" textColor="text.tertiary">
-                    Loading active sessions…
+                    {tr('account.sessions.loading')}
                   </Typography>
                 ) : (
                   <AuthSessionList
                     sessions={sessions}
-                    emptyMessage="No active sessions found."
+                    emptyMessage={tr('account.sessions.none')}
                     revokingSessionId={revokeAuthSessionMutation.isPending ? revokeAuthSessionMutation.variables ?? null : null}
                     onRevoke={(sessionId) => revokeAuthSessionMutation.mutate(sessionId)}
                   />

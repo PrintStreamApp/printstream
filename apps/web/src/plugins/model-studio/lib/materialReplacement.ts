@@ -9,6 +9,7 @@ import { collectColorPaintFilamentIds } from './supportPaint'
 import { decodePaintTree, remapColorPaintCode } from './trianglePaintTree'
 import type { ThreeMfArchive } from './threeMfArchive'
 import { permuteFilamentIndexOverrides, permutePerObjectFilamentIndexOverrides } from '../../../lib/filamentIndexOverrides'
+import { tr } from '../../../localization/i18n'
 
 /** Collect effective printed-material uses, including unassigned imports inheriting the first slot. */
 export function sceneObjectMaterialIds(state: EditorState | null, sessionIds: readonly number[]): Set<number> {
@@ -237,17 +238,17 @@ export function sourceColorPaintMaterialIds(archive: ThreeMfArchive): Map<string
   for (const entryPath of archive.entryNames()) {
     if (!entryPath.toLowerCase().endsWith('.model')) continue
     const xml = archive.entryText(entryPath)
-    if (xml == null) throw new Error(`Missing model entry: ${entryPath}`)
+    if (xml == null) throw new Error(tr('editor.materials.scan.missing-entry', { path: entryPath }))
     let scannedPaintCount = 0
     for (const object of xml.matchAll(/<object\b([^>]*)>([\s\S]*?)<\/object>/g)) {
       const paintCodes = [...object[2]!.matchAll(/\bpaint_color\s*=\s*["']([^"']*)["']/g)]
       if (paintCodes.length === 0) continue
       const objectId = object[1]!.match(/\bid\s*=\s*["'](\d+)["']/)?.[1]
-      if (!objectId) throw new Error(`Painted object without an id in ${entryPath}`)
+      if (!objectId) throw new Error(tr('editor.materials.scan.object-without-id', { path: entryPath }))
       const ids = new Set<number>()
       for (const match of paintCodes) {
         const code = match[1]!
-        if (!decodePaintTree(code)) throw new Error(`Unrecognized colour paint in ${entryPath}`)
+        if (!decodePaintTree(code)) throw new Error(tr('editor.materials.scan.unrecognized-paint', { path: entryPath }))
         collectColorPaintFilamentIds(code, ids)
         scannedPaintCount++
       }
@@ -255,7 +256,7 @@ export function sourceColorPaintMaterialIds(archive: ThreeMfArchive): Map<string
     }
     // Unknown XML structure must keep the removal guard conservative, not silently drop paint.
     if (scannedPaintCount !== [...xml.matchAll(/\bpaint_color\s*=\s*["']([^"']*)["']/g)].length) {
-      throw new Error(`Colour paint outside a model object in ${entryPath}`)
+      throw new Error(tr('editor.materials.scan.paint-outside-object', { path: entryPath }))
     }
   }
   return byMesh

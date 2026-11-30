@@ -4,6 +4,7 @@
  */
 import { Box, Typography } from '@mui/joy'
 import type { FilamentColorSwatchOption } from '../lib/filamentColor'
+import { useTr } from '../localization/i18n'
 
 export function ColorSwatchPicker({
   title,
@@ -19,6 +20,7 @@ export function ColorSwatchPicker({
   /** When provided, a leading "custom color" tile opens a free-form picker. */
   onCustomPick?: () => void
 }) {
+  const { tr } = useTr()
   return (
     <Box>
       <Typography level="body-xs" textColor="text.tertiary" sx={{ mb: 0.5 }}>
@@ -36,8 +38,8 @@ export function ColorSwatchPicker({
             component="button"
             type="button"
             onClick={onCustomPick}
-            title="Custom color"
-            aria-label="Custom color"
+            title={tr('filament.swatches.custom-color')}
+            aria-label={tr('filament.swatches.custom-color')}
             sx={{
               appearance: 'none',
               p: 0,

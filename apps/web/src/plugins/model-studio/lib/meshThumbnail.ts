@@ -24,6 +24,7 @@ import type { LibraryFile } from '@printstream/shared'
 import { isPreviewOnlyLibraryFile } from '../../../lib/libraryFileTags'
 import { apiFetchRaw } from '../../../lib/apiFetchRaw'
 import { parseStlGeometry } from './threeMfScene'
+import { tr } from '../../../localization/i18n'
 
 const THUMBNAIL_SIZE = 256
 const MAX_CONCURRENT = 3
@@ -159,7 +160,7 @@ async function fetchStlBytes(fileId: string, signal?: AbortSignal): Promise<Arra
     signal
   })
   if (!response.ok) {
-    throw new Error(`Unable to load STL mesh (${response.status}).`)
+    throw new Error(tr('editor.thumbnail.stl-load-failed', { status: response.status }))
   }
   return response.arrayBuffer()
 }

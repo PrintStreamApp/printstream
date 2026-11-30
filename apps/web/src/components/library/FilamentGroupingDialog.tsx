@@ -27,6 +27,10 @@ import {
 import { BackAwareModal } from '../BackAwareModal'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../ScrollableDialog'
 import type { FilamentConfigResolver } from './FilamentSettingsDialog'
+import { i18n, useTr } from '../../localization/i18n'
+
+/** A translator, as `useTr` returns. */
+type Translate = ReturnType<typeof useTr>['tr']
 
 export interface GroupingFilament {
   id: number
@@ -83,6 +87,7 @@ export function FilamentGroupingDialog({
   onClose,
   onApply
 }: FilamentGroupingDialogProps): JSX.Element {
+  const { tr } = useTr()
   const [mode, setMode] = useState<GroupingChoice>('saving')
   const [assignments, setAssignments] = useState<Record<number, string>>(initialAssignments)
   const [smartAssign, setSmartAssign] = useState(dynamicMapping)
@@ -124,7 +129,7 @@ export function FilamentGroupingDialog({
         if (!cancelled) {
           const message = cause instanceof Error
             ? cause.message
-            : 'Could not resolve filament compatibility.'
+            : i18n.t('library.materials.grouping-resolve-failed')
           setError(message)
         }
       } finally {
@@ -192,44 +197,44 @@ export function FilamentGroupingDialog({
     <BackAwareModal open={open} onClose={onClose}>
       <ScrollableModalDialog sx={{ width: '100%', maxWidth: 720 }}>
         <ModalClose />
-        <Typography level="h4">Filament grouping</Typography>
+        <Typography level="h4">{tr('library.materials.filament-grouping')}</Typography>
         <ScrollableDialogBody sx={{ mt: 1.5, px: 0 }}>
           <Stack spacing={1.5}>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={0.75}>
               <ModeButton
                 selected={mode === 'saving'}
                 onClick={() => selectMode('saving')}
-                label="Filament saving"
-                detail="Minimize flushing"
+                label={tr('library.materials.grouping-saving')}
+                detail={tr('library.materials.grouping-saving-detail')}
               />
               {matchAvailable && (
                 <ModeButton
                   selected={mode === 'match'}
                   onClick={() => selectMode('match')}
-                  label="Convenience"
-                  detail="Keep loaded sides"
+                  label={tr('library.materials.grouping-convenience')}
+                  detail={tr('library.materials.grouping-convenience-detail')}
                 />
               )}
               {qualityAvailable && (
                 <ModeButton
                   selected={mode === 'quality'}
                   onClick={() => selectMode('quality')}
-                  label="Quality"
-                  detail="Prefer nozzle fit"
+                  label={tr('library.materials.grouping-quality')}
+                  detail={tr('library.materials.grouping-quality-detail')}
                 />
               )}
               <ModeButton
                 selected={mode === 'custom'}
                 onClick={() => selectMode('custom')}
-                label="Custom"
-                detail="Assign manually"
+                label={tr('library.materials.grouping-custom')}
+                detail={tr('library.materials.grouping-custom-detail')}
               />
             </Stack>
 
             {loading && (
               <Stack direction="row" spacing={1} alignItems="center">
                 <CircularProgress size="sm" />
-                <Typography level="body-sm">Checking filament profiles…</Typography>
+                <Typography level="body-sm">{tr('library.materials.grouping-checking')}</Typography>
               </Stack>
             )}
             {error && (
@@ -238,7 +243,7 @@ export function FilamentGroupingDialog({
               </Alert>
             )}
             {!loading && !error && mode !== 'custom' && !automatic && (
-              <Alert color="danger" variant="soft">At least one material is not printable on either selected nozzle.</Alert>
+              <Alert color="danger" variant="soft">{tr('library.materials.grouping-unprintable')}</Alert>
             )}
 
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
@@ -287,7 +292,7 @@ export function FilamentGroupingDialog({
                       )
                     })}
                     {!filaments.some((filament) => displayedAssignments[filament.id] === toolhead.id) && (
-                      <Typography level="body-xs" textColor="text.tertiary">No materials</Typography>
+                      <Typography level="body-xs" textColor="text.tertiary">{tr('library.materials.grouping-no-materials')}</Typography>
                     )}
                   </Stack>
                 </Box>
@@ -297,23 +302,23 @@ export function FilamentGroupingDialog({
             <Checkbox
               checked={smartAssign}
               onChange={(event) => setSmartAssign(event.target.checked)}
-              label="Enable smart filament assignment"
+              label={tr('library.materials.grouping-smart-assign')}
             />
             {automatic && (
               <Typography level="body-xs" textColor="text.tertiary">
-                {describeAutomaticGrouping(automatic, mode)}
+                {describeAutomaticGrouping(tr, automatic, mode)}
               </Typography>
             )}
           </Stack>
         </ScrollableDialogBody>
         <DialogActions>
-          <Button type="button" variant="plain" color="neutral" onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="plain" color="neutral" onClick={onClose}>{tr('common.cancel')}</Button>
           <Button
             type="button"
             disabled={loading || Boolean(error) || invalid}
             onClick={() => onApply(displayedAssignments, smartAssign)}
           >
-            Apply
+            {tr('common.apply')}
           </Button>
         </DialogActions>
       </ScrollableModalDialog>
@@ -323,19 +328,19 @@ export function FilamentGroupingDialog({
 
 /** Summarizes whether the solver searched exhaustively and the impact of Convenience mode. */
 function describeAutomaticGrouping(
+  tr: Translate,
   result: NonNullable<ReturnType<typeof solveFilamentGrouping>>,
   mode: GroupingChoice
 ): string {
   const searchDescription = result.exhaustive
-    ? 'All valid groupings checked.'
-    : 'Large project optimized with a bounded search.'
+    ? tr('library.materials.grouping-exhaustive')
+    : tr('library.materials.grouping-bounded')
 
   if (mode !== 'match') {
     return searchDescription
   }
 
-  const materialNoun = result.movedCount === 1 ? 'material' : 'materials'
-  return `${searchDescription} ${result.movedCount} loaded ${materialNoun} would change sides.`
+  return tr('library.materials.grouping-moved', { search: searchDescription, count: result.movedCount })
 }
 
 interface ModeButtonProps {

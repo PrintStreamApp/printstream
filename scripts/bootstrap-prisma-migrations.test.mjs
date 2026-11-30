@@ -7,9 +7,10 @@ import {
   getPrismaOutput,
   hasFailedMigrationState,
   isAlreadyExistsError,
-  isMountPoint,
+  isOnMountedVolume,
   lastCreatedObject,
   replayableMigrationSql,
+  runsInContainer,
   isRollbackDamagedHistory,
   isNonEmptyDatabaseBaselineCase,
   isPreSquashMigrationName,
@@ -170,12 +171,24 @@ test('the last object a migration creates is what proves all of it ran', () => {
   assert.equal(lastCreatedObject('UPDATE "A" SET "b" = 1;'), null)
 })
 
-test('a backups folder counts as kept only when it is a mount point', () => {
+test('a backups folder counts as kept only on a mounted volume, including a subfolder of one', () => {
   const mountinfo = [
     '612 580 0:52 / / rw,relatime - overlay overlay rw',
-    '640 612 259:2 /srv/backups /backups rw,relatime - ext4 /dev/nvme0n1p2 rw'
+    '640 612 259:2 /srv/backups /backups rw,relatime - ext4 /dev/nvme0n1p2 rw',
+    '641 612 259:2 /srv/data /data/library rw,relatime - ext4 /dev/nvme0n1p2 rw'
   ].join('\n')
-  assert.equal(isMountPoint(mountinfo, '/backups'), true)
-  assert.equal(isMountPoint(mountinfo, '/backups/'), true)
-  assert.equal(isMountPoint(mountinfo, '/data'), false)
+  assert.equal(isOnMountedVolume(mountinfo, '/backups'), true)
+  assert.equal(isOnMountedVolume(mountinfo, '/backups/'), true)
+  assert.equal(isOnMountedVolume(mountinfo, '/backups/printstream'), true)
+  assert.equal(isOnMountedVolume(mountinfo, '/backups-old'), false, 'a sibling name is not inside the mount')
+  assert.equal(isOnMountedVolume(mountinfo, '/data'), false, 'a mount below the folder does not cover it')
+  assert.equal(isOnMountedVolume(mountinfo, '/tmp'), false)
+})
+
+test('containers are recognized under Docker, Podman and Kubernetes', () => {
+  const only = (path) => (candidate) => candidate === path
+  assert.equal(runsInContainer(only('/.dockerenv'), {}), true)
+  assert.equal(runsInContainer(only('/run/.containerenv'), {}), true)
+  assert.equal(runsInContainer(only('nothing'), { KUBERNETES_SERVICE_HOST: '10.0.0.1' }), true)
+  assert.equal(runsInContainer(only('nothing'), {}), false)
 })

@@ -351,7 +351,10 @@ test('assertBridgeAllowsPrinting rejects dispatch through a bridge that needs up
     stubPrisma(rootPrisma.bridge, 'findFirst', async () => ({ name: 'Home', updateStatus: status }))
     await assert.rejects(
       () => printDispatcher.assertBridgeAllowsPrinting('bridge-1', 'workspace-1'),
-      (error) => error instanceof HttpError && /needs to be updated/i.test(error.message),
+      (error) => error instanceof HttpError
+        && /needs to be updated/i.test(error.message)
+        // The status detail travels as a param of the catalog text.
+        && error.text?.params?.status === status,
       `status ${status} should block dispatch`
     )
   }

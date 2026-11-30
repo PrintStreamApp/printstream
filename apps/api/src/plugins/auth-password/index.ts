@@ -31,7 +31,6 @@ import {
   writeScopedAuthProviderEnabled
 } from '../../lib/auth-provider-state.js'
 import { requireRequestPermission } from '../../lib/authorization.js'
-import { badRequest } from '../../lib/http-error.js'
 import type { ApiPlugin } from '../../plugin/types.js'
 import type { AnyPrismaClient } from '../../lib/prisma.js'
 import { registerAuthPasswordAccountRoutes } from './account.js'
@@ -40,6 +39,7 @@ import { registerAuthPasswordManagementRoutes } from './password-management.js'
 import { registerAuthPasswordResetRoutes } from './password-reset.js'
 import { registerAuthPasswordSignInRoutes } from './sign-in.js'
 import { buildPasswordAuthStatus } from './state.js'
+import { invalidRequest } from '../../lib/validation-error.js'
 
 type AuthPasswordPluginDeps = {
   buildStatus(prisma: AnyPrismaClient, input?: { setupComplete?: boolean | null }): Promise<import('@printstream/shared').PasswordAuthStatus>
@@ -110,7 +110,7 @@ export function createAuthPasswordPlugin(deps: Partial<AuthPasswordPluginDeps> =
       context.router.post('/enabled', requireRequestPermission(AUTH_PROVIDERS_MANAGE_PERMISSION), async (request, response) => {
         const parsed = updateAuthProviderEnabledRequestSchema.safeParse(request.body)
         if (!parsed.success) {
-          throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid auth provider state payload.')
+          throw invalidRequest(parsed.error)
         }
 
         const currentEnabled = await readScopedAuthProviderEnabled(context.settings)

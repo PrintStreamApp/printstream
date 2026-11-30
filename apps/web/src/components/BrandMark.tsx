@@ -13,8 +13,10 @@
  */
 import { Box, Stack, Typography } from '@mui/joy'
 import { Link as RouterLink } from 'react-router-dom'
+import { useTr } from '../localization/i18n'
 
 export function BrandMark({ size = 'md', to }: { size?: 'sm' | 'md'; to?: string }) {
+  const { tr } = useTr()
   const logo = size === 'sm' ? 32 : 44
   const mark = (
     <Stack
@@ -44,7 +46,7 @@ export function BrandMark({ size = 'md', to }: { size?: 'sm' | 'md'; to?: string
     <Stack
       component={RouterLink}
       to={to}
-      aria-label="PrintStream home"
+      aria-label={tr('app.home-link')}
       sx={{
         width: 'fit-content',
         mx: 'auto',

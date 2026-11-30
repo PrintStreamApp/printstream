@@ -9,6 +9,7 @@
 import { useMemo } from 'react'
 import { Stack, Typography } from '@mui/joy'
 import type { QueueRequiredFilament } from '@printstream/shared'
+import { useTr } from '../../localization/i18n'
 import { QueueMaterialRow } from './QueueMaterialRow'
 import { useFilamentLibrary } from './useFilamentLibrary'
 
@@ -23,6 +24,7 @@ interface QueueMaterialEditorProps {
 }
 
 export function QueueMaterialEditor({ fileFilaments, value, usedGramsById, onChange }: QueueMaterialEditorProps) {
+  const { tr } = useTr()
   const { materials } = useFilamentLibrary()
   const valueById = useMemo(() => new Map(value.map((entry) => [entry.id, entry] as const)), [value])
 
@@ -33,7 +35,7 @@ export function QueueMaterialEditor({ fileFilaments, value, usedGramsById, onCha
   if (fileFilaments.length === 0) {
     return (
       <Typography level="body-xs" textColor="text.tertiary">
-        This file reports no filaments to map, it will print on any connected printer.
+        {tr('queue.material.no-filaments')}
       </Typography>
     )
   }

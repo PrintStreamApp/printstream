@@ -12,11 +12,13 @@ import {
   bridgeRuntimeInboundMessageSchema,
   type BridgeRuntimeInboundMessage
 } from '@printstream/shared'
+import { Prisma } from '@prisma/client'
 import { rootPrisma } from './prisma.js'
 import { recoverBridgePrinterAssignments } from './bridge-assignment-recovery.js'
 import { bridgeRuntimeTokenMatches } from './bridge-runtime-auth.js'
 import { syncBridgePrinterConfig } from './bridge-printer-config.js'
 import { bridgeSessionManager } from './bridge-session-manager.js'
+import { welcomeWorkspaceLanguage } from './general-settings.js'
 import {
   clearBridgeDebugCaptureStatus,
   setBridgeDebugCaptureStatus
@@ -160,8 +162,17 @@ export function attachBridgeSessionServer(server: HttpServer): AttachedBridgeSes
         }
 
         authenticating = true
-        void authenticateBridgeHello(socket, message).then((context) => {
+        void authenticateBridgeHello(socket, message).then(async (context) => {
           if (!context) return
+          // Read before the connection is registered: once registered, a pairing can send its own
+          // welcome, and a hello welcome still waiting on this read must not overtake it. Read
+          // before this socket claims the bridge id, too: the close handler tears a bridge down by
+          // that id, so a socket that closed during the read would otherwise take the bridge's
+          // older live session down with it.
+          const workspaceLanguage = await welcomeWorkspaceLanguage(context.workspaceId)
+          // Closed during the read: register nothing, so the older session (if any) stays live and
+          // a dead socket never becomes the bridge's connection.
+          if (socket.readyState !== WebSocket.OPEN) return
           clearTimeout(helloTimer)
           lastHeartbeatPersistedAtMs = Date.now()
           authenticatedBridgeId = context.bridgeId
@@ -183,7 +194,8 @@ export function attachBridgeSessionServer(server: HttpServer): AttachedBridgeSes
             bridgeId: context.bridgeId,
             connected: context.workspaceId != null,
             workspaceId: context.workspaceId,
-            heartbeatIntervalSeconds: 15
+            heartbeatIntervalSeconds: 15,
+            workspaceLanguage
           }))
           void recoverAndSyncBridgePrinters(context.bridgeId, context.workspaceId)
         }).catch((error) => {
@@ -316,7 +328,8 @@ async function authenticateBridgeHello(
       updateStatus: null,
       latestAvailableVersion: null,
       lastUpdateCheckAt: new Date(),
-      lastUpdateError: null
+      lastUpdateError: null,
+      lastUpdateErrorText: Prisma.DbNull
     }
   })
   if (bridge.workspaceId) {
@@ -437,3 +450,4 @@ async function recoverAndSyncBridgePrinters(bridgeId: string, workspaceId: strin
     broadcastPrinterViewsChanged(workspaceId)
   }
 }
+

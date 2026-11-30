@@ -12,6 +12,7 @@ import { MEASURE_POINT_COLORS } from './editorGeometry'
 import { measureFeatureLabel } from './lib/measureFeatures'
 import { measurementRows, type MeasurementResult } from './lib/measureBetween'
 import type { MeasurePick } from './useEditorScene'
+import { tr, useTr } from '../../localization/i18n'
 
 export interface MeasurePanelProps {
   /** The features picked so far, in the order they were picked. At most two. */
@@ -32,8 +33,8 @@ export interface MeasurePanelProps {
  */
 function featureDetail(pick: MeasurePick): string | null {
   const feature = pick.source
-  if (feature.kind === 'circle') return `Diameter ${(feature.radius * 2).toFixed(2)} mm`
-  if (feature.kind === 'edge') return `Length ${feature.start.distanceTo(feature.end).toFixed(2)} mm`
+  if (feature.kind === 'circle') return tr('editor.measure.diameter', { value: (feature.radius * 2).toFixed(2) })
+  if (feature.kind === 'edge') return tr('editor.measure.length', { value: feature.start.distanceTo(feature.end).toFixed(2) })
   return null
 }
 
@@ -44,12 +45,13 @@ function featureDetail(pick: MeasurePick): string | null {
  * where a pasted "mm" has to be deleted again every time.
  */
 function Row({ label, value, unit }: { label: string; value: string; unit: string }) {
+  const { tr } = useTr()
   return (
     <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
       <Typography level="body-xs" textColor="text.tertiary">{label}</Typography>
       <Stack direction="row" alignItems="center" spacing={0.5}>
         <Typography level="body-xs">{`${value}${unit}`}</Typography>
-        <Tooltip title="Copy" size="sm">
+        <Tooltip title={tr('common.copy')} size="sm">
           <IconButton
             size="sm"
             variant="plain"
@@ -66,6 +68,7 @@ function Row({ label, value, unit }: { label: string; value: string; unit: strin
 }
 
 export function MeasurePanel({ picks, result, onClear, onResetSlot, onDone }: MeasurePanelProps) {
+  const { tr } = useTr()
   const [first, second] = picks
   const rows = result && first && second ? measurementRows(first.feature, second.feature, result) : []
 
@@ -79,7 +82,7 @@ export function MeasurePanel({ picks, result, onClear, onResetSlot, onDone }: Me
         display: 'flex', flexDirection: 'column', gap: 0.75
       }}
     >
-      <Typography level="title-sm">Measure</Typography>
+      <Typography level="title-sm">{tr('editor.tools.measure')}</Typography>
 
       <Stack spacing={0.5}>
         {[0, 1].map((slot) => {
@@ -93,14 +96,14 @@ export function MeasurePanel({ picks, result, onClear, onResetSlot, onDone }: Me
                 // saying which of the two selections a given ring or edge on screen belongs to.
                 sx={{ color: `#${MEASURE_POINT_COLORS[slot]!.toString(16).padStart(6, '0')}` }}
               >
-                {slot === 0 ? 'First' : 'Second'}
+                {slot === 0 ? tr('editor.measure.first') : tr('editor.measure.second')}
               </Typography>
               <Stack direction="row" alignItems="center" spacing={0.5}>
                 <Typography level="body-xs" textAlign="right">
-                  {pick ? measureFeatureLabel(pick.feature, pick.source) : 'None'}
+                  {pick ? measureFeatureLabel(pick.feature, pick.source) : tr('editor.measure.none')}
                   {detail ? <Typography level="body-xs" textColor="text.tertiary">{` (${detail})`}</Typography> : null}
                 </Typography>
-                <Tooltip title="Reset" size="sm">
+                <Tooltip title={tr('common.reset')} size="sm">
                   <span>
                     <IconButton
                       size="sm"
@@ -129,22 +132,22 @@ export function MeasurePanel({ picks, result, onClear, onResetSlot, onDone }: Me
       ) : (
         <Typography level="body-xs" textColor="text.tertiary">
           {picks.length === 0
-            ? 'Click an edge, corner or face to measure from. On a hole, click the ring to measure from its edge or the dot to measure from its centre. Hold Shift for an exact point. Drag to orbit.'
+            ? tr('editor.measure.hint-first')
             : picks.length < 2
-              ? 'Click a second feature to measure.'
+              ? tr('editor.measure.hint-second')
               // Two picks and no rows is a pair with no answer (two planes meeting on a shared seam,
               // say). Repeating the "click a second feature" prompt there reads as the click having
               // failed, and the user re-clicks something that was already selected.
-              : 'These two features have nothing to measure between them. Pick a different pair.'}
+              : tr('editor.measure.hint-nothing')}
         </Typography>
       )}
 
       <Stack direction="row" spacing={0.75} justifyContent="flex-end">
         <Button size="sm" variant="plain" color="neutral" disabled={picks.length === 0} onClick={onClear}>
-          Clear
+          {tr('editor.measure.clear')}
         </Button>
         <Button size="sm" variant="soft" color="neutral" onClick={onDone}>
-          Done
+          {tr('common.done')}
         </Button>
       </Stack>
     </Sheet>

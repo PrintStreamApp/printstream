@@ -26,6 +26,7 @@ import {
   usePlateClearingSync
 } from '../../lib/plateClearing'
 import { toast } from '../../lib/toast'
+import { joinSentences, useTr } from '../../localization/i18n'
 
 type OverviewPrinter = Pick<Printer, 'id' | 'name'>
 
@@ -53,6 +54,7 @@ export function PlateClearingOverviewAction({
   statuses?: unknown
 }) {
   usePlateClearingSync()
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const authBootstrapQuery = useAuthBootstrapQuery()
   const { confirm } = usePromptDialog()
@@ -92,17 +94,20 @@ export function PlateClearingOverviewAction({
           // disabled between rendering this action and sending the batch.
           throw firstFailure.reason
         }
-        const prefix = clearedIds.length > 0 ? `${clearedIds.length} marked cleared. ` : ''
-        const detail = firstFailure?.status === 'rejected'
-          ? ` ${extractErrorMessage(firstFailure.reason)}`
-          : ''
-        throw new Error(`${prefix}Could not mark ${failedCount} printer plate${failedCount === 1 ? '' : 's'} cleared.${detail}`)
+        // Whole sentences, joined the way the language writes them: what succeeded, what failed,
+        // then the first API error.
+        const parts = [
+          ...(clearedIds.length > 0 ? [tr('plate-clearing.bulk.partial-cleared', { count: clearedIds.length })] : []),
+          tr('plate-clearing.bulk.failed', { count: failedCount }),
+          ...(firstFailure?.status === 'rejected' ? [extractErrorMessage(firstFailure.reason)] : [])
+        ]
+        throw new Error(joinSentences(parts))
       }
 
       return clearedIds.length
     },
     onSuccess: (count) => {
-      toast.success(`${count} printer plate${count === 1 ? '' : 's'} marked cleared`)
+      toast.success(tr('plate-clearing.bulk.success', { count }))
     }
   })
 
@@ -110,9 +115,9 @@ export function PlateClearingOverviewAction({
 
   const markAllCleared = async () => {
     const accepted = await confirm({
-      title: targets.length === 1 ? 'Mark this plate cleared?' : `Mark all ${targets.length} plates cleared?`,
-      description: `Confirm that the build plate${targets.length === 1 ? '' : 's'} on ${targets.length} printer${targets.length === 1 ? '' : 's'} ${targets.length === 1 ? 'has' : 'have'} been cleared.`,
-      confirmLabel: 'Mark all cleared',
+      title: targets.length === 1 ? tr('plate-clearing.bulk.confirm-title-single') : tr('plate-clearing.bulk.confirm-title-many', { count: targets.length }),
+      description: tr('plate-clearing.bulk.confirm-description', { count: targets.length }),
+      confirmLabel: tr('plate-clearing.bulk.mark-all'),
       color: 'warning',
       confirmDecorator: <CheckCircleRoundedIcon />
     })
@@ -121,7 +126,7 @@ export function PlateClearingOverviewAction({
 
   return (
     <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
-      <Tooltip title="Confirm every online, idle printer plate that currently needs clearing.">
+      <Tooltip title={tr('plate-clearing.bulk.tooltip')}>
         <Button
           size="sm"
           color="warning"
@@ -129,7 +134,7 @@ export function PlateClearingOverviewAction({
           startDecorator={<CheckCircleRoundedIcon />}
           onClick={markAllCleared}
         >
-          Mark all cleared
+          {tr('plate-clearing.bulk.mark-all')}
         </Button>
       </Tooltip>
     </Box>

@@ -7,6 +7,7 @@ import { applyProcessProfileToProjectSettings, firstProfileString, parseBuiltinS
   processPresetFitsMachine, readMachineInheritsSlot, type ProfileRecord, type SaveArrangedThreeMf } from '@printstream/shared'
 import type { EditorBakePassOptions } from './editorBakePasses'
 import type { ProcessSettingsPassContext } from './clientBakeSettingsPasses'
+import { tr } from '../../../localization/i18n'
 
 export function processSettingsForSave(
   target: NonNullable<SaveArrangedThreeMf['retarget']>,
@@ -19,15 +20,15 @@ export function processSettingsForSave(
     const builtin = parseBuiltinSlicingPresetId(id)?.name
     if (!context?.machineRetargeted && !target.processProfileChosen && builtin && builtin === current) return settings
     options.signal?.throwIfAborted()
-    if (!options.resolvers.canResolve(id)) throw new Error('The selected process preset is unavailable. Your changes have not been saved.')
+    if (!options.resolvers.canResolve(id)) throw new Error(tr('editor.process.preset-unavailable'))
     const resolved = await options.resolvers.process(id, targetId, { signal: options.signal })
     options.signal?.throwIfAborted()
-    if (resolved.baselineOrigin?.kind === 'partial') throw new Error('The selected process preset has an unresolved parent. Your changes have not been saved.')
+    if (resolved.baselineOrigin?.kind === 'partial') throw new Error(tr('editor.process.preset-unresolved-parent'))
     const name = resolved.preset?.name ?? firstProfileString(resolved.config.name) ?? firstProfileString(resolved.config.print_settings_id)
-    if (!name) throw new Error('The selected process preset has no identity. Your changes have not been saved.')
+    if (!name) throw new Error(tr('editor.process.preset-no-identity'))
     const machine = firstProfileString(settings.printer_settings_id)
     if (machine && !processPresetFitsMachine(resolved.config, machine, context?.machineParentName !== undefined ? context.machineParentName : readMachineInheritsSlot(settings))) {
-      throw new Error(`The selected process preset is incompatible with ${machine}. Your changes have not been saved.`)
+      throw new Error(tr('editor.process.preset-incompatible', { machine }))
     }
     if (!target.processProfileChosen && current === name) return settings
     return applyProcessProfileToProjectSettings(settings, resolved.config, target.processSettingOverrides ?? {}, {

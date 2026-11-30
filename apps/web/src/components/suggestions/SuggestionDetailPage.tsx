@@ -22,11 +22,12 @@ import { SuggestionStatusChip } from './SuggestionStatusChip'
 import { SuggestionStatusSelect } from './SuggestionStatusSelect'
 import { VoteButtons } from './VoteButtons'
 import { ListSkeleton } from '../ListSkeleton'
+import { tr, useTr } from '../../localization/i18n'
 
 /** Keep not-found copy distinct from transport, entitlement, and server errors. */
 function describeSuggestionLoadError(error: unknown): string {
   if (error instanceof ApiError && error.status === 404) {
-    return 'This suggestion no longer exists.'
+    return tr('suggestions.detail.not-found')
   }
   return extractErrorMessage(error)
 }
@@ -38,6 +39,7 @@ export function SuggestionDetailPage({
   apiBase?: string
   onBack: () => void
 }) {
+  const { tr } = useTr()
   const { suggestionId } = useParams<{ suggestionId: string }>()
   const queryClient = useQueryClient()
   const { confirm } = usePromptDialog()
@@ -74,9 +76,9 @@ export function SuggestionDetailPage({
 
   const handleDelete = async () => {
     const confirmed = await confirm({
-      title: 'Delete this suggestion?',
-      description: 'The post, its votes, and its whole discussion are removed for everyone. This cannot be undone.',
-      confirmLabel: 'Delete suggestion',
+      title: tr('suggestions.detail.delete-title'),
+      description: tr('suggestions.detail.delete-body'),
+      confirmLabel: tr('suggestions.detail.delete-confirm'),
       color: 'danger'
     })
     if (confirmed) deleteMutation.mutate()
@@ -87,14 +89,14 @@ export function SuggestionDetailPage({
   if (detailQuery.isError) {
     detailError = describeSuggestionLoadError(detailQuery.error)
   } else if (!data && !detailQuery.isPending) {
-    detailError = 'This suggestion could not be loaded.'
+    detailError = tr('suggestions.detail.load-failed')
   }
 
   return (
     <Stack spacing={2}>
       <Stack direction="row" spacing={1} alignItems="center">
         <Button variant="plain" color="neutral" size="sm" startDecorator={<ArrowBackRoundedIcon />} onClick={onBack}>
-          All suggestions
+          {tr('suggestions.detail.all')}
         </Button>
       </Stack>
 
@@ -139,7 +141,7 @@ export function SuggestionDetailPage({
                     onClick={() => { void handleDelete() }}
                     sx={{ ml: 'auto' }}
                   >
-                    Delete
+                    {tr('common.delete')}
                   </Button>
                 )}
               </Stack>
@@ -163,9 +165,10 @@ function OperatorContext({
 }: {
   context: NonNullable<SuggestionDetailResponse['suggestion']['operatorContext']>
 }) {
+  const { tr } = useTr()
   return (
     <Typography level="body-xs" textColor="text.tertiary">
-      Customer {context.customerId} · Licence {context.licenseId} · Install {context.installationFingerprint}
+      {tr('suggestions.operator-context', { customer: context.customerId, license: context.licenseId, install: context.installationFingerprint })}
     </Typography>
   )
 }

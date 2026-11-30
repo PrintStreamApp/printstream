@@ -30,6 +30,7 @@ import {
   Typography
 } from '@mui/joy'
 import { BackAwareModal } from './BackAwareModal'
+import { useTr } from '../localization/i18n'
 import { ScrollableDialogBody, ScrollableModalDialog } from './ScrollableDialog'
 import type { ReactNode } from 'react'
 
@@ -41,7 +42,7 @@ export function FormDialog({
   description,
   error,
   submitLabel,
-  cancelLabel = 'Cancel',
+  cancelLabel,
   onSubmit,
   submitDisabled = false,
   secondaryActions,
@@ -68,6 +69,7 @@ export function FormDialog({
   scrollable?: boolean
   children: ReactNode
 }) {
+  const { tr } = useTr()
   const DialogShell = scrollable ? ScrollableModalDialog : ModalDialog
   const DialogBody = scrollable ? ScrollableDialogBody : DialogContent
 
@@ -90,7 +92,7 @@ export function FormDialog({
           </Stack>
         </DialogBody>
         <DialogActions>
-          <Button variant="plain" color="neutral" disabled={busy} onClick={onClose}>{cancelLabel}</Button>
+          <Button variant="plain" color="neutral" disabled={busy} onClick={onClose}>{cancelLabel ?? tr('common.cancel')}</Button>
           {secondaryActions}
           {submitLabel != null && (
             <Button loading={busy} disabled={submitDisabled} onClick={onSubmit}>{submitLabel}</Button>

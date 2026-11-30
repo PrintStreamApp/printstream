@@ -14,8 +14,10 @@ import CategoryRoundedIcon from '@mui/icons-material/CategoryRounded'
 import FolderOpenRoundedIcon from '@mui/icons-material/FolderOpenRounded'
 import InventoryRoundedIcon from '@mui/icons-material/InventoryRounded'
 import type { FilamentOption } from './EditorView'
-import { PART_SUBTYPE_OPTIONS } from './editorGeometry'
-import { PRIMITIVE_LABELS, type PrimitiveKind } from './lib/primitives'
+import { partSubtypeOptions } from './editorGeometry'
+import { PRIMITIVE_DISPLAY_LABELS, type PrimitiveKind } from './lib/primitives'
+import { materialOptionLabel } from './lib/materialOptionLabel'
+import { useTr } from '../../localization/i18n'
 
 /** First row of an in-place submenu: returns to the menu's root item list. */
 export function ContextMenuBackItem({ label, onBack }: { label: string; onBack: () => void }) {
@@ -44,7 +46,7 @@ export function FilamentMenuItems({ options, onPick }: {
       {options.map((option) => (
         <MenuItem key={option.id} onClick={() => onPick(option.id)} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <Box sx={{ flexShrink: 0, width: 16, height: 16, borderRadius: '3px', bgcolor: option.color || 'neutral.softBg', border: '1px solid rgba(255,255,255,0.18)' }} />
-          <span>Material {option.number}{option.label ? `: ${option.label}` : ''}{option.colorName ? ` (${option.colorName})` : ''}</span>
+          <span>{materialOptionLabel(option)}</span>
         </MenuItem>
       ))}
     </>
@@ -62,23 +64,24 @@ export function AddPartSourceMenuItems({ onPickPrimitive, onPickFile, onPickLibr
   /** Omitted on a host with no library (`EditorImportStore.supportsLibrarySource`), which hides the row. */
   onPickLibrary?: () => void
 }) {
+  const { tr } = useTr()
   return (
     <>
       {onPickLibrary && (
         <MenuItem onClick={onPickLibrary}>
           <ListItemDecorator><InventoryRoundedIcon /></ListItemDecorator>
-          Load from library…
+          {tr('editor.menu.load-from-library')}
         </MenuItem>
       )}
       <MenuItem onClick={onPickFile}>
         <ListItemDecorator><FolderOpenRoundedIcon /></ListItemDecorator>
-        Load from file…
+        {tr('editor.menu.load-from-file')}
       </MenuItem>
       <ListDivider />
-      {(Object.keys(PRIMITIVE_LABELS) as PrimitiveKind[]).map((shape) => (
+      {(Object.keys(PRIMITIVE_DISPLAY_LABELS) as PrimitiveKind[]).map((shape) => (
         <MenuItem key={shape} onClick={() => onPickPrimitive(shape)}>
           <ListItemDecorator><CategoryRoundedIcon /></ListItemDecorator>
-          {PRIMITIVE_LABELS[shape]}
+          {PRIMITIVE_DISPLAY_LABELS[shape]()}
         </MenuItem>
       ))}
     </>
@@ -89,7 +92,7 @@ export function AddPartSourceMenuItems({ onPickPrimitive, onPickFile, onPickLibr
 export function PartTypeMenuItems({ onPick }: { onPick: (subtype: SceneEditPartSubtype) => void }) {
   return (
     <>
-      {PART_SUBTYPE_OPTIONS.map((option) => (
+      {partSubtypeOptions().map((option) => (
         <MenuItem key={option.subtype} onClick={() => onPick(option.subtype)}>
           {option.label}
         </MenuItem>

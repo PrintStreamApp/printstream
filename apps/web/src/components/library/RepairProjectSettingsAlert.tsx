@@ -3,6 +3,16 @@ import WarningAmberIcon from '@mui/icons-material/WarningAmber'
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutlineRounded'
 import type { SxProps } from '@mui/joy/styles/types'
 import type { ThreeMfSettingsRepairReason } from '@printstream/shared'
+import { joinSentences, useTr } from '../../localization/i18n'
+
+/** A translator, as `useTr` returns. */
+type Translate = ReturnType<typeof useTr>['tr']
+
+/** What the notice says about one defect: the symptom, then the consequence. */
+interface RepairCopy {
+  title: string
+  body: string
+}
 
 /**
  * Notice + Repair for a project whose embedded settings contradict its own machine topology
@@ -31,41 +41,45 @@ import type { ThreeMfSettingsRepairReason } from '@printstream/shared'
  * component rather than repeated in every entry. Keep the body to one sentence where the
  * consequence allows it.
  */
-const REPAIR_COPY: Record<ThreeMfSettingsRepairReason, { title: string; body: string }> = {
-  flushMatrix: {
-    title: 'These settings are left over from a different printer',
-    body: 'Slicing can fail until this is repaired.'
-  },
-  variantIndex: {
-    title: 'Bambu Studio can’t open this project',
-    body: 'A setting it needs is missing. Slicing here still works.'
-  },
-  filamentPhysics: {
-    title: 'This project is missing its material settings',
-    body: 'Its materials are named, but not their temperatures and flow, so Bambu Studio opens them with default settings.'
-  },
-  filamentIds: {
-    title: 'This project’s materials don’t match their presets',
-    body: 'Bambu Studio opens them with default settings instead of the materials you chose. Slicing here still works.'
-  },
-  // The only one that kills the slice before it starts, so the copy says "every slice" rather than
-  // "can fail": the user has watched it fail repeatedly by the time they read this, and softer
-  // wording reads as guesswork.
-  inheritsGroup: {
-    title: 'This project still lists materials it no longer has',
-    body: 'Every slice of this file fails until it’s repaired.'
-  },
-  // Like inheritsGroup, the consequence is certain rather than possible, so state it outright.
-  objectExtruder: {
-    title: 'Some objects aren’t linked to their material',
-    body: 'They print in material 1 instead of the one you chose.'
+function repairCopy(tr: Translate): Record<ThreeMfSettingsRepairReason, RepairCopy> {
+  return {
+    flushMatrix: {
+      title: tr('library.repair.left-over-printer-title'),
+      body: tr('library.repair.left-over-printer-body')
+    },
+    variantIndex: {
+      title: tr('library.repair.studio-cannot-open-title'),
+      body: tr('library.repair.studio-cannot-open-body')
+    },
+    filamentPhysics: {
+      title: tr('library.repair.missing-material-settings-title'),
+      body: tr('library.repair.missing-material-settings-body')
+    },
+    filamentIds: {
+      title: tr('library.repair.materials-mismatch-presets-title'),
+      body: tr('library.repair.materials-mismatch-presets-body')
+    },
+    // The only one that kills the slice before it starts, so the copy says "every slice" rather than
+    // "can fail": the user has watched it fail repeatedly by the time they read this, and softer
+    // wording reads as guesswork.
+    inheritsGroup: {
+      title: tr('library.repair.lists-missing-materials-title'),
+      body: tr('library.repair.lists-missing-materials-body')
+    },
+    // Like inheritsGroup, the consequence is certain rather than possible, so state it outright.
+    objectExtruder: {
+      title: tr('library.repair.objects-unlinked-title'),
+      body: tr('library.repair.objects-unlinked-body')
+    }
   }
 }
 
 /** Several at once: name the worst consequence first, without hiding the others. */
-const REPAIR_COPY_BOTH = {
-  title: 'This project’s settings need repairing',
-  body: 'Several settings disagree with each other, which can make slicing fail or show the wrong materials.'
+function repairCopyBoth(tr: Translate): RepairCopy {
+  return {
+    title: tr('library.repair.several-title'),
+    body: tr('library.repair.several-body')
+  }
 }
 
 export function RepairProjectSettingsAlert({ reasons, unrepairableReasons, archivedVersion, onRepairInEditor, repairingInEditor, repairInEditorError, sx }: {
@@ -113,9 +127,11 @@ export function RepairProjectSettingsAlert({ reasons, unrepairableReasons, archi
   repairInEditorError?: string | null
   sx?: SxProps
 }): JSX.Element {
+  const { tr } = useTr()
+  const copyByReason = repairCopy(tr)
   const copy = reasons && reasons.length > 1
-    ? REPAIR_COPY_BOTH
-    : REPAIR_COPY[reasons?.[0] ?? 'flushMatrix']
+    ? repairCopyBoth(tr)
+    : copyByReason[reasons?.[0] ?? 'flushMatrix']
 
   // Is there anything left for the button to DO? Only when a flagged defect is not in the
   // declined set. An empty/absent `unrepairableReasons` keeps the old behaviour, which is the
@@ -126,8 +142,9 @@ export function RepairProjectSettingsAlert({ reasons, unrepairableReasons, archi
   // remaining one is named so the result is not mistaken for the button failing.
   const partiallyDeclined = !nothingToRepair && reasons?.some((reason) => declined.has(reason))
   const declinedNote = partiallyDeclined
-    ? ` One of them can’t be repaired automatically and needs Bambu Studio: ${
-        reasons!.filter((reason) => declined.has(reason)).map((reason) => REPAIR_COPY[reason].title.toLowerCase()).join(', ')}.`
+    ? tr('library.repair.partially-declined', {
+        defects: reasons!.filter((reason) => declined.has(reason)).map((reason) => copyByReason[reason].title.toLowerCase()).join(', ')
+      })
     : ''
 
   // THE repair model: stage as an undoable edit, persist on save: identical for every defect and
@@ -153,13 +170,13 @@ export function RepairProjectSettingsAlert({ reasons, unrepairableReasons, archi
             loading={repairingInEditor}
             onClick={onRepairInEditor}
           >
-            {failed ? 'Try again' : 'Repair'}
+            {failed ? tr('library.repair.try-again') : tr('library.repair.repair')}
           </Button>
         }
         sx={[{ alignItems: 'flex-start' }, ...(Array.isArray(sx) ? sx : [sx])]}
       >
         <div>
-          <Typography level="title-sm">{failed ? 'Couldn’t repair this project' : copy.title}</Typography>
+          <Typography level="title-sm">{failed ? tr('library.repair.failed-title') : copy.title}</Typography>
           {/* The remedy is FIVE words, and it used to be two sentences of process detail appended to
               every message ("stages the fix as an edit", "anything that can't be repaired with
               certainty is flagged again"). Both were true and neither was the reader's problem: the
@@ -167,7 +184,7 @@ export function RepairProjectSettingsAlert({ reasons, unrepairableReasons, archi
               partial repair that now reports itself directly (`repairInEditorError`). Long notices
               get skipped, which is the one outcome this alert cannot afford. */}
           <Typography level="body-sm">
-            {repairInEditorError ?? `${copy.body} Repair, then save the project.${declinedNote}`}
+            {repairInEditorError ?? joinSentences([copy.body, tr('library.repair.then-save'), declinedNote])}
           </Typography>
         </div>
       </Alert>
@@ -177,20 +194,20 @@ export function RepairProjectSettingsAlert({ reasons, unrepairableReasons, archi
   // Advisory: no editor session to stage into. The remedy always points at where repairing
   // actually happens, the editor, rather than offering an action this surface cannot honour.
   const remedy = archivedVersion
-    ? 'This is an older version. Restore it first if you want to repair and use it.'
+    ? tr('library.repair.archived')
     // Nothing here can be fixed automatically, so do not send the user to a button that would
     // decline. The value cannot be derived with certainty from the file, which is precisely the
     // case where a person with the original project has to make the call.
     : nothingToRepair
-      ? 'This one can’t be repaired automatically: open it in Bambu Studio and re-save it, or rebuild it from the original.'
+      ? tr('library.repair.not-repairable')
       : reasons?.length && reasons.every((reason) => reason === 'filamentPhysics')
-        ? 'Open it in the editor and save to restore them.'
-        : 'Open it in the editor and press Repair, then save.'
+        ? tr('library.repair.open-and-save')
+        : tr('library.repair.open-and-repair')
   return (
     <Alert variant="soft" color="warning" startDecorator={<WarningAmberIcon />} sx={[{ alignItems: 'flex-start' }, ...(Array.isArray(sx) ? sx : [sx])]}>
       <div>
         <Typography level="title-sm">{copy.title}</Typography>
-        <Typography level="body-sm">{`${copy.body} ${remedy}`}</Typography>
+        <Typography level="body-sm">{joinSentences([copy.body, remedy])}</Typography>
       </div>
     </Alert>
   )

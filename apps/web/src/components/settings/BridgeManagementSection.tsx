@@ -36,8 +36,10 @@ import { ClearBridgeCrashHistoryButton } from '../ClearBridgeCrashHistoryButton'
 import { ConnectivityGuideButton } from '../ConnectivityGuideButton'
 import { ConfirmActionDialog } from '../ConfirmActionDialog'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../ScrollableDialog'
+import { trTextOr, useTr } from '../../localization/i18n'
 
 export function BridgeSettingsSection() {
+  const { tr } = useTr()
   const [detectedPlatformKey, setDetectedPlatformKey] = React.useState<string | null>(null)
   const [connectOpen, setConnectOpen] = React.useState(false)
   const [initialConnectCode, setInitialConnectCode] = React.useState<string | null>(null)
@@ -94,11 +96,9 @@ export function BridgeSettingsSection() {
           sx={{ flex: 1 }}
         >
           <Stack spacing={0.25} sx={{ flex: '1 1 260px' }}>
-            <Typography level="title-sm">What a bridge does</Typography>
+            <Typography level="title-sm">{tr('bridges.about.title')}</Typography>
             <Typography level="body-sm">
-              A bridge links the printers on your local network to PrintStream and stores your library
-              files. Because it owns that connection and your files, it needs to stay running on an
-              always-on machine near your printers: any computer that stays powered on works.
+              {tr('bridges.about.body')}
             </Typography>
           </Stack>
           <ConnectivityGuideButton sx={{ ml: 'auto' }} />
@@ -108,8 +108,8 @@ export function BridgeSettingsSection() {
       <Stack spacing={1.25}>
         <PageSectionHeading
           icon={<DownloadRoundedIcon />}
-          title="Install a bridge"
-          description="Run the bridge on a computer near your printers, install a native build or run it with Docker. It shows a connect code once it starts."
+          title={tr('bridges.install.title')}
+          description={tr('bridges.install.description')}
         />
         <BridgeInstallCard
           downloads={bridgeDownloads}
@@ -123,19 +123,19 @@ export function BridgeSettingsSection() {
       <Stack spacing={1.25}>
         <PageSectionHeading
           icon={<HubRoundedIcon />}
-          title="Bridges"
-          description="Review connected bridges and keep their names clear for library and printer routing."
+          title={tr('bridges.list.title')}
+          description={tr('bridges.list.description')}
           count={bridges.length}
           actions={(
             <Button size="sm" startDecorator={<AddRoundedIcon />} onClick={openConnectDialog}>
-              Connect a bridge
+              {tr('bridges.connect.action')}
             </Button>
           )}
         />
 
         {listError && <Alert color="danger">{listError}</Alert>}
         {!listError && bridges.length === 0 ? (
-          <Alert color="neutral">No bridges are connected yet. Use “Connect a bridge” with the code your bridge shows.</Alert>
+          <Alert color="neutral">{tr('bridges.list.empty')}</Alert>
         ) : (
           <Stack spacing={1}>
             {bridges.map((bridge) => (
@@ -154,6 +154,7 @@ export function BridgeSettingsSection() {
 
 /** Modal form for pairing a bridge by its connect code. */
 function ConnectBridgeDialog({ initialCode, onClose }: { initialCode: string | null; onClose: () => void }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const [connectCode, setConnectCode] = React.useState(initialCode ?? '')
   const [bridgeName, setBridgeName] = React.useState('')
@@ -176,19 +177,19 @@ function ConnectBridgeDialog({ initialCode, onClose }: { initialCode: string | n
     <BackAwareModal open onClose={onClose}>
       <ScrollableModalDialog sx={{ width: { xs: '100%', sm: 460 } }}>
         <ModalClose />
-        <DialogTitle>Connect a bridge</DialogTitle>
+        <DialogTitle>{tr('bridges.connect.action')}</DialogTitle>
         <ScrollableDialogBody sx={{ mt: 1, p: 0 }}>
           <Stack spacing={1.25}>
             <Typography level="body-sm" textColor="text.tertiary">
-              Enter the connect code shown by the bridge, then give it a clear name.
+              {tr('bridges.connect.intro')}
             </Typography>
             {initialCode && (
               <Alert color="primary" variant="soft">
-                We filled in the connect code from your bridge link. Add a name if you like, then connect.
+                {tr('bridges.connect.prefilled')}
               </Alert>
             )}
             <FormControl>
-              <FormLabel>Connect code</FormLabel>
+              <FormLabel>{tr('bridges.connect.code')}</FormLabel>
               <Input
                 autoFocus={!initialCode}
                 value={connectCode}
@@ -196,25 +197,25 @@ function ConnectBridgeDialog({ initialCode, onClose }: { initialCode: string | n
               />
             </FormControl>
             <FormControl>
-              <FormLabel>Bridge name</FormLabel>
+              <FormLabel>{tr('bridges.name')}</FormLabel>
               <Input
                 autoFocus={Boolean(initialCode)}
                 value={bridgeName}
                 onChange={(event) => setBridgeName(event.target.value)}
-                placeholder="Optional label"
+                placeholder={tr('bridges.connect.name-placeholder')}
               />
             </FormControl>
             {connectError && <Alert color="danger">{connectError}</Alert>}
           </Stack>
         </ScrollableDialogBody>
         <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1.5 }}>
-          <Button variant="plain" color="neutral" onClick={onClose}>Cancel</Button>
+          <Button variant="plain" color="neutral" onClick={onClose}>{tr('common.cancel')}</Button>
           <Button
             loading={connectBridge.isPending}
             disabled={!connectCode.trim()}
             onClick={() => connectBridge.mutate()}
           >
-            Connect bridge
+            {tr('bridges.connect.submit')}
           </Button>
         </Stack>
       </ScrollableModalDialog>
@@ -232,11 +233,12 @@ const BRIDGE_UPDATE_ATTENTION_STATUSES = new Set<string>([
 
 /** Compact bridge summary; the full details and actions live in a Manage dialog. */
 function BridgeSettingsRow({ bridge }: { bridge: BridgeSummary }) {
+  const { tr } = useTr()
   const [detailsOpen, setDetailsOpen] = React.useState(false)
   const online = bridge.connectionStats.connected
   const needsUpdate = BRIDGE_UPDATE_ATTENTION_STATUSES.has(bridge.update.status)
   const crashChip = bridgeCrashChip(bridge.crash)
-  const printerLabel = bridge.printerCount === 1 ? '1 printer' : `${bridge.printerCount} printers`
+  const printerLabel = tr('bridges.printer-count', { count: bridge.printerCount })
   return (
     <>
       <Card variant="outlined">
@@ -248,16 +250,16 @@ function BridgeSettingsRow({ bridge }: { bridge: BridgeSummary }) {
                 <Typography level="title-sm" noWrap>{bridge.name}</Typography>
                 <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ mt: 0.25 }}>
                   <Chip size="sm" variant="soft" color={online ? 'success' : 'neutral'}>
-                    {online ? 'Online' : 'Offline'}
+                    {online ? tr('bridges.status.online') : tr('printer.stage.offline')}
                   </Chip>
                   <Chip size="sm" variant="soft" color="neutral">{printerLabel}</Chip>
-                  {needsUpdate && <Chip size="sm" variant="soft" color="primary">Update available</Chip>}
+                  {needsUpdate && <Chip size="sm" variant="soft" color="primary">{tr('bridges.update-available')}</Chip>}
                   {crashChip && <Chip size="sm" variant="soft" color={crashChip.color}>{crashChip.label}</Chip>}
                 </Stack>
               </Stack>
             </Stack>
             <Button size="sm" variant="outlined" onClick={() => setDetailsOpen(true)} sx={{ flexShrink: 0 }}>
-              Manage
+              {tr('bridges.manage')}
             </Button>
           </Stack>
         </CardContent>
@@ -279,6 +281,7 @@ function BridgeDetail({ label, value }: { label: string; value: React.ReactNode 
 
 /** Manage dialog: rename, full status/build details, and maintenance actions. */
 function BridgeDetailsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClose: () => void }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const [name, setName] = React.useState(bridge.name)
   const [removeOpen, setRemoveOpen] = React.useState(false)
@@ -365,7 +368,7 @@ function BridgeDetailsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClo
   const online = bridge.connectionStats.connected
   const crashChip = bridgeCrashChip(bridge.crash)
   const lastCrashLabel = bridge.crash.lastCrashAt ? new Date(bridge.crash.lastCrashAt).toLocaleString() : null
-  const lastSeenLabel = bridge.lastSeenAt ? new Date(bridge.lastSeenAt).toLocaleString() : 'Not seen yet'
+  const lastSeenLabel = bridge.lastSeenAt ? new Date(bridge.lastSeenAt).toLocaleString() : tr('bridges.details.not-seen')
   const connectedAtLabel = bridge.connectionStats.connectedAt ? new Date(bridge.connectionStats.connectedAt).toLocaleString() : null
   const updateStatusLabel = formatBridgeUpdateStatus(bridge.update.status)
   const needsUpdate = BRIDGE_UPDATE_ATTENTION_STATUSES.has(bridge.update.status)
@@ -376,9 +379,9 @@ function BridgeDetailsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClo
     ? `${latestBuildName.slice(0, 12)}${bridge.update.latestReleasedAt ? ` (${new Date(bridge.update.latestReleasedAt).toLocaleDateString()})` : ''}`
     : null
   const lastTestLabel = lastTestResult
-    ? `Bridge responded in ${lastTestResult.responseTimeMs} ms at ${new Date(lastTestResult.respondedAt).toLocaleString()}.`
+    ? tr('bridges.test.result', { ms: lastTestResult.responseTimeMs, time: new Date(lastTestResult.respondedAt).toLocaleString() })
     : null
-  const lastUpdateLabel = lastUpdateResult?.message ?? null
+  const lastUpdateLabel = lastUpdateResult ? trTextOr(lastUpdateResult.messageText, lastUpdateResult.message) : null
   const updateActionPending = checkBridgeUpdate.isPending || startBridgeUpdate.isPending
   const bridgeActionPending = renameBridge.isPending || removeBridge.isPending || testBridge.isPending || updateActionPending
   // A manual command on `updateAvailable` means this bridge updates by image
@@ -388,8 +391,8 @@ function BridgeDetailsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClo
     bridge.update.status !== 'imageUpdateRequired' &&
     bridge.update.status !== 'runnerUpdateRequired' &&
     !(bridge.update.status === 'updateAvailable' && bridge.update.manualUpdateCommand)
-  const printerLabel = bridge.printerCount === 1 ? '1 printer' : `${bridge.printerCount} printers`
-  const attachedPrinterLabel = bridge.printerCount === 1 ? '1 attached printer will be unassigned.' : `${bridge.printerCount} attached printers will be unassigned.`
+  const printerLabel = tr('bridges.printer-count', { count: bridge.printerCount })
+  const attachedPrinterLabel = tr('bridges.remove.unassigned', { count: bridge.printerCount })
 
   return (
     <>
@@ -400,7 +403,7 @@ function BridgeDetailsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClo
           <ScrollableDialogBody sx={{ mt: 1, p: 0 }}>
             <Stack spacing={1.5}>
               <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
-                <Chip size="sm" variant="soft" color={online ? 'success' : 'neutral'}>{online ? 'Online' : 'Offline'}</Chip>
+                <Chip size="sm" variant="soft" color={online ? 'success' : 'neutral'}>{online ? tr('bridges.status.online') : tr('printer.stage.offline')}</Chip>
                 <Chip size="sm" variant="soft" color="neutral">{printerLabel}</Chip>
                 <Chip size="sm" variant="soft" color={needsUpdate ? 'primary' : 'neutral'}>{updateStatusLabel}</Chip>
                 {crashChip && <Chip size="sm" variant="soft" color={crashChip.color}>{crashChip.label}</Chip>}
@@ -410,11 +413,12 @@ function BridgeDetailsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClo
                 <Alert color={crashChip.color} variant="soft" startDecorator={<WarningRoundedIcon />}>
                   <Stack sx={{ minWidth: 0 }}>
                     <Typography level="title-sm">
-                      {crashChip.label === 'Crash-looping' ? 'This bridge is crash-looping' : 'This bridge recently crashed'}
+                      {crashChip.state === 'looping' ? tr('bridges.crash.looping-title') : tr('bridges.crash.recent-title')}
                     </Typography>
                     <Typography level="body-sm">
-                      {bridge.crash.recentCrashCount} crash{bridge.crash.recentCrashCount === 1 ? '' : 'es'} in the last hour
-                      {lastCrashLabel ? `, most recently ${lastCrashLabel}` : ''}. Check the bridge machine and its logs.
+                      {lastCrashLabel
+                        ? tr('bridges.crash.summary-recent', { count: bridge.crash.recentCrashCount, when: lastCrashLabel })
+                        : tr('bridges.crash.summary', { count: bridge.crash.recentCrashCount })}
                     </Typography>
                     {bridge.crash.lastReason && (
                       <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5, wordBreak: 'break-word' }}>
@@ -434,7 +438,7 @@ function BridgeDetailsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClo
 
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'stretch', sm: 'flex-end' }}>
                 <FormControl sx={{ flex: 1 }}>
-                  <FormLabel>Bridge name</FormLabel>
+                  <FormLabel>{tr('bridges.name')}</FormLabel>
                   <Input value={name} onChange={(event) => setName(event.target.value)} disabled={removeBridge.isPending} />
                 </FormControl>
                 <Button
@@ -443,25 +447,25 @@ function BridgeDetailsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClo
                   disabled={removeBridge.isPending || !name.trim() || name.trim() === bridge.name}
                   onClick={() => renameBridge.mutate()}
                 >
-                  Save name
+                  {tr('bridges.save-name')}
                 </Button>
               </Stack>
 
               <Divider />
 
               <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, columnGap: 2, rowGap: 1 }}>
-                <BridgeDetail label="Printers attached" value={bridge.printerCount} />
-                <BridgeDetail label="Last seen" value={lastSeenLabel} />
-                <BridgeDetail label="Build" value={currentBuildName ?? 'Unknown'} />
-                {showsLatestBuild && latestBuildValue && <BridgeDetail label="Latest build" value={latestBuildValue} />}
-                <BridgeDetail label="Runner" value={bridge.update.runnerAbiVersion ?? 'Unknown'} />
-                <BridgeDetail label="Protocol" value={bridge.update.protocolVersion ?? 'Unknown'} />
-                {connectedAtLabel && <BridgeDetail label="Connected since" value={connectedAtLabel} />}
-                <BridgeDetail label="Pending RPCs" value={bridge.connectionStats.pendingRpcCount} />
-                <BridgeDetail label="Camera watches" value={bridge.connectionStats.activeCameraWatchCount} />
-                <BridgeDetail label="Active transfers" value={bridge.connectionStats.activePrinterFtpCount} />
-                {lastCrashLabel && <BridgeDetail label="Last crash" value={lastCrashLabel} />}
-                {bridge.crash.recentCrashCount > 0 && <BridgeDetail label="Recent crashes (1h)" value={bridge.crash.recentCrashCount} />}
+                <BridgeDetail label={tr('bridges.details.printers-attached')} value={bridge.printerCount} />
+                <BridgeDetail label={tr('bridges.details.last-seen')} value={lastSeenLabel} />
+                <BridgeDetail label={tr('bridges.details.build')} value={currentBuildName ?? tr('bridges.details.unknown')} />
+                {showsLatestBuild && latestBuildValue && <BridgeDetail label={tr('bridges.details.latest-build')} value={latestBuildValue} />}
+                <BridgeDetail label={tr('bridges.details.runner')} value={bridge.update.runnerAbiVersion ?? tr('bridges.details.unknown')} />
+                <BridgeDetail label={tr('bridges.details.protocol')} value={bridge.update.protocolVersion ?? tr('bridges.details.unknown')} />
+                {connectedAtLabel && <BridgeDetail label={tr('bridges.details.connected-since')} value={connectedAtLabel} />}
+                <BridgeDetail label={tr('bridges.details.pending-rpcs')} value={bridge.connectionStats.pendingRpcCount} />
+                <BridgeDetail label={tr('bridges.details.camera-watches')} value={bridge.connectionStats.activeCameraWatchCount} />
+                <BridgeDetail label={tr('bridges.details.active-transfers')} value={bridge.connectionStats.activePrinterFtpCount} />
+                {lastCrashLabel && <BridgeDetail label={tr('bridges.details.last-crash')} value={lastCrashLabel} />}
+                {bridge.crash.recentCrashCount > 0 && <BridgeDetail label={tr('bridges.details.recent-crashes')} value={bridge.crash.recentCrashCount} />}
               </Box>
 
               <Divider />
@@ -476,7 +480,7 @@ function BridgeDetailsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClo
                     testBridge.mutate()
                   }}
                 >
-                  Test bridge
+                  {tr('bridges.test.action')}
                 </Button>
                 <Button
                   variant="outlined"
@@ -484,7 +488,7 @@ function BridgeDetailsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClo
                   disabled={!online || bridgeActionPending}
                   onClick={() => setLogsOpen(true)}
                 >
-                  View logs
+                  {tr('bridges.logs.action')}
                 </Button>
                 {/* One button: check for updates until one is found, then update.
                     There's nothing to update until a check confirms one, so the
@@ -501,7 +505,7 @@ function BridgeDetailsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClo
                       startBridgeUpdate.mutate()
                     }}
                   >
-                    Update bridge
+                    {tr('bridges.update.action')}
                   </Button>
                 ) : (
                   <Button
@@ -514,7 +518,7 @@ function BridgeDetailsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClo
                       checkBridgeUpdate.mutate()
                     }}
                   >
-                    Check for updates
+                    {tr('bridges.update.check')}
                   </Button>
                 )}
               </Stack>
@@ -527,16 +531,16 @@ function BridgeDetailsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClo
 
               <Stack spacing={1}>
                 <Box>
-                  <Typography level="title-sm">Debug traffic capture</Typography>
+                  <Typography level="title-sm">{tr('bridges.capture.title')}</Typography>
                   <Typography level="body-xs" textColor="text.tertiary">
-                    Record this bridge’s MQTT, FTPS, and camera traffic to a downloadable log for troubleshooting. A reminder appears across the app while a capture runs.
+                    {tr('bridges.capture.description')}
                   </Typography>
                 </Box>
                 {capture.active && (
                   <Typography level="body-xs">
-                    Recording… {capture.frameCount.toLocaleString()} frame{capture.frameCount === 1 ? '' : 's'} captured
-                    {capture.droppedFrames > 0 ? ` (${capture.droppedFrames.toLocaleString()} dropped)` : ''}
-                    {capture.truncated ? ': size limit reached' : ''}.
+                    {tr('bridges.capture.recording', { count: capture.frameCount, frames: capture.frameCount.toLocaleString() })}
+                    {capture.droppedFrames > 0 ? tr('bridges.capture.dropped', { dropped: capture.droppedFrames.toLocaleString() }) : ''}
+                    {capture.truncated ? tr('bridges.capture.size-limit') : ''}.
                   </Typography>
                 )}
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} flexWrap="wrap" useFlexGap>
@@ -551,7 +555,7 @@ function BridgeDetailsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClo
                         stopCapture.mutate()
                       }}
                     >
-                      Stop capture
+                      {tr('bridges.capture.stop')}
                     </Button>
                   ) : (
                     <Button
@@ -563,7 +567,7 @@ function BridgeDetailsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClo
                         startCapture.mutate()
                       }}
                     >
-                      Start capture
+                      {tr('bridges.capture.start')}
                     </Button>
                   )}
                   <Button
@@ -574,7 +578,7 @@ function BridgeDetailsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClo
                     download={`traffic-${bridge.name}.jsonl`}
                     disabled={!online || !capture.hasCapture}
                   >
-                    Download capture
+                    {tr('bridges.capture.download')}
                   </Button>
                 </Stack>
               </Stack>
@@ -583,12 +587,12 @@ function BridgeDetailsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClo
               {renameError && <Alert color="danger">{renameError}</Alert>}
               {testError && <Alert color="danger">{testError}</Alert>}
               {updateError && <Alert color="danger">{updateError}</Alert>}
-              {bridge.update.lastError && <Alert color="warning">{bridge.update.lastError}</Alert>}
+              {bridge.update.lastError && <Alert color="warning">{trTextOr(bridge.update.lastErrorText, bridge.update.lastError)}</Alert>}
               {bridge.update.manualUpdateCommand && (
                 <Alert color="warning">
                   {bridge.update.status === 'updateAvailable'
-                    ? 'This bridge updates by pulling a new image on the bridge host: '
-                    : 'Manual bridge update required: '}
+                    ? tr('bridges.update.image-pull')
+                    : tr('bridges.update.manual-required')}
                   {bridge.update.manualUpdateCommand}
                 </Alert>
               )}
@@ -606,20 +610,20 @@ function BridgeDetailsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClo
                 setRemoveOpen(true)
               }}
             >
-              Remove bridge
+              {tr('bridges.remove.action')}
             </Button>
-            <Button variant="plain" color="neutral" onClick={onClose}>Close</Button>
+            <Button variant="plain" color="neutral" onClick={onClose}>{tr('common.close')}</Button>
           </Stack>
         </ScrollableModalDialog>
       </BackAwareModal>
 
       <ConfirmActionDialog
         open={removeOpen}
-        title={`Remove ${bridge.name}?`}
+        title={tr('bridges.remove.title', { name: bridge.name })}
         description={(
           <Stack spacing={1}>
             <Typography level="body-sm">
-              Remove this bridge from the workspace. You can reconnect it later with its connect code.
+              {tr('bridges.remove.description')}
             </Typography>
             {bridge.printerCount > 0 && (
               <Typography level="body-sm" textColor="text.tertiary">
@@ -628,7 +632,7 @@ function BridgeDetailsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClo
             )}
           </Stack>
         )}
-        confirmLabel="Remove bridge"
+        confirmLabel={tr('bridges.remove.action')}
         pending={removeBridge.isPending}
         error={removeError}
         onClose={() => {
@@ -659,6 +663,7 @@ function bridgeLogLevelColor(level: BridgeSystemLogEntry['level']): 'neutral' | 
  * console stream is otherwise hidden in an on-disk service log file.
  */
 function BridgeLogsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClose: () => void }) {
+  const { tr } = useTr()
   const logsQuery = useQuery({
     queryKey: ['bridge-logs', bridge.id],
     queryFn: ({ signal }) => apiFetch<BridgeSystemLogsResult>(`/api/bridges/${encodeURIComponent(bridge.id)}/logs`, { signal }),
@@ -672,20 +677,20 @@ function BridgeLogsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClose:
     <BackAwareModal open onClose={onClose}>
       <ScrollableModalDialog sx={{ width: { xs: '100%', sm: 640 } }}>
         <ModalClose />
-        <DialogTitle>{bridge.name} logs</DialogTitle>
+        <DialogTitle>{tr('bridges.logs.title', { name: bridge.name })}</DialogTitle>
         <ScrollableDialogBody sx={{ mt: 1, p: 0 }}>
           <Stack spacing={1.25}>
             <Stack direction="row" spacing={1} justifyContent="space-between" alignItems="center">
               <Typography level="body-sm" textColor="text.tertiary">
-                Most recent {ordered.length} bridge log {ordered.length === 1 ? 'line' : 'lines'}. Refreshes every 5s.
+                {tr('bridges.logs.summary', { count: ordered.length })}
               </Typography>
               <Button size="sm" variant="plain" loading={logsQuery.isFetching} onClick={() => logsQuery.refetch()}>
-                Refresh
+                {tr('printer.card.refresh')}
               </Button>
             </Stack>
             {loadError && <Alert color="danger">{loadError}</Alert>}
             {!loadError && ordered.length === 0 && (
-              <Alert color="neutral">{logsQuery.isLoading ? 'Loading bridge logs…' : 'No bridge log entries yet.'}</Alert>
+              <Alert color="neutral">{logsQuery.isLoading ? tr('bridges.logs.loading') : tr('bridges.logs.empty')}</Alert>
             )}
             {ordered.length > 0 && (
               <Sheet
@@ -710,7 +715,7 @@ function BridgeLogsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClose:
           </Stack>
         </ScrollableDialogBody>
         <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1.5 }}>
-          <Button variant="plain" color="neutral" onClick={onClose}>Close</Button>
+          <Button variant="plain" color="neutral" onClick={onClose}>{tr('common.close')}</Button>
         </Stack>
       </ScrollableModalDialog>
     </BackAwareModal>

@@ -8,6 +8,7 @@ import { OverflowTooltipText } from './OverflowTooltipText'
 import { SquareMediaFrame } from './SquareMediaFrame'
 import { PlatePreviewToggle } from './PlatePreviewToggle'
 import { PLATE_PICKER_TILE_WIDTH_PX } from './platePickerLayout'
+import { tr } from '../localization/i18n'
 
 export function LibraryPlateSelect({
   fileId,
@@ -16,7 +17,7 @@ export function LibraryPlateSelect({
   plates,
   value,
   onChange,
-  label = 'Plate'
+  label = tr('library.plate.label')
 }: {
   fileId: string
   resourceBasePath?: string
@@ -74,7 +75,7 @@ export function LibraryPlateCardPicker({
   plates,
   value,
   onChange,
-  label = 'Plate',
+  label = tr('library.plate.label'),
   onPreview,
   collapsed = false,
   orientation = 'horizontal',
@@ -119,7 +120,7 @@ export function LibraryPlateCardPicker({
               onClick={onPreview}
               sx={{ flexShrink: 0 }}
             >
-              Preview
+              {tr('library.actions.preview')}
             </Button>
           ) : null}
         </Stack>
@@ -197,7 +198,7 @@ export function LibraryPlateCardPicker({
                 />
                 {hasCustomPlateName(plate) ? (
                   <Typography level="body-xs" textColor={selected ? 'primary.100' : 'neutral.500'}>
-                    Plate {plate.index}
+                    {tr('library.plate.number', { number: plate.index })}
                   </Typography>
                 ) : null}
               </Box>
@@ -267,8 +268,8 @@ function buildPlateThumbnailPath(
 }
 
 function formatPlateTitle(plate: { index: number; name: string | null } | undefined): string {
-  if (!plate) return 'Plate 1'
-  return plate.name?.trim() || `Plate ${plate.index}`
+  if (!plate) return tr('library.plate.number', { number: 1 })
+  return plate.name?.trim() || tr('library.plate.number', { number: plate.index })
 }
 
 function hasCustomPlateName(plate: { name: string | null } | undefined): boolean {
@@ -289,7 +290,7 @@ function formatPlateObjects(plate: { objects?: { name: string }[] } | undefined)
 }
 
 function formatPlateFallback(plate: ThreeMfIndex['plates'][number] | undefined): string {
-  return `${plate?.filaments.length ?? 0} filament${(plate?.filaments.length ?? 0) === 1 ? '' : 's'}`
+  return tr('library.plate.filament-count', { count: plate?.filaments.length ?? 0 })
 }
 
 function PlateThumb({
@@ -326,7 +327,7 @@ function PlateThumb({
       <Box
         component="img"
         src={buildApiUrl(buildPlateThumbnailPath(fileId, resourceBasePath, plate, thumbnailVersion))}
-        alt={`Plate ${plate}`}
+        alt={tr('library.plate.number', { number: plate })}
         onError={() => setFailed(true)}
         sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
       />
@@ -399,7 +400,7 @@ function PlateCardThumb({
             sx={{ width: '100%', height: '100%', objectFit: 'contain', p: 0.5 }}
           />
         )
-        : <Typography level="body-xs" textColor={selected ? 'primary.100' : 'neutral.500'}>No preview</Typography>}
+        : <Typography level="body-xs" textColor={selected ? 'primary.100' : 'neutral.500'}>{tr('library.plate.no-preview')}</Typography>}
     </Box>
   )
 }

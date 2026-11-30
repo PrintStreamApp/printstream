@@ -12,6 +12,7 @@
  * themselves (scene/camera/orbit/transform/plateRoot/...) stay declared in EditorView,
  * other code reads them, and are threaded in here as params.
  */
+import { tr } from '../../localization/i18n'
 import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
 import { createEditorMeasurePicker, type MeasurePick } from './lib/editorMeasurePicking'
 import { createEditorMeasureInteraction } from './lib/editorMeasureInteraction'
@@ -403,7 +404,7 @@ export function useEditorScene(params: EditorSceneParams): void {
     try {
       renderer = createWebglRenderer({ antialias: true, logarithmicDepthBuffer: true })
     } catch {
-      onContextRefused?.('The browser has blocked new 3D views on this page. Reload the page to restore the editor view.')
+      onContextRefused?.(tr('editor.viewport.context-refused'))
       return
     }
     // Cap DPR at 2 (like the view cube): on a 3x-DPR phone or 4K display the

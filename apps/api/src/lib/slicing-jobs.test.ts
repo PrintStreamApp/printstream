@@ -9,6 +9,7 @@ import { afterEach, test } from 'node:test'
 import type { CreateSlicingJob, SlicingOutputLine } from '@printstream/shared'
 import yazl from 'yazl'
 import { readPrintJobThumbnail, savePrintJobThumbnail } from './print-job-thumbnails.js'
+import { HttpError } from './http-error.js'
 import { prisma } from './prisma.js'
 import { SlicerServiceError, slicerClient, type SlicerCapabilities } from './slicer-client.js'
 import { SlicingJobs, resolveSlicingSourcePath, type AuthorSliceSettings, type PersistSlicedArtifact, type ResolveSlicingSource } from './slicing-jobs.js'
@@ -263,6 +264,10 @@ test('slicing jobs emit elapsed-time heartbeats when live output is unavailable'
     assert.equal(current.output.some((entry) => entry.text.includes('Slicing...')), true)
   })
 
+  // The elapsed time travels as seconds too, so the web can write it the reader's way.
+  const heartbeat = jobs.get('workspace-1', job.id).output.find((entry) => entry.messageText?.key === 'slicing.progress.heartbeat')
+  assert.equal(typeof heartbeat?.messageText?.params?.elapsedSeconds, 'number')
+
   if (releaseRun) releaseRun()
 
   await waitFor(async () => {
@@ -310,11 +315,48 @@ test('a slice the slicer stops acknowledging fails with the real reason, not a h
   })
   const finished = jobs.get('workspace-1', job.id)
   assert.notEqual(finished.status, 'cancelled', 'a lost slice must not be blamed on the user')
-  assert.match(finished.error ?? '', /slicer service restarted/i)
+  assert.match(finished.error ?? '', /slicer restarted/i)
+  assert.deepEqual(finished.errorText, { key: 'slicing.progress.lost-restarted' })
   assert.equal(aborted?.aborted, true, 'the slice request itself must be aborted, not left running')
   // The heartbeat must never have claimed progress while the slicer was disowning the job.
   assert.equal(finished.output.some((entry) => entry.text.includes('Slicing...')), false)
   assert.equal(finished.output.some((entry) => entry.text.includes('no longer tracking this job')), true)
+  // Heartbeats carry catalog text the web classifies by key, beside their unchanged English.
+  assert.equal(finished.output.some((entry) => entry.messageText?.key === 'slicing.progress.heartbeat-untracked'), true)
+})
+
+test('a slicer client refusal it worded itself becomes the job\'s catalog error text', async () => {
+  const refusals = [
+    new SlicerServiceError({ key: 'error.slicing.service-returned-status', params: { status: 502 } }, []),
+    new HttpError(503, { key: 'error.slicing.slicer-service-not-configured' })
+  ]
+
+  for (const refusal of refusals) {
+    const jobs = new SlicingJobs({ progressPollIntervalMs: 10, progressHeartbeatIntervalMs: 20, resolveSource: passthroughResolveSource, authorSliceSettings: noAuthoring })
+    slicerClient.isConfigured = (() => true) as typeof slicerClient.isConfigured
+    slicerClient.progress = (async () => ({ kind: 'unclaimed' })) as typeof slicerClient.progress
+    slicerClient.run = (async () => {
+      throw refusal
+    }) as typeof slicerClient.run
+
+    const job = jobs.enqueue({
+      workspaceId: 'workspace-1',
+      workspace: { id: 'workspace-1', slug: 'alpha', name: 'Alpha' },
+      sourceFileId: 'file-1',
+      sourceFileName: 'part.3mf',
+      sourcePath: '/tmp/part.3mf',
+      targetBridgeId: null,
+      request: makeRequest()
+    })
+
+    await waitFor(async () => {
+      assert.equal(jobs.get('workspace-1', job.id).status, 'failed')
+    })
+    const failed = jobs.get('workspace-1', job.id)
+    assert.deepEqual(failed.errorText, refusal.text)
+    // The English `error` stays for older clients and Home Assistant.
+    assert.equal(failed.error, refusal.message)
+  }
 })
 
 test('slicing jobs reload persisted history after restart', async () => {
@@ -369,6 +411,68 @@ test('slicing jobs reload persisted history after restart', async () => {
     assert.equal(list[0]?.tagSnapshot?.[0]?.name, 'Original')
     list[0]!.tagSnapshot![0]!.name = 'Changed DTO'
     assert.equal(reloaded.get('workspace-1', queued.id).tagSnapshot?.[0]?.name, 'Original')
+  } finally {
+    await rm(tempDir, { recursive: true, force: true })
+  }
+})
+
+test('a state file written before catalog text still loads, and an interrupted job gains its text', async () => {
+  const tempDir = await mkdtemp(path.join(tmpdir(), 'slicing-jobs-legacy-state-'))
+  const stateFilePath = path.join(tempDir, 'state.json')
+  const base = {
+    workspace: { id: 'workspace-1', slug: 'alpha', name: 'Alpha' },
+    workspaceId: 'workspace-1',
+    sourceFileId: 'file-1',
+    sourceFileName: 'part.3mf',
+    sourcePath: '/tmp/part.3mf',
+    targetBridgeId: null,
+    executionPrinterModel: null,
+    outputFileId: null,
+    outputFileName: null,
+    thumbnailPath: null,
+    request: makeRequest(),
+    profileFiles: [],
+    slicerName: null,
+    metadata: undefined,
+    createdAt: '2026-11-01T00:00:00.000Z',
+    updatedAt: '2026-11-01T00:00:05.000Z',
+    startedAt: '2026-11-01T00:00:01.000Z',
+    cancelRequested: false
+  }
+  // No `messageText` on any line and no `errorText`, as servers before catalog text wrote them.
+  await writeFile(stateFilePath, JSON.stringify({
+    jobs: [
+      {
+        ...base,
+        id: 'legacy-failed',
+        status: 'failed',
+        output: [{ stream: 'system', text: 'Slicing failed', createdAt: '2026-11-01T00:00:05.000Z' }],
+        error: 'Slicing failed',
+        finishedAt: '2026-11-01T00:00:05.000Z'
+      },
+      {
+        ...base,
+        id: 'legacy-running',
+        status: 'slicing',
+        output: [{ stream: 'system', text: 'Slicing... 4s elapsed', createdAt: '2026-11-01T00:00:05.000Z' }],
+        error: null,
+        finishedAt: null
+      }
+    ]
+  }))
+
+  try {
+    const jobs = new SlicingJobs({ persistState: true, stateFilePath, resolveSource: passthroughResolveSource, authorSliceSettings: noAuthoring })
+    const failed = jobs.get('workspace-1', 'legacy-failed')
+    assert.equal(failed.error, 'Slicing failed')
+    assert.equal(failed.errorText ?? null, null)
+    assert.equal(failed.output[0]?.messageText, undefined)
+
+    const interrupted = jobs.get('workspace-1', 'legacy-running')
+    assert.equal(interrupted.status, 'failed')
+    assert.equal(interrupted.error, 'Slicing was interrupted by a server restart. Slice again to retry.')
+    assert.deepEqual(interrupted.errorText, { key: 'slicing.progress.interrupted' })
+    assert.deepEqual(interrupted.output.at(-1)?.messageText, { key: 'slicing.progress.interrupted' })
   } finally {
     await rm(tempDir, { recursive: true, force: true })
   }
@@ -1034,7 +1138,7 @@ test('slicing jobs retry a signal-death slicer exit once with unchanged inputs, 
     // Exactly one retry: two run attempts with distinct attempt job ids, then the crash surfaces.
     assert.equal(runJobIds.length, 2)
     assert.notEqual(runJobIds[0], runJobIds[1])
-    assert.equal(current.output.some((entry) => entry.text.includes('The slicer crashed mid-run; retrying')), true)
+    assert.equal(current.output.some((entry) => entry.text.includes('The slicer stopped unexpectedly. Trying again…')), true)
     assert.match(current.error ?? '', /exited with code 139/)
   })
 })

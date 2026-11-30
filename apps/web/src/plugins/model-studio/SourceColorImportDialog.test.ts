@@ -74,7 +74,7 @@ test('source-colour commit refuses append without a preset or beyond 255 slots',
   })
   assert.deepEqual(planSourceColorImport(choice, [filament], { 255: 'pla-preset' }), {
     ok: false,
-    error: 'This colour mapping would exceed the project limit of 255 filaments.'
+    error: 'This color mapping would exceed the project limit of 255 filaments.'
   })
 })
 

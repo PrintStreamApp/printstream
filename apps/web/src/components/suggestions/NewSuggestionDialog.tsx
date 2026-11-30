@@ -8,6 +8,7 @@ import { Box, Button, FormControl, FormHelperText, FormLabel, Input, ModalClose,
 import type { SuggestionResponse } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
 import { BackAwareModal as Modal } from '../BackAwareModal'
+import { useTr } from '../../localization/i18n'
 
 export function NewSuggestionDialog({
   apiBase = '/api/plugins/suggestions',
@@ -18,6 +19,7 @@ export function NewSuggestionDialog({
   onClose: () => void
   onCreated: (suggestionId: string) => void
 }) {
+  const { tr } = useTr()
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -50,31 +52,31 @@ export function NewSuggestionDialog({
       <ModalDialog sx={{ maxWidth: 520, width: '100%' }}>
         <ModalClose />
         <Box component="form" onSubmit={handleSubmit} sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-          <Typography level="h4">New suggestion</Typography>
+          <Typography level="h4">{tr('suggestions.new-title')}</Typography>
           <FormControl>
-            <FormLabel>Title</FormLabel>
+            <FormLabel>{tr('suggestions.title-label')}</FormLabel>
             <Input
               value={title}
               autoFocus
-              placeholder="One line that sums up the idea"
+              placeholder={tr('suggestions.title-placeholder')}
               onChange={(event) => setTitle(event.target.value)}
             />
           </FormControl>
           <FormControl>
-            <FormLabel>Details (optional)</FormLabel>
+            <FormLabel>{tr('suggestions.details-label')}</FormLabel>
             <Textarea
               value={body}
               minRows={3}
               maxRows={10}
-              placeholder="What problem would it solve? How do you imagine it working?"
+              placeholder={tr('suggestions.details-placeholder')}
               onChange={(event) => setBody(event.target.value)}
             />
-            <FormHelperText>Markdown is supported.</FormHelperText>
+            <FormHelperText>{tr('suggestions.markdown-supported')}</FormHelperText>
           </FormControl>
           {error && <Typography color="danger" level="body-sm">{error}</Typography>}
           <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 0.5 }}>
-            <Button type="button" variant="plain" onClick={onClose}>Cancel</Button>
-            <Button type="submit" loading={submitting} disabled={!canSubmit}>Post suggestion</Button>
+            <Button type="button" variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
+            <Button type="submit" loading={submitting} disabled={!canSubmit}>{tr('suggestions.post')}</Button>
           </Stack>
         </Box>
       </ModalDialog>

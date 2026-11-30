@@ -12,6 +12,7 @@ import { computePlateObstacles } from './lib/plateObstacles'
 import { duplicateInstance, placeInstanceAt, type EditorInstance, type EditorPlate, type EditorState } from './lib/editorModel'
 import { computeFootprintCells, rasterizePolygonCells, zoneRequiredNozzle } from './editorGeometry'
 import { toast } from '../../lib/toast'
+import { tr } from '../../localization/i18n'
 
 /** Shared clearance for Auto-arrange and Fill bed so they agree about what fits. */
 const PLATE_PACKING_GAP_MM = 6
@@ -98,7 +99,7 @@ export function useEditorPlatePacking({
       spacingMm: PLATE_PACKING_GAP_MM
     })
     if (result.moves.size === 0) {
-      toast.error('No room to arrange the objects on this plate.')
+      toast.error(tr('editor.arrange.no-room'))
       return
     }
     updatePlates((plates) => plates.map((entry) => entry.index !== activePlateIndex ? entry : {
@@ -115,7 +116,7 @@ export function useEditorPlatePacking({
       })
     }), 'transform')
     if (result.unplaced.length > 0) {
-      toast.error(`${result.unplaced.length} model${result.unplaced.length === 1 ? '' : 's'} did not fit and stayed in place.`)
+      toast.error(tr('editor.arrange.unplaced', { count: result.unplaced.length }))
     }
   }, [activePlateIndex, groupByKeyRef, plateObstaclesFor, stateRef, updatePlates])
 
@@ -140,13 +141,13 @@ export function useEditorPlatePacking({
     // A locked plate keeps its layout, and that has to mean every AUTOMATIC placement, not just
     // Auto-arrange: filling the bed drops new copies onto it, which is the same promise broken.
     if (plate.locked) {
-      toast.error('This plate is locked. Unlock it in plate settings to fill it with copies.')
+      toast.error(tr('editor.arrange.plate-locked'))
       return
     }
     const templateGroup = groupByKeyRef.current.get(template.key)
     const templateFootprint = templateGroup ? computeFootprintCells(templateGroup) : null
     if (!templateFootprint || templateFootprint.size === 0) {
-      toast.error('That model has no printable footprint to copy.')
+      toast.error(tr('editor.arrange.no-footprint'))
       return
     }
 
@@ -171,7 +172,7 @@ export function useEditorPlatePacking({
       occupiedFootprints
     })
     if (offsets.length === 0) {
-      toast.error('No room on this plate for another copy.')
+      toast.error(tr('editor.arrange.no-room-copy'))
       return
     }
 
@@ -193,7 +194,7 @@ export function useEditorPlatePacking({
       })
       return { ...entry, instances: [...entry.instances, ...copies] }
     }), 'structure')
-    toast.success(`Added ${offsets.length} cop${offsets.length === 1 ? 'y' : 'ies'} to fill the plate.`)
+    toast.success(tr('editor.arrange.filled', { count: offsets.length }))
   }, [activePlateIndex, groupByKeyRef, plateObstaclesFor, stateRef, updatePlates])
 
   return { handleArrangeAll, handleFillBedWithCopies }

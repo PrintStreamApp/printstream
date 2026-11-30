@@ -6,6 +6,8 @@
 import { Box, Stack, Typography } from '@mui/joy'
 import { LOW_REMAIN_PERCENT } from './constants'
 import { ProgressBar } from '../../components/ProgressBar'
+import { formatGrams, withSymbolUnit } from '../../lib/units'
+import { currentDisplayLocale } from '../../localization/i18n'
 
 export function SpoolColorSwatch({
   colorHex,
@@ -57,6 +59,7 @@ export function SpoolRemaining({
   netWeightGrams: number
   size?: 'sm' | 'lg'
 }) {
+  const locale = currentDisplayLocale()
   const value = remainPercent ?? Math.max(0, Math.min(100, (remainingGrams / Math.max(1, netWeightGrams)) * 100))
   return (
     <Stack spacing={0.5} sx={{ minWidth: 0, width: '100%' }}>
@@ -66,8 +69,8 @@ export function SpoolRemaining({
         thickness={size === 'lg' ? 8 : 6}
       />
       <Typography level="body-xs" textColor="text.tertiary">
-        {Math.round(remainingGrams)} g
-        {netWeightGrams ? ` / ${netWeightGrams} g` : ''}
+        {formatGrams(remainingGrams, locale)}
+        {netWeightGrams ? ` / ${withSymbolUnit(netWeightGrams, 'g', locale)}` : ''}
         {remainPercent != null ? ` · ${remainPercent}%` : ''}
       </Typography>
     </Stack>

@@ -52,6 +52,7 @@ import {
   FILAMENT_MATERIAL_SUGGESTIONS,
   FILAMENT_PRODUCT_LINE_SUGGESTIONS
 } from '../../lib/filamentSuggestions'
+import { tr, useTr } from '../../localization/i18n'
 
 export interface CalibrationIdentitySuggestions {
   brand: string[]
@@ -62,6 +63,13 @@ export interface CalibrationIdentitySuggestions {
 
 type IdentityField = keyof CalibrationIdentitySuggestions
 type IdentityOption = { label: string; group: 'Filament library' | 'Calibration history' | 'Suggestions' }
+
+/** The heading shown above each suggestion source in the identity pickers. */
+const IDENTITY_GROUP_LABELS: Record<IdentityOption['group'], () => string> = {
+  'Filament library': () => tr('calibration.result.group-filament-library'),
+  'Calibration history': () => tr('calibration.result.group-calibration-history'),
+  Suggestions: () => tr('calibration.result.group-suggestions')
+}
 
 const EMPTY_IDENTITY_SUGGESTIONS: CalibrationIdentitySuggestions = {
   brand: [],
@@ -100,6 +108,7 @@ export const CalibrationResultDialog = memo(function CalibrationResultDialog({ r
   identitySuggestions?: CalibrationIdentitySuggestions
   onClose: () => void
 }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const priorResult = savedResults[0] ?? null
   const [kind, setKind] = useState<CalibrationKind>(priorResult?.kind ?? run?.kind ?? 'flowRatio')
@@ -225,10 +234,10 @@ export const CalibrationResultDialog = memo(function CalibrationResultDialog({ r
   const save = useMutation({
     mutationFn: async () => {
       if (scope === 'identity' && (!hasIdentityMatch || hasEmptyCheckedField)) {
-        throw new Error('Enter a value for every checked filament detail.')
+        throw new Error(tr('calibration.result.error-empty-checked-detail'))
       }
       if (editing && (savedValue == null || !savedValueValid)) {
-        throw new Error('Enter a valid calibration value before saving.')
+        throw new Error(tr('calibration.result.error-invalid-value'))
       }
       // Always submit the measurement currently on screen before saving, never trust a
       // previously recorded one, so the previewed value is the one that gets saved.
@@ -263,7 +272,7 @@ export const CalibrationResultDialog = memo(function CalibrationResultDialog({ r
             })
       }
       if (!run) {
-        if (savedValue == null) throw new Error('Enter a calibration value before saving.')
+        if (savedValue == null) throw new Error(tr('calibration.result.error-missing-value'))
         await saveManualCalibration({ calibration: { kind, value: savedValue, ...(kind === 'pressureAdvance' ? { pressureAdvanceMode } : {}) }, printerModel, nozzleDiameter, target: body }, priorResult?.id)
         return
       }
@@ -272,7 +281,7 @@ export const CalibrationResultDialog = memo(function CalibrationResultDialog({ r
     onSuccess: () => {
       void invalidate()
       void queryClient.invalidateQueries({ queryKey: calibrationKeys.results })
-      toast.success('Calibration saved')
+      toast.success(tr('calibration.result.saved'))
       onClose()
     }
     // Errors surface once via the global mutation error handler (main.tsx), no local onError toast.
@@ -282,14 +291,14 @@ export const CalibrationResultDialog = memo(function CalibrationResultDialog({ r
   return (
     <BackAwareModal open onClose={onClose}>
       <ScrollableModalDialog aria-labelledby="calibration-result-title" sx={{ maxWidth: 520 }}>
-        <Typography id="calibration-result-title" level="h4">{priorResult || run?.status === 'saved' ? 'Edit saved calibration' : !run ? 'Add saved value' : 'Enter calibration result'}</Typography>
+        <Typography id="calibration-result-title" level="h4">{priorResult || run?.status === 'saved' ? tr('calibration.result.title-edit') : !run ? tr('calibration.result.title-add') : tr('calibration.result.title-enter')}</Typography>
         <ModalClose />
         <ScrollableDialogBody>
           <Stack spacing={2}>
             {!run ? (
-              <DialogSection title="Calibration" description="Enter a value measured elsewhere. No test will be printed. Saving replaces an existing value for the same target.">
+              <DialogSection title={tr('calibration.result.section-calibration')} description={tr('calibration.result.section-calibration-description')}>
                 <Stack spacing={1}>
-                  <FormControl><FormLabel>Calibration type</FormLabel>
+                  <FormControl><FormLabel>{tr('calibration.result.calibration-type')}</FormLabel>
                     <Select value={kind} disabled={Boolean(priorResult?.runId)} onChange={(_event, value) => {
                       if (value && value !== kind) {
                         setKind(value)
@@ -299,62 +308,62 @@ export const CalibrationResultDialog = memo(function CalibrationResultDialog({ r
                       {calibrationKindSchema.options.map((value) => <Option key={value} value={value}>{calibrationKindLabel(value)}</Option>)}
                     </Select>
                   </FormControl>
-                  <FormControl><FormLabel>Model used for measurement</FormLabel>
+                  <FormControl><FormLabel>{tr('calibration.result.measurement-model')}</FormLabel>
                     <DeferredKeyboardAutocomplete freeSolo options={models} inputValue={printerModel} onInputChange={(_event, value) => setPrinterModel(value)} onChange={(_event, value) => setPrinterModel(value ?? '')} />
                   </FormControl>
-                  <FormControl><FormLabel>Nozzle diameter</FormLabel>
+                  <FormControl><FormLabel>{tr('calibration.result.nozzle-diameter')}</FormLabel>
                     <Select value={nozzleDiameter} onChange={(_event, value) => { if (value) setNozzleDiameter(value) }}>
-                      {(['0.2', '0.4', '0.6', '0.8'] as const).map((value) => <Option key={value} value={value}>{value} mm</Option>)}
+                      {(['0.2', '0.4', '0.6', '0.8'] as const).map((value) => <Option key={value} value={value}>{tr('calibration.result.nozzle-option', { diameter: value })}</Option>)}
                     </Select>
                   </FormControl>
                 </Stack>
               </DialogSection>
             ) : null}
-            {priorResult?.runId ? <Typography level="body-sm">Linked to calibration run {priorResult.runId}. Editing this value does not change the printed measurement.</Typography> : null}
-            <DialogSection title="Printer applicability">
-              {run ? <Typography level="body-sm">{run.nozzleDiameter} mm nozzle</Typography> : null}
+            {priorResult?.runId ? <Typography level="body-sm">{tr('calibration.result.linked-run', { runId: priorResult.runId })}</Typography> : null}
+            <DialogSection title={tr('calibration.result.section-printer-applicability')}>
+              {run ? <Typography level="body-sm">{tr('calibration.result.nozzle-summary', { diameter: run.nozzleDiameter })}</Typography> : null}
               <CalibrationPrinterTargetFields value={printerTarget} onChange={setPrinterTarget} printers={printers}
                 defaultModel={printerModel} defaultPrinterId={run?.printerId} />
             </DialogSection>
-            <DialogSection title={editing ? 'Saved value' : 'Measurement'} description={automatic ? 'Measured by Micro Lidar. Saving stores this calibration in PrintStream.' : !run ? 'Enter the absolute calibrated value, not a percentage adjustment.' : editing
-              ? 'Adjust the value directly, or leave it unchanged to edit where it applies.'
+            <DialogSection title={editing ? tr('calibration.result.section-saved-value') : tr('calibration.result.section-measurement')} description={automatic ? tr('calibration.result.measurement-automatic') : !run ? tr('calibration.result.measurement-manual') : editing
+              ? tr('calibration.result.measurement-editing')
               : isFlow
-              ? 'Pick the patch whose top surface felt smoothest.'
+              ? tr('calibration.result.measurement-flow')
               : isPressureAdvance
-                ? 'Measure the height of the best-looking band with calipers.'
-                : 'Choose the labelled band that produced the best result.'}>
+                ? tr('calibration.result.measurement-pressure-advance')
+                : tr('calibration.result.measurement-band')}>
               {isPressureAdvance ? (
                 <FormControl sx={{ mb: 1 }}>
-                  <FormLabel>Compensation mode</FormLabel>
+                  <FormLabel>{tr('calibration.result.compensation-mode')}</FormLabel>
                   <Select value={pressureAdvanceMode} disabled={Boolean(run || priorResult?.runId)} onChange={(_event, value) => {
                     if (value) setPressureAdvanceMode(value)
                   }}>
-                    <Option value="native">Native (Bambu Studio / printer)</Option>
-                    <Option value="linear">Linear (OrcaSlicer / new PrintStream tests)</Option>
+                    <Option value="native">{tr('calibration.result.mode-native')}</Option>
+                    <Option value="linear">{tr('calibration.result.mode-linear')}</Option>
                   </Select>
-                  <Typography level="body-xs" sx={{ mt: 0.5 }}>Use the mode the value was measured with. Changing mode does not convert the K value.</Typography>
+                  <Typography level="body-xs" sx={{ mt: 0.5 }}>{tr('calibration.result.mode-hint')}</Typography>
                 </FormControl>
               ) : null}
               {editing ? (
                 <NumberField
                   key={kind}
-                  label={isPressureAdvance ? 'K value' : calibrationKindLabel(kind)}
+                  label={isPressureAdvance ? tr('calibration.result.k-value') : calibrationKindLabel(kind)}
                   value={savedValue}
                   onChange={setSavedValue}
                   onClear={() => setSavedValue(null)}
-                  helperText={isPressureAdvance ? 'Pressure advance, called Flow Dynamics Calibration in Bambu Studio. Enter your measured K value.' : undefined}
+                  helperText={isPressureAdvance ? tr('calibration.result.k-value-helper') : undefined}
                   step={isFlow ? 0.001 : isPressureAdvance ? 0.0001 : 0.1}
                   endDecorator={kind === 'temperature' ? 'C' : kind === 'retraction' ? 'mm' : kind === 'maxVolumetricSpeed' ? 'mm3/s' : kind === 'vfa' ? 'mm/s' : undefined}
                 />
               ) : automatic ? (
-                <Typography level="body-sm">The printer supplied the measured K value below.</Typography>
+                <Typography level="body-sm">{tr('calibration.result.automatic-supplied')}</Typography>
               ) : run?.parameters?.kind === 'flowRatio' ? (
                 <FlowPatchPicker offsets={run?.parameters.offsets} value={offset} onChange={setOffset} />
               ) : isPressureAdvance ? (
-                <NumberField label="Best band height" value={heightMm} min={0} step={1} endDecorator="mm" onChange={setHeightMm} />
+                <NumberField label={tr('calibration.result.best-band-height')} value={heightMm} min={0} step={1} endDecorator="mm" onChange={setHeightMm} />
               ) : (
                 <FormControl>
-                  <FormLabel>Best band</FormLabel>
+                  <FormLabel>{tr('calibration.result.best-band')}</FormLabel>
                   <Select value={directValue} onChange={(_event, value) => value != null && setDirectValue(value)}>
                     {directOptions.map((option) => (
                       <Option key={option} value={option}>
@@ -364,18 +373,18 @@ export const CalibrationResultDialog = memo(function CalibrationResultDialog({ r
                   </Select>
                 </FormControl>
               )}
-              {editing && savedValue != null && !savedValueValid ? <Alert color="warning" size="sm">Enter a value within the allowed range for this calibration.</Alert> : null}
+              {editing && savedValue != null && !savedValueValid ? <Alert color="warning" size="sm">{tr('calibration.result.out-of-range')}</Alert> : null}
               {!editing ? <Alert color="primary" size="sm" sx={{ mt: 1 }}>
-                {run?.parameters?.kind === 'flowRatio' ? `New flow ratio: ${computedValue.toFixed(3)}`
-                  : run?.parameters?.kind === 'pressureAdvance' ? `Pressure advance K: ${computedValue.toFixed(4)}`
-                  : run?.parameters?.kind === 'temperature' ? `Nozzle temperature: ${Math.round(computedValue)} C`
-                  : run?.parameters?.kind === 'maxVolumetricSpeed' ? `Max volumetric speed: ${computedValue.toFixed(1)} mm3/s`
-                  : run?.parameters?.kind === 'vfa' ? `Preferred VFA speed: ${Math.round(computedValue)} mm/s`
-                  : `Retraction length: ${computedValue.toFixed(1)} mm`}
+                {run?.parameters?.kind === 'flowRatio' ? tr('calibration.result.computed-flow-ratio', { value: computedValue.toFixed(3) })
+                  : run?.parameters?.kind === 'pressureAdvance' ? tr('calibration.result.computed-pressure-advance', { value: computedValue.toFixed(4) })
+                  : run?.parameters?.kind === 'temperature' ? tr('calibration.result.computed-temperature', { value: Math.round(computedValue) })
+                  : run?.parameters?.kind === 'maxVolumetricSpeed' ? tr('calibration.result.computed-max-volumetric-speed', { value: computedValue.toFixed(1) })
+                  : run?.parameters?.kind === 'vfa' ? tr('calibration.result.computed-vfa', { value: Math.round(computedValue) })
+                  : tr('calibration.result.computed-retraction', { value: computedValue.toFixed(1) })}
               </Alert> : null}
             </DialogSection>
 
-            <DialogSection title="Save for" description="Choose the spools that should use this value, or save it for all matching filament. If both match, the value saved for that spool is used.">
+            <DialogSection title={tr('calibration.result.section-save-for')} description={tr('calibration.result.section-save-for-description')}>
               <PluginSlot
                 name="calibration.identitySuggestions"
                 context={{ onSuggestionsChange: setLibraryIdentitySuggestions }}
@@ -383,8 +392,8 @@ export const CalibrationResultDialog = memo(function CalibrationResultDialog({ r
               {(run?.spoolId || hasSpoolPicker) ? (
                 <RadioGroup value={scope} onChange={(event) => setScope(event.target.value as 'spool' | 'identity')}>
                   <Stack spacing={1}>
-                    <Radio value="spool" label="Specific spools" />
-                    <Radio value="identity" label="Matching filament family" />
+                    <Radio value="spool" label={tr('calibration.result.scope-spools')} />
+                    <Radio value="identity" label={tr('calibration.result.scope-identity')} />
                   </Stack>
                 </RadioGroup>
               ) : null}
@@ -404,22 +413,22 @@ export const CalibrationResultDialog = memo(function CalibrationResultDialog({ r
                       amsId: run?.amsId,
                       slotId: run?.slotId
                     }}
-                    fallback={<Typography level="body-sm">{selectedSpoolIds.length} spool selected</Typography>}
+                    fallback={<Typography level="body-sm">{tr('calibration.result.spools-selected', { count: selectedSpoolIds.length })}</Typography>}
                   />
                   {selectedSpoolIds.length === 0 ? (
-                    <Alert color="warning" size="sm">{run ? 'Choose at least one managed spool, or add the currently loaded spool to the library here.' : 'Choose at least one spool from the filament library.'}</Alert>
+                    <Alert color="warning" size="sm">{run ? tr('calibration.result.choose-spool-run') : tr('calibration.result.choose-spool-manual')}</Alert>
                   ) : null}
                 </Stack>
               ) : null}
               {scope === 'identity' ? (
                 <Stack spacing={1} sx={{ mt: (run?.spoolId || hasSpoolPicker) ? 1 : 0 }}>
-                  <FormLabel>Match these filament details</FormLabel>
-                  <Typography level="body-sm">Check the details to match, then choose or enter a value for each.</Typography>
+                  <FormLabel>{tr('calibration.result.match-details')}</FormLabel>
+                  <Typography level="body-sm">{tr('calibration.result.match-details-hint')}</Typography>
                   {([
-                    ['brand', 'Brand', 'e.g. Polymaker'],
-                    ['filamentType', 'Material type', 'e.g. PETG-CF'],
-                    ['materialSubtype', 'Product line', 'e.g. PolyLite PETG'],
-                    ['colorName', 'Colour', 'e.g. Red']
+                    ['brand', tr('calibration.result.field-brand'), tr('calibration.result.field-brand-placeholder')],
+                    ['filamentType', tr('calibration.result.field-material-type'), tr('calibration.result.field-material-type-placeholder')],
+                    ['materialSubtype', tr('calibration.result.field-product-line'), tr('calibration.result.field-product-line-placeholder')],
+                    ['colorName', tr('calibration.result.field-colour'), tr('calibration.result.field-colour-placeholder')]
                   ] as const).map(([field, label, placeholder]) => (
                     <Stack key={field} direction="row" spacing={1} alignItems="center">
                       <Checkbox
@@ -441,7 +450,7 @@ export const CalibrationResultDialog = memo(function CalibrationResultDialog({ r
                         aria-label={label}
                         placeholder={placeholder}
                         options={identityOptions[field]}
-                        groupBy={(option) => option.group}
+                        groupBy={(option) => IDENTITY_GROUP_LABELS[option.group]()}
                         getOptionLabel={(option) => typeof option === 'string' ? option : option.label}
                         inputValue={identity[field]}
                         onInputChange={(_event, value, reason) => {
@@ -455,21 +464,21 @@ export const CalibrationResultDialog = memo(function CalibrationResultDialog({ r
                       />
                     </Stack>
                   ))}
-                  {hasEmptyCheckedField ? <Alert color="warning" size="sm">Enter a value for every checked detail.</Alert>
-                    : !hasIdentityMatch ? <Alert color="warning" size="sm">Check at least one detail to match.</Alert> : null}
+                  {hasEmptyCheckedField ? <Alert color="warning" size="sm">{tr('calibration.result.empty-checked-detail')}</Alert>
+                    : !hasIdentityMatch ? <Alert color="warning" size="sm">{tr('calibration.result.no-detail-checked')}</Alert> : null}
                 </Stack>
               ) : null}
             </DialogSection>
           </Stack>
         </ScrollableDialogBody>
         <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
-          <Button variant="plain" color="neutral" onClick={onClose}>Cancel</Button>
+          <Button variant="plain" color="neutral" onClick={onClose}>{tr('common.cancel')}</Button>
           <Button
             onClick={() => save.mutate()}
             loading={save.isPending}
             disabled={!calibrationPrinterTargetSchema.safeParse(printerTarget).success || !Number.isFinite(computedValue) || (!run && !printerModel.trim()) || (editing && !savedValueValid) || (scope === 'identity' && (!hasIdentityMatch || hasEmptyCheckedField)) || (scope === 'spool' && selectedSpoolIds.length === 0)}
           >
-            {priorResult || run?.status === 'saved' ? 'Save changes' : !run ? 'Save value' : 'Save result'}
+            {priorResult || run?.status === 'saved' ? tr('common.save-changes') : !run ? tr('calibration.result.save-value') : tr('calibration.result.save-result')}
           </Button>
         </Stack>
       </ScrollableModalDialog>

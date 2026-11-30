@@ -21,12 +21,15 @@ import {
   sliceEnvelopeSchema,
   stringValue,
   type SlicingOutputLine,
-  type SlicingPresetKind
+  type SlicingPresetKind,
+  renderText,
+  text,
+  zodErrorText
 } from '@printstream/shared'
 import { env } from './env.js'
-import { anyInstallStatus } from './engines/progress.js'
+import { anyInstallStatus, installHealthSummary } from './engines/progress.js'
 import { ensureEnginesInstalled } from './engines/ensure-engines.js'
-import { appendStructuredOutput, buildOutputLinesHeader } from './slice-output.js'
+import { appendStatusLine, buildOutputLinesHeader } from './slice-output.js'
 import { buildPerMaterialFilamentOverrides } from './cli-profile-selection.js'
 import { readBedModel } from './bed-model.js'
 import { readFlushDatasets } from './flush-data.js'
@@ -47,6 +50,7 @@ import { buildDefaultOutputFileName, normalizeOutputFileName } from './slice-out
 import { prepareSlicedResult, SliceOutputLimitError } from './slice-result-preparation.js'
 import { prepareInputThreeMf, shouldStripEmbeddedProfileRefs } from './slice-input-preparation.js'
 import { runCli } from './slice-cli-runner.js'
+import { SliceFailure, sliceFailureBody, sliceRefusalBody } from './slice-failure.js'
 
 const app = express()
 app.use(express.json({ limit: '4mb' }))
@@ -80,9 +84,7 @@ app.get('/health', async (_request, response) => {
     configured: registry.targets.length > 0,
     defaultTargetId: registry.defaultTargetId,
     targets: getPublicSlicerTargets(registry),
-    engineInstall: installing
-      ? { state: installing.state, label: installing.label, fraction: installing.fraction }
-      : null
+    engineInstall: installing ? installHealthSummary(installing) : null
   })
 })
 
@@ -91,7 +93,7 @@ app.get('/profiles', async (request, response) => {
   const targetId = typeof request.query.targetId === 'string' ? request.query.targetId : null
   const target = resolveSlicerTarget(registry, targetId)
   if (!target) {
-    response.status(400).json({ error: targetId ? 'Unknown slicer target' : 'No slicer targets are configured' })
+    response.status(400).json(sliceRefusalBody(targetId ? text('slicer.error.unknown-target') : text('slicer.error.no-targets')))
     return
   }
   response.json({ profiles: await listBuiltinProfiles(target.profileDir) })
@@ -107,7 +109,7 @@ app.get('/bed-model', async (request, response) => {
   const targetId = typeof request.query.targetId === 'string' ? request.query.targetId : null
   const target = resolveSlicerTarget(registry, targetId)
   if (!target) {
-    response.status(400).json({ error: targetId ? 'Unknown slicer target' : 'No slicer targets are configured' })
+    response.status(400).json(sliceRefusalBody(targetId ? text('slicer.error.unknown-target') : text('slicer.error.no-targets')))
     return
   }
   const printerModel = typeof request.query.printerModel === 'string' ? request.query.printerModel : ''
@@ -132,7 +134,7 @@ app.get('/flush-data', async (request, response) => {
   const targetId = typeof request.query.targetId === 'string' ? request.query.targetId : null
   const target = resolveSlicerTarget(registry, targetId)
   if (!target) {
-    response.status(400).json({ error: targetId ? 'Unknown slicer target' : 'No slicer targets are configured' })
+    response.status(400).json(sliceRefusalBody(targetId ? text('slicer.error.unknown-target') : text('slicer.error.no-targets')))
     return
   }
   response.json({ datasets: await readFlushDatasets(target.appDir ?? null) })
@@ -153,7 +155,7 @@ app.get('/flush-calibration', async (request, response) => {
   const targetId = typeof request.query.targetId === 'string' ? request.query.targetId : null
   const target = resolveSlicerTarget(registry, targetId)
   if (!target) {
-    response.status(400).json({ error: targetId ? 'Unknown slicer target' : 'No slicer targets are configured' })
+    response.status(400).json(sliceRefusalBody(targetId ? text('slicer.error.unknown-target') : text('slicer.error.no-targets')))
     return
   }
   const profiles = await resolveFlushCalibrationProfiles(target.profileDir)
@@ -213,12 +215,13 @@ app.post('/profiles/resolve', async (request, response) => {
   const targetId = typeof request.query.targetId === 'string' ? request.query.targetId : null
   const target = resolveSlicerTarget(registry, targetId)
   if (!target) {
-    response.status(400).json({ error: targetId ? 'Unknown slicer target' : 'No slicer targets are configured' })
+    response.status(400).json(sliceRefusalBody(targetId ? text('slicer.error.unknown-target') : text('slicer.error.no-targets')))
     return
   }
   const parsed = resolveProcessConfigSchema.safeParse(request.body)
   if (!parsed.success) {
-    response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid resolve payload' })
+    // English: the API relays this to older clients as-is; schema messages are catalog keys.
+    response.status(400).json({ error: renderText('en-US', zodErrorText(parsed.error)) })
     return
   }
   const kind = parsed.data.kind ?? 'process'
@@ -280,17 +283,17 @@ app.post('/slice', async (request, response) => {
   }
   const parsed = sliceEnvelopeSchema.safeParse(envelope)
   if (!parsed.success) {
-    response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid slice payload' })
+    response.status(400).json({ error: renderText('en-US', zodErrorText(parsed.error)) })
     return
   }
   if (declaredSourceLength !== null && declaredSourceLength > env.SLICER_MAX_INPUT_BYTES) {
-    response.status(413).json({ error: 'Slice input exceeds the configured size limit.' })
+    response.status(413).json(sliceRefusalBody(text('slicer.error.input-too-large')))
     return
   }
   const registry = await getSlicerTargetRegistry()
   const slicerTarget = resolveSlicerTarget(registry, parsed.data.request.slicerTargetId ?? null)
   if (!slicerTarget) {
-    response.status(503).json({ error: 'No slicer targets are configured' })
+    response.status(503).json(sliceRefusalBody(text('slicer.error.no-targets')))
     return
   }
 
@@ -343,7 +346,7 @@ app.post('/slice', async (request, response) => {
     cleanupWorkDir()
   })
   try {
-    appendStructuredOutput(outputLines, 'system', 'Receiving the project')
+    appendStatusLine(outputLines, text('slicing.progress.receiving-project'))
     await prepareEngineWritableDirectoryTree(workDir, [
       bambuHomeDir,
       bambuConfigDir,
@@ -377,10 +380,9 @@ app.post('/slice', async (request, response) => {
     await assertNoSlicerHostScripts(inputPath)
     const retractionCalibration = await isRetractionCalibration(inputPath)
     const inputPolicy = slicerInputPolicy(parsed.data.request)
-    appendStructuredOutput(
+    appendStatusLine(
       outputLines,
-      'system',
-      inputPolicy.projectSettingsAuthoritative ? 'Starting the slicing engine' : 'Applying slice settings to the project'
+      inputPolicy.projectSettingsAuthoritative ? text('slicing.progress.starting-engine') : text('slicing.progress.applying-settings')
     )
     const preparedInput = await prepareInputThreeMf({
       slicerTarget,
@@ -397,7 +399,7 @@ app.post('/slice', async (request, response) => {
     const slicedArtifactMetadata = inputPolicy.rewriteRequestMetadata && 'sourceFileId' in parsed.data.request
       ? buildSlicedArtifactMetadata(parsed.data.request, parsed.data.profileFiles ?? [])
       : null
-    appendStructuredOutput(outputLines, 'system', 'Starting the slicer')
+    appendStatusLine(outputLines, text('slicing.progress.starting-slicer'))
     await runCli({
       slicerTarget,
       inputPath: preparedInput.inputPath,
@@ -427,7 +429,7 @@ app.post('/slice', async (request, response) => {
       maxOutputBytes,
       signal: cliAbort.signal
     })
-    appendStructuredOutput(outputLines, 'system', 'Collecting the sliced file')
+    appendStatusLine(outputLines, text('slicing.progress.collecting-file'))
     const result = await prepareSlicedResult({
       outputPath,
       outputDir: workDir,
@@ -465,7 +467,7 @@ app.post('/slice', async (request, response) => {
       console.error(`[slice ${parsed.data.jobId}] output tail:\n${tail}`)
     }
     response.status(error instanceof SliceInputLimitError || error instanceof SliceOutputLimitError ? 413 : 500).json({
-      error: (error as Error).message || 'Slicing failed',
+      ...sliceFailureBody(error, text('slicing.failed')),
       output: outputLines
     })
   } finally {
@@ -474,9 +476,9 @@ app.post('/slice', async (request, response) => {
   }
 })
 
-class SliceInputLimitError extends Error {
+class SliceInputLimitError extends SliceFailure {
   constructor() {
-    super('Slice input exceeds the configured size limit.')
+    super(text('slicer.error.input-too-large'))
   }
 }
 

@@ -8,6 +8,7 @@
  * macOS package).
  */
 import type { BridgeStandaloneDownload } from '@printstream/shared'
+import { tr } from '../localization/i18n'
 
 export interface BridgePlatformHints {
   userAgent?: string
@@ -33,10 +34,10 @@ export function bridgePlatformLabel(platformKey: string): string {
 
 type BridgePlatformOs = 'win32' | 'linux' | 'other'
 
-const BRIDGE_OS_LABELS: Record<BridgePlatformOs, string> = {
+const BRIDGE_OS_LABELS: Readonly<Record<BridgePlatformOs, string>> = {
   win32: 'Windows',
   linux: 'Linux',
-  other: 'Other'
+  get other() { return tr('bridges.platform.other-os') }
 }
 
 const BRIDGE_OS_ORDER: Record<BridgePlatformOs, number> = { win32: 0, linux: 1, other: 2 }

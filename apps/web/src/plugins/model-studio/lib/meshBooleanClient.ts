@@ -22,6 +22,7 @@
 import { evaluateMeshBooleanSoups, MeshBooleanDataError, MeshBooleanOpenOperandError } from './meshBooleanCore'
 import type { MeshBooleanOperation } from './meshBoolean'
 import type { MeshBooleanRequest, MeshBooleanResponse } from './meshBooleanWorker'
+import { errorFromWire } from '../../../localization/textError'
 
 /**
  * How long a freshly built worker has to report ready before workers are abandoned for the session.
@@ -132,7 +133,7 @@ function handleMessage(event: MessageEvent<MeshBooleanResponse>): void {
   // Rebuilt rather than forwarded: a structured clone flattens the subclass, and the caller needs
   // the type to know it may name the operand instead of showing a bare message.
   else if (message.kind === 'openOperand') task.reject(new MeshBooleanOpenOperandError(message.operandIndex))
-  else task.reject(new MeshBooleanDataError(message.message))
+  else task.reject(errorFromWire({ message: message.message, text: message.text }, (reason) => new MeshBooleanDataError(reason)))
 }
 
 /** Build the worker (once) and resolve when it has proved it is running. */

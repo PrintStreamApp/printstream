@@ -4,6 +4,7 @@
  * applies only while the source editor state is still current, so a late response cannot revive
  * a deleted or edited object.
  */
+import { joinSentences, tr } from '../../localization/i18n'
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
 import type { StagedImport } from '@printstream/shared'
 import * as THREE from 'three'
@@ -71,10 +72,12 @@ export function useEditorShellSplit(options: ShellSplitOptions) {
           : entry
       ))
       setSelectedKey(replacements[0]!.key)
-      toast.success(`Split ${instance.name} into ${replacements.length} objects.`
-        + discardedHelperVolumeNotice(discardedHelpers))
+      toast.success(joinSentences([
+        tr('editor.split.into-objects', { name: instance.name, count: replacements.length }),
+        discardedHelperVolumeNotice(discardedHelpers)
+      ]))
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Unable to split the model.')
+      toast.error(error instanceof Error ? error.message : tr('editor.split.failed'))
     } finally {
       setImporting(false)
     }
@@ -100,10 +103,12 @@ export function useEditorShellSplit(options: ShellSplitOptions) {
       const staged = await stageEditorPartShells(prepared.shells, instance.name, importStore)
       if (stateRef.current !== sourceState || groupByKeyRef.current.get(key) !== group) return
       if (!replaceWithStagedRef.current(key, staged)) return
-      toast.success(`Split ${instance.name} into ${prepared.shells.length} parts.`
-        + discardedHelperVolumeNotice(discardedHelpers))
+      toast.success(joinSentences([
+        tr('editor.split.into-parts', { name: instance.name, count: prepared.shells.length }),
+        discardedHelperVolumeNotice(discardedHelpers)
+      ]))
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Unable to split the model into parts.')
+      toast.error(error instanceof Error ? error.message : tr('editor.split.parts-failed'))
     } finally {
       setImporting(false)
     }

@@ -11,6 +11,7 @@ import { formatLibraryFileName } from '../../lib/libraryDisplay'
 import { openClientThreeMfProjectFromBytes } from './lib/clientThreeMfProject'
 import type { InMemoryGcodePreviewSource } from './lib/inMemoryGcodePreview'
 import { PublicGcodePreview } from './PublicGcodePreview'
+import { trTextOr, useTr } from '../../localization/i18n'
 import {
   cancelPublicSlice,
   downloadPublicSlice,
@@ -25,6 +26,7 @@ export function PublicSlicingDialog({ session, onSessionChange, onClose }: {
   onSessionChange: (session: PublicSlicingSession) => void
   onClose: () => void
 }) {
+  const { tr } = useTr()
   const [log, setLog] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [artifact, setArtifact] = useState<{ blob: Blob; source: InMemoryGcodePreviewSource } | null>(null)
@@ -51,7 +53,7 @@ export function PublicSlicingDialog({ session, onSessionChange, onClose }: {
         setArtifact({ blob, source: { fileName, project } })
       } catch (error) {
         if (!controller.signal.aborted) {
-          setPreviewError(error instanceof Error ? error.message : 'The G-code preview could not be opened.')
+          setPreviewError(error instanceof Error ? error.message : tr('editor.dialogs.public-slicing.preview-failed'))
         }
       } finally {
         if (!controller.signal.aborted) setBusy(false)
@@ -59,7 +61,7 @@ export function PublicSlicingDialog({ session, onSessionChange, onClose }: {
     }
     void load()
     return () => controller.abort()
-  }, [artifact, job, previewError, session])
+  }, [artifact, job, previewError, session, tr])
 
   useEffect(() => () => artifact?.source.project.dispose(), [artifact])
 
@@ -115,10 +117,10 @@ export function PublicSlicingDialog({ session, onSessionChange, onClose }: {
     <>
       <FormDialog
         open
-        title="Slice results"
+        title={tr('editor.dialogs.public-slicing.title')}
         onClose={dismiss}
         busy={busy}
-        submitLabel={job.status === 'ready' ? 'Download G-code' : job.status === 'failed' ? 'Retry' : active ? 'Cancel slice' : 'Close'}
+        submitLabel={job.status === 'ready' ? tr('editor.dialogs.public-slicing.download') : job.status === 'failed' ? tr('common.retry') : active ? tr('editor.dialogs.public-slicing.cancel-slice') : tr('common.close')}
         onSubmit={() => {
           if (job.status === 'ready') void download()
           else if (job.status === 'failed') void act(() => retryPublicSlice({ ...session, job }))
@@ -133,7 +135,7 @@ export function PublicSlicingDialog({ session, onSessionChange, onClose }: {
             disabled={busy || !artifact}
             onClick={() => setPreviewPlateIndex(job.metadata?.plates?.[0]?.index ?? 1)}
           >
-            Preview G-code
+            {tr('editor.dialogs.public-slicing.preview')}
           </Button>
         ) : null}
       >
@@ -144,15 +146,17 @@ export function PublicSlicingDialog({ session, onSessionChange, onClose }: {
         {job.status !== 'ready' && (
           <Typography level="body-sm">
             {job.status === 'queued' && job.queuePosition
-              ? `Waiting in the public queue, position ${job.queuePosition}${job.estimatedWaitSeconds ? `, about ${Math.max(1, Math.ceil(job.estimatedWaitSeconds / 60))} minute${job.estimatedWaitSeconds > 60 ? 's' : ''}` : ''}. Workspace slices run first.`
-              : job.message ?? 'Preparing slice…'}
+              ? (job.estimatedWaitSeconds
+                ? tr('editor.dialogs.public-slicing.queued-with-wait', { position: job.queuePosition, count: Math.max(1, Math.ceil(job.estimatedWaitSeconds / 60)) })
+                : tr('editor.dialogs.public-slicing.queued', { position: job.queuePosition }))
+              : trTextOr(job.messageText, job.message) ?? tr('editor.dialogs.public-slicing.preparing')}
           </Typography>
         )}
-        {job.error && <Alert color="danger">{job.error}</Alert>}
+        {job.error && <Alert color="danger">{trTextOr(job.errorText, job.error)}</Alert>}
         {job.status === 'ready' && (
           <SliceResultPanel
             displayName={formatLibraryFileName(job.outputFileName ?? job.fileName)}
-            statusLabel="Ready"
+            statusLabel={tr('editor.dialogs.public-slicing.ready')}
             statusColor="success"
           >
             <SliceEstimates
@@ -161,7 +165,7 @@ export function PublicSlicingDialog({ session, onSessionChange, onClose }: {
               onPreviewPlate={artifact ? setPreviewPlateIndex : undefined}
             />
             {!artifact && !previewError && (
-              <Typography level="body-sm" textColor="text.secondary">Loading G-code preview…</Typography>
+              <Typography level="body-sm" textColor="text.secondary">{tr('editor.dialogs.public-slicing.preview-loading')}</Typography>
             )}
           </SliceResultPanel>
         )}
@@ -169,18 +173,18 @@ export function PublicSlicingDialog({ session, onSessionChange, onClose }: {
           <Stack spacing={1}>
             <Alert color="warning">{previewError}</Alert>
             <Button variant="plain" size="sm" onClick={() => setPreviewError(null)}>
-              Retry G-code preview
+              {tr('editor.dialogs.public-slicing.preview-retry')}
             </Button>
           </Stack>
         )}
         {job.status === 'failed' && (
-          <Button variant="plain" size="sm" onClick={() => void readPublicSliceLog({ ...session, job }).then((result) => setLog(result.output.map((line) => line.text).join('\n') || 'No engine log was returned.'))}>
-            {log == null ? 'Show engine log' : 'Refresh engine log'}
+          <Button variant="plain" size="sm" onClick={() => void readPublicSliceLog({ ...session, job }).then((result) => setLog(result.output.map((line) => line.text).join('\n') || tr('editor.dialogs.public-slicing.no-log')))}>
+            {log == null ? tr('slicing.engine-log.show') : tr('editor.dialogs.public-slicing.refresh-log')}
           </Button>
         )}
         {log != null && <Typography component="pre" level="body-xs" sx={{ whiteSpace: 'pre-wrap', maxHeight: 240, overflow: 'auto' }}>{log}</Typography>}
         <Alert color="neutral" variant="soft">
-          Slicing temporarily uploads this prepared project. It is deleted automatically within one hour. This tool cannot connect to or control a printer.
+          {tr('editor.dialogs.public-slicing.upload-notice')}
         </Alert>
         </Stack>
       </FormDialog>

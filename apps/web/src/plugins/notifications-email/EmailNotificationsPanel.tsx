@@ -11,6 +11,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '../../lib/apiClient'
 import { useAuthBootstrapQuery } from '../../lib/authQuery'
 import { extractErrorMessage } from '@printstream/shared'
+import { useTr } from '../../localization/i18n'
 
 interface EmailNotificationsStatus {
   emailConfigured: boolean
@@ -20,6 +21,7 @@ interface EmailNotificationsStatus {
 const QUERY_KEY = ['plugin-settings', 'notifications-email']
 
 export function EmailNotificationsPanel() {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   // The panel renders on both surfaces; the platform workspace (no workspace
   // context) opts into platform events rather than a workspace's print events.
@@ -47,7 +49,7 @@ export function EmailNotificationsPanel() {
     <Stack spacing={1.25}>
       {!emailConfigured && (
         <Alert color="warning" variant="soft" startDecorator={<InfoOutlinedIcon />}>
-          Email delivery isn&apos;t configured yet. Configure an SMTP server (Settings &rarr; Plugins &rarr; SMTP) to receive these emails.
+          {tr('notifications.email.not-configured')}
         </Alert>
       )}
 
@@ -57,11 +59,11 @@ export function EmailNotificationsPanel() {
 
       <FormControl orientation="horizontal" sx={{ justifyContent: 'space-between', gap: 2, alignItems: 'center' }}>
         <Stack spacing={0.25} sx={{ minWidth: 0 }}>
-          <FormLabel sx={{ m: 0 }}>{isPlatformScope ? 'Email me platform notifications' : 'Email me print notifications'}</FormLabel>
+          <FormLabel sx={{ m: 0 }}>{isPlatformScope ? tr('notifications.email.toggle-platform') : tr('notifications.email.toggle-workspace')}</FormLabel>
           <Typography level="body-xs" textColor="text.tertiary">
             {isPlatformScope
-              ? 'Sent to your account email for platform events.'
-              : "Sent to your account email for this workspace's print events."}
+              ? tr('notifications.email.toggle-platform-description')
+              : tr('notifications.email.toggle-workspace-description')}
           </Typography>
         </Stack>
         <Switch

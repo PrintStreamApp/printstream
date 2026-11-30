@@ -46,14 +46,36 @@ import SwapHorizRoundedIcon from '@mui/icons-material/SwapHorizRounded'
 import ThreeSixtyRoundedIcon from '@mui/icons-material/ThreeSixtyRounded'
 import TuneRoundedIcon from '@mui/icons-material/TuneRounded'
 import VerticalAlignBottomRoundedIcon from '@mui/icons-material/VerticalAlignBottomRounded'
-import { ADDED_PART_SUBTYPES, addedPartLabel } from './lib/addedParts'
+import { ADDED_PART_ADD_LABELS, ADDED_PART_SUBTYPES } from './lib/addedParts'
 import { ALIGN_DISTRIBUTE_OPERATIONS, minimumMembersFor, type AlignDistributeOperation } from './lib/alignDistribute'
 import type { PrimitiveKind } from './lib/primitives'
 import { CONTEXT_MENU_POPPER_MODIFIERS, CONTEXT_MENU_SX, type ContextMenuAnchor } from './contextMenuChrome'
 import { AddPartSourceMenuItems, ContextMenuBackItem, FilamentMenuItems } from './contextMenuItems'
 import type { FilamentOption } from './EditorView'
+import { tr, useTr } from '../../localization/i18n'
 
 type Axis = 'x' | 'y' | 'z'
+
+/** "Convert from inch", one sentence per unit, for a single object. */
+const CONVERT_FROM_LABELS: Record<ConvertibleModelUnit, () => string> = {
+  inch: () => tr('editor.menu.convert-from-inch'),
+  meter: () => tr('editor.menu.convert-from-meter')
+}
+
+/** The same rows for a multi-selection, naming how many objects they apply to. */
+const CONVERT_FROM_MULTI_LABELS: Record<ConvertibleModelUnit, (count: number) => string> = {
+  inch: (count) => tr('editor.menu.convert-from-inch-multi', { count }),
+  meter: (count) => tr('editor.menu.convert-from-meter-multi', { count })
+}
+
+/** The root menu's "Add negative part…" rows, one sentence per subtype. */
+const ADDED_PART_MENU_LABELS: Record<SceneEditPartSubtype, () => string> = {
+  normal_part: () => tr('editor.menu.add-part'),
+  negative_part: () => tr('editor.menu.add-negative-part'),
+  modifier_part: () => tr('editor.menu.add-modifier'),
+  support_blocker: () => tr('editor.menu.add-support-blocker'),
+  support_enforcer: () => tr('editor.menu.add-support-enforcer')
+}
 
 /**
  * Which list the menu is showing. Submenus swap the content in place rather than cascading a
@@ -204,14 +226,15 @@ export function EditorContextMenu({
   filamentOptions, onChangeMaterial, onSetPrintable, printable, onEditObjectSettings, onEditHeightRanges, onEditLayerHeight, onCenterOnPlate,
   onDropToBed, onResetRotation, onResetScale, onMirror, onConvertUnits, onScaleToPrintVolume, otherPlates, onMoveToPlate, onDelete
 }: EditorContextMenuProps) {
+  const { tr } = useTr()
   const { key } = contextMenu
   const [view, setView] = useState<MenuView>({ kind: 'root' })
   const multi = selectionCount > 1
-  const suffix = multi ? ` (${selectionCount} objects)` : ''
+  const count = selectionCount
   const changeMaterialItem = filamentOptions.length > 0 && (
     <MenuItem onClick={(event) => { event.stopPropagation(); setView({ kind: 'material' }) }}>
       <ListItemDecorator><PaletteRoundedIcon /></ListItemDecorator>
-      Change material{suffix}…
+      {multi ? tr('editor.menu.change-material-multi', { count }) : tr('editor.menu.change-material')}
     </MenuItem>
   )
   /**
@@ -228,7 +251,7 @@ export function EditorContextMenu({
   const printableItem = !multi && printable != null && (
     <MenuItem onClick={() => { onSetPrintable(!printable); onClose() }}>
       <ListItemDecorator>{printable ? <PrintDisabledRoundedIcon /> : <PrintRoundedIcon />}</ListItemDecorator>
-      {printable ? 'Skip printing' : 'Set printable'}
+      {printable ? tr('editor.menu.skip-printing') : tr('editor.menu.set-printable')}
     </MenuItem>
   )
   /**
@@ -239,38 +262,38 @@ export function EditorContextMenu({
   const scaleToPrintVolumeItem = onScaleToPrintVolume && (
     <MenuItem onClick={() => { onScaleToPrintVolume(); onClose() }}>
       <ListItemDecorator><OpenInFullRoundedIcon /></ListItemDecorator>
-      Scale to print volume{suffix}
+      {multi ? tr('editor.menu.scale-to-print-volume-multi', { count }) : tr('editor.menu.scale-to-print-volume')}
     </MenuItem>
   )
   const convertUnitItems = CONVERTIBLE_MODEL_UNITS.map((unit) => (
     <MenuItem key={`convert-${unit}`} onClick={() => { onConvertUnits(unit); onClose() }}>
       <ListItemDecorator><StraightenRoundedIcon /></ListItemDecorator>
-      Convert from {unit}{suffix}
+      {multi ? CONVERT_FROM_MULTI_LABELS[unit](count) : CONVERT_FROM_LABELS[unit]()}
     </MenuItem>
   ))
   const cloneItem = (
     <MenuItem onClick={() => { onClose(); onCloneWithCount(key) }}>
       <ListItemDecorator><ContentCopyRoundedIcon /></ListItemDecorator>
-      Clone{suffix}…
+      {multi ? tr('editor.menu.clone-multi', { count }) : tr('editor.menu.clone')}
     </MenuItem>
   )
   const objectSettingsItem = onEditObjectSettings && (
     <MenuItem onClick={() => { onClose(); onEditObjectSettings() }}>
       <ListItemDecorator><TuneRoundedIcon /></ListItemDecorator>
-      Object settings{suffix}…
+      {multi ? tr('editor.menu.object-settings-multi', { count }) : tr('editor.menu.object-settings')}
     </MenuItem>
   )
   // Single-object only: bands are per object, so an N-object selection has no shared answer.
   const heightRangesItem = onEditHeightRanges && !multi && (
     <MenuItem onClick={() => { onClose(); onEditHeightRanges(key) }}>
       <ListItemDecorator><LayersRoundedIcon /></ListItemDecorator>
-      Height ranges…
+      {tr('editor.menu.height-ranges')}
     </MenuItem>
   )
   const layerHeightItem = onEditLayerHeight && !multi && (
     <MenuItem onClick={() => { onClose(); onEditLayerHeight(key) }}>
       <ListItemDecorator><LineWeightRoundedIcon /></ListItemDecorator>
-      Variable layer height…
+      {tr('editor.menu.variable-layer-height')}
     </MenuItem>
   )
   const moveToPlateItems = otherPlates.length > 0 && (
@@ -279,7 +302,7 @@ export function EditorContextMenu({
       {otherPlates.map((plate) => (
         <MenuItem key={`move-${plate.index}`} onClick={() => { onMoveToPlate(key, plate.index); onClose() }}>
           <ListItemDecorator><DriveFileMoveRoundedIcon /></ListItemDecorator>
-          Move to plate {plate.index}
+          {tr('editor.menu.move-to-plate', { plate: plate.index })}
         </MenuItem>
       ))}
     </>
@@ -287,7 +310,7 @@ export function EditorContextMenu({
   const deleteItem = (
     <MenuItem color="danger" onClick={() => { onDelete(key); onClose() }}>
       <ListItemDecorator><DeleteRoundedIcon /></ListItemDecorator>
-      Delete{suffix}
+      {multi ? tr('editor.menu.delete-multi', { count }) : tr('common.delete')}
     </MenuItem>
   )
   return (
@@ -302,13 +325,13 @@ export function EditorContextMenu({
     >
       {view.kind === 'material' ? (
         <>
-          <ContextMenuBackItem label={`Change material${suffix}`} onBack={() => setView({ kind: 'root' })} />
+          <ContextMenuBackItem label={multi ? tr('editor.menu.change-material-title-multi', { count }) : tr('editor.menu.change-material-title')} onBack={() => setView({ kind: 'root' })} />
           <ListDivider />
           <FilamentMenuItems options={filamentOptions} onPick={(filamentId) => { onChangeMaterial(filamentId); onClose() }} />
         </>
       ) : view.kind === 'addPart' ? (
         <>
-          <ContextMenuBackItem label={`Add ${addedPartLabel(view.subtype).toLowerCase()}`} onBack={() => setView({ kind: 'root' })} />
+          <ContextMenuBackItem label={ADDED_PART_ADD_LABELS[view.subtype]()} onBack={() => setView({ kind: 'root' })} />
           <ListDivider />
           <AddPartSourceMenuItems
             onPickPrimitive={(shape) => { onAddPartVolume(key, view.subtype, shape); onClose() }}
@@ -318,20 +341,20 @@ export function EditorContextMenu({
         </>
       ) : view.kind === 'split' ? (
         <>
-          <ContextMenuBackItem label="Split" onBack={() => setView({ kind: 'root' })} />
+          <ContextMenuBackItem label={tr('editor.menu.split-title')} onBack={() => setView({ kind: 'root' })} />
           <ListDivider />
           <MenuItem onClick={() => { onSplitToObjects(key); onClose() }}>
             <ListItemDecorator><CallSplitRoundedIcon /></ListItemDecorator>
-            To objects
+            {tr('editor.menu.split-to-objects')}
           </MenuItem>
           <MenuItem onClick={() => { onSplitToParts(key); onClose() }}>
             <ListItemDecorator><CallSplitRoundedIcon /></ListItemDecorator>
-            To parts
+            {tr('editor.menu.split-to-parts')}
           </MenuItem>
         </>
       ) : view.kind === 'align' ? (
         <>
-          <ContextMenuBackItem label={`Align/Distribute${suffix}`} onBack={() => setView({ kind: 'root' })} />
+          <ContextMenuBackItem label={multi ? tr('editor.menu.align-distribute-title-multi', { count }) : tr('editor.menu.align-distribute-title')} onBack={() => setView({ kind: 'root' })} />
           <ListDivider />
           {ALIGN_DISTRIBUTE_OPERATIONS.map((operation, index) => (
             <Fragment key={operation.id}>
@@ -343,7 +366,7 @@ export function EditorContextMenu({
                 disabled={selectionCount < minimumMembersFor(operation)}
                 onClick={() => { onAlignDistribute(operation); onClose() }}
               >
-                {operation.label}
+                {operation.label()}
               </MenuItem>
             </Fragment>
           ))}
@@ -351,85 +374,85 @@ export function EditorContextMenu({
       ) : view.kind === 'export' ? (
         multi ? (
           <>
-            <ContextMenuBackItem label={`Export${suffix}`} onBack={() => setView({ kind: 'root' })} />
+            <ContextMenuBackItem label={tr('editor.menu.export-title-multi', { count })} onBack={() => setView({ kind: 'root' })} />
             <ListDivider />
             {onExportMergedDownload && (
               <MenuItem onClick={() => { onClose(); onExportMergedDownload() }}>
                 <ListItemDecorator><FileDownloadRoundedIcon /></ListItemDecorator>
-                Download as one STL
+                {tr('editor.menu.download-one-stl')}
               </MenuItem>
             )}
             {onExportSeparateDownload && (
               <MenuItem onClick={() => { onClose(); onExportSeparateDownload() }}>
                 <ListItemDecorator><FileDownloadRoundedIcon /></ListItemDecorator>
-                Download as separate STLs
+                {tr('editor.menu.download-separate-stls')}
               </MenuItem>
             )}
             {onExportMergedToLibrary && (
               <MenuItem onClick={() => { onClose(); onExportMergedToLibrary() }}>
                 <ListItemDecorator><LibraryAddRoundedIcon /></ListItemDecorator>
-                Save one STL to library…
+                {tr('editor.menu.save-one-stl')}
               </MenuItem>
             )}
             {onExportSeparateToLibrary && (
               <MenuItem onClick={() => { onClose(); onExportSeparateToLibrary() }}>
                 <ListItemDecorator><LibraryAddRoundedIcon /></ListItemDecorator>
-                Save separate STLs to library…
+                {tr('editor.menu.save-separate-stls')}
               </MenuItem>
             )}
             {(onExportGenericThreeMfDownload || onExportGenericThreeMfToLibrary) && <ListDivider />}
             {onExportGenericThreeMfDownload && (
               <MenuItem onClick={() => { onClose(); onExportGenericThreeMfDownload() }}>
                 <ListItemDecorator><FileDownloadRoundedIcon /></ListItemDecorator>
-                Download as generic 3MF
+                {tr('editor.menu.download-generic-3mf')}
               </MenuItem>
             )}
             {onExportGenericThreeMfToLibrary && (
               <MenuItem onClick={() => { onClose(); onExportGenericThreeMfToLibrary() }}>
                 <ListItemDecorator><LibraryAddRoundedIcon /></ListItemDecorator>
-                Save generic 3MF to library…
+                {tr('editor.menu.save-generic-3mf')}
               </MenuItem>
             )}
           </>
         ) : (
           <>
-            <ContextMenuBackItem label="Export" onBack={() => setView({ kind: 'root' })} />
+            <ContextMenuBackItem label={tr('editor.menu.export-title')} onBack={() => setView({ kind: 'root' })} />
             <ListDivider />
             {onExportDownload && (
               <MenuItem onClick={() => { onClose(); onExportDownload(key) }}>
                 <ListItemDecorator><FileDownloadRoundedIcon /></ListItemDecorator>
-                Download STL
+                {tr('editor.menu.download-stl')}
               </MenuItem>
             )}
             {onExportToLibrary && (
               <MenuItem onClick={() => { onClose(); onExportToLibrary(key) }}>
                 <ListItemDecorator><LibraryAddRoundedIcon /></ListItemDecorator>
-                Save STL to library…
+                {tr('editor.menu.save-stl')}
               </MenuItem>
             )}
             {onExportProjectDownload && (
               <MenuItem onClick={() => { onClose(); onExportProjectDownload(key) }}>
                 <ListItemDecorator><FileDownloadRoundedIcon /></ListItemDecorator>
-                Download 3MF project
+                {tr('editor.menu.download-3mf-project')}
               </MenuItem>
             )}
             {onExportProjectToLibrary && (
               <MenuItem onClick={() => { onClose(); onExportProjectToLibrary(key) }}>
                 <ListItemDecorator><LibraryAddRoundedIcon /></ListItemDecorator>
-                Save 3MF project to library…
+                {tr('editor.menu.save-3mf-project')}
               </MenuItem>
             )}
             {(onExportGenericThreeMfDownload || onExportGenericThreeMfToLibrary) && <ListDivider />}
             {onExportGenericThreeMfDownload && (
               <MenuItem onClick={() => { onClose(); onExportGenericThreeMfDownload() }}>
                 <ListItemDecorator><FileDownloadRoundedIcon /></ListItemDecorator>
-                Download as generic 3MF
+                {tr('editor.menu.download-generic-3mf')}
               </MenuItem>
             )}
             {onExportGenericThreeMfToLibrary && (
               <MenuItem onClick={() => { onClose(); onExportGenericThreeMfToLibrary() }}>
                 <ListItemDecorator><LibraryAddRoundedIcon /></ListItemDecorator>
-                Save generic 3MF to library…
+                {tr('editor.menu.save-generic-3mf')}
               </MenuItem>
             )}
           </>
@@ -440,24 +463,24 @@ export function EditorContextMenu({
         <>
           <MenuItem onClick={() => { onDuplicate(key); onClose() }}>
             <ListItemDecorator><ContentCopyRoundedIcon /></ListItemDecorator>
-            Duplicate{suffix} (linked)
+            {tr('editor.menu.duplicate-linked-multi', { count })}
           </MenuItem>
           <MenuItem onClick={() => { onDuplicateIndependent(key); onClose() }}>
             <ListItemDecorator><ContentCopyRoundedIcon /></ListItemDecorator>
-            Duplicate as independent copies{suffix}
+            {tr('editor.menu.duplicate-independent-multi', { count })}
           </MenuItem>
           {cloneItem}
           {canAssemble && (
             <MenuItem onClick={() => { onAssemble(); onClose() }}>
               <ListItemDecorator><MergeTypeRoundedIcon /></ListItemDecorator>
-              Assemble {assembleCount} objects
+              {tr('editor.menu.assemble-objects', { count: assembleCount })}
             </MenuItem>
           )}
           {(onExportMergedDownload || onExportMergedToLibrary || onExportSeparateDownload || onExportSeparateToLibrary
             || onExportGenericThreeMfDownload || onExportGenericThreeMfToLibrary) && (
             <MenuItem onClick={(event) => { event.stopPropagation(); setView({ kind: 'export' }) }}>
               <ListItemDecorator><IosShareRoundedIcon /></ListItemDecorator>
-              Export{suffix}…
+              {tr('editor.menu.export-multi', { count })}
             </MenuItem>
           )}
           <ListDivider />
@@ -465,11 +488,11 @@ export function EditorContextMenu({
           {objectSettingsItem}
           <MenuItem onClick={() => { onSetPrintable(true); onClose() }}>
             <ListItemDecorator><PrintRoundedIcon /></ListItemDecorator>
-            Set printable{suffix}
+            {tr('editor.menu.set-printable-multi', { count })}
           </MenuItem>
           <MenuItem onClick={() => { onSetPrintable(false); onClose() }}>
             <ListItemDecorator><PrintDisabledRoundedIcon /></ListItemDecorator>
-            Skip printing{suffix}
+            {tr('editor.menu.skip-printing-multi', { count })}
           </MenuItem>
           <ListDivider />
           {/* Centring has real N-object semantics: the selection moves as a unit and keeps its
@@ -477,11 +500,11 @@ export function EditorContextMenu({
               being one of the per-object placement items below. */}
           <MenuItem onClick={() => { onCenterOnPlate(); onClose() }}>
             <ListItemDecorator><CenterFocusStrongRoundedIcon /></ListItemDecorator>
-            Center on plate{suffix}
+            {tr('editor.menu.center-on-plate-multi', { count })}
           </MenuItem>
           <MenuItem onClick={(event) => { event.stopPropagation(); setView({ kind: 'align' }) }}>
             <ListItemDecorator><AlignHorizontalLeftRoundedIcon /></ListItemDecorator>
-            Align/Distribute…
+            {tr('editor.menu.align-distribute')}
           </MenuItem>
           {scaleToPrintVolumeItem}
           {convertUnitItems}
@@ -493,47 +516,47 @@ export function EditorContextMenu({
         <>
           <MenuItem onClick={() => { onDuplicate(key); onClose() }}>
             <ListItemDecorator><ContentCopyRoundedIcon /></ListItemDecorator>
-            Duplicate (linked)
+            {tr('editor.menu.duplicate-linked')}
           </MenuItem>
           <MenuItem onClick={() => { onDuplicateIndependent(key); onClose() }}>
             <ListItemDecorator><ContentCopyRoundedIcon /></ListItemDecorator>
-            Duplicate as independent copy
+            {tr('editor.menu.duplicate-independent')}
           </MenuItem>
           {cloneItem}
           <MenuItem onClick={() => { onClose(); onFillBedWithCopies(key) }}>
             <ListItemDecorator><GridOnRoundedIcon /></ListItemDecorator>
-            Fill bed with copies
+            {tr('editor.menu.fill-bed')}
           </MenuItem>
           {onMakeIndependent && (
             <MenuItem onClick={() => { onMakeIndependent(key); onClose() }}>
               <ListItemDecorator><CallSplitRoundedIcon /></ListItemDecorator>
-              Make this copy independent
+              {tr('editor.menu.make-independent')}
             </MenuItem>
           )}
           <MenuItem onClick={() => { onClose(); onRename(key) }}>
             <ListItemDecorator><DriveFileRenameOutlineRoundedIcon /></ListItemDecorator>
-            Rename…
+            {tr('editor.menu.rename')}
           </MenuItem>
           <MenuItem onClick={(event) => { event.stopPropagation(); setView({ kind: 'split' }) }}>
             <ListItemDecorator><CallSplitRoundedIcon /></ListItemDecorator>
-            Split…
+            {tr('editor.menu.split')}
           </MenuItem>
           {canAssemble && (
             <MenuItem onClick={() => { onAssemble(); onClose() }}>
               <ListItemDecorator><MergeTypeRoundedIcon /></ListItemDecorator>
-              Assemble {assembleCount} objects
+              {tr('editor.menu.assemble-objects', { count: assembleCount })}
             </MenuItem>
           )}
           <ListDivider />
           {onReplaceFromLibrary && (
             <MenuItem onClick={() => { onClose(); onReplaceFromLibrary(key) }}>
               <ListItemDecorator><SwapHorizRoundedIcon /></ListItemDecorator>
-              Replace from library…
+              {tr('editor.menu.replace-from-library')}
             </MenuItem>
           )}
           <MenuItem onClick={() => { onClose(); onReplaceFromFile(key) }}>
             <ListItemDecorator><SwapHorizRoundedIcon /></ListItemDecorator>
-            Replace from file…
+            {tr('editor.menu.replace-from-file')}
           </MenuItem>
           {/* Every route the submenu can offer, or the entry hides while rows behind it are live.
               It listed three of five (missing the project download and both generic-3MF handlers),
@@ -544,20 +567,20 @@ export function EditorContextMenu({
             || onExportGenericThreeMfDownload || onExportGenericThreeMfToLibrary) && (
             <MenuItem onClick={(event) => { event.stopPropagation(); setView({ kind: 'export' }) }}>
               <ListItemDecorator><IosShareRoundedIcon /></ListItemDecorator>
-              Export…
+              {tr('editor.menu.export')}
             </MenuItem>
           )}
           {canRepair && !multi && (
             <MenuItem disabled={isRepairMarked} onClick={() => { onClose(); onRepairMesh(key) }}>
               <ListItemDecorator><AutoFixHighRoundedIcon /></ListItemDecorator>
-              {isRepairMarked ? 'Mesh repair runs on save' : 'Repair mesh'}
+              {isRepairMarked ? tr('editor.menu.repair-runs-on-save') : tr('editor.menu.repair-mesh')}
             </MenuItem>
           )}
           <ListDivider />
           {ADDED_PART_SUBTYPES.map((subtype) => (
             <MenuItem key={subtype} onClick={(event) => { event.stopPropagation(); setView({ kind: 'addPart', subtype }) }}>
               <ListItemDecorator><CategoryRoundedIcon /></ListItemDecorator>
-              Add {addedPartLabel(subtype).toLowerCase()}…
+              {ADDED_PART_MENU_LABELS[subtype]()}
             </MenuItem>
           ))}
           {(changeMaterialItem || objectSettingsItem || heightRangesItem || layerHeightItem || printableItem) && (
@@ -573,19 +596,19 @@ export function EditorContextMenu({
           <ListDivider />
           <MenuItem onClick={() => { onCenterOnPlate(); onClose() }}>
             <ListItemDecorator><CenterFocusStrongRoundedIcon /></ListItemDecorator>
-            Center on plate
+            {tr('editor.menu.center-on-plate')}
           </MenuItem>
           <MenuItem onClick={() => { onDropToBed(); onClose() }}>
             <ListItemDecorator><VerticalAlignBottomRoundedIcon /></ListItemDecorator>
-            Drop to bed
+            {tr('editor.menu.drop-to-bed')}
           </MenuItem>
           <MenuItem onClick={() => { onResetRotation(); onClose() }}>
             <ListItemDecorator><ThreeSixtyRoundedIcon /></ListItemDecorator>
-            Reset rotation
+            {tr('editor.menu.reset-rotation')}
           </MenuItem>
           <MenuItem onClick={() => { onResetScale(); onClose() }}>
             <ListItemDecorator><AspectRatioRoundedIcon /></ListItemDecorator>
-            Reset scale
+            {tr('editor.menu.reset-scale')}
           </MenuItem>
           {scaleToPrintVolumeItem}
           {convertUnitItems}
@@ -593,7 +616,7 @@ export function EditorContextMenu({
           {(['x', 'y', 'z'] as const).map((axis) => (
             <MenuItem key={`mirror-${axis}`} onClick={() => { onMirror(axis); onClose() }}>
               <ListItemDecorator><FlipRoundedIcon /></ListItemDecorator>
-              Mirror {axis.toUpperCase()}
+              {tr('editor.menu.mirror', { axis: axis.toUpperCase() })}
             </MenuItem>
           ))}
           {moveToPlateItems}

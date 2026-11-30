@@ -110,7 +110,27 @@ export const bridgeRuntimeWelcomeMessageSchema = z.object({
   bridgeId: z.string().min(1),
   connected: z.boolean(),
   workspaceId: z.string().min(1).nullable(),
-  heartbeatIntervalSeconds: z.number().int().positive()
+  heartbeatIntervalSeconds: z.number().int().positive(),
+  /**
+   * The language the paired workspace chose (Settings, General, Language), as a locale identity, or
+   * null when it follows each device. The standalone bridge shows its own text (tray, `status`) in
+   * it; absent from an older server, and ignored by an older bridge.
+   *
+   * Unchecked on purpose (`unknown`): a welcome that fails to parse disconnects the bridge, so no
+   * value here, however malformed, may do that. The bridge keeps only a supported identity
+   * (`normalizeLocale`) and otherwise uses its device's.
+   */
+  workspaceLanguage: z.unknown().optional()
+})
+
+/**
+ * The paired workspace's language changed (Settings, General, Language): sent to its connected
+ * bridges so their own text follows without a reconnect. Same value rules as the welcome's
+ * `workspaceLanguage`; an older bridge drops the message as an unknown type.
+ */
+export const bridgeWorkspaceLanguageMessageSchema = z.object({
+  type: z.literal('bridge.workspace.language'),
+  workspaceLanguage: z.unknown()
 })
 
 export const bridgeRpcRequestMessageSchema = z.object({
@@ -1024,7 +1044,8 @@ export const bridgeRuntimeOutboundMessageSchema = z.discriminatedUnion('type', [
   bridgeCameraWatchMessageSchema,
   bridgeCameraUnwatchMessageSchema,
   bridgeCommandMessageSchema,
-  bridgePrintersConfigMessageSchema
+  bridgePrintersConfigMessageSchema,
+  bridgeWorkspaceLanguageMessageSchema
 ])
 
 export type BridgeRuntimeOutboundMessage = z.infer<typeof bridgeRuntimeOutboundMessageSchema>

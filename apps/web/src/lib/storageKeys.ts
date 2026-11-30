@@ -63,6 +63,13 @@ export const bootBackgroundKey = defineStorageKey({ key: 'printstream.appearance
 export const landingPageOverrideKeys = preferenceFamily('printstream.general.landingPage.override')
 export const navTabOrderOverrideKeys = preferenceFamily('printstream.general.navTabOrder.override')
 
+/**
+ * The last workspace language this browser saw (a supported locale identity); absent means "Use
+ * system language". A cache, not a choice: the workspace setting decides. It lets the app start
+ * in the right language and reload exactly once when the setting changes.
+ */
+export const workspaceLanguageCacheKey = defineStorageKey({ key: 'printstream.general.language.workspace', storage: 'local', kind: 'cache', owner })
+
 export const unconstrainedWidthOverrideKey = preference('printstream.general.unconstrainedWidth.override', { renamed: true })
 /**
  * Per-device override for the workspace-wide "developer slicer settings" default. Device-global

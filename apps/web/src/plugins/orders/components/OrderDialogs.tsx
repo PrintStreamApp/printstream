@@ -73,21 +73,23 @@ import { DirectoryPrimaryToolbar } from '../../../components/DirectoryToolbar'
 import { LibraryMetadataFilters } from '../../../components/library/LibraryMetadataFilters'
 import { PaginatedLibraryBrowser } from '../../../components/library/PaginatedLibraryBrowser'
 import { libraryFacetsEmpty, useLibraryFilters } from '../../../hooks/useLibraryFilters'
-import { LIBRARY_GROUP_OPTIONS, type LibraryGroupBy } from '../../../lib/libraryDirectory'
+import { libraryGroupOptions, type LibraryGroupBy } from '../../../lib/libraryDirectory'
 import {
   LIBRARY_PAGE_SIZE_OPTIONS,
-  LIBRARY_SORT_OPTIONS,
+  librarySortOptions,
   parseLibraryGroup
 } from '../../../lib/libraryViewHelpers'
 import { parseLibrarySort, parseLibraryViewMode } from '../../../lib/printersViewHelpers'
 import { useLocalStorageState } from '../../../hooks/useLocalStorageState'
 import { LibraryPlatePreview } from '../../../components/LibraryPlateSelect'
+import { useTr } from '../../../localization/i18n'
 import { ColorSwatchPicker } from '../../../components/ColorSwatchPicker'
 import { isUnslicedThreeMfFile } from '../../../lib/libraryFileTags'
 import { buildLibraryBreadcrumb, fromBridgeFolderId, isBridgeFolderId, toBridgeFolderId } from '../../../lib/libraryNavigation'
 import {
   addTemplateDraftItemPlate,
   createEmptyTemplateDraftItem,
+  createDefaultTemplateDraftVariant,
   createEmptyTemplateDraftVariant,
   flattenTemplateDraftVariants,
   getTemplateDraftItemQuantity,
@@ -118,6 +120,7 @@ import {
   type SelectedTemplatePrintWithFilaments
 } from '../ordersViewHelpers'
 import { libraryGroupKey, librarySortKey, libraryViewModeKey } from '../../../lib/storageKeys'
+import { filamentColorSwatchesForDisplay } from '../../../lib/filamentColor'
 
 export function TemplateDialog({
   files,
@@ -130,13 +133,14 @@ export function TemplateDialog({
   onClose: () => void
   onSaved: () => void
 }) {
+  const { tr } = useTr()
   const isEditing = Boolean(template)
   const [name, setName] = useState(template?.name ?? '')
   const [code, setCode] = useState(template?.code ?? '')
   const [description, setDescription] = useState(template?.description ?? '')
   const [notesTemplate, setNotesTemplate] = useState(template?.notesTemplate ?? '')
   const [variants, setVariants] = useState<TemplateDraftVariant[]>(() => (
-    template ? groupTemplateVariants(template.variants) : [createEmptyTemplateDraftVariant()]
+    template ? groupTemplateVariants(template.variants) : [createDefaultTemplateDraftVariant()]
   ))
   const [expandedVariantIndex, setExpandedVariantIndex] = useState<number | null>(0)
   const [error, setError] = useState<string | null>(null)
@@ -173,35 +177,35 @@ export function TemplateDialog({
     <Modal open onClose={onClose}>
       <ScrollableModalDialog sx={{ width: { xs: '100%', md: 920 } }}>
         <ModalClose />
-        <Typography level="h4">{isEditing ? 'Edit template' : 'New template'}</Typography>
+        <Typography level="h4">{isEditing ? tr('orders.template-dialog.edit-title') : tr('orders.routes.new-template')}</Typography>
         <ScrollableDialogBody sx={{ mt: 1.5, p: 0 }}>
           <Stack spacing={2} sx={{ minWidth: 0 }}>
-            <DialogSection title="Template details">
+            <DialogSection title={tr('orders.template-dialog.details')}>
               <Stack spacing={1.25}>
                 <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25}>
                   <FormControl sx={{ flex: 1 }}>
-                    <FormLabel>Name</FormLabel>
+                    <FormLabel>{tr('orders.template-dialog.name')}</FormLabel>
                     <Input value={name} onChange={(event) => setName(event.target.value)} />
                   </FormControl>
                   <FormControl sx={{ width: { xs: '100%', sm: 180 } }}>
-                    <FormLabel>Code</FormLabel>
+                    <FormLabel>{tr('orders.template-dialog.code')}</FormLabel>
                     <Input value={code} onChange={(event) => setCode(event.target.value)} />
                   </FormControl>
                 </Stack>
 
                 <FormControl>
-                  <FormLabel>Description</FormLabel>
+                  <FormLabel>{tr('orders.template-dialog.description')}</FormLabel>
                   <Textarea minRows={2} value={description} onChange={(event) => setDescription(event.target.value)} />
                 </FormControl>
 
                 <FormControl>
-                  <FormLabel>Default order notes</FormLabel>
+                  <FormLabel>{tr('orders.cards.default-notes')}</FormLabel>
                   <Textarea minRows={3} value={notesTemplate} onChange={(event) => setNotesTemplate(event.target.value)} />
                 </FormControl>
               </Stack>
             </DialogSection>
 
-            <DialogSection title="Variants">
+            <DialogSection title={tr('orders.template-dialog.variants')}>
               <Stack spacing={1}>
                 <AccordionGroup sx={{ gap: 1 }}>
                   {variants.map((variant, variantIndex) => {
@@ -214,10 +218,10 @@ export function TemplateDialog({
                       >
                         <AccordionSummary indicator={<KeyboardArrowDownRoundedIcon />}>
                           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} sx={{ width: '100%', pr: 1 }}>
-                            <Typography level="title-sm">{variant.name.trim() || `Variant ${variantIndex + 1}`}</Typography>
+                            <Typography level="title-sm">{variant.name.trim() || tr('orders.template-dialog.variant-numbered', { number: variantIndex + 1 })}</Typography>
                             <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap' }}>
-                              <Chip size="sm" variant="soft">{variant.items.length} print{variant.items.length === 1 ? '' : 's'}</Chip>
-                              <Chip size="sm" variant="soft">{variantCopyCount} copies</Chip>
+                              <Chip size="sm" variant="soft">{tr('orders.template-dialog.print-count', { count: variant.items.length })}</Chip>
+                              <Chip size="sm" variant="soft">{tr('orders.cards.copy-count', { count: variantCopyCount })}</Chip>
                             </Stack>
                           </Stack>
                         </AccordionSummary>
@@ -225,7 +229,7 @@ export function TemplateDialog({
                           <Stack spacing={1.25}>
                             <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} alignItems={{ xs: 'stretch', md: 'flex-end' }}>
                               <FormControl sx={{ flex: 1 }}>
-                                <FormLabel>Variant name</FormLabel>
+                                <FormLabel>{tr('orders.template-dialog.variant-name')}</FormLabel>
                                 <Input
                                   value={variant.name}
                                   onChange={(event) => updateVariant(variantIndex, { name: event.target.value })}
@@ -279,7 +283,7 @@ export function TemplateDialog({
                                   startDecorator={<AddRoundedIcon />}
                                   onClick={() => updateVariantItems(variantIndex, [...variant.items, createEmptyTemplateDraftItem()])}
                                 >
-                                  Add print
+                                  {tr('orders.template-dialog.add-print')}
                                 </Button>
                               </Box>
                             </Stack>
@@ -299,11 +303,11 @@ export function TemplateDialog({
                     // updater: a setState called during an updater runs at whatever point React
                     // chooses to evaluate it, which is not a guarantee to build on.
                     onClick={() => {
-                      setVariants((current) => [...current, createEmptyTemplateDraftVariant(`Variant ${current.length + 1}`)])
+                      setVariants((current) => [...current, createEmptyTemplateDraftVariant(tr('orders.template-dialog.variant-numbered', { number: current.length + 1 }))])
                       setExpandedVariantIndex(variants.length)
                     }}
                   >
-                    Add variant
+                    {tr('orders.template-dialog.add-variant')}
                   </Button>
                 </Box>
               </Stack>
@@ -314,7 +318,7 @@ export function TemplateDialog({
         </ScrollableDialogBody>
 
         <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
-          <Button variant="plain" onClick={onClose}>Cancel</Button>
+          <Button variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
           <Button
             disabled={!name.trim() || hasBlankVariantNames || hasIncompleteItems || hasItemsWithoutQuantities || flattenedVariants.length === 0 || hasEmptyVariants}
             loading={save.isPending}
@@ -326,7 +330,7 @@ export function TemplateDialog({
               variants: flattenedVariants
             })}
           >
-            {isEditing ? 'Save template' : 'Create template'}
+            {isEditing ? tr('orders.template-dialog.save') : tr('orders.template-dialog.create')}
           </Button>
         </Stack>
       </ScrollableModalDialog>
@@ -345,6 +349,7 @@ export function EditOrderDialog({
   onSaved: (body: OrderUpdateInput) => void
   pending: boolean
 }) {
+  const { tr } = useTr()
   const [name, setName] = useState(order.name)
   const [notes, setNotes] = useState(order.notes ?? '')
 
@@ -352,20 +357,20 @@ export function EditOrderDialog({
     <Modal open onClose={onClose}>
       <ModalDialog sx={{ maxWidth: 560, width: '100%' }}>
         <ModalClose />
-        <Typography level="h4">Edit order</Typography>
+        <Typography level="h4">{tr('orders.edit-dialog.title')}</Typography>
         <Stack spacing={1.5}>
           <FormControl>
-            <FormLabel>Order name</FormLabel>
+            <FormLabel>{tr('orders.edit-dialog.order-name')}</FormLabel>
             <Input value={name} onChange={(event) => setName(event.target.value)} />
           </FormControl>
           <FormControl>
-            <FormLabel>Notes</FormLabel>
+            <FormLabel>{tr('orders.item-editor.notes')}</FormLabel>
             <Textarea minRows={4} value={notes} onChange={(event) => setNotes(event.target.value)} />
           </FormControl>
         </Stack>
 
         <Stack direction="row" spacing={1} justifyContent="flex-end">
-          <Button variant="plain" onClick={onClose}>Cancel</Button>
+          <Button variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
           <Button
             loading={pending}
             disabled={!name.trim()}
@@ -374,7 +379,7 @@ export function EditOrderDialog({
               notes: notes || null
             })}
           >
-            Save order
+            {tr('orders.edit-dialog.save')}
           </Button>
         </Stack>
       </ModalDialog>
@@ -395,6 +400,7 @@ export function TemplateDraftItemEditor({
   onRemove: () => void
   canRemove: boolean
 }) {
+  const { tr } = useTr()
   const [pickerOpen, setPickerOpen] = useState(false)
   const platesQuery = useQuery<ThreeMfIndex>({
     queryKey: ['library-plates', item.libraryFileId],
@@ -412,7 +418,7 @@ export function TemplateDraftItemEditor({
     : null
   const selectedFileLabel = item.libraryFileName
     ? formatLibraryFileName(item.libraryFileName)
-    : 'No library file selected'
+    : tr('orders.item-editor.no-file')
   const hasIndexedPlates = item.libraryFileId && plates.length > 0
 
   return (
@@ -420,7 +426,7 @@ export function TemplateDraftItemEditor({
       <Sheet variant="outlined" sx={{ p: 1.25, borderRadius: 'md', minWidth: 0, overflow: 'hidden' }}>
         <Stack spacing={1} sx={{ minWidth: 0 }}>
           <FormControl sx={{ flex: 1 }}>
-            <FormLabel>Library file</FormLabel>
+            <FormLabel>{tr('orders.item-editor.library-file')}</FormLabel>
             {selectedFile ? (
               <Sheet variant="soft" sx={{ p: 1, borderRadius: 'md', minWidth: 0 }}>
                 <Stack direction={{ xs: 'column', md: 'row' }} spacing={1} alignItems={{ xs: 'stretch', md: 'center' }} sx={{ minWidth: 0 }}>
@@ -433,7 +439,7 @@ export function TemplateDraftItemEditor({
                   </Box>
                   <Box sx={{ display: 'flex', justifyContent: { xs: 'flex-start', md: 'flex-end' }, flexShrink: 0 }}>
                     <Button size="sm" variant="soft" onClick={() => setPickerOpen(true)}>
-                      Change file
+                      {tr('orders.item-editor.change-file')}
                     </Button>
                   </Box>
                 </Stack>
@@ -445,12 +451,12 @@ export function TemplateDraftItemEditor({
                     <Typography level="body-sm">{selectedFileLabel}</Typography>
                     <Typography level="body-xs" textColor="text.tertiary">
                       {item.libraryFileName
-                        ? 'This file is currently missing from the available library listing.'
-                        : 'Browse the library to choose a printer-ready G-code or G-code 3MF file.'}
+                        ? tr('orders.item-editor.file-missing')
+                        : tr('orders.item-editor.browse-hint')}
                     </Typography>
                   </Box>
                   <Button size="sm" variant="soft" onClick={() => setPickerOpen(true)}>
-                    {item.libraryFileId ? 'Change file' : 'Browse library'}
+                    {item.libraryFileId ? tr('orders.item-editor.change-file') : tr('orders.item-editor.browse-library')}
                   </Button>
                 </Stack>
               </Sheet>
@@ -461,17 +467,17 @@ export function TemplateDraftItemEditor({
             <FormControl sx={{ flex: 1, minWidth: 0 }}>
               {!item.libraryFileId ? (
                 <>
-                  <FormLabel>Plates</FormLabel>
+                  <FormLabel>{tr('orders.item-editor.plates')}</FormLabel>
                   <Sheet variant="soft" sx={{ p: 1.25, borderRadius: 'md' }}>
-                    <Typography level="body-sm">Choose a library file first</Typography>
+                    <Typography level="body-sm">{tr('orders.item-editor.choose-file-first')}</Typography>
                     <Typography level="body-xs" textColor="text.tertiary">
-                      Plate quantities appear after you pick a printer-ready file.
+                      {tr('orders.item-editor.plates-after-pick')}
                     </Typography>
                       </Sheet>
                 </>
               ) : hasIndexedPlates ? (
                 <>
-                  <FormLabel>Plates</FormLabel>
+                  <FormLabel>{tr('orders.item-editor.plates')}</FormLabel>
                   <Stack spacing={0.75}>
                     {plates.map((plate) => (
                       <Sheet key={plate.index} variant="soft" sx={{ p: 1, borderRadius: 'md' }}>
@@ -486,7 +492,7 @@ export function TemplateDraftItemEditor({
                             />
                           </Box>
                           <FormControl sx={{ width: { xs: '100%', sm: 180 }, alignSelf: { xs: 'stretch', sm: 'flex-end' } }}>
-                            <FormLabel>Qty</FormLabel>
+                            <FormLabel>{tr('orders.item-editor.qty')}</FormLabel>
                             <Input
                               type="number"
                               value={String(getTemplateDraftItemQuantity(item, plate.index))}
@@ -504,20 +510,20 @@ export function TemplateDraftItemEditor({
                     ))}
                   </Stack>
                   <Typography level="body-xs" textColor="text.tertiary">
-                    Set a quantity above zero for each plate you want this template to require.
+                    {tr('orders.item-editor.quantity-hint')}
                   </Typography>
                 </>
               ) : (
                 <>
                   <Stack direction="row" spacing={1} justifyContent="space-between" alignItems="center">
-                    <FormLabel sx={{ mb: 0 }}>Plates</FormLabel>
+                    <FormLabel sx={{ mb: 0 }}>{tr('orders.item-editor.plates')}</FormLabel>
                     <Button
                       size="sm"
                       variant="plain"
                       startDecorator={<AddRoundedIcon />}
                       onClick={() => onChange({ plateQuantities: addTemplateDraftItemPlate(item).plateQuantities })}
                     >
-                      Add plate
+                      {tr('orders.item-editor.add-plate')}
                     </Button>
                   </Stack>
                   <Stack spacing={0.75}>
@@ -525,7 +531,7 @@ export function TemplateDraftItemEditor({
                       <Sheet key={`${entry.plate}:${entryIndex}`} variant="soft" sx={{ p: 1, borderRadius: 'md' }}>
                         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'stretch', sm: 'flex-end' }}>
                           <FormControl sx={{ flex: 1, minWidth: 0 }}>
-                            <FormLabel>Plate</FormLabel>
+                            <FormLabel>{tr('library.plate.label')}</FormLabel>
                             <Input
                               type="number"
                               value={String(entry.plate)}
@@ -539,7 +545,7 @@ export function TemplateDraftItemEditor({
                             />
                           </FormControl>
                           <FormControl sx={{ width: { xs: '100%', sm: 180 }, alignSelf: { xs: 'stretch', sm: 'flex-end' } }}>
-                            <FormLabel>Qty</FormLabel>
+                            <FormLabel>{tr('orders.item-editor.qty')}</FormLabel>
                             <Input
                               type="number"
                               value={String(entry.quantity)}
@@ -574,7 +580,7 @@ export function TemplateDraftItemEditor({
           </Stack>
 
           <FormControl>
-            <FormLabel>Notes</FormLabel>
+            <FormLabel>{tr('orders.item-editor.notes')}</FormLabel>
             <Input value={item.notes} onChange={(event) => onChange({ notes: event.target.value })} />
           </FormControl>
 
@@ -616,6 +622,7 @@ export function TemplateLibraryFilePickerDialog({
   onClose: () => void
   onPick: (file: LibraryFile) => void
 }) {
+  const { tr } = useTr()
   const selectedFile = selectedFileId ? files.find((file) => file.id === selectedFileId) ?? null : null
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(selectedFile?.folderId ?? null)
   const [bridgeId, setBridgeId] = useState<string | null>(null)
@@ -715,20 +722,20 @@ export function TemplateLibraryFilePickerDialog({
     <Modal open onClose={onClose}>
       <ScrollableModalDialog sx={{ width: { xs: '100%', md: 920 } }}>
         <ModalClose />
-        <Typography level="h4">Choose library file</Typography>
+        <Typography level="h4">{tr('orders.file-picker.title')}</Typography>
         <ScrollableDialogBody sx={{ mt: 1.5, p: 0 }}>
           <Stack spacing={2} sx={{ minHeight: 420, minWidth: 0 }}>
             <Typography level="body-sm" textColor="text.secondary">
-              Browse folders and pick the printer-ready file this order template should require.
+              {tr('orders.file-picker.description')}
             </Typography>
             <DialogSection
-              title="Location"
-              description={selectedFile ? `Current selection: ${formatLibraryFileName(selectedFile.name)}` : undefined}
+              title={tr('printer.picker.location')}
+              description={selectedFile ? tr('orders.file-picker.current-selection', { name: formatLibraryFileName(selectedFile.name) }) : undefined}
             >
               <Stack spacing={1.25}>
                 {bridgeRootMode && (
                   <Alert color="neutral" variant="outlined" startDecorator={<InfoOutlinedIcon />}>
-                    Select a library source to browse printable files.
+                    {tr('orders.file-picker.select-source')}
                   </Alert>
                 )}
 
@@ -743,14 +750,14 @@ export function TemplateLibraryFilePickerDialog({
               </Stack>
             </DialogSection>
 
-            <DialogSection title="Files">
+            <DialogSection title={tr('printer.picker.files')}>
               <Stack spacing={1}>
                 <DirectoryPrimaryToolbar
                   pinnable={false}
                   searchValue={search}
                   onSearchChange={setSearch}
-                  searchPlaceholder="Search files and folders"
-                  searchAriaLabel="Search library"
+                  searchPlaceholder={tr('library.toolbar.search-placeholder')}
+                  searchAriaLabel={tr('library.toolbar.search-label')}
                   filters={{
                     activeCount: filters.activeMetadataFilterCount,
                     onClear: filters.clearMetadataFilters,
@@ -758,18 +765,18 @@ export function TemplateLibraryFilePickerDialog({
                     disabled: libraryFacetsEmpty(filters),
                     children: <LibraryMetadataFilters filters={filters} />
                   }}
-                  grouping={{ value: group, options: LIBRARY_GROUP_OPTIONS, onChange: setGroup }}
+                  grouping={{ value: group, options: libraryGroupOptions(), onChange: setGroup }}
                   pageSizeValue={filters.pageSize}
-                  pageSizeOptions={LIBRARY_PAGE_SIZE_OPTIONS.map((value) => ({ value, label: `${value} per page` }))}
+                  pageSizeOptions={LIBRARY_PAGE_SIZE_OPTIONS.map((value) => ({ value, label: tr('common.per-page', { count: value }) }))}
                   onPageSizeChange={(value) => filters.setPageSize(value as (typeof LIBRARY_PAGE_SIZE_OPTIONS)[number])}
-                  pageSizeAriaLabel="Items per page"
-                  pageSizeRenderValue={(value) => `${value} per page`}
+                  pageSizeAriaLabel={tr('common.items-per-page')}
+                  pageSizeRenderValue={(value) => tr('common.per-page', { count: value })}
                   sortValue={sort.key}
-                  sortOptions={LIBRARY_SORT_OPTIONS}
+                  sortOptions={librarySortOptions()}
                   onSortValueChange={(key) => setSort({ ...sort, key })}
                   sortDirection={sort.dir}
                   onSortDirectionChange={(dir) => setSort({ ...sort, dir })}
-                  sortAriaLabel="Sort library by"
+                  sortAriaLabel={tr('library.toolbar.sort-label')}
                   viewMode={viewMode}
                   onViewModeChange={setViewMode}
                 />
@@ -794,13 +801,13 @@ export function TemplateLibraryFilePickerDialog({
                       : (
                           <EmptyState
                             icon={<FolderOpenRoundedIcon />}
-                            title={bridgeRootMode ? 'No bridges connected' : currentFolderId ? 'This folder is empty' : 'No files in the library yet'}
+                            title={bridgeRootMode ? tr('library.empty.no-bridges-title') : currentFolderId ? tr('library.empty.folder-title') : tr('orders.file-picker.empty-library-title')}
                             description={
                               bridgeRootMode
-                                ? 'Connect a bridge to browse its files.'
+                                ? tr('printer.picker.connect-bridge-to-browse')
                                 : currentFolderId
-                                ? 'Choose another folder or upload a file from Library.'
-                                : 'Upload a file in Library, then add it here.'
+                                ? tr('orders.file-picker.empty-folder-description')
+                                : tr('orders.file-picker.empty-library-description')
                             }
                           />
                         )
@@ -819,7 +826,7 @@ export function TemplateLibraryFilePickerDialog({
                       getFileDisabledReason={(file) => (
                         isDirectPrintableFileName(file.name) || isUnslicedThreeMfFile(file)
                           ? null
-                          : 'Only G-code, G-code 3MF, or project 3MF files can be added to orders.'
+                          : tr('orders.file-picker.unsupported-file')
                       )}
                     />
                   )}
@@ -830,7 +837,7 @@ export function TemplateLibraryFilePickerDialog({
         </ScrollableDialogBody>
 
         <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
-          <Button variant="plain" onClick={onClose}>Cancel</Button>
+          <Button variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
         </Stack>
       </ScrollableModalDialog>
     </Modal>
@@ -848,6 +855,7 @@ export function OrderDialog({
   onClose: () => void
   onSaved: () => void
 }) {
+  const { tr } = useTr()
   const initialTemplate = templates.find((template) => template.id === initialTemplateId) ?? templates[0] ?? null
   const [templateId, setTemplateId] = useState(initialTemplate?.id ?? '')
   const [name, setName] = useState('')
@@ -953,13 +961,13 @@ export function OrderDialog({
       <Modal open onClose={onClose}>
       <ScrollableModalDialog sx={{ width: { xs: '100%', sm: 560 } }}>
         <ModalClose />
-        <Typography level="h4">New order</Typography>
+        <Typography level="h4">{tr('orders.view.new-order')}</Typography>
         <ScrollableDialogBody sx={{ mt: 1.5, p: 0 }}>
           <Stack spacing={2}>
-          <DialogSection title="Order details">
+          <DialogSection title={tr('orders.order-dialog.details')}>
             <Stack spacing={1.25}>
               <FormControl>
-                <FormLabel>Template</FormLabel>
+                <FormLabel>{tr('orders.shared.template')}</FormLabel>
                 <Select
                   value={templateId || null}
                   onChange={(_event, value) => {
@@ -977,11 +985,11 @@ export function OrderDialog({
                 </Select>
               </FormControl>
               <FormControl>
-                <FormLabel>Order name</FormLabel>
+                <FormLabel>{tr('orders.edit-dialog.order-name')}</FormLabel>
                 <Input value={name} onChange={(event) => setName(event.target.value)} />
               </FormControl>
               <FormControl>
-                <FormLabel>Notes</FormLabel>
+                <FormLabel>{tr('orders.item-editor.notes')}</FormLabel>
                 <Textarea minRows={4} value={notes} onChange={(event) => setNotes(event.target.value)} />
               </FormControl>
             </Stack>
@@ -989,8 +997,8 @@ export function OrderDialog({
 
           {requiresVariantSelection && selectedTemplate && (
             <DialogSection
-              title="Variants"
-              description="Choose one or more variants and how many of each this order should include."
+              title={tr('orders.template-dialog.variants')}
+              description={tr('orders.order-dialog.variants-description')}
             >
               <Stack spacing={1}>
                 {selectedTemplate.variants.map((variant) => {
@@ -1014,13 +1022,13 @@ export function OrderDialog({
                             <Box sx={{ minWidth: 0 }}>
                               <Typography level="title-sm">{variant.name}</Typography>
                               <Typography level="body-xs" textColor="text.tertiary">
-                                {variant.items.length} plate group{variant.items.length === 1 ? '' : 's'} · {countTemplateVariantCopies(variant)} copies per selection
+                                {tr('orders.order-dialog.plate-groups', { count: variant.items.length })} · {tr('orders.order-dialog.copies-per-selection', { count: countTemplateVariantCopies(variant) })}
                               </Typography>
                             </Box>
                           </Stack>
                         </Box>
                         <FormControl sx={{ width: { xs: '100%', sm: 120 } }}>
-                          <FormLabel>Qty</FormLabel>
+                          <FormLabel>{tr('orders.item-editor.qty')}</FormLabel>
                           <Input
                             type="number"
                             disabled={!selected}
@@ -1041,13 +1049,13 @@ export function OrderDialog({
 
           {selectedTemplatePrints.length > 0 && (
             <DialogSection
-              title="Color mapping"
-              description="Keep each model's material the same and choose the color you want shown later when assigning AMS trays."
+              title={tr('orders.order-dialog.color-mapping')}
+              description={tr('orders.order-dialog.color-mapping-description')}
             >
               <Stack spacing={1}>
                 {isFilamentMappingLoading && (
                   <Typography level="body-sm" textColor="text.tertiary">
-                    Loading model materials...
+                    {tr('orders.order-dialog.loading-materials')}
                   </Typography>
                 )}
 
@@ -1059,7 +1067,7 @@ export function OrderDialog({
 
                 {!isFilamentMappingLoading && !filamentMappingError && selectedTemplatePrintFilaments.length === 0 && (
                   <Typography level="body-sm" textColor="text.tertiary">
-                    No filament metadata is available for the selected prints.
+                    {tr('orders.order-dialog.no-filament-metadata')}
                   </Typography>
                 )}
 
@@ -1072,17 +1080,17 @@ export function OrderDialog({
                             fileId={templatePrint.item.libraryFileId}
                             plate={templatePrint.plateInfo}
                             size={56}
-                            subtitleFallback={`${templatePrint.item.quantity * templatePrint.variantQuantity} cop${templatePrint.item.quantity * templatePrint.variantQuantity === 1 ? 'y' : 'ies'}`}
+                            subtitleFallback={tr('orders.order-dialog.copies', { count: templatePrint.item.quantity * templatePrint.variantQuantity })}
                             noWrap={false}
                           />
                         ) : (
                           <Stack spacing={0.25}>
                             <Typography level="title-sm">{formatLibraryFileName(templatePrint.item.libraryFileName)}</Typography>
-                            <Typography level="body-xs" textColor="text.tertiary">Plate {templatePrint.item.plate}</Typography>
+                            <Typography level="body-xs" textColor="text.tertiary">{tr('library.plate.number', { number: templatePrint.item.plate })}</Typography>
                           </Stack>
                         )}
                         <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.75 }}>
-                          {templatePrint.variantName} · {templatePrint.item.quantity * templatePrint.variantQuantity} cop{templatePrint.item.quantity * templatePrint.variantQuantity === 1 ? 'y' : 'ies'}
+                          {templatePrint.variantName} · {tr('orders.order-dialog.copies', { count: templatePrint.item.quantity * templatePrint.variantQuantity })}
                         </Typography>
                       </Box>
 
@@ -1101,14 +1109,14 @@ export function OrderDialog({
                             <Stack key={copyKey} spacing={0.75} sx={{ minWidth: 0 }}>
                               {templatePrint.variantQuantity > 1 && (
                                 <Typography level="body-xs" textColor="text.tertiary">
-                                  Copy {variantCopyIndex + 1}
+                                  {tr('orders.order-dialog.copy-numbered', { number: variantCopyIndex + 1 })}
                                 </Typography>
                               )}
 
                               {templatePrint.projectFilaments.map((sourceFilament) => {
                                 const selectedFilament = printFilamentOverrides[copyKey]?.find((filament) => filament.id === sourceFilament.id)
                                   ?? sourceFilament
-                                const selectedColorLabel = formatProjectFilamentColorLabel(selectedFilament) ?? selectedFilament.color?.toUpperCase() ?? 'Choose color'
+                                const selectedColorLabel = formatProjectFilamentColorLabel(selectedFilament) ?? selectedFilament.color?.toUpperCase() ?? tr('orders.order-dialog.choose-color')
                                 const hasCustomColor = (selectedFilament.color ?? null) !== (sourceFilament.color ?? null)
 
                                 return (
@@ -1119,7 +1127,7 @@ export function OrderDialog({
                                         textColor="text.tertiary"
                                         noWrap
                                         sx={{ flex: '1 1 0', minWidth: 0 }}
-                                        text={sourceFilament.filamentName?.trim() || sourceFilament.filamentType?.trim() || `Filament #${sourceFilament.id}`}
+                                        text={sourceFilament.filamentName?.trim() || sourceFilament.filamentType?.trim() || tr('orders.filament.numbered', { id: sourceFilament.id })}
                                       />
                                       <Button
                                         size="sm"
@@ -1165,7 +1173,7 @@ export function OrderDialog({
         </ScrollableDialogBody>
 
         <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
-          <Button variant="plain" onClick={onClose}>Cancel</Button>
+          <Button variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
           <Button
             loading={save.isPending}
             disabled={
@@ -1184,7 +1192,7 @@ export function OrderDialog({
               variants: selectedVariants.length > 0 ? selectedVariants : undefined
             })}
           >
-            Create order
+            {tr('orders.cards.create-order')}
           </Button>
         </Stack>
       </ScrollableModalDialog>
@@ -1242,19 +1250,20 @@ export function OrderColorPickerModal({
   onPick: (hex: string) => void
   onReset: () => void
 }) {
+  const { tr } = useTr()
   const swatches = resolveProjectFilamentColorOptions(selectedFilament).swatches
   const selectedHex = toColorPickerValue(selectedFilament.color)
-  const sourceColorLabel = formatProjectFilamentColorLabel(sourceFilament) ?? sourceFilament.color?.toUpperCase() ?? 'Unspecified'
-  const selectedColorLabel = formatProjectFilamentColorLabel(selectedFilament) ?? selectedFilament.color?.toUpperCase() ?? 'Choose color'
+  const sourceColorLabel = formatProjectFilamentColorLabel(sourceFilament) ?? sourceFilament.color?.toUpperCase() ?? tr('orders.order-dialog.unspecified')
+  const selectedColorLabel = formatProjectFilamentColorLabel(selectedFilament) ?? selectedFilament.color?.toUpperCase() ?? tr('orders.order-dialog.choose-color')
 
   return (
     <Modal open onClose={onClose}>
       <ScrollableModalDialog sx={{ width: { xs: '100%', sm: 420 } }}>
         <ModalClose />
-        <Typography level="h4">Choose color</Typography>
+        <Typography level="h4">{tr('orders.order-dialog.choose-color')}</Typography>
         <Typography level="body-sm" textColor="text.tertiary">
-          {templatePrint.item.libraryFileName} · Plate {templatePrint.item.plate}
-          {templatePrint.variantQuantity > 1 ? ` · Copy ${variantCopyIndex + 1}` : ''}
+          {templatePrint.item.libraryFileName} · {tr('library.plate.number', { number: templatePrint.item.plate })}
+          {templatePrint.variantQuantity > 1 ? ` · ${tr('orders.order-dialog.copy-numbered', { number: variantCopyIndex + 1 })}` : ''}
         </Typography>
 
         <ScrollableDialogBody sx={{ mt: 1.5, p: 0 }}>
@@ -1262,7 +1271,7 @@ export function OrderColorPickerModal({
             <Sheet variant="soft" sx={{ p: 1.25, borderRadius: 'md' }}>
               <Stack spacing={0.75}>
                 <Typography level="body-xs" textColor="text.tertiary">
-                  {sourceFilament.filamentName?.trim() || sourceFilament.filamentType?.trim() || `Filament #${sourceFilament.id}`}
+                  {sourceFilament.filamentName?.trim() || sourceFilament.filamentType?.trim() || tr('orders.filament.numbered', { id: sourceFilament.id })}
                 </Typography>
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
                   <Stack direction="row" spacing={0.75} alignItems="center" sx={{ flex: '1 1 0', minWidth: 0 }}>
@@ -1278,7 +1287,7 @@ export function OrderColorPickerModal({
                     />
                     <Typography level="body-sm" noWrap>{sourceColorLabel}</Typography>
                   </Stack>
-                  <Typography level="body-xs" textColor="text.tertiary">to</Typography>
+                  <Typography level="body-xs" textColor="text.tertiary">{tr('orders.order-dialog.color-to')}</Typography>
                   <Stack direction="row" spacing={0.75} alignItems="center" sx={{ flex: '1 1 0', minWidth: 0, justifyContent: 'flex-end' }}>
                     <Box
                       sx={{
@@ -1315,7 +1324,7 @@ export function OrderColorPickerModal({
 
             <ColorSwatchPicker
               title={describeProjectFilamentColorOptions(selectedFilament)}
-              swatches={swatches}
+              swatches={filamentColorSwatchesForDisplay(swatches)}
               selectedHex={selectedHex}
               onPick={onPick}
             />
@@ -1323,9 +1332,9 @@ export function OrderColorPickerModal({
         </ScrollableDialogBody>
 
         <Stack direction="row" spacing={1} justifyContent="space-between" sx={{ pt: 1 }}>
-          <Button variant="plain" color="neutral" onClick={onReset}>Use model color</Button>
+          <Button variant="plain" color="neutral" onClick={onReset}>{tr('orders.order-dialog.use-model-color')}</Button>
           <Stack direction="row" spacing={1}>
-            <Button variant="plain" onClick={onClose}>Done</Button>
+            <Button variant="plain" onClick={onClose}>{tr('common.done')}</Button>
           </Stack>
         </Stack>
       </ScrollableModalDialog>

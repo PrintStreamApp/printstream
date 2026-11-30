@@ -4,6 +4,7 @@
  */
 import type { EditorState } from './editorModel'
 import type { EditorProjectSource } from './editorProjectSource'
+import { tr } from '../../../localization/i18n'
 
 /** Prefer unsaved session bytes and report a missing saved entry as an artwork error. */
 export async function readEditorSvgSource(
@@ -16,7 +17,7 @@ export async function readEditorSvgSource(
 
   const bytes = await loadEntry(entryPath).catch(() => {
     // The archive loader's generic missing-mesh message does not name the missing artwork.
-    throw new Error(`The artwork ${entryPath} is not in this project any more.`)
+    throw new Error(tr('editor.svg.artwork-missing', { path: entryPath }))
   })
   return new TextDecoder().decode(bytes)
 }

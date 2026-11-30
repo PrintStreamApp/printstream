@@ -7,9 +7,11 @@ import { useEffect, useState } from 'react'
 import { Button, FormControl, FormHelperText, FormLabel, Option, Select, Stack, Switch, Typography } from '@mui/joy'
 import type { QueueSettings } from '@printstream/shared'
 import { toast } from '../../lib/toast'
+import { useTr } from '../../localization/i18n'
 import { useQueueSettingsQuery, useSaveQueueSettings } from './api'
 
 export function SettingsPanel() {
+  const { tr } = useTr()
   const settingsQuery = useQueueSettingsQuery(true)
   const saveSettings = useSaveQueueSettings()
   const [draft, setDraft] = useState<QueueSettings | null>(null)
@@ -19,15 +21,15 @@ export function SettingsPanel() {
   }, [settingsQuery.data])
 
   if (!draft) {
-    return <Typography level="body-sm">Loading queue settings…</Typography>
+    return <Typography level="body-sm">{tr('queue.settings.loading')}</Typography>
   }
 
   const save = async () => {
     try {
       await saveSettings.mutateAsync(draft)
-      toast.success('Queue settings saved')
+      toast.success(tr('queue.settings.saved'))
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not save queue settings')
+      toast.error(error instanceof Error ? error.message : tr('queue.settings.save-failed'))
     }
   }
 
@@ -35,8 +37,8 @@ export function SettingsPanel() {
     <Stack spacing={2}>
       <FormControl orientation="horizontal" sx={{ justifyContent: 'space-between' }}>
         <Stack>
-          <FormLabel>Allow type-only filament match</FormLabel>
-          <FormHelperText>Match a required filament by type when no exact color is loaded.</FormHelperText>
+          <FormLabel>{tr('queue.settings.type-only-match')}</FormLabel>
+          <FormHelperText>{tr('queue.settings.type-only-match-help')}</FormHelperText>
         </Stack>
         <Switch
           checked={draft.allowTypeOnlyMatch}
@@ -45,19 +47,19 @@ export function SettingsPanel() {
       </FormControl>
 
       <FormControl>
-        <FormLabel>Load balancing</FormLabel>
+        <FormLabel>{tr('queue.settings.load-balancing')}</FormLabel>
         <Select
           value={draft.loadBalance}
           onChange={(_event, value) => value && setDraft({ ...draft, loadBalance: value })}
         >
-          <Option value="idle-lru">Least recently used (spread wear)</Option>
-          <Option value="sort-order">Printer dashboard order</Option>
+          <Option value="idle-lru">{tr('queue.settings.load-balance-idle-lru')}</Option>
+          <Option value="sort-order">{tr('queue.settings.load-balance-sort-order')}</Option>
         </Select>
-        <FormHelperText>How the recommended printer and “Start all idle” pick among matching printers.</FormHelperText>
+        <FormHelperText>{tr('queue.settings.load-balancing-help')}</FormHelperText>
       </FormControl>
 
       <Stack direction="row" justifyContent="flex-end">
-        <Button loading={saveSettings.isPending} onClick={save}>Save</Button>
+        <Button loading={saveSettings.isPending} onClick={save}>{tr('common.save')}</Button>
       </Stack>
     </Stack>
   )

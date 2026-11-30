@@ -17,13 +17,14 @@ import {
   filamentManagerSettingsSchema,
   filamentBarcodeLookupInputSchema,
   type FilamentUsageEntry,
-  type FilamentUsageSource
+  type FilamentUsageSource,
+  text
 } from '@printstream/shared'
 import type { FilamentSpoolUsage } from '@prisma/client'
 import type { ApiPluginContext } from '../../plugin/types.js'
 import { annotateRequestAuditLog, skipRequestAuditLog } from '../../lib/audit-logs.js'
 import { requireRequestPermission } from '../../lib/authorization.js'
-import { badRequest, HttpError, notFound } from '../../lib/http-error.js'
+import { HttpError, notFound } from '../../lib/http-error.js'
 import { requireRequestWorkspaceId, requireRouteParam } from '../../lib/request-helpers.js'
 import { broadcastPluginSettingsChanged } from '../../lib/ws-resource-events.js'
 import { toSpoolDto } from './dto.js'
@@ -44,6 +45,7 @@ import {
   unassignSpoolRow,
   updateSpoolRow
 } from './store.js'
+import { invalidRequest } from '../../lib/validation-error.js'
 
 function usageToDto(row: FilamentSpoolUsage): FilamentUsageEntry {
   return {
@@ -69,7 +71,7 @@ export function registerFilamentManagerRoutes(context: ApiPluginContext, barcode
   context.router.put('/settings', requireRequestPermission(SETTINGS_MANAGE_PERMISSION), async (request, response) => {
     const workspaceId = requireRequestWorkspaceId(request)
     const parsed = filamentManagerSettingsSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid settings payload')
+    if (!parsed.success) throw invalidRequest(parsed.error)
     await setAutoAddBambuSpools(context.settings, workspaceId, parsed.data.autoAddBambuSpools)
     annotateRequestAuditLog(request, {
       action: 'update-filament-manager-settings',
@@ -92,7 +94,7 @@ export function registerFilamentManagerRoutes(context: ApiPluginContext, barcode
   context.router.post('/barcodes/lookup', requireRequestPermission(LIBRARY_MANAGE_PERMISSION), async (request, response) => {
     skipRequestAuditLog(request)
     const parsed = filamentBarcodeLookupInputSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid barcode')
+    if (!parsed.success) throw invalidRequest(parsed.error)
     try {
       response.json({
         code: parsed.data.code,
@@ -101,7 +103,7 @@ export function registerFilamentManagerRoutes(context: ApiPluginContext, barcode
       })
     } catch (error) {
       context.logger.warn('Filament barcode lookup is unavailable', error)
-      throw new HttpError(503, 'The filament barcode catalog is temporarily unavailable')
+      throw new HttpError(503, text('error.filament-manager.filament-barcode-catalog-temporarily'))
     }
   })
 
@@ -118,7 +120,7 @@ export function registerFilamentManagerRoutes(context: ApiPluginContext, barcode
   context.router.post('/spools', requireRequestPermission(LIBRARY_MANAGE_PERMISSION), async (request, response) => {
     const workspaceId = requireRequestWorkspaceId(request)
     const parsed = spoolCreateSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid spool payload')
+    if (!parsed.success) throw invalidRequest(parsed.error)
     const row = await createSpoolRow(db, workspaceId, parsed.data)
     annotateRequestAuditLog(request, {
       action: 'create-filament-spool',
@@ -134,7 +136,7 @@ export function registerFilamentManagerRoutes(context: ApiPluginContext, barcode
     const workspaceId = requireRequestWorkspaceId(request)
     const id = requireRouteParam(request.params.id, 'id')
     const row = await getSpoolRow(db, workspaceId, id)
-    if (!row) throw notFound('Filament spool not found')
+    if (!row) throw notFound(text('error.filament-manager.filament-spool-not-found'))
     response.json(toSpoolDto(row))
   })
 
@@ -142,9 +144,9 @@ export function registerFilamentManagerRoutes(context: ApiPluginContext, barcode
     const workspaceId = requireRequestWorkspaceId(request)
     const id = requireRouteParam(request.params.id, 'id')
     const parsed = spoolUpdateSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid spool payload')
+    if (!parsed.success) throw invalidRequest(parsed.error)
     const row = await updateSpoolRow(db, workspaceId, id, parsed.data)
-    if (!row) throw notFound('Filament spool not found')
+    if (!row) throw notFound(text('error.filament-manager.filament-spool-not-found'))
     annotateRequestAuditLog(request, {
       action: 'update-filament-spool',
       resource: 'filament spool',
@@ -159,9 +161,9 @@ export function registerFilamentManagerRoutes(context: ApiPluginContext, barcode
     const workspaceId = requireRequestWorkspaceId(request)
     const id = requireRouteParam(request.params.id, 'id')
     const parsed = spoolAdjustSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid adjustment payload')
+    if (!parsed.success) throw invalidRequest(parsed.error)
     const row = await adjustSpoolRow(db, workspaceId, id, parsed.data)
-    if (!row) throw notFound('Filament spool not found')
+    if (!row) throw notFound(text('error.filament-manager.filament-spool-not-found'))
     annotateRequestAuditLog(request, {
       action: 'adjust-filament-spool',
       resource: 'filament spool',
@@ -176,9 +178,9 @@ export function registerFilamentManagerRoutes(context: ApiPluginContext, barcode
     const workspaceId = requireRequestWorkspaceId(request)
     const id = requireRouteParam(request.params.id, 'id')
     const parsed = spoolAssignSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid assignment payload')
+    if (!parsed.success) throw invalidRequest(parsed.error)
     const row = await assignSpoolRow(db, workspaceId, id, parsed.data)
-    if (!row) throw notFound('Filament spool not found')
+    if (!row) throw notFound(text('error.filament-manager.filament-spool-not-found'))
     await clearSlotMaterial(workspaceId, parsed.data.printerId, parsed.data.amsId, parsed.data.slotId ?? null)
     printerManager.refreshSlotMaterials(parsed.data.printerId)
     annotateRequestAuditLog(request, {
@@ -208,7 +210,7 @@ export function registerFilamentManagerRoutes(context: ApiPluginContext, barcode
     const workspaceId = requireRequestWorkspaceId(request)
     const id = requireRouteParam(request.params.id, 'id')
     const row = await unassignSpoolRow(db, workspaceId, id)
-    if (!row) throw notFound('Filament spool not found')
+    if (!row) throw notFound(text('error.filament-manager.filament-spool-not-found'))
     broadcastSpoolsChanged(context, workspaceId)
     response.json(toSpoolDto(row))
   })
@@ -217,7 +219,7 @@ export function registerFilamentManagerRoutes(context: ApiPluginContext, barcode
     const workspaceId = requireRequestWorkspaceId(request)
     const id = requireRouteParam(request.params.id, 'id')
     const recycled = await recycleSpoolRow(db, workspaceId, id)
-    if (!recycled) throw notFound('Filament spool not found')
+    if (!recycled) throw notFound(text('error.filament-manager.filament-spool-not-found'))
     annotateRequestAuditLog(request, {
       action: 'recycle-filament-spool',
       resource: 'filament spool',
@@ -232,7 +234,7 @@ export function registerFilamentManagerRoutes(context: ApiPluginContext, barcode
     const workspaceId = requireRequestWorkspaceId(request)
     const id = requireRouteParam(request.params.id, 'id')
     const row = await restoreSpoolRow(db, workspaceId, id)
-    if (!row) throw notFound('Filament spool not found')
+    if (!row) throw notFound(text('error.filament-manager.filament-spool-not-found'))
     broadcastSpoolsChanged(context, workspaceId)
     response.json(toSpoolDto(row))
   })
@@ -241,7 +243,7 @@ export function registerFilamentManagerRoutes(context: ApiPluginContext, barcode
     const workspaceId = requireRequestWorkspaceId(request)
     const id = requireRouteParam(request.params.id, 'id')
     const deleted = await deleteSpoolRow(db, workspaceId, id)
-    if (!deleted) throw notFound('Filament spool not found')
+    if (!deleted) throw notFound(text('error.filament-manager.filament-spool-not-found'))
     annotateRequestAuditLog(request, {
       action: 'delete-filament-spool',
       resource: 'filament spool',
@@ -256,7 +258,7 @@ export function registerFilamentManagerRoutes(context: ApiPluginContext, barcode
     const workspaceId = requireRequestWorkspaceId(request)
     const id = requireRouteParam(request.params.id, 'id')
     const spool = await getSpoolRow(db, workspaceId, id)
-    if (!spool) throw notFound('Filament spool not found')
+    if (!spool) throw notFound(text('error.filament-manager.filament-spool-not-found'))
     const rows = await listUsageRows(db, workspaceId, id)
     response.json({ usage: rows.map(usageToDto) })
   })

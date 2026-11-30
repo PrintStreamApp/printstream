@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DEFAULT_APP_LANDING_PAGE } from '@printstream/shared'
-import { clearPrintersDefaultViewIdIfMatches, getGeneralSettings, updateGeneralSettings } from './general-settings.js'
+import { DEFAULT_APP_LANDING_PAGE, workspaceMessageLocale } from '@printstream/shared'
+import { clearPrintersDefaultViewIdIfMatches, getGeneralSettings, getWorkspaceLanguage, recordWorkspaceMessageLanguage, updateGeneralSettings, welcomeWorkspaceLanguage } from './general-settings.js'
 import { listAllWorkspaceSupportPermissions } from './support-access.js'
 import { withWorkspaceRequestContext } from './workspace-context.js'
+import { scopeSettingKeyForWorkspace } from './workspace-settings.js'
 
 test('getGeneralSettings defaults unconstrained width off when unset', async () => {
   const settings = await getGeneralSettings({
@@ -26,7 +27,9 @@ test('getGeneralSettings defaults unconstrained width off when unset', async () 
     supportAccessEnabled: true,
     supportAccessPermissions: listAllWorkspaceSupportPermissions(),
     editorShowBedModel: true,
-    editorSidebarSide: 'right'
+    editorSidebarSide: 'right',
+    language: null,
+    messageLanguage: null
   })
 })
 
@@ -54,7 +57,9 @@ test('getGeneralSettings reads a persisted unconstrained width flag', async () =
     supportAccessEnabled: true,
     supportAccessPermissions: listAllWorkspaceSupportPermissions(),
     editorShowBedModel: true,
-    editorSidebarSide: 'right'
+    editorSidebarSide: 'right',
+    language: null,
+    messageLanguage: null
   })
 })
 
@@ -81,7 +86,9 @@ test('updateGeneralSettings upserts the shared unconstrained width flag', async 
     supportAccessEnabled: true,
     supportAccessPermissions: listAllWorkspaceSupportPermissions(),
     editorShowBedModel: true,
-    editorSidebarSide: 'right'
+    editorSidebarSide: 'right',
+    language: null,
+    messageLanguage: null
   })
   assert.deepEqual(receivedArgs, {
     where: { key: 'platform:app:general:unconstrainedWidth' },
@@ -124,7 +131,9 @@ test('updateGeneralSettings writes support access policy in workspace scope with
     supportAccessEnabled: false,
     supportAccessPermissions: ['printers.view', 'jobs.view'],
     editorShowBedModel: true,
-    editorSidebarSide: 'right'
+    editorSidebarSide: 'right',
+    language: null,
+    messageLanguage: null
   })
   assert.deepEqual(upserts, [
     {
@@ -269,4 +278,63 @@ test('getGeneralSettings reads a persisted quick start dismissal', async () => {
   })
 
   assert.equal(settings.quickStartDismissed, true)
+})
+
+
+/** A Setting store in memory, keyed like the real one. */
+function memoryStore() {
+  const rows = new Map<string, string>()
+  return {
+    rows,
+    async findUnique(args: { where: { key: string } }) {
+      const value = rows.get(args.where.key)
+      return value === undefined ? null : { value }
+    },
+    async upsert(args: { where: { key: string }; create: { key: string; value: string }; update: { value: string } }) {
+      rows.set(args.where.key, rows.has(args.where.key) ? args.update.value : args.create.value)
+      return {}
+    }
+  }
+}
+
+test('the workspace language is stored, cleared back to system, and unknown values read as system', async () => {
+  const store = memoryStore()
+  assert.equal((await updateGeneralSettings({ language: 'de-DE' }, store)).language, 'de-DE')
+  assert.equal((await getGeneralSettings(store)).language, 'de-DE')
+  assert.equal((await updateGeneralSettings({ language: null }, store)).language, null)
+  for (const [key] of store.rows) if (key.endsWith('app:general:language')) store.rows.set(key, 'xx-YY')
+  assert.equal((await getGeneralSettings(store)).language, null)
+})
+
+test('messages use the workspace language, else the sign-up language, else English', async () => {
+  const store = memoryStore()
+  assert.equal(workspaceMessageLocale(await getGeneralSettings(store)), 'en-US')
+  await recordWorkspaceMessageLanguage('fr-CA', store)
+  await recordWorkspaceMessageLanguage('ja-JP', store)
+  const settings = await getGeneralSettings(store)
+  assert.equal(settings.messageLanguage, 'fr-CA', 'the first sign-up language is kept')
+  assert.equal(workspaceMessageLocale(settings), 'fr-CA')
+  assert.equal(workspaceMessageLocale(await updateGeneralSettings({ language: 'es-ES' }, store)), 'es-ES')
+})
+
+test('a paired bridge is told the workspace\'s chosen language, or null when it follows each device', async () => {
+  const values = new Map<string, string>()
+  const store = { async findUnique(args: { where: { key: string } }) { return values.has(args.where.key) ? { value: values.get(args.where.key) as string } : null } }
+  assert.equal(await getWorkspaceLanguage('workspace-1', store as never), null)
+  values.set(scopeSettingKeyForWorkspace('workspace-1', 'app:general:language'), 'fr-FR')
+  assert.equal(await getWorkspaceLanguage('workspace-1', store as never), 'fr-FR')
+  // No workspace (an unpaired bridge) is null without reading anything.
+  assert.equal(await welcomeWorkspaceLanguage(null), null)
+})
+
+test('a failed language read leaves the field out of the welcome, so the bridge keeps its language', async () => {
+  const failing = { async findUnique() { throw new Error('database unavailable') } }
+  const original = (await import('./prisma.js')).rootPrisma.setting.findUnique
+  const prismaModule = await import('./prisma.js')
+  prismaModule.rootPrisma.setting.findUnique = failing.findUnique as never
+  try {
+    assert.equal(await welcomeWorkspaceLanguage('workspace-1'), undefined)
+  } finally {
+    prismaModule.rootPrisma.setting.findUnique = original
+  }
 })

@@ -5,7 +5,6 @@ import {
   extruderIdForSwitchInput,
   filamentTrackSwitchMatchesSlice,
   filamentTrackSwitchMismatch,
-  filamentTrackSwitchMismatchDetail,
   filamentTrackSwitchMismatchMessage,
   isDualReachableAmsUnit,
   isFilamentTrackSwitchInstalled,
@@ -13,6 +12,7 @@ import {
   summarizeFilamentTrackSwitch
 } from './filament-track-switch.js'
 import type { FilamentTrackSwitch } from './printer-contracts.js'
+import { renderText, text } from './messages/catalogs.js'
 
 /**
  * The FTS semantics ported from BambuStudio's `DevFilaSwitch` / `SelectMachineDialog`. No firmware
@@ -137,11 +137,13 @@ test('the mismatch rule treats both kinds of unknown as "nothing to say"', () =>
 })
 
 test('the dispatch refusal and the dialog warning describe the mismatch identically', () => {
-  // One wording source: the refusal composes the dialog's clause, so the two surfaces cannot drift.
+  // The refusal's first sentence is the web dialog's warning, so the two surfaces cannot drift.
+  const warnings = {
+    true: text('filament.track-switch.mismatch-printer-has-switch'),
+    false: text('filament.track-switch.mismatch-printer-lacks-switch')
+  }
   for (const printerHasSwitch of [true, false]) {
-    assert.ok(
-      filamentTrackSwitchMismatchMessage(printerHasSwitch)
-        .includes(filamentTrackSwitchMismatchDetail(printerHasSwitch))
-    )
+    const warning = renderText('en-US', warnings[`${printerHasSwitch}`])
+    assert.ok(renderText('en-US', filamentTrackSwitchMismatchMessage(printerHasSwitch)).startsWith(`${warning} `))
   }
 })

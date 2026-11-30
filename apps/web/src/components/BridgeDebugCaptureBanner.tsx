@@ -9,6 +9,7 @@ import {
 import { apiFetch } from '../lib/apiClient'
 import { buildApiUrl } from '../lib/apiUrl'
 import { invalidateBridgeQueries } from '../lib/bridgeQueryInvalidation'
+import { tr, useTr } from '../localization/i18n'
 
 /**
  * Cross-page reminder that a bridge debug traffic capture is running. Mounted
@@ -41,13 +42,14 @@ export function BridgeDebugCaptureBanner() {
 }
 
 function frameSummary(status: BridgeDebugCaptureStatus): string {
-  const parts = [`${status.frameCount.toLocaleString()} frame${status.frameCount === 1 ? '' : 's'}`]
-  if (status.droppedFrames > 0) parts.push(`${status.droppedFrames.toLocaleString()} dropped`)
-  if (status.truncated) parts.push('size limit reached')
+  const parts = [tr('bridges.capture-banner.frames', { count: status.frameCount, frames: status.frameCount.toLocaleString() })]
+  if (status.droppedFrames > 0) parts.push(tr('bridges.capture-banner.dropped', { dropped: status.droppedFrames.toLocaleString() }))
+  if (status.truncated) parts.push(tr('bridges.capture-banner.size-limit'))
   return parts.join(' · ')
 }
 
 function BridgeDebugCaptureBannerItem({ bridge }: { bridge: BridgeSummary }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const status = bridge.debugCapture
 
@@ -66,13 +68,15 @@ function BridgeDebugCaptureBannerItem({ bridge }: { bridge: BridgeSummary }) {
     <Alert color="primary" variant="soft">
       <Stack spacing={1} sx={{ width: '100%' }}>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'flex-start', sm: 'center' }} sx={{ flexWrap: 'wrap' }}>
-          <Chip size="sm" color="primary" variant="solid">Recording</Chip>
-          <Typography level="title-sm">Debug traffic capture is running on “{bridge.name}”</Typography>
+          <Chip size="sm" color="primary" variant="solid">{tr('bridges.capture-banner.recording')}</Chip>
+          <Typography level="title-sm">{tr('bridges.capture-banner.title', { name: bridge.name })}</Typography>
           <Chip size="sm" variant="plain">{frameSummary(status)}</Chip>
         </Stack>
 
         <Typography level="body-sm">
-          Capturing bridge↔printer traffic{startedLabel ? ` since ${startedLabel}` : ''}. Stop it when you’re done and download the recording to share.
+          {startedLabel
+            ? tr('bridges.capture-banner.description-since', { time: startedLabel })
+            : tr('bridges.capture-banner.description')}
         </Typography>
 
         {stopError && <Typography level="body-xs" color="danger">{stopError}</Typography>}
@@ -84,7 +88,7 @@ function BridgeDebugCaptureBannerItem({ bridge }: { bridge: BridgeSummary }) {
             loading={stopCapture.isPending}
             onClick={() => stopCapture.mutate()}
           >
-            Stop capture
+            {tr('bridges.capture.stop')}
           </Button>
           <Button
             size="sm"
@@ -94,7 +98,7 @@ function BridgeDebugCaptureBannerItem({ bridge }: { bridge: BridgeSummary }) {
             href={buildApiUrl(`/api/bridges/${encodeURIComponent(bridge.id)}/debug-capture/download`)}
             download={`traffic-${bridge.name}.jsonl`}
           >
-            Download
+            {tr('bridges.capture-banner.download')}
           </Button>
         </Stack>
       </Stack>

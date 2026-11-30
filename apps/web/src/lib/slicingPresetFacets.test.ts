@@ -121,6 +121,18 @@ test('profiles missing the grouped value fall into a bucket sorted last', () => 
   assert.deepEqual(groups.map((group) => group.label), ['Bambu Lab', 'Polymaker', 'Unspecified'])
 })
 
+test('the no-value bucket is identified by its key, so a real value spelled like its label stays separate', () => {
+  const noVendor = profile({ id: 'f3', kind: 'filament', name: 'Mystery', filamentType: 'PLA' })
+  const namedLikeIt = profile({ id: 'f4', kind: 'filament', name: 'Odd', filamentType: 'PLA', filamentVendor: 'Unspecified' })
+  const zeta = profile({ id: 'f5', kind: 'filament', name: 'Zeta PLA', filamentType: 'PLA', filamentVendor: 'Zeta' })
+  const groups = groupSlicingPresetsByFacet([noVendor, namedLikeIt, zeta], facet('filament', 'filamentVendor'))
+  assert.deepEqual(groups.map((group) => [group.key, group.profiles.map((entry) => entry.id)]), [
+    ['unspecified', ['f4']],
+    ['zeta', ['f5']],
+    ['', ['f3']]
+  ])
+})
+
 test('facet sorting follows display values and keeps unspecified profiles last', () => {
   const noVendor = profile({ id: 'f3', kind: 'filament', name: 'Mystery', filamentType: 'PLA' })
   const vendor = facet('filament', 'filamentVendor')

@@ -18,13 +18,10 @@ import { resolveSettingsAuthState } from '../lib/settingsAuth'
 import { useRuntimePolicy } from '../lib/runtimePolicy'
 import { ServerBackupsSection } from '../components/settings/ServerBackupsSection'
 import { StaticPluginSlot } from '../plugin/StaticPluginSlot'
+import { useTr } from '../localization/i18n'
 import { LogsPanel } from './LogsView'
 
 type PlatformSubview = 'root' | 'general' | 'authentication' | 'plugins' | 'notifications' | 'backups' | 'logs' | 'auth-users' | 'auth-roles'
-
-const PLATFORM_BACKUPS_DESCRIPTION = 'Automatic whole-install backups of the database and stored files, manual backups, and restore.'
-
-const PLATFORM_NOTIFICATIONS_DESCRIPTION = 'Platform event notifications for operators: new workspaces, support messages, suggestions, and your delivery opt-in.'
 
 /**
  * Dedicated workspace for platform-wide operations.
@@ -53,6 +50,7 @@ export function PlatformView({
   onSetDeviceAppTheme: (value: AppThemeSetting) => void
   onClearDeviceAppThemeOverride: () => void
 }) {
+  const { tr } = useTr()
   const location = useLocation()
   const navigate = useNavigate()
   const authBootstrapQuery = useAuthBootstrapQuery()
@@ -99,47 +97,47 @@ export function PlatformView({
 
   return (
     <Stack spacing={2}>
-      {visibleSubview === 'root' && <Typography level="h3">Platform settings</Typography>}
+      {visibleSubview === 'root' && <Typography level="h3">{tr('platform.title')}</Typography>}
 
       {visibleSubview === 'root' ? (
         <Stack spacing={1.5}>
           <PlatformOverviewCard
-            title="General"
-            description="Platform appearance."
+            title={tr('settings.general.title')}
+            description={tr('platform.general.summary')}
             onAction={() => navigate('/platform/settings/general')}
           />
           {showsAuthenticationSection && (
             <PlatformOverviewCard
-              title="Authentication"
-              description="Platform sign-in, platform roles, and provider configuration for the host workspace."
+              title={tr('settings.auth.title')}
+              description={tr('platform.auth.description')}
               onAction={() => navigate('/platform/settings/authentication')}
             />
           )}
           {canManagePlugins && (
             <PlatformOverviewCard
-              title="Plugins"
-              description="Manage platform-only plugins and control which workspace plugins are available in each workspace."
+              title={tr('settings.plugins.title')}
+              description={tr('platform.plugins.description')}
               onAction={() => navigate('/platform/settings/plugins')}
             />
           )}
           {hasPlatformNotificationChannels && (
             <PlatformOverviewCard
-              title="Notifications"
-              description={PLATFORM_NOTIFICATIONS_DESCRIPTION}
+              title={tr('settings.notifications.title')}
+              description={tr('platform.notifications.description')}
               onAction={() => navigate('/platform/settings/notifications')}
             />
           )}
           {showsBackups && (
             <PlatformOverviewCard
-              title="Backups"
-              description={PLATFORM_BACKUPS_DESCRIPTION}
+              title={tr('settings.backups.title')}
+              description={tr('platform.backups.description')}
               onAction={() => navigate('/platform/settings/backups')}
             />
           )}
           {canViewLogs && (
             <PlatformOverviewCard
-              title="Logs"
-              description="Audit activity first, with system logs available when you need deeper diagnostics."
+              title={tr('settings.logs.title')}
+              description={tr('platform.logs.description')}
               onAction={() => navigate('/platform/settings/logs')}
             />
           )}
@@ -148,10 +146,10 @@ export function PlatformView({
         <Stack spacing={1.5}>
           <NestedViewHeader
             crumbs={[
-              { label: 'Platform settings', onClick: () => navigate('/platform/settings') },
-              { label: 'General' }
+              { label: tr('platform.title'), onClick: () => navigate('/platform/settings') },
+              { label: tr('settings.general.title') }
             ]}
-            description="Appearance and interface preferences for the platform workspace."
+            description={tr('platform.general.description')}
           />
 
           {(sharedSettingsError || sharedSettingsSaveError) && (
@@ -174,13 +172,13 @@ export function PlatformView({
         <Stack spacing={2}>
           <NestedViewHeader
             crumbs={[
-              { label: 'Platform settings', onClick: () => navigate('/platform/settings') },
-              { label: 'Authentication', onClick: () => navigate('/platform/settings/authentication') },
-              { label: visibleSubview === 'auth-users' ? 'Platform users' : 'Platform roles' }
+              { label: tr('platform.title'), onClick: () => navigate('/platform/settings') },
+              { label: tr('settings.auth.title'), onClick: () => navigate('/platform/settings/authentication') },
+              { label: visibleSubview === 'auth-users' ? tr('platform.auth.users-title') : tr('platform.auth.roles-title') }
             ]}
             description={visibleSubview === 'auth-users'
-              ? 'Manage platform users. Workspace access depends on each workspace support-access policy unless a platform role grants bypass.'
-              : 'Manage platform-level roles and their permissions.'}
+              ? tr('platform.auth.users-description')
+              : tr('platform.auth.roles-description')}
           />
 
           <AuthAccessSection
@@ -200,10 +198,10 @@ export function PlatformView({
         <Stack spacing={1.5}>
           <NestedViewHeader
             crumbs={[
-              { label: 'Platform settings', onClick: () => navigate('/platform/settings') },
-              { label: 'Authentication' }
+              { label: tr('platform.title'), onClick: () => navigate('/platform/settings') },
+              { label: tr('settings.auth.title') }
             ]}
-            description="Platform sign-in, platform roles, and provider configuration for the host workspace."
+            description={tr('platform.auth.description')}
           />
 
           {showsAuthenticationSection ? (
@@ -256,7 +254,7 @@ export function PlatformView({
             </Stack>
           ) : (
             <Typography level="body-sm" textColor="text.secondary">
-              Install and enable an auth plugin to configure platform sign-in.
+              {tr('platform.auth.no-plugin')}
             </Typography>
           )}
         </Stack>
@@ -264,22 +262,22 @@ export function PlatformView({
         <Stack spacing={1.5}>
           <NestedViewHeader
             crumbs={[
-              { label: 'Platform settings', onClick: () => navigate('/platform/settings') },
-              { label: 'Notifications' }
+              { label: tr('platform.title'), onClick: () => navigate('/platform/settings') },
+              { label: tr('settings.notifications.title') }
             ]}
-            description={PLATFORM_NOTIFICATIONS_DESCRIPTION}
+            description={tr('platform.notifications.description')}
           />
-          <NotificationChannelsPanel description="Configure how platform events reach you. Each channel delivers through its platform-scope configuration, separate from any workspace's setup." />
+          <NotificationChannelsPanel description={tr('platform.notifications.channels-description')} />
           <NotificationTemplatesPanel scope="platform" />
         </Stack>
       ) : visibleSubview === 'backups' ? (
         <Stack spacing={1.5}>
           <NestedViewHeader
             crumbs={[
-              { label: 'Platform settings', onClick: () => navigate('/platform/settings') },
-              { label: 'Backups' }
+              { label: tr('platform.title'), onClick: () => navigate('/platform/settings') },
+              { label: tr('settings.backups.title') }
             ]}
-            description={PLATFORM_BACKUPS_DESCRIPTION}
+            description={tr('platform.backups.description')}
           />
           <ServerBackupsSection canManage={canManageSettings} />
         </Stack>
@@ -287,10 +285,10 @@ export function PlatformView({
         <Stack spacing={1.5}>
           <NestedViewHeader
             crumbs={[
-              { label: 'Platform settings', onClick: () => navigate('/platform/settings') },
-              { label: 'Plugins' }
+              { label: tr('platform.title'), onClick: () => navigate('/platform/settings') },
+              { label: tr('settings.plugins.title') }
             ]}
-            description="Manage platform-only plugins and control which workspace plugins are available in each workspace."
+            description={tr('platform.plugins.description')}
           />
           <PluginManagerSection surface="platform" />
         </Stack>
@@ -298,10 +296,10 @@ export function PlatformView({
         <Stack spacing={1.5}>
           <NestedViewHeader
             crumbs={[
-              { label: 'Platform settings', onClick: () => navigate('/platform/settings') },
-              { label: 'Logs' }
+              { label: tr('platform.title'), onClick: () => navigate('/platform/settings') },
+              { label: tr('settings.logs.title') }
             ]}
-            description="Audit activity first, with system logs available when you need deeper diagnostics."
+            description={tr('platform.logs.description')}
           />
           <LogsPanel embedded surface="platform" />
         </Stack>

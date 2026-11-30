@@ -5,6 +5,7 @@ import { Button, FormControl, FormLabel, Stack } from '@mui/joy'
 import { useState } from 'react'
 import { ModelProviderRequiredDialog } from './ModelProviderRequiredDialog'
 import { type NativeModelProvider } from '../../native/bridge'
+import { useTr } from '../../localization/i18n'
 
 export function ImportSourceActions({
   canBrowseMakerWorld,
@@ -23,6 +24,7 @@ export function ImportSourceActions({
   onBrowse: (provider: NativeModelProvider) => void
   onFromUrl: () => void
 }) {
+  const { tr } = useTr()
   const [requiredProvider, setRequiredProvider] = useState<NativeModelProvider | null>(null)
   const chooseProvider = (provider: NativeModelProvider, available: boolean) => {
     if (available) onBrowse(provider)
@@ -32,7 +34,7 @@ export function ImportSourceActions({
   return (
     <>
       <FormControl>
-        <FormLabel>Import source</FormLabel>
+        <FormLabel>{tr('remote-imports.source.label')}</FormLabel>
         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
           <Button
             variant="soft"
@@ -60,7 +62,7 @@ export function ImportSourceActions({
             disabled={disabled}
             onClick={onFromUrl}
           >
-            From URL
+            {tr('remote-imports.source.from-url')}
           </Button>
         </Stack>
       </FormControl>

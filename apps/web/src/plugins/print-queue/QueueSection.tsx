@@ -31,6 +31,7 @@ import { useAuthBootstrapQuery } from '../../lib/authQuery'
 import { EmptyState } from '../../components/EmptyState'
 import { PageSectionHeading } from '../../components/dashboard/PageSectionHeading'
 import { toast } from '../../lib/toast'
+import { trTextOr, useTr } from '../../localization/i18n'
 import { readCurrentWorkspaceScopeKey, workspaceQueryKeys } from '../../lib/workspaceScope'
 import {
   useDispatchAll,
@@ -59,6 +60,7 @@ import { QueueItemCard, type QueueItemFleetMatch } from './QueueItemCard'
 const UNKNOWN_FLEET_MATCH: QueueItemFleetMatch = { model: 'unknown', nozzle: 'unknown', plate: 'unknown' }
 
 export function QueueSection(props: Record<string, unknown>) {
+  const { tr } = useTr()
   const registerSection = typeof props.registerSection === 'function'
     ? (props.registerSection as (entry: SectionNavEntry) => () => void)
     : null
@@ -157,8 +159,8 @@ export function QueueSection(props: Record<string, unknown>) {
   const itemCount = items.length
   useEffect(() => {
     if (!registerSection || !canView) return undefined
-    return registerSection({ id: 'queue', label: 'Queue', desktopLabel: 'Print queue', count: itemCount })
-  }, [registerSection, canView, itemCount])
+    return registerSection({ id: 'queue', label: tr('queue.section.nav-label'), desktopLabel: tr('queue.section.title'), count: itemCount })
+  }, [registerSection, canView, itemCount, tr])
 
   // The host Jobs page already gates on the jobs permission; when the viewer
   // additionally lacks queue visibility (library view), hide the section entirely.
@@ -181,7 +183,7 @@ export function QueueSection(props: Record<string, unknown>) {
     if (index < 0 || targetIndex < 0 || targetIndex >= reorderableIds.length) return
     const next = [...reorderableIds]
     ;[next[index], next[targetIndex]] = [next[targetIndex]!, next[index]!]
-    await runMutation(itemId, () => reorderQueue.mutateAsync(next), 'Could not reorder the queue')
+    await runMutation(itemId, () => reorderQueue.mutateAsync(next), tr('queue.section.reorder-failed'))
   }
 
   const handleStart = async (
@@ -195,9 +197,9 @@ export function QueueSection(props: Record<string, unknown>) {
     try {
       await dispatchItem.mutateAsync({ id, printerId, amsMapping, ...consents })
       setStartingItem(null)
-      toast.success('Print started')
+      toast.success(tr('queue.section.print-started'))
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not start the print')
+      toast.error(error instanceof Error ? error.message : tr('queue.section.start-failed'))
     } finally {
       setPendingItemId(null)
     }
@@ -211,14 +213,15 @@ export function QueueSection(props: Record<string, unknown>) {
         // Would start, but a real Start asks about this first (or waives it unattended).
         // Reported as a caution rather than an error: saying "would fail" for something both
         // real paths go ahead with is what this check used to get wrong.
-        toast.warn(result.printerName ? `Would start on ${result.printerName}. ${result.warning}` : result.warning)
+        const warning = trTextOr(result.warningText, result.warning)
+        toast.warn(result.printerName ? tr('queue.section.check-warning', { printer: result.printerName, warning }) : warning)
       } else if (result.ok) {
-        toast.success(result.printerName ? `Ready: would start on ${result.printerName}` : 'Ready to start')
+        toast.success(result.printerName ? tr('queue.section.check-ready-on', { printer: result.printerName }) : tr('queue.section.check-ready'))
       } else {
-        toast.error(`Start would fail: ${result.reason ?? 'unknown reason'}`)
+        toast.error(tr('queue.section.check-failed', { reason: trTextOr(result.reasonText, result.reason) ?? tr('queue.section.unknown-reason') }))
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not run the check')
+      toast.error(error instanceof Error ? error.message : tr('queue.section.check-error'))
     } finally {
       setPendingItemId(null)
     }
@@ -228,9 +231,9 @@ export function QueueSection(props: Record<string, unknown>) {
     try {
       const result = await dispatchAll.mutateAsync()
       const count = result.dispatched.length
-      toast.success(count > 0 ? `Started ${count} print${count === 1 ? '' : 's'}` : 'No idle printer matched a queued job')
+      toast.success(count > 0 ? tr('queue.section.started-count', { count }) : tr('queue.section.no-idle-match'))
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not start idle printers')
+      toast.error(error instanceof Error ? error.message : tr('queue.section.start-idle-failed'))
     }
   }
 
@@ -254,10 +257,10 @@ export function QueueSection(props: Record<string, unknown>) {
         isLast={reorderIndex === reorderableIds.length - 1}
         onStart={() => setStartingItem(item)}
         onCheck={() => handleCheck(item)}
-        onHold={() => runMutation(item.id, () => updateItem.mutateAsync({ id: item.id, input: { status: 'held' } }), 'Could not hold the item')}
-        onResume={() => runMutation(item.id, () => updateItem.mutateAsync({ id: item.id, input: { status: 'queued' } }), 'Could not resume the item')}
-        onRequeue={() => runMutation(item.id, () => requeueItem.mutateAsync(item.id), 'Could not re-queue the item')}
-        onRemove={() => runMutation(item.id, () => removeItem.mutateAsync(item.id), 'Could not remove the item')}
+        onHold={() => runMutation(item.id, () => updateItem.mutateAsync({ id: item.id, input: { status: 'held' } }), tr('queue.section.hold-failed'))}
+        onResume={() => runMutation(item.id, () => updateItem.mutateAsync({ id: item.id, input: { status: 'queued' } }), tr('queue.section.resume-failed'))}
+        onRequeue={() => runMutation(item.id, () => requeueItem.mutateAsync(item.id), tr('queue.section.requeue-failed'))}
+        onRemove={() => runMutation(item.id, () => removeItem.mutateAsync(item.id), tr('queue.section.remove-failed'))}
         onEdit={() => setEditingItem(item)}
         onMoveUp={() => move(item.id, -1)}
         onMoveDown={() => move(item.id, 1)}
@@ -269,8 +272,8 @@ export function QueueSection(props: Record<string, unknown>) {
     <Stack id="queue" spacing={1} sx={{ scrollMarginTop: sectionScrollMarginTop }}>
       <PageSectionHeading
         icon={<PlaylistPlayRounded />}
-        title="Print queue"
-        description="Prints lined up to run next."
+        title={tr('queue.section.title')}
+        description={tr('queue.section.description')}
         count={items.length}
         actionsInline
         actions={canManage ? (
@@ -285,26 +288,26 @@ export function QueueSection(props: Record<string, unknown>) {
               variant="outlined"
               color="neutral"
               startDecorator={<PlayArrowRounded />}
-              aria-label={idleEligibleCount > 0 ? `Start all idle (${idleEligibleCount})` : 'Start all idle'}
+              aria-label={idleEligibleCount > 0 ? tr('queue.section.start-all-idle-count', { count: idleEligibleCount }) : tr('queue.section.start-all-idle')}
               loading={dispatchAll.isPending}
               disabled={idleEligibleCount === 0}
               onClick={handleDispatchAll}
               sx={{ whiteSpace: 'nowrap' }}
             >
-              <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>Start</Box>
+              <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>{tr('queue.section.start-short')}</Box>
               <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
-                {idleEligibleCount > 0 ? `Start all idle (${idleEligibleCount})` : 'Start all idle'}
+                {idleEligibleCount > 0 ? tr('queue.section.start-all-idle-count', { count: idleEligibleCount }) : tr('queue.section.start-all-idle')}
               </Box>
             </Button>
             <Button
               size="sm"
               startDecorator={<AddRounded />}
-              aria-label="Add to queue"
+              aria-label={tr('queue.add-to-queue')}
               onClick={() => setPickerOpen(true)}
               sx={{ whiteSpace: 'nowrap' }}
             >
-              <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>Add</Box>
-              <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>Add to queue</Box>
+              <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>{tr('common.add')}</Box>
+              <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>{tr('queue.add-to-queue')}</Box>
             </Button>
           </Stack>
         ) : undefined}
@@ -314,15 +317,15 @@ export function QueueSection(props: Record<string, unknown>) {
         <EmptyState
           compact
           icon={<PlaylistPlayRounded />}
-          title="The queue is empty"
-          description={canManage ? 'Add a library file to get started.' : 'No prints are queued right now.'}
+          title={tr('queue.section.empty-title')}
+          description={canManage ? tr('queue.section.empty-manage') : tr('queue.section.empty-view')}
         />
       ) : (
         <>
           <QueueDirectoryToolbar directory={directory} />
           {directory.total === 0 ? (
             <Sheet variant="soft" sx={{ borderRadius: 'md', p: 2 }}>
-              <EmptyState icon={<PlaylistPlayRounded />} title="No matching items" description="Try adjusting your search or status filter." compact />
+              <EmptyState icon={<PlaylistPlayRounded />} title={tr('queue.section.no-matches-title')} description={tr('queue.section.no-matches-description')} compact />
             </Sheet>
           ) : directory.grouped ? (
             <Stack spacing={1.5}>
@@ -335,7 +338,7 @@ export function QueueSection(props: Record<string, unknown>) {
             </Stack>
           ) : (
             <PaginatedSection
-              showingLabel={`Showing ${directory.start + 1}–${Math.min(directory.start + directory.pageSize, directory.total)} of ${directory.total}`}
+              showingLabel={tr('queue.showing-range', { start: directory.start + 1, end: Math.min(directory.start + directory.pageSize, directory.total), total: directory.total })}
               previousDisabled={directory.page <= 1}
               nextDisabled={directory.start + directory.pageSize >= directory.total}
               onPrevious={() => directory.setPage((current) => Math.max(1, current - 1))}
@@ -349,8 +352,8 @@ export function QueueSection(props: Record<string, unknown>) {
 
       {pickerOpen ? (
         <LibraryFilePickerDialog
-          title="Add to queue"
-          description="Choose a sliced .gcode / .gcode.3mf file, or a project 3MF to slice first."
+          title={tr('queue.add-to-queue')}
+          description={tr('queue.section.picker-description')}
           acceptFile={(file) => isDirectPrintableFileName(file.name) || /\.3mf$/i.test(file.name)}
           onPick={handlePickFile}
           onClose={() => setPickerOpen(false)}

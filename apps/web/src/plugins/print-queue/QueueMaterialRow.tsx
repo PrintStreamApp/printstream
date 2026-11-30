@@ -18,6 +18,7 @@ import { normalizeHexColor, type QueueRequiredFilament } from '@printstream/shar
 import { FilamentOptionLabel } from '../../components/library/FilamentOptionLabel'
 import { FilamentColorPicker } from '../../components/library/FilamentColorPicker'
 import { COMMON_FILAMENT_TYPES } from '../../lib/filamentColor'
+import { useTr } from '../../localization/i18n'
 import { MaterialPickerDialog } from './MaterialPickerDialog'
 import { materialKey, suggestMaterials, type LibraryMaterial } from './useFilamentLibrary'
 import { useFilamentBrands } from './useFilamentBrands'
@@ -37,6 +38,7 @@ export function QueueMaterialRow({
   requiredGrams?: number
   onChange: (next: QueueRequiredFilament) => void
 }) {
+  const { tr } = useTr()
   // Explicit "user picked Custom" flag: the real fix for Custom doing nothing. Reset when the
   // underlying sliced filament changes (e.g. a plate change re-seeds the row to the file default).
   const [forceCustom, setForceCustom] = useState(false)
@@ -60,9 +62,9 @@ export function QueueMaterialRow({
   const typeMismatch = fileType !== '' && currentType !== '' && currentType.toLowerCase() !== fileType.toLowerCase()
   const typeMissing = currentType === ''
   const warn = typeMismatch || typeMissing
-  const mismatchText = `Sliced for ${file.filamentType}, a different material type may not print correctly.`
+  const mismatchText = tr('queue.material.type-mismatch', { type: file.filamentType ?? '' })
   // Tooltip for the trailing warning glyph on the selected value (mirrors the slot picker's glyph).
-  const selectedWarningLabel = typeMismatch ? mismatchText : typeMissing ? 'Choose a material type so the queue can match a printer.' : null
+  const selectedWarningLabel = typeMismatch ? mismatchText : typeMissing ? tr('queue.material.type-missing') : null
   // Warn on a suggestion whose type differs from what the file was sliced for.
   const suggestionWarningLabel = (materialType: string): string | null =>
     fileType !== '' && materialType.trim() !== '' && materialType.trim().toLowerCase() !== fileType.toLowerCase() ? mismatchText : null
@@ -110,7 +112,7 @@ export function QueueMaterialRow({
             color={file.color}
             filamentType={file.filamentType}
             filamentName={file.filamentName}
-            secondary={requiredGrams != null ? `Needs ~${Math.round(requiredGrams)}g` : 'File material'}
+            secondary={requiredGrams != null ? tr('queue.material.needs-grams', { grams: Math.round(requiredGrams) }) : tr('queue.material.file-material')}
           />
         </Box>
         <Select
@@ -134,12 +136,12 @@ export function QueueMaterialRow({
           slotProps={{ button: { sx: { minHeight: 40, textAlign: 'left', justifyContent: 'flex-start' } }, listbox: { sx: { maxHeight: '45vh' } } }}
         >
           <Option value="file">
-            <FilamentOptionLabel color={file.color} filamentType={file.filamentType} filamentName={file.filamentName} secondary="File default" />
+            <FilamentOptionLabel color={file.color} filamentType={file.filamentType} filamentName={file.filamentName} secondary={tr('queue.material.file-default')} />
           </Option>
 
           {suggestionList.length > 0 ? (
             <Typography level="body-xs" textColor="text.tertiary" sx={{ px: 1, pt: 0.75, pb: 0.25, fontWeight: 'lg', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-              Suggested from library
+              {tr('queue.material.suggested-from-library')}
             </Typography>
           ) : null}
           {suggestionList.map((material) => (
@@ -156,23 +158,23 @@ export function QueueMaterialRow({
               />
             </Option>
           ))}
-          {materials.length > 0 ? <Option value="browse">Browse all materials…</Option> : null}
+          {materials.length > 0 ? <Option value="browse">{tr('queue.material.browse-all')}</Option> : null}
 
-          <Option value="custom">Custom material…</Option>
+          <Option value="custom">{tr('queue.material.custom')}</Option>
         </Select>
       </Stack>
 
       {isCustom ? (
         <Stack direction="row" spacing={1} alignItems="flex-end" sx={{ pl: 0.5 }}>
           <FormControl sx={{ flex: 1, minWidth: 0 }}>
-            <FormLabel>Brand</FormLabel>
+            <FormLabel>{tr('queue.material.brand')}</FormLabel>
             <DeferredKeyboardAutocomplete<string, false, false, true>
               size="sm"
               freeSolo
               openOnFocus
               selectOnFocus
               handleHomeEndKeys
-              placeholder="e.g. Bambu Lab (optional)"
+              placeholder={tr('queue.material.brand-placeholder')}
               options={brands}
               inputValue={value.filamentName ?? ''}
               onInputChange={(_event, next, reason) => {
@@ -188,18 +190,18 @@ export function QueueMaterialRow({
             />
           </FormControl>
           <FormControl sx={{ flex: 1, minWidth: 0 }}>
-            <FormLabel>Material type</FormLabel>
+            <FormLabel>{tr('queue.material.material-type')}</FormLabel>
             <Select
               size="sm"
               value={(value.filamentType ?? '') || null}
-              placeholder="Choose a material type…"
+              placeholder={tr('queue.material.type-placeholder')}
               onChange={(_event, next) => next && onChange({ ...value, id: file.id, filamentType: next })}
             >
               {typeOptions.map((type) => <Option key={type} value={type}>{type}</Option>)}
             </Select>
           </FormControl>
           <FormControl>
-            <FormLabel>Colour</FormLabel>
+            <FormLabel>{tr('queue.material.colour')}</FormLabel>
             {/* Reuses the 3D editor's colour control: a swatch button opening a modal with the
                 brand-aware swatch family (from the type) + a custom hex / colour-input option. */}
             <FilamentColorPicker
@@ -222,8 +224,8 @@ export function QueueMaterialRow({
           </Box>
           <Typography level="body-xs" color="warning">
             {typeMismatch
-              ? `Sliced for ${file.filamentType}. A different material type may not print correctly.`
-              : 'Choose a material type so the queue can match a printer.'}
+              ? tr('queue.material.type-mismatch', { type: file.filamentType ?? '' })
+              : tr('queue.material.type-missing')}
           </Typography>
         </Stack>
       ) : null}

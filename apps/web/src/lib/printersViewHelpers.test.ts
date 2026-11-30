@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AmsUnit, PrinterStatus } from '@printstream/shared'
+import type { AmsUnit, Printer, PrinterStatus } from '@printstream/shared'
 import { readSourceFile } from '../test-utils/sourceTree.js'
 import {
   amsUnitSlotSpan,
   derivePrinterStateBucket,
   filamentPresetLabel,
+  formatHistoryResultsSummary,
+  groupPrintersForOverview,
+  historyResultLabel,
   matchesPrinterStateFilter,
   printerStateSortRank,
   shouldShowPrinterOverviewDirectoryControls
@@ -113,4 +116,25 @@ test('an HMS alert alongside a cancellation still grades as an error', () => {
   ])
   assert.equal(derivePrinterStateBucket(status), 'error')
   assert.equal(matchesPrinterStateFilter(status, 'error'), true)
+})
+
+test('the history Result filter shows a label for each stored result, not the raw value', () => {
+  assert.equal(historyResultLabel('success'), 'Succeeded')
+  assert.equal(historyResultLabel('cancelled'), 'Cancelled')
+  assert.equal(formatHistoryResultsSummary(['failed']), 'Failed')
+  assert.equal(formatHistoryResultsSummary(['failed', 'unknown']), '2 results')
+})
+
+test('bridge groups pin the unknown and bridgeless buckets last by key, whatever the bridges are named', () => {
+  const printer = (id: string, bridgeId: string | null) => ({ id, model: 'X1C', bridgeId } as unknown as Printer)
+  const names: Record<string, string> = { b1: 'Unknown shelf', b2: 'Attic' }
+  const groups = groupPrintersForOverview(
+    [printer('p1', 'b1'), printer('p2', null), printer('p3', 'gone'), printer('p4', 'b2')],
+    {},
+    'bridge',
+    (bridgeId) => (bridgeId ? names[bridgeId] ?? null : null)
+  )
+  assert.equal(groups.length, 4)
+  assert.deepEqual(groups.slice(0, 2).map((group) => group.label), ['Attic', 'Unknown shelf'])
+  assert.deepEqual(new Set(groups.slice(2).map((group) => group.key)), new Set(['__none__', 'gone']))
 })

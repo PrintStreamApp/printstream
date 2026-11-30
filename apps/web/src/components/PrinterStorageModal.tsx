@@ -48,6 +48,7 @@ import { StoragePrintModal } from './StoragePrintModal'
 import { ListSkeleton } from '../components/ListSkeleton'
 import { ProgressBar } from './ProgressBar'
 import { DirectorySelectionButton } from './DirectoryToolbar'
+import { useTr } from '../localization/i18n'
 
 /** Three-dot vertical glyph. Inlined here to avoid importing back into the pages layer. */
 function MoreVertIcon() {
@@ -131,6 +132,7 @@ export function PrinterStorageModal({
 }: Props) {
   const printerId = printer.id
   const printerName = printer.name
+  const { tr } = useTr()
   const { confirm, promptText } = usePromptDialog()
   const [path, setPath] = useState(initialPath)
   const [printTarget, setPrintTarget] = useState<string | null>(null)
@@ -168,7 +170,7 @@ export function PrinterStorageModal({
       await queryClient.invalidateQueries({ queryKey: ['delete-operations'] })
     },
     onError: (error: Error) => {
-      toast.error(error.message || 'Failed to start delete job')
+      toast.error(error.message || tr('printer.storage.delete-job-failed'))
     }
   })
 
@@ -255,21 +257,21 @@ export function PrinterStorageModal({
           }
           let payload: unknown = xhr.responseText
           try { payload = JSON.parse(xhr.responseText) } catch { /* keep text */ }
-          reject(new Error(extractErrorMessage(payload, `Upload failed (${xhr.status})`)))
+          reject(new Error(extractErrorMessage(payload, tr('printer.storage.upload-failed-status', { status: xhr.status }))))
         }
         xhr.onerror = () => {
           setUploadProgress(null)
-          reject(new Error('Upload failed'))
+          reject(new Error(tr('printer.storage.upload-failed')))
         }
         setUploadProgress(0)
         xhr.send(form)
       }),
     onSuccess: async () => {
-      toast.success('Uploaded to printer storage')
+      toast.success(tr('printer.storage.uploaded'))
       await invalidate()
     },
     onError: (error: Error) => {
-      toast.error(error.message || 'Upload failed')
+      toast.error(error.message || tr('printer.storage.upload-failed'))
     }
   })
 
@@ -327,11 +329,11 @@ export function PrinterStorageModal({
   const deleteSelectedEntries = async () => {
     if (selectedVisibleEntryPaths.length === 0) return
     const confirmed = await confirm({
-      title: 'Delete selected files?',
+      title: tr('printer.storage.delete-selected-title'),
       description: selectedVisibleEntryPaths.length === 1
-        ? `Delete file "${selectedVisibleEntryPaths[0]?.split('/').pop() ?? ''}"?`
-        : `Delete ${selectedVisibleEntryPaths.length} selected files?`,
-      confirmLabel: 'Delete files',
+        ? tr('printer.storage.delete-file-description', { name: selectedVisibleEntryPaths[0]?.split('/').pop() ?? '' })
+        : tr('printer.storage.delete-selected-description', { count: selectedVisibleEntryPaths.length }),
+      confirmLabel: tr('printer.storage.delete-files'),
       color: 'danger'
     })
     if (!confirmed) return
@@ -343,15 +345,15 @@ export function PrinterStorageModal({
       <Modal open onClose={onClose}>
         <ScrollableModalDialog sx={{ width: { xs: '100%', sm: 720 } }}>
         <ModalClose />
-        <Typography level="h4">{title ?? `${printerName} files`}</Typography>
+        <Typography level="h4">{title ?? tr('printer.storage.title', { name: printerName })}</Typography>
         <Typography level="body-sm" textColor="text.tertiary" sx={{ mb: 1 }}>
-          {description ?? "Files stored on the printer's SD card."}
+          {description ?? tr('printer.storage.description')}
         </Typography>
 
         <ScrollableDialogBody sx={{ p: 0 }}>
           <Stack spacing={2}>
             {!flat && (
-              <DialogSection title="Location">
+              <DialogSection title={tr('printer.storage.location')}>
                 <Stack direction="row" spacing={1} alignItems="center">
                   <Button
                     size="sm"
@@ -359,7 +361,7 @@ export function PrinterStorageModal({
                     disabled={isRoot}
                     onClick={() => setPath(parentPath(path))}
                   >
-                    ← Back
+                    {tr('printer.storage.back')}
                   </Button>
                   <Box
                     component="input"
@@ -386,7 +388,7 @@ export function PrinterStorageModal({
               </DialogSection>
             )}
 
-            <DialogSection title="Files">
+            <DialogSection title={tr('printer.storage.files')}>
               <Stack spacing={1}>
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap', rowGap: 1 }}>
                   {flat && <Box sx={{ flex: 1 }} />}
@@ -401,8 +403,8 @@ export function PrinterStorageModal({
                           onActivate: () => setSelectionMode(true),
                           onChange: () => toggleAllVisibleEntries(),
                           ariaLabel: selectedVisibleEntryPaths.length === selectableEntries.length
-                            ? 'Clear all printer files'
-                            : 'Select all printer files'
+                            ? tr('printer.storage.clear-all')
+                            : tr('printer.storage.select-all')
                         }}
                         iconOnly={isMobileViewport}
                       />
@@ -415,7 +417,7 @@ export function PrinterStorageModal({
                         }}
                         disabled={startDeleteJob.isPending}
                       >
-                        Cancel
+                        {tr('common.cancel')}
                       </Button>
                       <Button
                         size="sm"
@@ -426,7 +428,9 @@ export function PrinterStorageModal({
                         loading={startDeleteJob.isPending}
                         onClick={() => void deleteSelectedEntries()}
                       >
-                        Delete selected{selectedVisibleEntryPaths.length > 0 ? ` (${selectedVisibleEntryPaths.length})` : ''}
+                        {selectedVisibleEntryPaths.length > 0
+                          ? tr('printer.storage.delete-selected-count', { count: selectedVisibleEntryPaths.length })
+                          : tr('printer.storage.delete-selected')}
                       </Button>
                     </>
                   ) : allowManage && selectableEntries.length > 0 ? (
@@ -437,7 +441,7 @@ export function PrinterStorageModal({
                         disabled: startDeleteJob.isPending,
                         onActivate: () => setSelectionMode(true),
                         onChange: () => undefined,
-                        ariaLabel: 'Select printer files'
+                        ariaLabel: tr('printer.storage.select-files')
                       }}
                       iconOnly={isMobileViewport}
                     />
@@ -452,7 +456,7 @@ export function PrinterStorageModal({
                         disabled={startDeleteJob.isPending}
                         onClick={() => fileInputRef.current?.click()}
                       >
-                        Upload…
+                        {tr('printer.storage.upload')}
                       </Button>
                       <Box
                         component="input"
@@ -475,7 +479,7 @@ export function PrinterStorageModal({
                       value={uploadProgress > 0 ? Math.round(uploadProgress * 100) : null}
                     />
                     <Typography level="body-xs" textColor="text.tertiary">
-                      Uploading… {Math.round(uploadProgress * 100)}%
+                      {tr('printer.storage.uploading-percent', { percent: Math.round(uploadProgress * 100) })}
                     </Typography>
                   </Stack>
                 )}
@@ -490,7 +494,7 @@ export function PrinterStorageModal({
                 )}
                 {!listQuery.isLoading && !listQuery.isError && visibleEntries.length === 0 && (
                   <Typography level="body-sm" textColor="text.tertiary">
-                    {acceptExtensions ? 'No matching files in this folder.' : 'This folder is empty.'}
+                    {acceptExtensions ? tr('printer.storage.no-matching-files') : tr('printer.storage.folder-empty')}
                   </Typography>
                 )}
 
@@ -525,27 +529,27 @@ export function PrinterStorageModal({
                           : null}
                         meta={
                           isDir
-                            ? 'Folder'
+                            ? tr('printer.storage.folder')
                             : `${formatBytes(entry.sizeBytes)}${entry.modifiedAt ? ` · ${formatDateTime(entry.modifiedAt)}` : ''}`
                         }
                         onPrimary={onPrimary}
                         onPrint={isPrintable ? () => setPrintTarget(entryPath) : undefined}
                         onRename={allowManage ? async () => {
                           const next = await promptText({
-                            title: `Rename ${isDir ? 'folder' : 'file'}`,
-                            description: `Enter a new name for "${entry.name}".`,
-                            label: 'Name',
+                            title: isDir ? tr('printer.storage.rename-folder') : tr('printer.storage.rename-file'),
+                            description: tr('printer.storage.rename-description', { name: entry.name }),
+                            label: tr('printer.storage.name'),
                             initialValue: entry.name,
                             // Files: pre-select only the basename so the extension survives an overtype.
                             initialSelection: isDir
                               ? undefined
                               : { start: 0, end: splitLibraryFileNameForRename(entry.name).baseName.length },
                             placeholder: entry.name,
-                            confirmLabel: 'Rename',
+                            confirmLabel: tr('common.rename'),
                             normalizeValue: (value) => value.trim(),
                             validateValue: (value) => {
-                              if (!value) return 'Enter a name.'
-                              if (value === entry.name) return 'Enter a different name.'
+                              if (!value) return tr('printer.storage.enter-name')
+                              if (value === entry.name) return tr('printer.storage.enter-different-name')
                               return null
                             }
                           })
@@ -554,9 +558,11 @@ export function PrinterStorageModal({
                         } : undefined}
                         onDelete={allowManage ? async () => {
                           const confirmed = await confirm({
-                            title: `Delete ${isDir ? 'folder' : 'file'}?`,
-                            description: `Delete ${isDir ? 'folder' : 'file'} "${entry.name}"?`,
-                            confirmLabel: isDir ? 'Delete folder' : 'Delete file',
+                            title: isDir ? tr('printer.storage.delete-folder-title') : tr('printer.storage.delete-file-title'),
+                            description: isDir
+                              ? tr('printer.storage.delete-folder-description', { name: entry.name })
+                              : tr('printer.storage.delete-file-description', { name: entry.name }),
+                            confirmLabel: isDir ? tr('printer.storage.delete-folder') : tr('printer.storage.delete-file'),
                             color: 'danger'
                           })
                           if (!confirmed) return
@@ -576,7 +582,7 @@ export function PrinterStorageModal({
         </ScrollableDialogBody>
 
         <Stack direction="row" justifyContent="flex-end" sx={{ pt: 1 }}>
-          <Button variant="plain" onClick={onClose}>Close</Button>
+          <Button variant="plain" onClick={onClose}>{tr('common.close')}</Button>
         </Stack>
         </ScrollableModalDialog>
       </Modal>
@@ -632,6 +638,7 @@ function StorageRow({
   onSelectionToggle?: () => void
   actionsDisabled?: boolean
 }) {
+  const { tr } = useTr()
   const interactive = Boolean(onPrimary)
   const hasMenuActions = Boolean(downloadUrl || onRename || onDelete)
   const rowRef = useRef<HTMLDivElement | null>(null)
@@ -662,7 +669,7 @@ function StorageRow({
           checked={selected}
           onClick={(event) => event.stopPropagation()}
           onChange={() => onSelectionToggle()}
-          slotProps={{ input: { 'aria-label': `Select ${name}` } }}
+          slotProps={{ input: { 'aria-label': tr('printer.storage.select-entry', { name }) } }}
         />
       )}
       <Box
@@ -715,17 +722,17 @@ function StorageRow({
           download={name}
           startDecorator={<DownloadRoundedIcon />}
         >
-          Download
+          {tr('printer.storage.download')}
         </Button>
       )}
       {isPrintable && onPrint && (
-        <Button size="sm" variant="soft" onClick={onPrint} startDecorator={<PrintRoundedIcon />} disabled={actionsDisabled}>Print</Button>
+        <Button size="sm" variant="soft" onClick={onPrint} startDecorator={<PrintRoundedIcon />} disabled={actionsDisabled}>{tr('printer.storage.print')}</Button>
       )}
       {hasMenuActions && (
         <Dropdown>
           <MenuButton
             slots={{ root: IconButton }}
-            slotProps={{ root: { size: 'sm', variant: 'plain', color: 'neutral', 'aria-label': `${name} actions`, disabled: actionsDisabled } }}
+            slotProps={{ root: { size: 'sm', variant: 'plain', color: 'neutral', 'aria-label': tr('printer.storage.entry-actions', { name }), disabled: actionsDisabled } }}
           >
             <MoreVertIcon />
           </MenuButton>
@@ -733,19 +740,19 @@ function StorageRow({
             {downloadUrl && (
               <MenuItem component="a" href={downloadUrl} download={name}>
                 <ListItemDecorator><DownloadRoundedIcon /></ListItemDecorator>
-                Download
+                {tr('printer.storage.download')}
               </MenuItem>
             )}
             {onRename && (
               <MenuItem onClick={onRename}>
                 <ListItemDecorator><EditRoundedIcon /></ListItemDecorator>
-                Rename
+                {tr('common.rename')}
               </MenuItem>
             )}
             {onDelete && (
               <MenuItem color="danger" onClick={onDelete}>
                 <ListItemDecorator><DeleteRoundedIcon /></ListItemDecorator>
-                Delete
+                {tr('common.delete')}
               </MenuItem>
             )}
           </Menu>
@@ -767,13 +774,14 @@ function StoragePreview({
   previewUrl: string | null
 }) {
   const [failed, setFailed] = useState(false)
+  const { tr } = useTr()
 
   if (!isDir && previewUrl && !failed) {
     return (
       <Box
         component="img"
         src={previewUrl}
-        alt={`${name} preview`}
+        alt={tr('printer.storage.preview-alt', { name })}
         loading="lazy"
         onError={() => setFailed(true)}
         sx={{ width: '100%', height: '100%', objectFit: 'cover' }}

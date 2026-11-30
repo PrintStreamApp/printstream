@@ -7,7 +7,7 @@
  * deliberately ephemeral (in-memory, LRU + TTL): losing them on restart just means re-importing.
  */
 import { randomUUID } from 'node:crypto'
-import { MemoryLruCache, type ImportNormalization, type SceneEdit, type StagedImport, type StagedImportFormat } from '@printstream/shared'
+import { MemoryLruCache, type ImportNormalization, type SceneEdit, type StagedImport, type StagedImportFormat, text } from '@printstream/shared'
 import { rebaseImportedMesh } from '@printstream/shared/three-mf'
 import { badRequest } from './http-error.js'
 import type { ImportedMesh } from './mesh-import.js'
@@ -112,7 +112,7 @@ export function resolveSceneEditImports(workspaceId: string, edit: SceneEdit): I
   const resolved: ImportedObjectInput[] = []
   for (const importId of importIds) {
     const record = getStagedImport(importId, workspaceId)
-    if (!record) throw badRequest('An imported model is no longer available. Re-add it and try again.')
+    if (!record) throw badRequest(text('error.imports.imported-model-no-longer-available'))
     const parts = record.mesh.parts && record.mesh.parts.length > 1 ? record.mesh.parts : undefined
     resolved.push({ importId: record.importId, name: record.name, mesh: record.mesh, parts })
   }

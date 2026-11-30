@@ -10,14 +10,15 @@ import type {
   SavePreparationPhase,
   SlicePreparationPhase
 } from '../EditorPreparationDialog'
+import { tr } from '../../../localization/i18n'
 
-const SLICE_TITLES: Record<SlicePreparationPhase, string> = {
-  collecting: 'Collecting project changes',
-  applying: 'Creating project for slicing',
-  uploading: 'Uploading project for slicing',
-  finalizing: 'Checking project for slicing',
-  reconciling: 'Checking upload status',
-  'recovery-required': 'Project upload not confirmed'
+const SLICE_TITLES: Record<SlicePreparationPhase, () => string> = {
+  collecting: () => tr('editor.preparation.slice-collecting'),
+  applying: () => tr('editor.preparation.slice-applying'),
+  uploading: () => tr('editor.preparation.slice-uploading'),
+  finalizing: () => tr('editor.preparation.slice-finalizing'),
+  reconciling: () => tr('editor.preparation.slice-reconciling'),
+  'recovery-required': () => tr('editor.preparation.slice-recovery-required')
 }
 
 interface PreparationPresentationOptions {
@@ -80,36 +81,36 @@ export function editorPreparationPresentation(options: PreparationPresentationOp
   let transferTitle: string | null = null
   switch (effectiveTransferPhase) {
     case 'uploading-to-server':
-      transferTitle = action === 'save' ? 'Uploading project' : 'Uploading project for slicing'
+      transferTitle = action === 'save' ? tr('editor.preparation.uploading') : tr('editor.preparation.slice-uploading')
       break
     case 'sending-to-bridge':
-      transferTitle = action === 'save' ? 'Saving project to your library' : 'Making project available to the slicer'
+      transferTitle = action === 'save' ? tr('editor.preparation.saving-to-library') : tr('editor.preparation.making-available')
       break
     case 'waiting-for-server':
       if (waitingWithCompleteUpload) {
-        transferTitle = action === 'save' ? 'Saving project to your library' : 'Upload complete'
+        transferTitle = action === 'save' ? tr('editor.preparation.saving-to-library') : tr('editor.preparation.upload-complete')
       } else {
-        transferTitle = action === 'save' ? 'Uploading project' : 'Uploading project for slicing'
+        transferTitle = action === 'save' ? tr('editor.preparation.uploading') : tr('editor.preparation.slice-uploading')
       }
       break
     case 'finalizing':
-      transferTitle = action === 'save' ? 'Adding project to your library' : 'Checking project for slicing'
+      transferTitle = action === 'save' ? tr('editor.preparation.adding-to-library') : tr('editor.preparation.slice-finalizing')
       break
   }
 
   let title: string
   if (recoveryRequired) {
-    title = action === 'save' ? 'Project save not confirmed' : SLICE_TITLES['recovery-required']
+    title = action === 'save' ? tr('editor.preparation.save-not-confirmed') : SLICE_TITLES['recovery-required']()
   } else if (reconciling) {
-    title = action === 'save' ? 'Checking whether the save finished' : 'Checking whether the project is ready'
+    title = action === 'save' ? tr('editor.preparation.checking-save') : tr('editor.preparation.checking-ready')
   } else if (transferTitle) {
     title = transferTitle
   } else if (action === 'slice') {
-    title = SLICE_TITLES[slicePhase]
+    title = SLICE_TITLES[slicePhase]()
   } else if (cancellationLocked) {
-    title = 'Adding project to your library'
+    title = tr('editor.preparation.adding-to-library')
   } else {
-    title = savePhase === 'checking' ? 'Checking for newer saves' : 'Creating project file'
+    title = savePhase === 'checking' ? tr('editor.preparation.checking-newer') : tr('editor.preparation.creating-file')
   }
 
   let transferPercent: number | null = null
@@ -127,21 +128,23 @@ export function editorPreparationPresentation(options: PreparationPresentationOp
   if (!reconciling && !recoveryRequired) {
     if (waitingWithCompleteUpload) {
       transferDescription = action === 'save'
-        ? 'Upload complete. Waiting for your library to start saving it.'
-        : 'Waiting to check the project before slicing.'
+        ? tr('editor.preparation.upload-complete-waiting')
+        : tr('editor.preparation.waiting-check')
     } else if (transferProgress?.phase === 'uploading-to-server') {
-      transferDescription = `${formatBytes(transferProgress.uploadedBytes)} of ${formatBytes(transferProgress.totalBytes)} uploaded.`
+      transferDescription = tr('editor.preparation.uploaded-of', { uploaded: formatBytes(transferProgress.uploadedBytes), total: formatBytes(transferProgress.totalBytes) })
     } else if (transferProgress?.phase === 'sending-to-bridge') {
-      const destination = action === 'save' ? 'to your library' : 'for slicing'
-      transferDescription = `${formatBytes(transferProgress.uploadedBytes)} of ${formatBytes(transferProgress.totalBytes)} transferred ${destination}.`
+      const values = { uploaded: formatBytes(transferProgress.uploadedBytes), total: formatBytes(transferProgress.totalBytes) }
+      transferDescription = action === 'save'
+        ? tr('editor.preparation.transferred-to-library', values)
+        : tr('editor.preparation.transferred-for-slicing', values)
     } else if (transferProgress?.phase === 'waiting-for-server') {
       transferDescription = transferProgress.uploadedBytes > 0
-        ? `${formatBytes(transferProgress.uploadedBytes)} of ${formatBytes(transferProgress.totalBytes)} uploaded. Waiting to continue; the upload will resume automatically.`
-        : 'Waiting to start the upload. It will begin automatically.'
+        ? tr('editor.preparation.uploaded-waiting', { uploaded: formatBytes(transferProgress.uploadedBytes), total: formatBytes(transferProgress.totalBytes) })
+        : tr('editor.preparation.waiting-start')
     } else if (transferProgress?.phase === 'finalizing') {
       transferDescription = action === 'save'
-        ? 'Creating a new saved version.'
-        : 'Making sure the uploaded project is complete and ready to slice.'
+        ? tr('editor.preparation.creating-version')
+        : tr('editor.preparation.making-sure-ready')
     }
   }
 
@@ -149,12 +152,12 @@ export function editorPreparationPresentation(options: PreparationPresentationOp
   if (!transferDescription && !transferProgress) {
     if (action === 'save') {
       localDescription = savePhase === 'checking'
-        ? 'Checking whether this project was saved elsewhere since you opened it.'
-        : 'Writing your edits and settings into a new 3MF file.'
+        ? tr('editor.preparation.checking-elsewhere')
+        : tr('editor.preparation.writing-file')
     } else if (slicePhase === 'collecting') {
-      localDescription = 'Gathering the current objects, layout, and settings for this slice.'
+      localDescription = tr('editor.preparation.gathering')
     } else if (slicePhase === 'applying') {
-      localDescription = 'Creating file to send to slicer.'
+      localDescription = tr('editor.preparation.creating-slicer-file')
     }
   }
 

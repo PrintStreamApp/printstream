@@ -14,6 +14,7 @@ import { TOOL_PANEL_ANCHOR } from './editorPanels'
 import { TOOL_PANEL_Z_INDEX } from './editorLayers'
 import { FilamentOptionContent, type FilamentOption } from '../../components/library/PlateGcodeSections'
 import type { EditorPaint } from './useEditorPaint'
+import { useTr } from '../../localization/i18n'
 
 export interface PaintToolPanelProps {
   paint: EditorPaint
@@ -26,6 +27,7 @@ export interface PaintToolPanelProps {
 }
 
 export function PaintToolPanel({ paint, paintTargetIsObject, filamentOptions, onDone }: PaintToolPanelProps) {
+  const { tr } = useTr()
   const {
     activePaintChannel, activePaintTool, paintBrushMode, setPaintBrushMode, setPaintTool,
     paintColorFilamentId, setPaintColorFilamentId, paintBrushRadius, setPaintBrushRadius,
@@ -46,27 +48,27 @@ export function PaintToolPanel({ paint, paintTargetIsObject, filamentOptions, on
     >
       <Typography level="title-sm">
         {activePaintChannel === 'seam'
-          ? 'Paint seam'
+          ? tr('editor.tools.paint-seam')
           : activePaintChannel === 'color'
-            ? 'Paint color'
+            ? tr('editor.tools.paint-color')
             : activePaintChannel === 'fuzzy'
-              ? 'Paint fuzzy skin'
-              : 'Paint supports'}
+              ? tr('editor.tools.paint-fuzzy')
+              : tr('editor.tools.paint-supports')}
       </Typography>
       {!paintTargetIsObject ? (
         <Typography level="body-xs" textColor="text.tertiary">
-          Select a model to paint.
+          {tr('editor.paint.select-model')}
         </Typography>
       ) : (
         <>
-          <ButtonGroup size="sm" variant="soft" aria-label="Paint brush mode" buttonFlex={1} sx={{ width: '100%' }}>
+          <ButtonGroup size="sm" variant="soft" aria-label={tr('editor.paint.brush-mode')} buttonFlex={1} sx={{ width: '100%' }}>
             {activePaintChannel !== 'color' && activePaintChannel !== 'fuzzy' ? (
               <Button
                 variant={paintBrushMode === 'enforcer' ? 'solid' : 'soft'}
                 color={paintBrushMode === 'enforcer' ? 'primary' : 'neutral'}
                 onClick={() => setPaintBrushMode('enforcer')}
               >
-                Enforce
+                {tr('editor.paint.enforce')}
               </Button>
             ) : (
               <Button
@@ -74,7 +76,7 @@ export function PaintToolPanel({ paint, paintTargetIsObject, filamentOptions, on
                 color={paintBrushMode !== 'eraser' ? 'primary' : 'neutral'}
                 onClick={() => setPaintBrushMode('enforcer')}
               >
-                Paint
+                {tr('editor.paint.paint')}
               </Button>
             )}
             {activePaintChannel !== 'color' && activePaintChannel !== 'fuzzy' && (
@@ -83,7 +85,7 @@ export function PaintToolPanel({ paint, paintTargetIsObject, filamentOptions, on
                 color={paintBrushMode === 'blocker' ? 'danger' : 'neutral'}
                 onClick={() => setPaintBrushMode('blocker')}
               >
-                Block
+                {tr('editor.paint.block')}
               </Button>
             )}
             <Button
@@ -91,11 +93,11 @@ export function PaintToolPanel({ paint, paintTargetIsObject, filamentOptions, on
               color={paintBrushMode === 'eraser' ? 'primary' : 'neutral'}
               onClick={() => setPaintBrushMode('eraser')}
             >
-              Erase
+              {tr('editor.paint.erase')}
             </Button>
           </ButtonGroup>
           {PAINT_TOOLS_BY_CHANNEL[activePaintChannel].length > 1 && (
-            <ButtonGroup size="sm" variant="soft" aria-label="Paint tool" buttonFlex={1} sx={{ width: '100%' }}>
+            <ButtonGroup size="sm" variant="soft" aria-label={tr('editor.paint.tool')} buttonFlex={1} sx={{ width: '100%' }}>
               {PAINT_TOOLS_BY_CHANNEL[activePaintChannel].map((tool) => (
                 <Button
                   key={tool}
@@ -104,7 +106,7 @@ export function PaintToolPanel({ paint, paintTargetIsObject, filamentOptions, on
                   onClick={() => setPaintTool(tool)}
                   sx={{ px: 0.5, fontSize: 'xs' }}
                 >
-                  {PAINT_TOOL_LABELS[tool]}
+                  {PAINT_TOOL_LABELS[tool]()}
                 </Button>
               ))}
             </ButtonGroup>
@@ -114,7 +116,7 @@ export function PaintToolPanel({ paint, paintTargetIsObject, filamentOptions, on
               size="sm"
               value={paintColorFilamentId ?? filamentOptions[0]?.id ?? null}
               onChange={(_event, value) => { if (value != null) setPaintColorFilamentId(value) }}
-              aria-label="Paint material"
+              aria-label={tr('editor.paint.material')}
               renderValue={(selected) => {
                 const option = filamentOptions.find((entry) => entry.id === selected?.value)
                 return option ? <FilamentOptionContent option={option} /> : null
@@ -129,7 +131,7 @@ export function PaintToolPanel({ paint, paintTargetIsObject, filamentOptions, on
           )}
           {(activePaintTool === 'circle' || activePaintTool === 'sphere') && (
             <Stack direction="row" spacing={1} alignItems="center">
-              <Typography level="body-xs" textColor="text.tertiary" sx={{ whiteSpace: 'nowrap' }}>Brush</Typography>
+              <Typography level="body-xs" textColor="text.tertiary" sx={{ whiteSpace: 'nowrap' }}>{tr('editor.paint.brush')}</Typography>
               <Slider
                 size="sm"
                 min={0.5}
@@ -137,7 +139,7 @@ export function PaintToolPanel({ paint, paintTargetIsObject, filamentOptions, on
                 step={0.5}
                 value={paintBrushRadius}
                 onChange={(_event, value) => setPaintBrushRadius(value as number)}
-                aria-label="Brush size"
+                aria-label={tr('editor.paint.brush-size')}
                 sx={{ flex: 1, minWidth: 0 }}
               />
               <Chip size="sm" variant="soft" color="neutral">{paintBrushRadius} mm</Chip>
@@ -145,7 +147,7 @@ export function PaintToolPanel({ paint, paintTargetIsObject, filamentOptions, on
           )}
           {activePaintTool === 'fill' && (
             <Stack direction="row" spacing={1} alignItems="center">
-              <Typography level="body-xs" textColor="text.tertiary" sx={{ whiteSpace: 'nowrap' }}>Angle</Typography>
+              <Typography level="body-xs" textColor="text.tertiary" sx={{ whiteSpace: 'nowrap' }}>{tr('editor.paint.angle')}</Typography>
               <Slider
                 size="sm"
                 min={1}
@@ -153,7 +155,7 @@ export function PaintToolPanel({ paint, paintTargetIsObject, filamentOptions, on
                 step={1}
                 value={paintSmartAngle}
                 onChange={(_event, value) => setPaintSmartAngle(value as number)}
-                aria-label="Smart fill angle"
+                aria-label={tr('editor.paint.smart-fill-angle')}
                 sx={{ flex: 1, minWidth: 0 }}
               />
               <Chip size="sm" variant="soft" color="neutral">{paintSmartAngle}&deg;</Chip>
@@ -161,7 +163,7 @@ export function PaintToolPanel({ paint, paintTargetIsObject, filamentOptions, on
           )}
           {activePaintTool === 'height' && (
             <Stack direction="row" spacing={1} alignItems="center">
-              <Typography level="body-xs" textColor="text.tertiary" sx={{ whiteSpace: 'nowrap' }}>Height</Typography>
+              <Typography level="body-xs" textColor="text.tertiary" sx={{ whiteSpace: 'nowrap' }}>{tr('editor.paint.height')}</Typography>
               <Slider
                 size="sm"
                 min={0.2}
@@ -169,7 +171,7 @@ export function PaintToolPanel({ paint, paintTargetIsObject, filamentOptions, on
                 step={0.2}
                 value={paintHeightRange}
                 onChange={(_event, value) => setPaintHeightRange(value as number)}
-                aria-label="Height range"
+                aria-label={tr('editor.paint.height-range')}
                 sx={{ flex: 1, minWidth: 0 }}
               />
               <Chip size="sm" variant="soft" color="neutral">{paintHeightRange} mm</Chip>
@@ -178,7 +180,7 @@ export function PaintToolPanel({ paint, paintTargetIsObject, filamentOptions, on
           {activePaintChannel === 'color' && (activePaintTool === 'circle' || activePaintTool === 'sphere') && (
             <Checkbox
               size="sm"
-              label="Edge detection"
+              label={tr('editor.paint.edge-detection')}
               checked={paintEdgeDetection}
               onChange={(event) => setPaintEdgeDetection(event.target.checked)}
             />
@@ -186,14 +188,14 @@ export function PaintToolPanel({ paint, paintTargetIsObject, filamentOptions, on
           {activePaintChannel === 'supports' && (
             <Checkbox
               size="sm"
-              label="On overhangs only"
+              label={tr('editor.paint.overhangs-only')}
               checked={paintOnOverhangs}
               onChange={(event) => setPaintOnOverhangs(event.target.checked)}
             />
           )}
           {activePaintChannel === 'supports' && paintOnOverhangs && (
             <Stack direction="row" spacing={1} alignItems="center">
-              <Typography level="body-xs" textColor="text.tertiary" sx={{ whiteSpace: 'nowrap' }}>Overhang</Typography>
+              <Typography level="body-xs" textColor="text.tertiary" sx={{ whiteSpace: 'nowrap' }}>{tr('editor.paint.overhang')}</Typography>
               <Slider
                 size="sm"
                 min={1}
@@ -201,7 +203,7 @@ export function PaintToolPanel({ paint, paintTargetIsObject, filamentOptions, on
                 step={1}
                 value={paintOverhangAngle}
                 onChange={(_event, value) => setPaintOverhangAngle(value as number)}
-                aria-label="Overhang angle"
+                aria-label={tr('editor.paint.overhang-angle')}
                 sx={{ flex: 1, minWidth: 0 }}
               />
               <Chip size="sm" variant="soft" color="neutral">{paintOverhangAngle}&deg;</Chip>
@@ -209,26 +211,26 @@ export function PaintToolPanel({ paint, paintTargetIsObject, filamentOptions, on
           )}
           <Typography level="body-xs" textColor="text.tertiary">
             {activePaintTool === 'fill'
-              ? 'Click a face to fill connected faces, stopping at edges sharper than the angle.'
+              ? tr('editor.paint.hint-fill')
               : activePaintTool === 'bucket'
-                ? 'Click to repaint the connected area that shares the clicked color.'
+                ? tr('editor.paint.hint-bucket')
                 : activePaintTool === 'triangle'
-                  ? 'Click or drag to paint individual triangles.'
+                  ? tr('editor.paint.hint-triangle')
                   : activePaintTool === 'height'
-                    ? 'Click the model to paint a horizontal band upward from the clicked height.'
+                    ? tr('editor.paint.hint-height')
                     : activePaintChannel === 'seam'
-                      ? 'Drag on the model: green forces the seam here, orange keeps it away.'
+                      ? tr('editor.paint.hint-seam')
                       : activePaintChannel === 'color'
-                        ? 'Drag on the model to paint it with the selected material.'
+                        ? tr('editor.paint.hint-color')
                         : activePaintChannel === 'fuzzy'
-                          ? 'Drag on the model to give those faces a fuzzy surface. Needs a fuzzy skin mode set in the process settings.'
-                          : 'Drag on the model: blue areas force supports, red areas block them.'}
+                          ? tr('editor.paint.hint-fuzzy')
+                          : tr('editor.paint.hint-supports')}
           </Typography>
           <Stack direction="row" spacing={0.75} justifyContent="space-between">
             <Button size="sm" variant="plain" color="danger" onClick={clearSelectedPaint}>
-              Clear all
+              {tr('editor.paint.clear-all')}
             </Button>
-            <Button size="sm" onClick={onDone}>Done</Button>
+            <Button size="sm" onClick={onDone}>{tr('common.done')}</Button>
           </Stack>
         </>
       )}

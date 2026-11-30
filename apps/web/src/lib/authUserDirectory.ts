@@ -1,5 +1,6 @@
 import type { AuthUser } from '@printstream/shared'
 import type { DirectorySortDirection } from '../components/DirectoryControls'
+import { tr } from '../localization/i18n'
 
 /**
  * Helpers for deriving the visible user directory from the fetched auth users.
@@ -15,15 +16,15 @@ export type UserRoleOption = {
 /** Sentinel role-filter value matching users with no role assigned (alongside real group ids). */
 export const UNASSIGNED_USER_ROLE_FILTER = '__unassigned__'
 export const USER_SORT_OPTIONS: Array<{ value: UserSortKey; label: string }> = [
-  { value: 'name', label: 'Name' },
-  { value: 'createdAt', label: 'Added' },
-  { value: 'roles', label: 'Roles' },
-  { value: 'passkeys', label: 'Passkeys' }
+  { value: 'name', get label() { return tr('access.users.sort.name') } },
+  { value: 'createdAt', get label() { return tr('access.users.sort.added') } },
+  { value: 'roles', get label() { return tr('access.users.sort.roles') } },
+  { value: 'passkeys', get label() { return tr('access.users.sort.passkeys') } }
 ]
 export const USER_STATUS_OPTIONS: Array<{ value: UserStatusFilter; label: string }> = [
-  { value: 'all', label: 'All users' },
-  { value: 'enabled', label: 'Enabled users' },
-  { value: 'disabled', label: 'Disabled users' }
+  { value: 'all', get label() { return tr('access.users.status.all') } },
+  { value: 'enabled', get label() { return tr('access.users.status.enabled') } },
+  { value: 'disabled', get label() { return tr('access.users.status.disabled') } }
 ]
 
 export function buildUserRoleOptions(users: AuthUser[]): UserRoleOption[] {

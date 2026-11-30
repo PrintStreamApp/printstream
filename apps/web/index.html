@@ -179,6 +179,38 @@
         font-weight: 700;
       }
 
+      .app-splash__problem {
+        margin-top: 18px;
+      }
+
+      .app-splash__problem[hidden] {
+        display: none;
+      }
+
+      .app-splash__problem-text {
+        margin: 0 0 12px;
+        color: rgba(221, 233, 248, 0.86);
+        font-size: 0.92rem;
+        line-height: 1.5;
+      }
+
+      .app-splash__problem-action {
+        padding: 8px 16px;
+        border: 1px solid rgba(98, 197, 255, 0.5);
+        border-radius: 8px;
+        background: rgba(98, 197, 255, 0.12);
+        color: #f4f8ff;
+        font: inherit;
+        font-size: 0.9rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .app-splash__problem-action:focus-visible {
+        outline: 2px solid #62c5ff;
+        outline-offset: 2px;
+      }
+
       .app-splash__track {
         position: relative;
         overflow: hidden;
@@ -224,8 +256,8 @@
             <img class="app-splash__logo" src="/icon-512.png" alt="" />
           </div>
           <div class="app-splash__copy">
-            <h4 class="app-splash__title">Getting Ready...</h4>
-            <p class="app-splash__subtitle">Loading the app and connecting to the API</p>
+            <h4 id="app-splash-title" class="app-splash__title">Getting ready…</h4>
+            <p id="app-splash-subtitle" class="app-splash__subtitle">Loading the app and connecting to the API</p>
           </div>
         </div>
         <div class="app-splash__meter">
@@ -236,6 +268,10 @@
           <div class="app-splash__track" aria-hidden="true">
             <div id="app-splash-fill" class="app-splash__fill"></div>
           </div>
+        </div>
+        <div id="app-splash-problem" class="app-splash__problem" role="alert" hidden>
+          <p id="app-splash-problem-text" class="app-splash__problem-text"></p>
+          <button id="app-splash-problem-action" class="app-splash__problem-action" type="button"></button>
         </div>
       </div>
     </div>

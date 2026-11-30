@@ -15,7 +15,7 @@ import {
   VIEW_PRESET_CONFIG,
   easeViewTween,
   oppositeViewCubeRegion,
-  VIEW_CUBE_HINT,
+  viewCubeHint,
   viewCubeLocalSign,
   viewOrientationFor,
   viewPositionFor,
@@ -279,9 +279,9 @@ test('every region has an opposite, and it is the view from the other side', () 
 test('the hint names all three gestures, since none of them are visible', () => {
   // The cube shows no affordance for its edges, for a second click, or for Shift. If the wording
   // drops one, that gesture is undiscoverable.
-  assert.match(VIEW_CUBE_HINT, /edge/i)
-  assert.match(VIEW_CUBE_HINT, /double-click/i)
-  assert.match(VIEW_CUBE_HINT, /shift/i)
+  assert.match(viewCubeHint(), /edge/i)
+  assert.match(viewCubeHint(), /double-click/i)
+  assert.match(viewCubeHint(), /shift/i)
 })
 
 test('chaining swings never accumulates drift in the radius or the orientation', () => {

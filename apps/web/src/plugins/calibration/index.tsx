@@ -9,6 +9,7 @@
  */
 import ScienceRoundedIcon from '@mui/icons-material/ScienceRounded'
 import type { WebPlugin } from '../../plugin/types'
+import { tr } from '../../localization/i18n'
 import { CalibrationView } from './CalibrationView'
 import { AmsSlotCalibrateMenuItem } from './AmsSlotCalibrateMenuItem'
 import { AmsSlotCalibrateAction } from './AmsSlotCalibrateAction'
@@ -23,8 +24,8 @@ export const calibrationPlugin: WebPlugin = {
   routes: [
     {
       path: '/calibration/*',
-      navLabel: 'Calibration',
-      navDescription: 'Filament and motion tests, and the saved values they produce.',
+      navLabel: () => tr('calibration.nav.label'),
+      navDescription: () => tr('calibration.nav.description'),
       navMobileIcon: <ScienceRoundedIcon />,
       element: CalibrationView
     }

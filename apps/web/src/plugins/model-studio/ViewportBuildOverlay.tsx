@@ -6,6 +6,7 @@
  */
 import { Box, Typography } from '@mui/joy'
 import { ProgressBar } from '../../components/ProgressBar'
+import { useTr } from '../../localization/i18n'
 
 export interface ViewportBuildOverlayProps {
   progress?: { done: number; total: number } | null
@@ -18,6 +19,7 @@ export function ViewportBuildOverlay({
   progress = null,
   incremental = true
 }: ViewportBuildOverlayProps) {
+  const { tr } = useTr()
   const percent = progress && progress.total > 1
     ? Math.round((progress.done / progress.total) * 100)
     : null
@@ -54,8 +56,8 @@ export function ViewportBuildOverlay({
       >
         <Typography level="body-sm" textColor="common.white">
           {progress && progress.total > 1
-            ? `Building the 3D view… ${progress.done} of ${progress.total}`
-            : 'Building the 3D view…'}
+            ? tr('editor.viewport.building-progress', { done: progress.done, total: progress.total })
+            : tr('editor.viewport.building')}
         </Typography>
       </Box>
     </>

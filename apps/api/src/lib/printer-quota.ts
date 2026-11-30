@@ -24,6 +24,7 @@
  * anywhere and nothing in the type to notice.
  */
 import type { Prisma } from '@prisma/client'
+import { text, type LocalizedText } from '@printstream/shared'
 import { prisma } from './prisma.js'
 import { conflict } from './http-error.js'
 
@@ -37,8 +38,8 @@ interface PrinterQuotaRegistration {
    * span the same population as the limit: see the module header.
    */
   countPrinters: (workspaceId: string) => Promise<number>
-  /** Message for a rejected add. Defaults to plan-upgrade wording. */
-  describeLimit?: (limit: number) => string
+  /** Message for a rejected add (catalog text, or English from a test). Defaults to plan-upgrade wording. */
+  describeLimit?: (limit: number) => string | LocalizedText
   /**
    * Last chance to widen the limit before an add is refused, given the total
    * the add needs covered. Returns the limit now in force, or null if it could
@@ -106,7 +107,7 @@ export async function assertPrinterQuotaOrThrow(workspaceId: string): Promise<vo
 
   const effective = raised ?? limit
   const describe = registration.describeLimit
-  throw conflict(describe ? describe(effective) : `Your plan is limited to ${effective} printer${effective === 1 ? '' : 's'}. Upgrade your plan to add more.`)
+  throw conflict(describe ? describe(effective) : text('error.printers.plan-limited', { count: effective }))
 }
 
 /** Notify the registered surface that a workspace's printer count changed (metering). Best-effort. */

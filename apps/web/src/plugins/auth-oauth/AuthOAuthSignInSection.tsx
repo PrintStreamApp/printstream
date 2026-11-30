@@ -5,6 +5,7 @@ import React from 'react'
 import { buildApiUrl } from '../../lib/apiUrl'
 import { apiFetch } from '../../lib/apiClient'
 import { authQueryKeys, platformAuthScopeKey } from '../../lib/authQuery'
+import { useTr } from '../../localization/i18n'
 
 /** OAuth sign-in panel contributed to the core auth screen. */
 export function AuthOAuthSignInSection({
@@ -20,6 +21,7 @@ export function AuthOAuthSignInSection({
   authBootstrapReady?: boolean
   authScopeKey?: string
 }) {
+  const { tr } = useTr()
   const provider = authProviders.find((entry) => entry.id === 'auth-oauth' && entry.enabled)
   const configQuery = useQuery({
     queryKey: authQueryKeys.oauthConfig(authScopeKey),
@@ -43,14 +45,14 @@ export function AuthOAuthSignInSection({
           {authTitle && <Typography level="h2">{authTitle}</Typography>}
           <Typography level="body-sm" textColor="text.tertiary">
             {provider.setupRequired
-              ? `Finish ${provider.label} setup by completing the first verified admin sign-in.`
-              : `${provider.label} is enabled for this install. Continue with your external identity provider.`}
+              ? tr('auth-oauth.sign-in.finish-setup', { provider: provider.label })
+              : tr('auth-oauth.sign-in.enabled', { provider: provider.label })}
           </Typography>
           <Stack direction="row" justifyContent="flex-end">
             {/* The Android host recognizes this same-origin authorize route and
                 keeps its provider redirects in the WebView's OAuth window. */}
             <Button onClick={() => window.location.assign(target)}>
-              Continue with {provider.label}
+              {tr('auth-oauth.sign-in.continue-with', { provider: provider.label })}
             </Button>
           </Stack>
         </Stack>

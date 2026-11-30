@@ -73,7 +73,7 @@ test('a file with no importable geometry is refused, not imported as an empty me
   const empty = '<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter"><resources></resources><build></build></model>'
   await assert.rejects(
     () => extractThreeMfImportFromFile(archiveBlob({ '3D/3dmodel.model': empty })),
-    /no importable model geometry/
+    { text: { key: 'editor.import.three-mf-no-geometry' } }
   )
 })
 
@@ -84,6 +84,6 @@ test('an object-scoped extraction takes that object alone, in object-local coord
   assert.equal(mesh.indices.length / 3, 12)
   await assert.rejects(
     () => extractThreeMfImportMesh(threeMfArchiveImportSource(archive), { objectId: 999 }),
-    /was not found/
+    { text: { key: 'editor.import.three-mf-object-not-found' } }
   )
 })

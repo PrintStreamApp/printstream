@@ -10,7 +10,7 @@ import { editorRouter } from './editor.js'
 import type { RequestAuthContext } from '../lib/auth-context.js'
 import { prisma } from '../lib/prisma.js'
 import { restorePrismaMethodsAfterEach } from '../test-utils/prisma-stubs.js'
-import { HttpError } from '../lib/http-error.js'
+import { HttpError, httpErrorBody } from '../lib/http-error.js'
 
 /**
  * The save/export request names its content base separately from its save target
@@ -47,7 +47,8 @@ function stubOnlyTargetFileExists(): void {
   libraryFileVersion.findFirst = (async () => null) as unknown as typeof prisma.libraryFileVersion.findFirst
 }
 
-async function postExport(body: unknown): Promise<{ status: number; text: string }> {
+/** Posts `body` to `/export-3mf` (or `/save`); a refusal's body is the real error handler's JSON, as text. */
+async function postExport(body: unknown, route: '/export-3mf' | '/save' = '/export-3mf'): Promise<{ status: number; text: string }> {
   const auth: RequestAuthContext = {
     authEnabled: true,
     actor: { type: 'user', userId: 'user-1' },
@@ -67,7 +68,7 @@ async function postExport(body: unknown): Promise<{ status: number; text: string
   app.use('/api/editor', editorRouter)
   app.use((error: unknown, _req: express.Request, response: express.Response, _next: express.NextFunction) => {
     if (error instanceof HttpError) {
-      response.status(error.statusCode).json({ error: error.message })
+      response.status(error.statusCode).json(httpErrorBody(error, null))
       return
     }
     response.status(500).json({ error: 'Internal server error' })
@@ -78,7 +79,7 @@ async function postExport(body: unknown): Promise<{ status: number; text: string
   })
   servers.push(server)
   const { port } = server.address() as AddressInfo
-  const response = await fetch(`http://127.0.0.1:${port}/api/editor/export-3mf`, {
+  const response = await fetch(`http://127.0.0.1:${port}/api/editor${route}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body)
@@ -154,4 +155,24 @@ test('a bake carrying an explicit base VERSION needs no pin, because a version c
   // guard is what is under test, and it must not fire here.
   assert.notEqual(result.status, 400, `the pin guard fired on a versioned bake: ${result.text}`)
   assert.doesNotMatch(result.text, /did not say which version/)
+})
+
+test('a save or export the schema refuses says why, in English and as a catalog code', async () => {
+  // A copy with object id 0 breaks `validation.slicing.object-id-zero`. Both routes parse before
+  // any I/O, so no stubs are needed and nothing is written.
+  const body = {
+    baseFileId: 'target-file',
+    sceneEdit: {
+      ...BAKEABLE_EDIT,
+      instances: [{ objectId: 0, plateIndex: 1, position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 } }]
+    },
+    name: 'broken.3mf'
+  }
+  for (const route of ['/export-3mf', '/save'] as const) {
+    const result = await postExport(route === '/save' ? { ...body, mode: 'newVersion' } : body, route)
+    assert.equal(result.status, 400, route)
+    const refusal = JSON.parse(result.text) as { error?: string; code?: string }
+    assert.equal(refusal.code, 'validation.slicing.object-id-zero', route)
+    assert.equal(refusal.error, 'An object in this project has no valid ID.', route)
+  }
 })

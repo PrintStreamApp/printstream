@@ -18,6 +18,7 @@ import { useMutation } from '@tanstack/react-query'
 import { extractErrorMessage } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
 import { FormDialog } from '../../components/FormDialog'
+import { useTr } from '../../localization/i18n'
 
 type ConnectStep =
   | { step: 'credentials' }
@@ -33,6 +34,7 @@ export function BambuCloudConnectDialog({ onClose, onConnected }: {
   onClose: () => void
   onConnected: () => void
 }): JSX.Element {
+  const { tr } = useTr()
   const [region, setRegion] = useState<'global' | 'china'>('global')
   const [account, setAccount] = useState('')
   const [password, setPassword] = useState('')
@@ -76,9 +78,9 @@ export function BambuCloudConnectDialog({ onClose, onConnected }: {
   if (stage.step === 'credentials') {
     return (
       <FormDialog
-        title="Connect a Bambu Lab account"
-        description="Signs in to Bambu Lab for pasted MakerWorld links and slicing preset sync. Your printers stay exactly as they are, and the app's separate MakerWorld browser keeps its own website sign-in."
-        submitLabel="Continue"
+        title={tr('bambu-cloud.connect.title')}
+        description={tr('bambu-cloud.connect.description')}
+        submitLabel={tr('bambu-cloud.connect.continue')}
         busy={busy}
         submitDisabled={!account.trim() || !password}
         error={error ? extractErrorMessage(error) : undefined}
@@ -87,14 +89,14 @@ export function BambuCloudConnectDialog({ onClose, onConnected }: {
       >
         <Stack spacing={2}>
           <FormControl>
-            <FormLabel>Region</FormLabel>
+            <FormLabel>{tr('bambu-cloud.connect.region')}</FormLabel>
             <Select value={region} onChange={(_event, value) => { if (value) setRegion(value) }}>
-              <Option value="global">Global (bambulab.com)</Option>
-              <Option value="china">China (bambulab.cn)</Option>
+              <Option value="global">{tr('bambu-cloud.connect.region-global')}</Option>
+              <Option value="china">{tr('bambu-cloud.connect.region-china')}</Option>
             </Select>
           </FormControl>
           <FormControl>
-            <FormLabel>Email or account</FormLabel>
+            <FormLabel>{tr('bambu-cloud.connect.account')}</FormLabel>
             <Input
               value={account}
               autoComplete="username"
@@ -103,7 +105,7 @@ export function BambuCloudConnectDialog({ onClose, onConnected }: {
             />
           </FormControl>
           <FormControl>
-            <FormLabel>Password</FormLabel>
+            <FormLabel>{tr('bambu-cloud.connect.password')}</FormLabel>
             <Input
               type="password"
               value={password}
@@ -112,8 +114,7 @@ export function BambuCloudConnectDialog({ onClose, onConnected }: {
             />
           </FormControl>
           <Typography level="body-xs" textColor="text.tertiary">
-            Your password is used to sign in and is never stored. PrintStream keeps only the access
-            token Bambu Lab issues, encrypted.
+            {tr('bambu-cloud.connect.password-note')}
           </Typography>
         </Stack>
       </FormDialog>
@@ -122,11 +123,11 @@ export function BambuCloudConnectDialog({ onClose, onConnected }: {
 
   return (
     <FormDialog
-      title="Enter your verification code"
+      title={tr('bambu-cloud.connect.code-title')}
       description={stage.step === 'totp'
-        ? 'Enter the current code from your authenticator app.'
-        : `Bambu Lab emailed a verification code to ${account}.`}
-      submitLabel="Connect"
+        ? tr('bambu-cloud.connect.code-totp')
+        : tr('bambu-cloud.connect.code-email', { account })}
+      submitLabel={tr('bambu-cloud.connect.connect')}
       busy={busy}
       submitDisabled={!code.trim()}
       error={error ? extractErrorMessage(error) : undefined}
@@ -134,7 +135,7 @@ export function BambuCloudConnectDialog({ onClose, onConnected }: {
       onClose={onClose}
     >
       <FormControl>
-        <FormLabel>Verification code</FormLabel>
+        <FormLabel>{tr('bambu-cloud.connect.code-label')}</FormLabel>
         <Input
           value={code}
           autoComplete="one-time-code"

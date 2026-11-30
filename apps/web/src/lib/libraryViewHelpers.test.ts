@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createSlicingJobSchema, type ThreeMfProjectFilament } from '@printstream/shared'
-import { buildCreateSlicingJobBody, buildPrinterTrayGroups, buildSlicedOutputFileName, buildSlicedPlateLabel, filamentsForMapping, mappingUsesExternalSpool, plateMappingNeedsExternalSpoolChangeAssist, visibleMappingFilaments, type SliceFileSubmitInput } from './libraryViewHelpers'
+import { buildCreateSlicingJobBody, buildPrinterTrayGroups, mappedTrayLabel, buildSlicedOutputFileName, buildSlicedPlateLabel, filamentsForMapping, mappingUsesExternalSpool, plateMappingNeedsExternalSpoolChangeAssist, visibleMappingFilaments, type SliceFileSubmitInput } from './libraryViewHelpers'
 import { filterTrayGroupsForFilament } from './printerTrayMapping'
 
 const filament = (id: number, color: string): ThreeMfProjectFilament => ({
@@ -276,4 +276,11 @@ test('a staged source suppresses the per-object overrides it already contains', 
 	assert.equal(body.objectProcessOverrides, undefined)
 	assert.equal(body.filamentChanges, undefined)
 	assert.equal(body.pauses, undefined)
+})
+
+test('a mapped AMS tray is named by its group and slot, an external spool by its own label', () => {
+  const tray = { kind: 'ams', groupLabel: 'AMS B', label: 'Slot 3' } as Parameters<typeof mappedTrayLabel>[0]
+  assert.equal(mappedTrayLabel(tray), 'AMS B Slot 3')
+  assert.equal(mappedTrayLabel({ ...tray, groupLabel: null }), 'AMS Slot 3')
+  assert.equal(mappedTrayLabel({ ...tray, kind: 'external', label: 'External spool' }), 'External spool')
 })

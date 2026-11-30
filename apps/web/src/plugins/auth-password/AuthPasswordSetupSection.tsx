@@ -20,6 +20,7 @@ import {
   readCurrentAuthBootstrapScopeKey
 } from '../../lib/authQuery'
 import { resolvePostAuthRedirectPath } from '../../lib/postAuthRedirect'
+import { useTr } from '../../localization/i18n'
 
 /** First-run password setup card contributed to the auth and settings shells. */
 export function AuthPasswordSetupSection({
@@ -38,6 +39,7 @@ export function AuthPasswordSetupSection({
   actorType?: string
   canManageAuthProviders?: boolean
 }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
@@ -90,12 +92,12 @@ export function AuthPasswordSetupSection({
       <CardContent>
         <Stack spacing={1.5}>
           <Typography level="body-sm" textColor="text.tertiary">
-            Set up sign-in by creating the first admin account with an email and password.
+            {tr('auth-password.setup.intro')}
           </Typography>
 
           {statusQuery.isLoading && (
             <Typography level="body-sm" textColor="text.tertiary">
-              Loading setup status…
+              {tr('auth-password.setup.loading')}
             </Typography>
           )}
 
@@ -107,7 +109,7 @@ export function AuthPasswordSetupSection({
 
           {status && !canCreateInitialAdmin && (
             <Alert color="warning" variant="soft" startDecorator={<CheckCircleOutlineRoundedIcon />}>
-              The initial admin account already exists. Sign in with that account to continue.
+              {tr('auth-password.setup.admin-exists')}
             </Alert>
           )}
 
@@ -127,12 +129,12 @@ export function AuthPasswordSetupSection({
             >
               <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
                 <Chip size="sm" variant="soft" color="warning">
-                  {status.counts.users} user{status.counts.users === 1 ? '' : 's'}
+                  {tr('auth.user-count', { count: status.counts.users })}
                 </Chip>
               </Stack>
 
               <FormControl required>
-                <FormLabel>Email</FormLabel>
+                <FormLabel>{tr('access.users.email')}</FormLabel>
                 <Input
                   type="email"
                   autoComplete="email"
@@ -143,27 +145,27 @@ export function AuthPasswordSetupSection({
               </FormControl>
 
               <FormControl>
-                <FormLabel>Display name</FormLabel>
+                <FormLabel>{tr('access.users.display-name')}</FormLabel>
                 <Input
                   value={displayName}
                   onChange={(event) => setDisplayName(event.target.value)}
-                  placeholder="Primary admin"
+                  placeholder={tr('auth.display-name-placeholder-admin')}
                 />
               </FormControl>
 
               <FormControl required error={password.length > 0 && !passwordLongEnough}>
-                <FormLabel>Password</FormLabel>
+                <FormLabel>{tr('auth.password')}</FormLabel>
                 <Input
                   type="password"
                   autoComplete="new-password"
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                 />
-                <FormHelperText>Use at least {PASSWORD_MIN_LENGTH} characters.</FormHelperText>
+                <FormHelperText>{tr('auth.password-min-length', { count: PASSWORD_MIN_LENGTH })}</FormHelperText>
               </FormControl>
 
               <FormControl required error={confirmPassword.length > 0 && !passwordsMatch}>
-                <FormLabel>Confirm password</FormLabel>
+                <FormLabel>{tr('auth.confirm-password')}</FormLabel>
                 <Input
                   type="password"
                   autoComplete="new-password"
@@ -171,7 +173,7 @@ export function AuthPasswordSetupSection({
                   onChange={(event) => setConfirmPassword(event.target.value)}
                 />
                 {confirmPassword.length > 0 && !passwordsMatch && (
-                  <FormHelperText>Passwords do not match.</FormHelperText>
+                  <FormHelperText>{tr('auth.passwords-do-not-match')}</FormHelperText>
                 )}
               </FormControl>
 
@@ -183,7 +185,7 @@ export function AuthPasswordSetupSection({
 
               <Stack direction="row" justifyContent="flex-end" spacing={1}>
                 <Button type="submit" loading={bootstrapMutation.isPending} disabled={!canSubmit}>
-                  Create initial admin
+                  {tr('auth.create-initial-admin')}
                 </Button>
               </Stack>
             </Stack>

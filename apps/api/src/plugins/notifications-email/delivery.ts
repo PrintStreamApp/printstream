@@ -11,7 +11,7 @@
  * digest opt-in, and messages flagged `emailHandledExternally` are skipped
  * because their emitter already sent its own email.
  */
-import type { NotificationMessage } from '@printstream/shared'
+import { DEFAULT_LOCALE, renderText, text, type NotificationMessage } from '@printstream/shared'
 import { env } from '../../lib/env.js'
 import { isEmailDeliveryConfigured, sendEmail } from '../../lib/email-delivery.js'
 import { emailActionButton, emailParagraph, escapeEmailHtml } from '../../lib/email-template.js'
@@ -107,14 +107,16 @@ async function resolvePlatformRecipients(context: ApiPluginContext, subscriberId
   return [...new Set(users.map((user) => user.email).filter((email): email is string => Boolean(email)))]
 }
 
+/** The email for a notification; its own words use the message's language (`message.locale`). */
 function buildEmailHtml(message: NotificationMessage): string {
+  const locale = message.locale ?? DEFAULT_LOCALE
   const parts = [emailParagraph(message.body, { lineBreaks: 'preserve' })]
   const link = resolvePublicNotificationUrl(message.url)
   if (link) {
-    parts.push(emailActionButton('View in PrintStream', link))
+    parts.push(emailActionButton(renderText(locale, text('email.notification.view-in-printstream')), link))
   }
   if (message.imageUrl && /^https?:\/\//i.test(message.imageUrl)) {
-    parts.push(`<p><img src="${escapeEmailHtml(message.imageUrl)}" alt="Print snapshot" style="max-width:100%;border-radius:8px" /></p>`)
+    parts.push(`<p><img src="${escapeEmailHtml(message.imageUrl)}" alt="${escapeEmailHtml(renderText(locale, text('email.notification.snapshot-alt')))}" style="max-width:100%;border-radius:8px" /></p>`)
   }
   return parts.join('')
 }

@@ -16,6 +16,7 @@
  *  - `stallMs` bounds the gap *between body chunks* once the download is underway, so a genuinely
  *    wedged mid-transfer fails promptly while a slow-but-progressing one survives.
  */
+import { tr } from '../../../localization/i18n'
 
 /** No body activity for this long (between chunks) is treated as a stalled download. */
 export const MODEL_FETCH_STALL_MS = 20_000
@@ -31,8 +32,8 @@ export const MODEL_FETCH_HEADERS_MS = 45_000
 export const MODEL_FETCH_ATTEMPTS = 2
 
 export class ModelFetchStallError extends Error {
-  constructor(message = 'The model download stalled. Check your connection and try again.') {
-    super(message)
+  constructor(message?: string) {
+    super(message ?? tr('editor.import.download-stalled'))
     this.name = 'ModelFetchStallError'
   }
 }
@@ -113,7 +114,7 @@ async function fetchModelBytesOnce(
   try {
     arm(headersMs, 'headers')
     const response = await fetch(url, { ...init, signal: controller.signal })
-    if (!response.ok) throw new Error(`Request failed (${response.status}).`)
+    if (!response.ok) throw new Error(tr('editor.import.request-failed', { status: response.status }))
     const declaredTotal = Number.parseInt(response.headers.get('x-uncompressed-content-length') ?? '', 10)
     const totalBytes = Number.isFinite(declaredTotal) && declaredTotal >= 0 ? declaredTotal : null
     onProgress?.({ loadedBytes: 0, totalBytes })

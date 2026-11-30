@@ -12,9 +12,11 @@ import { plateLayerFilamentSequenceSchema } from './plate-filament-sequence.js'
 import { projectAuxiliariesSchema } from './project-auxiliaries.js'
 import { MAX_PORTABLE_MACHINE_BED_ASSET_BYTES } from './machine-bed-assets.js'
 import { degenerateTransformMessage, findDegenerateTransformColumn } from './three-mf/transform-validity.js'
+import { localizedTextSchema } from './messages/text-schema.js'
 import { TEXT_SURFACE_TYPES, type TextInfo } from './three-mf/text-info.js'
 import { isSvgArchiveEntry } from './three-mf/svg-shape.js'
 import type { BambuStudioShape, SvgPartRecord } from './three-mf/svg-shape.js'
+import { validationMessage } from './messages/validation.js'
 
 /**
  * Largest source SVG a save may carry, per artwork.
@@ -311,7 +313,7 @@ export const sceneEditInstanceSchema = z.object({
    * An in-project object's Bambu id, or a NEGATIVE placeholder naming an independent copy declared
    * in {@link sceneEditObjectCloneSchema} (resolved to a real id by the bake's clone pre-pass).
    */
-  objectId: z.number().int().refine((value) => value !== 0, 'objectId must not be 0').optional(),
+  objectId: z.number().int().refine((value) => value !== 0, validationMessage('validation.slicing.object-id-zero')).optional(),
   /** Staged import this instance places (see `stagedImportSchema`); baked into a new 3MF object. */
   importId: z.string().trim().min(1).optional(),
   /** 1-based plate this instance is placed on. */
@@ -337,7 +339,7 @@ export const sceneEditInstanceSchema = z.object({
    */
   printable: z.boolean().optional()
 }).refine((value) => (value.objectId == null) !== (value.importId == null), {
-  message: 'Each instance must reference exactly one of objectId or importId'
+  message: validationMessage('validation.slicing.instance-source')
 })
 export type SceneEditInstance = z.infer<typeof sceneEditInstanceSchema>
 
@@ -406,7 +408,7 @@ export type SceneEditPlate = z.infer<typeof sceneEditPlateSchema>
  */
 export const sceneEditPartFilamentSchema = z.object({
   /** In-project object id, or a NEGATIVE clone placeholder (see `sceneEditObjectCloneSchema`). */
-  objectId: z.number().int().refine((value) => value !== 0, 'objectId must not be 0'),
+  objectId: z.number().int().refine((value) => value !== 0, validationMessage('validation.slicing.object-id-zero')),
   /**
    * The part's 0-based ORDINAL within its object: BambuStudio's own part identity
    * (`bbs_3mf.cpp _handle_start_config_volume` keys a volume by `volumes.size()` as it parses, i.e.
@@ -428,7 +430,7 @@ export type SceneEditPartFilament = z.infer<typeof sceneEditPartFilamentSchema>
  */
 export const sceneEditPartProcessOverrideSchema = z.object({
   /** In-project object id, or a NEGATIVE clone placeholder (see `sceneEditObjectCloneSchema`). */
-  objectId: z.number().int().refine((value) => value !== 0, 'objectId must not be 0'),
+  objectId: z.number().int().refine((value) => value !== 0, validationMessage('validation.slicing.object-id-zero')),
   /**
    * The part's 0-based ORDINAL within its object: BambuStudio's own part identity
    * (`bbs_3mf.cpp _handle_start_config_volume` keys a volume by `volumes.size()` as it parses, i.e.
@@ -451,11 +453,11 @@ export type SceneEditPartProcessOverride = z.infer<typeof sceneEditPartProcessOv
  */
 export const sceneEditObjectNameSchema = z.object({
   /** In-project object id, or a NEGATIVE clone placeholder (see `sceneEditObjectCloneSchema`). */
-  objectId: z.number().int().refine((value) => value !== 0, 'objectId must not be 0').optional(),
+  objectId: z.number().int().refine((value) => value !== 0, validationMessage('validation.slicing.object-id-zero')).optional(),
   importId: z.string().trim().min(1).optional(),
   name: z.string().trim().min(1).max(255)
 }).refine((value) => (value.objectId == null) !== (value.importId == null), {
-  message: 'Each object name override must reference exactly one of objectId or importId'
+  message: validationMessage('validation.slicing.name-override-source')
 })
 export type SceneEditObjectName = z.infer<typeof sceneEditObjectNameSchema>
 
@@ -481,7 +483,7 @@ export type SceneEditObjectName = z.infer<typeof sceneEditObjectNameSchema>
 export const MAX_PAINT_CODE_LENGTH = 100_000
 export const sceneEditPartPaintSchema = z.object({
   /** In-project object id, or a NEGATIVE clone placeholder (see `sceneEditObjectCloneSchema`). */
-  objectId: z.number().int().refine((value) => value !== 0, 'objectId must not be 0'),
+  objectId: z.number().int().refine((value) => value !== 0, validationMessage('validation.slicing.object-id-zero')),
   componentObjectId: z.number().int().positive(),
   triangles: z.record(
     z.string().regex(/^(0|[1-9]\d{0,8})$/),
@@ -567,7 +569,7 @@ export const sceneEditHeightRangeSchema = z.object({
   minZ: z.number().min(0).max(10_000),
   maxZ: z.number().min(0).max(10_000),
   settings: processSettingOverridesSchema
-}).refine((range) => range.maxZ > range.minZ, 'maxZ must be above minZ')
+}).refine((range) => range.maxZ > range.minZ, validationMessage('validation.slicing.z-range'))
 export type SceneEditHeightRange = z.infer<typeof sceneEditHeightRangeSchema>
 
 /**
@@ -578,7 +580,7 @@ export type SceneEditHeightRange = z.infer<typeof sceneEditHeightRangeSchema>
  */
 export const sceneEditObjectHeightRangesSchema = z.object({
   /** In-project object id, or a NEGATIVE clone placeholder (see `sceneEditObjectCloneSchema`). */
-  objectId: z.number().int().refine((value) => value !== 0, 'objectId must not be 0'),
+  objectId: z.number().int().refine((value) => value !== 0, validationMessage('validation.slicing.object-id-zero')),
   ranges: z.array(sceneEditHeightRangeSchema).max(MAX_HEIGHT_RANGES_PER_OBJECT)
 })
 export type SceneEditObjectHeightRanges = z.infer<typeof sceneEditObjectHeightRangesSchema>
@@ -595,7 +597,7 @@ export type SceneEditObjectHeightRanges = z.infer<typeof sceneEditObjectHeightRa
  */
 export const sceneEditObjectLayerHeightProfileSchema = z.object({
   /** In-project object id, or a NEGATIVE clone placeholder (see `sceneEditObjectCloneSchema`). */
-  objectId: z.number().int().refine((value) => value !== 0, 'objectId must not be 0'),
+  objectId: z.number().int().refine((value) => value !== 0, validationMessage('validation.slicing.object-id-zero')),
   /** Alternating z, height values (mm). Even length; empty clears the object's profile. */
   profile: z.array(z.number()).max(4096)
 })
@@ -603,7 +605,7 @@ export type SceneEditObjectLayerHeightProfile = z.infer<typeof sceneEditObjectLa
 
 export const sceneEditObjectBrimEarsSchema = z.object({
   /** In-project object id, or a NEGATIVE clone placeholder (see `sceneEditObjectCloneSchema`). */
-  objectId: z.number().int().refine((value) => value !== 0, 'objectId must not be 0'),
+  objectId: z.number().int().refine((value) => value !== 0, validationMessage('validation.slicing.object-id-zero')),
   points: z.array(sceneEditBrimEarSchema).max(512)
 })
 export type SceneEditObjectBrimEars = z.infer<typeof sceneEditObjectBrimEarsSchema>
@@ -741,7 +743,7 @@ export type SceneEditPartSubtype = z.infer<typeof sceneEditPartSubtypeSchema>
  */
 export const sceneEditPartTypeChangeSchema = z.object({
   /** In-project object id, or a NEGATIVE clone placeholder (see `sceneEditObjectCloneSchema`). */
-  objectId: z.number().int().refine((value) => value !== 0, 'objectId must not be 0'),
+  objectId: z.number().int().refine((value) => value !== 0, validationMessage('validation.slicing.object-id-zero')),
   /**
    * The part's 0-based ORDINAL within its object: BambuStudio's own part identity
    * (`bbs_3mf.cpp _handle_start_config_volume` keys a volume by `volumes.size()` as it parses, i.e.
@@ -766,7 +768,7 @@ export type SceneEditPartTypeChange = z.infer<typeof sceneEditPartTypeChangeSche
  */
 export const sceneEditPartTransformSchema = z.object({
   /** In-project object id, or a NEGATIVE clone placeholder (see `sceneEditObjectCloneSchema`). */
-  objectId: z.number().int().refine((value) => value !== 0, 'objectId must not be 0'),
+  objectId: z.number().int().refine((value) => value !== 0, validationMessage('validation.slicing.object-id-zero')),
   /**
    * The part's 0-based ORDINAL within its object: BambuStudio's own part identity
    * (`bbs_3mf.cpp _handle_start_config_volume` keys a volume by `volumes.size()` as it parses, i.e.
@@ -800,7 +802,7 @@ export type SceneEditPartTransform = z.infer<typeof sceneEditPartTransformSchema
  */
 export const sceneEditRemovedPartSchema = z.object({
   /** In-project object id, or a NEGATIVE clone placeholder (see `sceneEditObjectCloneSchema`). */
-  objectId: z.number().int().refine((value) => value !== 0, 'objectId must not be 0'),
+  objectId: z.number().int().refine((value) => value !== 0, validationMessage('validation.slicing.object-id-zero')),
   /** The part's 0-based ordinal in the BASE file, unaffected by other removals in the same edit. */
   partIndex: z.number().int().nonnegative()
 })
@@ -827,7 +829,7 @@ export type SceneEditRemovedPart = z.infer<typeof sceneEditRemovedPartSchema>
  */
 export const sceneEditPartOrderSchema = z.object({
   /** In-project object id, or a NEGATIVE clone placeholder (see `sceneEditObjectCloneSchema`). */
-  objectId: z.number().int().refine((value) => value !== 0, 'objectId must not be 0'),
+  objectId: z.number().int().refine((value) => value !== 0, validationMessage('validation.slicing.object-id-zero')),
   /** Base-file ordinals in the desired sequence. Unlisted parts keep their positions. */
   order: z.array(z.number().int().nonnegative()).max(400)
 })
@@ -871,11 +873,11 @@ export type SceneEditImportRemovedPart = z.infer<typeof sceneEditImportRemovedPa
  * write, and the editor refuses the delete on that same rule.
  */
 export const sceneEditRemovedObjectBodySchema = z.object({
-  objectId: z.number().int().refine((value) => value !== 0, 'objectId must not be 0').optional(),
+  objectId: z.number().int().refine((value) => value !== 0, validationMessage('validation.slicing.object-id-zero')).optional(),
   importId: z.string().trim().min(1).optional()
 }).refine(
   (value) => (value.objectId == null) !== (value.importId == null),
-  'Provide exactly one of objectId or importId'
+  validationMessage('validation.slicing.object-or-import')
 )
 export type SceneEditRemovedObjectBody = z.infer<typeof sceneEditRemovedObjectBodySchema>
 
@@ -962,7 +964,7 @@ export const sceneEditImportPartMeshReplacementSchema = z.object({
   meshImportId: z.string().trim().min(1)
 }).refine(
   (replacement) => replacement.importId !== replacement.meshImportId,
-  { message: 'A part replacement cannot use its host import as its mesh' }
+  { message: validationMessage('validation.slicing.part-replacement-host') }
 )
 export type SceneEditImportPartMeshReplacement = z.infer<typeof sceneEditImportPartMeshReplacementSchema>
 
@@ -1045,7 +1047,7 @@ export const sceneEditBambuShapeSchema = z.object({
 export const sceneEditAddedPartSchema = z.object({
   /** Host: an in-project object's Bambu `object_id`. Mutually exclusive with `importId`. */
   /** In-project object id, or a NEGATIVE clone placeholder (see `sceneEditObjectCloneSchema`). */
-  objectId: z.number().int().refine((value) => value !== 0, 'objectId must not be 0').optional(),
+  objectId: z.number().int().refine((value) => value !== 0, validationMessage('validation.slicing.object-id-zero')).optional(),
   /** Host: a staged import, for a part added to a model that has not been saved yet. */
   importId: z.string().trim().min(1).optional(),
   /** The part's OWN geometry: always a staged import, whether a primitive or a loaded file. */
@@ -1088,14 +1090,14 @@ export const sceneEditAddedPartSchema = z.object({
   bambuShape: sceneEditBambuShapeSchema.optional()
 }).refine(
   (part) => (part.objectId == null) !== (part.importId == null),
-  { message: 'An added part must name exactly one host: objectId or importId' }
+  { message: validationMessage('validation.slicing.added-part-host') }
 ).refine(
   // A part whose geometry IS its host resolves to one object containing itself, and BambuStudio's
   // component walk has no visited set, so opening the file hangs and then exhausts memory. The bake
   // catches every cycle (`three-mf/component-graph.ts`); this catches the one shape a single request
   // can state outright, at the boundary, where the error can name the field.
   (part) => part.importId == null || part.importId !== part.meshImportId,
-  { message: 'An added part cannot be its own host: meshImportId must differ from importId' }
+  { message: validationMessage('validation.slicing.added-part-own-host') }
 )
 export type SceneEditAddedPart = z.infer<typeof sceneEditAddedPartSchema>
 
@@ -1218,20 +1220,23 @@ export const sceneEditSchema = z.object({
      * same reason: a name is a zip path, not a filesystem one, and `..` in it is never legitimate.
      */
     entryPath: z.string().min(1).max(300)
-      .refine(isSvgArchiveEntry, 'An SVG source entry must be 3D/<name>.svg')
-      .refine((value) => !value.split('/').includes('..'), 'An SVG source entry must not traverse'),
+      .refine(isSvgArchiveEntry, validationMessage('validation.slicing.svg-path'))
+      .refine((value) => !value.split('/').includes('..'), validationMessage('validation.slicing.svg-traverse')),
     // Kept under the API's own 4mb JSON body limit with room for the rest of the edit, because the
     // transport rejects an oversized body BEFORE Zod runs: a larger cap here would be unreachable
     // and would surface as an opaque 413 on every save AND slice of the project. `handleAddSvg`
     // refuses the import up front so the failure names the artwork instead.
     markup: z.string().refine(
       (value) => svgSourceByteLength(value) <= MAX_SVG_SOURCE_BYTES,
-      `An SVG source must be at most ${MAX_SVG_SOURCE_BYTES} bytes`
+      {
+        message: validationMessage('validation.slicing.svg-source-too-large'),
+        params: { bytes: MAX_SVG_SOURCE_BYTES }
+      }
     )
   })).max(64).refine(
     (sources) => sources.reduce((total, source) => total + svgSourceByteLength(source.markup), 0)
       <= MAX_SVG_SOURCES_TOTAL_BYTES,
-    'The project carries more SVG artwork than a save can send'
+    validationMessage('validation.slicing.svg-too-much')
   ).optional(),
   /** Optional object→import geometry replacements (Replace-with); see {@link sceneEditMeshReplacementSchema}. */
   meshReplacements: z.array(sceneEditMeshReplacementSchema).max(200).optional(),
@@ -1446,7 +1451,8 @@ export const sceneEditSchema = z.object({
   const flag = (path: (string | number)[], id: number) => context.addIssue({
     code: z.ZodIssueCode.custom,
     path,
-    message: `filamentId ${id} is above this project's ${slots} material${slots === 1 ? '' : 's'}`
+    message: validationMessage('validation.slicing.filament-above-materials'),
+    params: { id, count: slots }
   })
   edit.instances?.forEach((instance, index) => {
     if (instance.filamentId != null && instance.filamentId > slots) flag(['instances', index, 'filamentId'], instance.filamentId)
@@ -1662,9 +1668,9 @@ export const saveArrangedThreeMfSchema = arrangedThreeMfBakeSchema.extend({
   folderId: z.string().trim().min(1).nullable().optional(),
   bridgeId: z.string().trim().min(1).nullable().optional()
 }).refine((value) => value.mode !== 'saveAs' || Boolean(value.name), {
-  message: 'A name is required when saving as a new file'
+  message: validationMessage('validation.slicing.save-name-required')
 }).refine((value) => value.mode !== 'newVersion' || Boolean(value.baseFileId), {
-  message: 'newVersion requires a base file'
+  message: validationMessage('validation.slicing.new-version-base')
 })
 export type SaveArrangedThreeMf = z.infer<typeof saveArrangedThreeMfSchema>
 
@@ -1800,7 +1806,8 @@ export const createSlicingJobSchema = z.object({
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: [field],
-        message: `${field} cannot be combined with a browser-prepared slicing source`
+        message: validationMessage('validation.slicing.field-not-with-prepared-source'),
+        params: { field }
       })
     }
   }
@@ -1830,7 +1837,7 @@ export const publicSlicingExecutionRequestSchema = z.object({
     context.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['target', 'processSettingOverrides', 'post_process'],
-      message: 'Post-processing scripts cannot run on the public slicing server'
+      message: validationMessage('validation.slicing.public-post-processing')
     })
   }
 })
@@ -1891,7 +1898,11 @@ export const publicSlicingJobSchema = z.object({
   queuePosition: z.number().int().positive().nullable(),
   estimatedWaitSeconds: z.number().int().positive().nullable(),
   message: z.string().nullable(),
+  /** `message` as catalog text, so the web shows it in the reader's language. */
+  messageText: localizedTextSchema.nullable().optional(),
   error: z.string().nullable(),
+  /** `error` as catalog text, when PrintStream worded it; null for a reason from elsewhere. */
+  errorText: localizedTextSchema.nullable().optional(),
   outputFileName: z.string().nullable(),
   outputSizeBytes: z.number().int().nonnegative().nullable(),
   /** The same authoritative engine estimates returned for a workspace slicing job. */
@@ -1905,7 +1916,7 @@ export const publicSlicingJobSchema = z.object({
 export type PublicSlicingJob = z.infer<typeof publicSlicingJobSchema>
 
 export const createPublicSlicingUploadSchema = z.object({
-  fileName: z.string().trim().min(1).max(255).refine((name) => name.toLowerCase().endsWith('.3mf'), 'A .3mf file is required'),
+  fileName: z.string().trim().min(1).max(255).refine((name) => name.toLowerCase().endsWith('.3mf'), validationMessage('validation.slicing.three-mf-required')),
   sizeBytes: z.number().int().positive()
 })
 
@@ -1966,7 +1977,14 @@ export type SlicingJobStatus = z.infer<typeof slicingJobStatusSchema>
 
 export const slicingOutputLineSchema = z.object({
   stream: z.enum(['stdout', 'stderr', 'system']),
+  /** The line as written: engine output verbatim, or a status line in English for older clients. */
   text: z.string(),
+  /**
+   * A status line PrintStream wrote itself (`system` lines from the API or the slicer service), as
+   * catalog text the web renders in the shown language and classifies by key. Absent on engine
+   * output, on diagnostic lines that stay English, and on lines from servers older than this field.
+   */
+  messageText: localizedTextSchema.optional(),
   createdAt: z.string()
 })
 export type SlicingOutputLine = z.infer<typeof slicingOutputLineSchema>
@@ -1989,6 +2007,8 @@ export const slicingJobSchema = z.object({
   metadata: slicingMetadataSchema,
   output: z.array(slicingOutputLineSchema),
   error: z.string().nullable(),
+  /** `error` as catalog text when PrintStream worded it; absent when the reason came from elsewhere. */
+  errorText: localizedTextSchema.nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
   startedAt: z.string().nullable(),
@@ -2042,7 +2062,11 @@ export const slicerEngineInstallStatusSchema = z.object({
   /** 0-1 while downloading; absent for phases with no measurable total. */
   fraction: z.number().min(0).max(1).optional(),
   label: z.string(),
-  error: z.string().optional()
+  /** `label` as catalog text; absent from older slicer services. */
+  labelText: localizedTextSchema.optional().catch(undefined),
+  error: z.string().optional(),
+  /** `error` as catalog text, when PrintStream worded it. */
+  errorText: localizedTextSchema.optional().catch(undefined)
 })
 export type SlicerEngineInstallStatus = z.infer<typeof slicerEngineInstallStatusSchema>
 

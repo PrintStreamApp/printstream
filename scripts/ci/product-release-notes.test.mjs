@@ -39,3 +39,25 @@ test('fails when the requested version has no approved entry', () => {
     /no approved entry for 1\.2\.3/
   )
 })
+
+test('renders only the English changes for the github channel', () => {
+  const root = fixture([
+    {
+      version: '1.2.3',
+      releasedOn: '2026-09-12',
+      changes: [
+        'Everywhere.',
+        { text: 'In the app only.', channels: ['in-app'] },
+        { text: 'Release page only.', channels: ['github'] }
+      ]
+    }
+  ])
+  assert.equal(renderProductReleaseNotes('1.2.3', root), "## What's new\n\n- Everywhere.\n- Release page only.\n")
+})
+
+test('refuses an entry with no github change rather than publishing an empty release section', () => {
+  const root = fixture([
+    { version: '1.2.3', releasedOn: '2026-09-12', changes: [{ text: 'In the app only.', channels: ['in-app'] }] }
+  ])
+  assert.throws(() => renderProductReleaseNotes('1.2.3', root), /at least one change for the github channel/)
+})

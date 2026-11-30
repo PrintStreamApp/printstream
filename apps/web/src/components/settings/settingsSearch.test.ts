@@ -7,7 +7,7 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { searchAllSettings, SETTINGS_CATALOG_KIND_LABELS } from './settingsSearch.js'
+import { searchAllSettings, settingsCatalogKindLabel } from './settingsSearch.js'
 
 const VISIBLE = { showDeveloperOptions: false }
 
@@ -41,7 +41,7 @@ test('every result carries the breadcrumb needed to act on it', () => {
   assert.ok(result, 'expected a match for a setting that certainly exists')
   assert.ok(result.page.length > 0, 'a result with no page cannot be found in its dialog')
   assert.ok(result.group.length > 0)
-  assert.ok(SETTINGS_CATALOG_KIND_LABELS[result.kind])
+  assert.ok(settingsCatalogKindLabel(result.kind))
 })
 
 test('develop-tier options are hidden unless developer options are on', () => {

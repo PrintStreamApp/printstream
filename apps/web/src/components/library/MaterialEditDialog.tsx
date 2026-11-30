@@ -32,6 +32,7 @@ import { BackAwareModal } from '../BackAwareModal'
 import { FilamentColorPicker } from './FilamentColorPicker'
 import { MaterialPresetAutocomplete } from './MaterialPresetAutocomplete'
 import type { SliceMaterialOption } from '../../lib/slicingPresetMatching'
+import { useTr } from '../../localization/i18n'
 
 export function MaterialEditDialog({
   mode = 'edit',
@@ -69,6 +70,7 @@ export function MaterialEditDialog({
   /** Carries the user's intent: 'add' mode creates the slot only on 'done'. */
   onClose: (outcome: 'done' | 'cancel') => void
 }) {
+  const { tr } = useTr()
   // Edits apply LIVE through the controller, that is what keeps the editor's dirty flag and undo
   // history correct. So Cancel restores the values the dialog opened with rather than staging edits
   // until Done: same outcome for the user, without diverging from that live-apply contract.
@@ -90,10 +92,10 @@ export function MaterialEditDialog({
     <BackAwareModal open onClose={revertAndClose}>
       <ModalDialog sx={{ maxWidth: 420, width: '100%' }}>
         <ModalClose />
-        <Typography level="h4">{mode === 'add' ? 'Add material' : `Material ${filamentIndex + 1}`}</Typography>
+        <Typography level="h4">{mode === 'add' ? tr('library.materials.add') : tr('library.materials.material-numbered', { number: filamentIndex + 1 })}</Typography>
         <Stack spacing={1.25}>
           <FormControl>
-            <FormLabel>Material type</FormLabel>
+            <FormLabel>{tr('library.materials.material-type')}</FormLabel>
             <Select<string>
               value={typeFilter}
               slotProps={{
@@ -116,18 +118,18 @@ export function MaterialEditDialog({
                 if (nextType && selectedOption && selectedOption.materialType !== nextType) onMaterialOptionChange(null)
               }}
             >
-              <Option value="">All material types</Option>
+              <Option value="">{tr('library.materials.all-material-types')}</Option>
               {[...typeOptions].sort((left, right) => left.localeCompare(right)).map((option) => (
                 <Option key={option} value={option}>{option}</Option>
               ))}
             </Select>
           </FormControl>
           <FormControl>
-            <FormLabel>Preset</FormLabel>
+            <FormLabel>{tr('library.slice.preset')}</FormLabel>
             <MaterialPresetAutocomplete
               options={compatibleOptions}
               value={compatibleSelection}
-              placeholder="Choose a material profile"
+              placeholder={tr('library.materials.choose-profile')}
               onChange={onMaterialOptionChange}
             />
             {/* No literal-preset helper line here: the field itself now carries that name, so
@@ -137,18 +139,18 @@ export function MaterialEditDialog({
             {!compatibleSelection && (
               <FormHelperText sx={{ color: 'warning.400' }}>
                 {compatibleOptions.length > 0
-                  ? 'Choose a preset for this material to continue.'
-                  : 'No preset is available for this type on the selected printer: pick another type.'}
+                  ? tr('library.materials.choose-preset-to-continue')
+                  : tr('library.materials.no-preset-for-type')}
               </FormHelperText>
             )}
             {selectedOption && selectedOption.source !== 'manual' && !selectedOption.profileId && (
               <FormHelperText sx={{ color: 'warning.400' }}>
-                No preset matches this filament: pick one from the list.
+                {tr('library.materials.no-preset-match')}
               </FormHelperText>
             )}
           </FormControl>
           <FormControl>
-            <FormLabel>Color</FormLabel>
+            <FormLabel>{tr('library.materials.color')}</FormLabel>
             <Box sx={{ display: 'flex', alignItems: 'center', height: 'var(--Input-minHeight, 2.25rem)', width: '100%' }}>
               <FilamentColorPicker
                 color={color}
@@ -164,12 +166,12 @@ export function MaterialEditDialog({
         {/* buttonFlex keeps the lone action button-sized (DialogActions stretches children
             to fill by default) and right-aligned, per dialog conventions. */}
         <DialogActions buttonFlex="0 1 auto" sx={{ pt: 1, justifyContent: 'flex-end' }}>
-          <Button type="button" variant="plain" color="neutral" onClick={revertAndClose}>Cancel</Button>
+          <Button type="button" variant="plain" color="neutral" onClick={revertAndClose}>{tr('common.cancel')}</Button>
           {/* A slot with no preset would be dropped from the slice request, so this cannot
               confirm one: the user picks a preset or cancels back to what was there. In 'add'
               mode that is also what stops a slot existing before its material is chosen. */}
           <Button type="button" onClick={() => onClose('done')} disabled={!compatibleSelection} sx={{ minWidth: 96 }}>
-            {mode === 'add' ? 'Add' : 'Done'}
+            {mode === 'add' ? tr('common.add') : tr('common.done')}
           </Button>
         </DialogActions>
       </ModalDialog>

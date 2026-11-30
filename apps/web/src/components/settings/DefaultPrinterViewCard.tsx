@@ -11,7 +11,8 @@
  * lives in core settings components.
  */
 import { Alert, Option, Select } from '@mui/joy'
-import { OVERVIEW_VIEW_LABEL } from '../../lib/printersViewHelpers'
+import { overviewViewLabel } from '../../lib/printersViewHelpers'
+import { useTr } from '../../localization/i18n'
 import { useDefaultPrinterViewOverride } from '../../lib/printerViewDefaults'
 import { OVERVIEW_VIEW_ROUTE_ID } from '../../lib/printerViewRoutes'
 import { usePrinterViewsQuery } from '../../lib/printerViewsQuery'
@@ -27,6 +28,7 @@ type SharedValue = string
 type DeviceValue = 'follow-default' | string
 
 export function DefaultPrinterViewCard() {
+  const { tr } = useTr()
   const { canManageSettings, settings, save, saveError } = useGeneralSettingsEditor()
   const views = usePrinterViewsQuery(true).data?.views ?? []
   const [deviceOverride, setDeviceOverride] = useDefaultPrinterViewOverride()
@@ -44,15 +46,15 @@ export function DefaultPrinterViewCard() {
 
   return (
     <GeneralSettingCard
-      title="Default view"
-      description="Choose the view that the Printers page opens."
+      title={tr('settings.printer-view.title')}
+      description={tr('settings.printer-view.description')}
       resetDisabled={deviceOverride == null && !(canManageSettings && sharedDefaultViewId != null)}
       onReset={() => {
         if (canManageSettings) save.mutate({ printersDefaultViewId: null })
         setDeviceOverride(null)
       }}
     >
-      <GeneralSettingSelectRow label="Default setting">
+      <GeneralSettingSelectRow label={tr('settings.general.default-setting')}>
         <Select<SharedValue>
           value={sharedSelectValue}
           disabled={!canManageSettings || save.isPending}
@@ -63,14 +65,14 @@ export function DefaultPrinterViewCard() {
             save.mutate({ printersDefaultViewId: value === OVERVIEW_VIEW_ROUTE_ID ? null : value })
           }}
         >
-          <Option value={OVERVIEW_VIEW_ROUTE_ID}>{OVERVIEW_VIEW_LABEL}</Option>
+          <Option value={OVERVIEW_VIEW_ROUTE_ID}>{overviewViewLabel()}</Option>
           {views.map((view) => (
             <Option key={view.id} value={view.id}>{view.name}</Option>
           ))}
         </Select>
       </GeneralSettingSelectRow>
 
-      <GeneralSettingSelectRow label="This device">
+      <GeneralSettingSelectRow label={tr('settings.general.this-device')}>
         <Select<DeviceValue>
           value={deviceSelectValue}
           onChange={(_event, value) => {
@@ -78,17 +80,17 @@ export function DefaultPrinterViewCard() {
             setDeviceOverride(value === 'follow-default' ? null : value)
           }}
         >
-          <Option value="follow-default">Follow default setting</Option>
-          <Option value={OVERVIEW_VIEW_ROUTE_ID}>{OVERVIEW_VIEW_LABEL} on this device</Option>
+          <Option value="follow-default">{tr('settings.general.follow-default')}</Option>
+          <Option value={OVERVIEW_VIEW_ROUTE_ID}>{tr('settings.printer-view.on-this-device', { name: overviewViewLabel() })}</Option>
           {views.map((view) => (
-            <Option key={view.id} value={view.id}>{view.name} on this device</Option>
+            <Option key={view.id} value={view.id}>{tr('settings.printer-view.on-this-device', { name: view.name })}</Option>
           ))}
         </Select>
       </GeneralSettingSelectRow>
 
       {deviceOverride != null && (
         <DeviceOverrideNotice
-          message="This device is currently opening its own view instead of the shared default."
+          message={tr('settings.printer-view.override')}
           onClear={() => setDeviceOverride(null)}
         />
       )}

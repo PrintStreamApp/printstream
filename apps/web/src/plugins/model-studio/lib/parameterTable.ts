@@ -35,6 +35,7 @@ import {
   type EditorState
 } from './editorModel'
 import { partMemberKey, type PartMember } from './selectionModel'
+import { tr } from '../../../localization/i18n'
 
 /** A serialized setting value as the config, the 3MF and the wire all carry it. */
 export type ParameterSettingValue = string | string[]
@@ -175,7 +176,7 @@ function volumeMembers(
     // Cut connectors are not volume rows anywhere else either; counting them here would make a cut
     // half read as a multi-part object and list a row per peg.
     if (part.cutConnector) continue
-    members.push({ member: { kind: 'baked', partIndex: part.partIndex }, name: part.name ?? `Part ${part.partIndex + 1}` })
+    members.push({ member: { kind: 'baked', partIndex: part.partIndex }, name: part.name ?? tr('editor.dialogs.parameter-table.part-number', { number: part.partIndex + 1 }) })
   }
   for (const part of added) members.push({ member: { kind: 'added', key: part.key }, name: part.name })
   return members

@@ -17,19 +17,23 @@ import {
   type Permission
 } from '@printstream/shared'
 import { type DirectoryViewMode } from './DirectoryControls'
+import { tr } from '../localization/i18n'
 
 export const CUSTOM_SESSION_DURATION_OPTION = 'custom'
 export type SessionDurationSelectValue = AuthSessionDuration | typeof CUSTOM_SESSION_DURATION_OPTION
 
-export const SESSION_DURATION_OPTIONS: Array<{
+/** The preset session durations with their labels in the current language. */
+export function sessionDurationOptions(): Array<{
   value: AuthSessionDuration
   label: string
   detail: string
-}> = [
-  { value: 'day', label: '1 day', detail: 'Recommended idle window for everyday browser sign-ins.' },
-  { value: 'week', label: '1 week', detail: 'Longer idle window for trusted personal devices.' },
-  { value: 'month', label: '1 month', detail: 'Maximum browser convenience with the longest idle window.' }
-]
+}> {
+  return [
+    { value: 'day', label: tr('access.sessions.duration-day'), detail: tr('access.sessions.duration-day-detail') },
+    { value: 'week', label: tr('access.sessions.duration-week'), detail: tr('access.sessions.duration-week-detail') },
+    { value: 'month', label: tr('access.sessions.duration-month'), detail: tr('access.sessions.duration-month-detail') }
+  ]
+}
 export const USER_PAGE_SIZE_OPTIONS = [10, 25, 50] as const
 export type RevealedServiceAccountToken = {
   name: string
@@ -49,26 +53,26 @@ export function parseCustomSessionDurationMinutes(value: AuthSessionDuration | n
 }
 
 export function formatSessionDurationLabel(value: AuthSessionDuration): string {
-  const preset = SESSION_DURATION_OPTIONS.find((option) => option.value === value)
+  const preset = sessionDurationOptions().find((option) => option.value === value)
   if (preset) return preset.label
 
   const minutes = parseCustomSessionDurationMinutes(value)
-  if (minutes == null) return 'Custom'
-  if (minutes % (60 * 24) === 0) return `${minutes / (60 * 24)} day${minutes === 60 * 24 ? '' : 's'}`
-  if (minutes % 60 === 0) return `${minutes / 60} hour${minutes === 60 ? '' : 's'}`
-  return `${minutes} minutes`
+  if (minutes == null) return tr('access.sessions.custom')
+  if (minutes % (60 * 24) === 0) return tr('access.sessions.days', { count: minutes / (60 * 24) })
+  if (minutes % 60 === 0) return tr('access.sessions.hours', { count: minutes / 60 })
+  return tr('access.sessions.minutes', { count: minutes })
 }
 
 export function formatSessionDurationDetail(value: AuthSessionDuration): string {
-  const preset = SESSION_DURATION_OPTIONS.find((option) => option.value === value)
+  const preset = sessionDurationOptions().find((option) => option.value === value)
   if (preset) return preset.detail
 
-  return `Custom idle timeout after ${formatSessionDurationLabel(value).toLowerCase()}.`
+  return tr('access.sessions.custom-detail', { duration: formatSessionDurationLabel(value).toLowerCase() })
 }
 
 export function formatSessionDurationSelectLabel(value: SessionDurationSelectValue | null): string | null {
   if (value == null) return null
-  if (value === CUSTOM_SESSION_DURATION_OPTION) return 'Custom'
+  if (value === CUSTOM_SESSION_DURATION_OPTION) return tr('access.sessions.custom')
   return formatSessionDurationLabel(value)
 }
 
@@ -94,10 +98,10 @@ export function shouldAutoOpenCreatedUserEditor(users: AuthUser[], createdUserId
 
 export function summarizeRoleFlags(group: AuthGroup): string {
   const flags = []
-  if (group.isSystem) flags.push('Built-in')
-  if (!group.isEditable) flags.push('Read-only')
-  if (!group.isRemovable) flags.push('Protected')
-  return flags.length > 0 ? flags.join(' · ') : 'Custom role'
+  if (group.isSystem) flags.push(tr('access.roles.built-in'))
+  if (!group.isEditable) flags.push(tr('access.roles.read-only'))
+  if (!group.isRemovable) flags.push(tr('access.roles.flag-protected'))
+  return flags.length > 0 ? flags.join(' · ') : tr('access.roles.custom-role')
 }
 
 export function toggleCollapsedSection(current: ReadonlySet<string>, title: string): Set<string> {

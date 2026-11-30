@@ -10,7 +10,8 @@
 import {
   bootstrapPasswordAdminRequestSchema,
   bootstrapPasswordAdminResponseSchema,
-  type PasswordAuthStatus
+  type PasswordAuthStatus,
+  text
 } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../../lib/audit-logs.js'
 import { createUserSession, setAuthSessionCookie } from '../../lib/auth-session.js'
@@ -21,13 +22,14 @@ import {
   ensureBuiltInAuthGroups,
   ensureBuiltInPlatformAuthGroups
 } from '../../lib/default-auth-groups.js'
-import { badRequest, conflict } from '../../lib/http-error.js'
+import { conflict } from '../../lib/http-error.js'
 import { isUniqueConstraintError } from '../../lib/prisma-errors.js'
 import type { AnyPrismaClient } from '../../lib/prisma.js'
 import { clearWorkspaceContextCookie, getCurrentWorkspace, setWorkspaceContextCookie } from '../../lib/workspace-context.js'
 import { joinWorkspaceOrganisation } from '../../lib/workspace-invite-policy.js'
 import type { ApiPluginContext } from '../../plugin/types.js'
 import { hashPassword } from './password-hash.js'
+import { invalidRequest } from '../../lib/validation-error.js'
 
 interface AuthPasswordBootstrapServices {
   buildStatus(prisma: AnyPrismaClient): Promise<PasswordAuthStatus>
@@ -48,15 +50,15 @@ export function registerAuthPasswordBootstrapRoutes(
 
   context.router.post('/bootstrap/admin', async (request, response) => {
     if (!(await readScopedAuthProviderEnabled(context.settings))) {
-      throw conflict('Password sign-in is not enabled in this workspace.')
+      throw conflict(text('error.auth-password.password-sign-in-not-enabled'))
     }
 
     const parsed = bootstrapPasswordAdminRequestSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid password bootstrap payload.')
+    if (!parsed.success) throw invalidRequest(parsed.error)
 
     const status = await services.buildStatus(context.prisma)
     if (status.counts.users > 0) {
-      throw conflict('The initial admin account has already been created.')
+      throw conflict(text('error.auth-password.initial-admin-account-already'))
     }
 
     const email = parsed.data.email.trim().toLowerCase()
@@ -103,7 +105,7 @@ export function registerAuthPasswordBootstrapRoutes(
           })
 
           if (!adminGroup) {
-            throw conflict('Workspace admin role is not available yet.')
+            throw conflict(text('error.auth-password.workspace-admin-role-not'))
           }
 
           await tx.authUserGroupMembership.create({
@@ -127,7 +129,7 @@ export function registerAuthPasswordBootstrapRoutes(
           })
 
           if (!platformAdminGroup) {
-            throw conflict('Platform admin role is not available yet.')
+            throw conflict(text('error.auth-password.platform-admin-role-not'))
           }
 
           await tx.authUserGroupMembership.create({
@@ -217,7 +219,7 @@ export function registerAuthPasswordBootstrapRoutes(
         await rollbackInitialAdminBootstrap(context, createdUserId)
       }
       if (isUniqueConstraintError(error)) {
-        throw conflict('An auth user with that email already exists.')
+        throw conflict(text('error.auth-password.auth-user-email-already'))
       }
       throw error
     }

@@ -8,10 +8,10 @@ import type { Router } from 'express'
 import { PRINTS_DISPATCH_PERMISSION, printFromLibrarySchema } from '@printstream/shared'
 import { annotateRequestAuditLog, printOverrideAuditMetadata } from '../lib/audit-logs.js'
 import { requireRequestPermission } from '../lib/authorization.js'
-import { badRequest } from '../lib/http-error.js'
 import { enqueueLibraryPrint } from '../lib/library-printing.js'
 import { requireRequestWorkspaceId, requireRouteParam } from '../lib/request-helpers.js'
 import { broadcastPrintDispatchChanged } from '../lib/ws-resource-events.js'
+import { invalidRequest } from '../lib/validation-error.js'
 
 /** Enqueue one current-file print and return when the dispatcher accepts it. */
 export function registerLibraryCurrentPrintRoute(router: Router): void {
@@ -20,10 +20,10 @@ export function registerLibraryCurrentPrintRoute(router: Router): void {
     const fileId = requireRouteParam(request.params.id, 'File id')
     const parsed = printFromLibrarySchema.omit({ fileId: true }).safeParse(request.body)
     if (!parsed.success) {
-      const reason = parsed.error.issues[0]?.message ?? 'Invalid print payload'
+      const refusal = invalidRequest(parsed.error)
       // A boundary rejection starts no job, so log its reason for self-hosted diagnosis.
-      console.warn(`[dispatch] print payload rejected for file ${fileId}: ${reason}`)
-      throw badRequest(reason)
+      console.warn(`[dispatch] print payload rejected for file ${fileId}: ${refusal.message}`)
+      throw refusal
     }
 
     const job = await enqueueLibraryPrint({ fileId, ...parsed.data }, workspaceId)

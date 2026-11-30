@@ -19,6 +19,7 @@ import {
   type PrintJob
 } from '@printstream/shared'
 import { toast } from './toast'
+import { tr } from '../localization/i18n'
 
 export const SUCCESS_COLOR = 'var(--joy-palette-success-500)'
 export const FAILED_COLOR = 'var(--joy-palette-danger-500)'
@@ -32,26 +33,39 @@ export const EMPTY_PRINTERS: Printer[] = []
 export const EMPTY_PRINT_JOBS: PrintJob[] = []
 export const EMPTY_PRINTER_VIEWS: PrinterView[] = []
 export const HISTORY_PAGE_SIZE_OPTIONS = [10, 25, 50] as const
-export const HISTORY_SORT_OPTIONS = [{ value: 'date', label: 'Date' }] as const
+
+/** History sort options, labelled in the current language. */
+export function historySortOptions(): Array<{ value: 'date'; label: string }> {
+  return [{ value: 'date', label: tr('printer.history.sort-date') }]
+}
 
 export const OVERVIEW_VIEW_OPTION_VALUE = '__overview__'
 export const NEW_VIEW_OPTION_VALUE = '__new__'
-export const PUBLIC_DEMO_PRINTER_MUTATION_NOTICE = 'This is a public demo. You can explore printer setup, but changes will not be saved.'
-export const PUBLIC_DEMO_FILE_UPLOAD_NOTICE = 'This is a public demo. Local uploads stay private, are limited to 15 MB, and are removed within 12 hours. Curated demo library files remain read-only.'
+/** The public-demo printer notice in the current language. */
+export function publicDemoPrinterMutationNotice(): string {
+  return tr('printer.demo.printer-mutation-notice')
+}
+
+/** The public-demo upload notice in the current language. */
+export function publicDemoFileUploadNotice(): string {
+  return tr('printer.demo.file-upload-notice')
+}
+
 export const DEMO_TEMP_UPLOAD_MAX_BYTES = 15 * 1024 * 1024
 export const DISPATCHED_START_WARNING_TIMEOUT_MS = 60_000
 
 export function showDemoPrinterMutationNotice(action: 'add' | 'edit' | 'delete'): void {
-  const actionLabel = action === 'add'
-    ? 'Adding printers'
+  const notice = publicDemoPrinterMutationNotice()
+  const message = action === 'add'
+    ? tr('printer.demo.adding-disabled', { notice })
     : action === 'edit'
-      ? 'Editing printers'
-      : 'Deleting printers'
-  toast.info(`${actionLabel} is disabled in the public demo. ${PUBLIC_DEMO_PRINTER_MUTATION_NOTICE}`)
+      ? tr('printer.demo.editing-disabled', { notice })
+      : tr('printer.demo.deleting-disabled', { notice })
+  toast.info(message)
 }
 
 export function showDemoFileUploadNotice(): void {
-  toast.info(PUBLIC_DEMO_FILE_UPLOAD_NOTICE)
+  toast.info(publicDemoFileUploadNotice())
 }
 
 /**
@@ -77,49 +91,10 @@ export const DEFAULT_SINGLE_PRINTER_CARD_CONTENT_SETTINGS: PrinterCardContentSet
   footerControls: true
 }
 
-export const PRINTER_SETTINGS_LABELS: Record<PrinterPrintOptionKey, string> = {
-  aiMonitoring: 'AI monitoring',
-  spaghettiDetection: 'Spaghetti detection',
-  purgeChutePileupDetection: 'Purge chute pileup detection',
-  nozzleClumpingDetection: 'Nozzle clumping detection',
-  airPrintingDetection: 'Air printing detection',
-  firstLayerInspection: 'First-layer inspection',
-  autoRecovery: 'Auto-recovery from step loss',
-  promptSound: 'Notification sounds',
-  filamentTangleDetection: 'Filament tangle detection',
-  foreignObjectDetection: 'Foreign object detection',
-  printedPartDisplacementDetection: 'Printed part displacement detection',
-  buildPlateTypeDetection: 'Build plate type detection',
-  buildPlateAlignmentDetection: 'Build plate alignment detection',
-  idleHeatingProtection: 'Idle heating protection',
-  printStatusSnapshot: 'Print status snapshot',
-  storeSentFilesOnExternalStorage: 'Store sent files on external storage',
-  cameraAutoRecord: 'Automatically record prints'
-}
-
-export const PRINTER_SETTINGS_DESCRIPTIONS: Record<PrinterPrintOptionKey, string> = {
-  aiMonitoring: 'Uses the printer camera to watch for print failures and stop according to the selected sensitivity.',
-  spaghettiDetection: 'Detects spaghetti-like print failures with the camera-based detector.',
-  purgeChutePileupDetection: 'Watches for purge waste piling up near the chute during material changes.',
-  nozzleClumpingDetection: 'Detects blobs or clumps forming around the nozzle before they turn into a failed print.',
-  airPrintingDetection: 'Looks for extrusion continuing without the printed part being formed underneath.',
-  firstLayerInspection: 'Checks the first printed layer before the rest of the job continues.',
-  autoRecovery: 'Attempts to recover automatically after skipped steps or motion loss events.',
-  promptSound: 'Plays the printer notification sound for prompts and warnings.',
-  filamentTangleDetection: 'Warns when the printer detects filament tangles or feed obstruction.',
-  foreignObjectDetection: 'Checks for objects on the build plate before printing to avoid collisions.',
-  printedPartDisplacementDetection: 'Monitors the printed part and alerts when it shifts or collapses.',
-  buildPlateTypeDetection: 'Checks that the detected build plate type matches the print.',
-  buildPlateAlignmentDetection: 'Checks that the build plate is seated and aligned correctly.',
-  idleHeatingProtection: 'Stops heating automatically after five minutes without printer activity.',
-  printStatusSnapshot: 'Captures printer-camera snapshots for print status updates.',
-  storeSentFilesOnExternalStorage: 'Keeps remotely sent print files on the printer\'s external storage.',
-  cameraAutoRecord: 'Records camera video automatically while a print is running.'
-}
-
-export const PRINTER_SETTINGS_SECTIONS: Array<{ title: string; options: PrinterPrintOptionKey[] }> = [
+/** The print options in each section of the printer-settings dialog, in display order. */
+const PRINTER_SETTINGS_SECTION_OPTIONS: Array<{ title: () => string; options: PrinterPrintOptionKey[] }> = [
   {
-    title: 'AI monitoring',
+    title: () => tr('printer.settings.section-ai-monitoring'),
     options: [
       'aiMonitoring',
       'spaghettiDetection',
@@ -131,7 +106,7 @@ export const PRINTER_SETTINGS_SECTIONS: Array<{ title: string; options: PrinterP
     ]
   },
   {
-    title: 'Protection',
+    title: () => tr('printer.settings.section-protection'),
     options: [
       'firstLayerInspection',
       'buildPlateTypeDetection',
@@ -143,10 +118,65 @@ export const PRINTER_SETTINGS_SECTIONS: Array<{ title: string; options: PrinterP
     ]
   },
   {
-    title: 'Camera and storage',
+    title: () => tr('printer.settings.section-camera-storage'),
     options: ['printStatusSnapshot', 'cameraAutoRecord', 'storeSentFilesOnExternalStorage']
   }
 ]
+
+/** A print option's name in the current language. */
+const PRINTER_SETTING_LABELS: Record<PrinterPrintOptionKey, () => string> = {
+  aiMonitoring: () => tr('printer.settings.ai-monitoring'),
+  spaghettiDetection: () => tr('printer.settings.spaghetti-detection'),
+  purgeChutePileupDetection: () => tr('printer.settings.purge-chute-pileup-detection'),
+  nozzleClumpingDetection: () => tr('printer.settings.nozzle-clumping-detection'),
+  airPrintingDetection: () => tr('printer.settings.air-printing-detection'),
+  firstLayerInspection: () => tr('printer.settings.first-layer-inspection'),
+  autoRecovery: () => tr('printer.settings.auto-recovery'),
+  promptSound: () => tr('printer.settings.prompt-sound'),
+  filamentTangleDetection: () => tr('printer.settings.filament-tangle-detection'),
+  foreignObjectDetection: () => tr('printer.settings.foreign-object-detection'),
+  printedPartDisplacementDetection: () => tr('printer.settings.printed-part-displacement-detection'),
+  buildPlateTypeDetection: () => tr('printer.settings.build-plate-type-detection'),
+  buildPlateAlignmentDetection: () => tr('printer.settings.build-plate-alignment-detection'),
+  idleHeatingProtection: () => tr('printer.settings.idle-heating-protection'),
+  printStatusSnapshot: () => tr('printer.settings.print-status-snapshot'),
+  storeSentFilesOnExternalStorage: () => tr('printer.settings.store-sent-files-on-external-storage'),
+  cameraAutoRecord: () => tr('printer.settings.camera-auto-record')
+}
+
+/** A print option's explanation in the current language. */
+const PRINTER_SETTING_DESCRIPTIONS: Record<PrinterPrintOptionKey, () => string> = {
+  aiMonitoring: () => tr('printer.settings.ai-monitoring-description'),
+  spaghettiDetection: () => tr('printer.settings.spaghetti-detection-description'),
+  purgeChutePileupDetection: () => tr('printer.settings.purge-chute-pileup-detection-description'),
+  nozzleClumpingDetection: () => tr('printer.settings.nozzle-clumping-detection-description'),
+  airPrintingDetection: () => tr('printer.settings.air-printing-detection-description'),
+  firstLayerInspection: () => tr('printer.settings.first-layer-inspection-description'),
+  autoRecovery: () => tr('printer.settings.auto-recovery-description'),
+  promptSound: () => tr('printer.settings.prompt-sound-description'),
+  filamentTangleDetection: () => tr('printer.settings.filament-tangle-detection-description'),
+  foreignObjectDetection: () => tr('printer.settings.foreign-object-detection-description'),
+  printedPartDisplacementDetection: () => tr('printer.settings.printed-part-displacement-detection-description'),
+  buildPlateTypeDetection: () => tr('printer.settings.build-plate-type-detection-description'),
+  buildPlateAlignmentDetection: () => tr('printer.settings.build-plate-alignment-detection-description'),
+  idleHeatingProtection: () => tr('printer.settings.idle-heating-protection-description'),
+  printStatusSnapshot: () => tr('printer.settings.print-status-snapshot-description'),
+  storeSentFilesOnExternalStorage: () => tr('printer.settings.store-sent-files-on-external-storage-description'),
+  cameraAutoRecord: () => tr('printer.settings.camera-auto-record-description')
+}
+
+export function printerSettingsLabel(option: PrinterPrintOptionKey): string {
+  return PRINTER_SETTING_LABELS[option]()
+}
+
+export function printerSettingsDescription(option: PrinterPrintOptionKey): string {
+  return PRINTER_SETTING_DESCRIPTIONS[option]()
+}
+
+/** The printer-settings dialog's sections, titled in the current language. */
+export function printerSettingsSections(): Array<{ title: string; options: PrinterPrintOptionKey[] }> {
+  return PRINTER_SETTINGS_SECTION_OPTIONS.map((section) => ({ title: section.title(), options: section.options }))
+}
 
 export const AIR_MANAGEMENT_MODES: PrinterSelectableAirductMode[] = ['cooling', 'heating']
 export const CONTROLLABLE_LIGHT_NODES: PrinterControllableLightNode[] = ['chamber', 'heatbed']

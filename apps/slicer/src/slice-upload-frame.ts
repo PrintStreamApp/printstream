@@ -13,7 +13,9 @@ import {
   sliceUploadManifestSchema,
   type ProcessConfig,
   type SliceEnvelope,
-  type SliceUploadManifest
+  type SliceUploadManifest,
+  renderText,
+  zodErrorText
 } from '@printstream/shared'
 import { Readable } from 'node:stream'
 
@@ -62,7 +64,7 @@ export async function readFramedSliceUpload(
   }
   const parsed = sliceUploadManifestSchema.safeParse(manifestInput)
   if (!parsed.success) {
-    throw new SliceUploadFrameError(parsed.error.issues[0]?.message ?? 'Slice upload manifest is invalid')
+    throw new SliceUploadFrameError(parsed.error.issues.length > 0 ? renderText('en-US', zodErrorText(parsed.error)) : 'Slice upload manifest is invalid')
   }
 
   const assetPayloads: Buffer[] = []

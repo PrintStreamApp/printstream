@@ -21,6 +21,7 @@ import TuneRoundedIcon from '@mui/icons-material/TuneRounded'
 import { CONTEXT_MENU_POPPER_MODIFIERS, CONTEXT_MENU_SX, type ContextMenuAnchor } from './contextMenuChrome'
 import { ContextMenuBackItem, FilamentMenuItems, PartTypeMenuItems } from './contextMenuItems'
 import type { FilamentOption } from './EditorView'
+import { useTr } from '../../localization/i18n'
 
 export interface EditorPartContextMenuProps {
   /** Open position (viewport coordinates). */
@@ -61,8 +62,9 @@ export function EditorPartContextMenu({
   contextMenu, count, listboxRef, onClose, onChangeType, filamentOptions,
   materialAssignable, onChangeMaterial, onExportDownload, onExportToLibrary, onEditSettings, onDelete
 }: EditorPartContextMenuProps) {
+  const { tr } = useTr()
   const [view, setView] = useState<'root' | 'type' | 'material' | 'export'>('root')
-  const suffix = count > 1 ? ` (${count} parts)` : ''
+  const multi = count > 1
   return (
     <Menu
       open
@@ -75,30 +77,30 @@ export function EditorPartContextMenu({
     >
       {view === 'type' ? (
         <>
-          <ContextMenuBackItem label={`Change type${suffix}`} onBack={() => setView('root')} />
+          <ContextMenuBackItem label={multi ? tr('editor.part-menu.change-type-title-multi', { count }) : tr('editor.part-menu.change-type-title')} onBack={() => setView('root')} />
           <ListDivider />
           <PartTypeMenuItems onPick={(subtype) => { onChangeType(subtype); onClose() }} />
         </>
       ) : view === 'material' ? (
         <>
-          <ContextMenuBackItem label={`Change material${suffix}`} onBack={() => setView('root')} />
+          <ContextMenuBackItem label={multi ? tr('editor.part-menu.change-material-title-multi', { count }) : tr('editor.menu.change-material-title')} onBack={() => setView('root')} />
           <ListDivider />
           <FilamentMenuItems options={filamentOptions} onPick={(filamentId) => { onChangeMaterial(filamentId); onClose() }} />
         </>
       ) : view === 'export' ? (
         <>
-          <ContextMenuBackItem label={`Export as STL${suffix}`} onBack={() => setView('root')} />
+          <ContextMenuBackItem label={multi ? tr('editor.part-menu.export-stl-title-multi', { count }) : tr('editor.part-menu.export-stl-title')} onBack={() => setView('root')} />
           <ListDivider />
           {onExportDownload && (
             <MenuItem onClick={() => { onClose(); onExportDownload() }}>
               <ListItemDecorator><FileDownloadRoundedIcon /></ListItemDecorator>
-              Download
+              {tr('editor.part-menu.download')}
             </MenuItem>
           )}
           {onExportToLibrary && (
             <MenuItem onClick={() => { onClose(); onExportToLibrary() }}>
               <ListItemDecorator><LibraryAddRoundedIcon /></ListItemDecorator>
-              Save to library…
+              {tr('editor.part-menu.save-to-library')}
             </MenuItem>
           )}
         </>
@@ -106,18 +108,18 @@ export function EditorPartContextMenu({
         <>
           <MenuItem onClick={(event) => { event.stopPropagation(); setView('type') }}>
             <ListItemDecorator><CategoryRoundedIcon /></ListItemDecorator>
-            Change type{suffix}…
+            {multi ? tr('editor.part-menu.change-type-multi', { count }) : tr('editor.part-menu.change-type')}
           </MenuItem>
           {filamentOptions.length > 0 && materialAssignable && (
             <MenuItem onClick={(event) => { event.stopPropagation(); setView('material') }}>
               <ListItemDecorator><PaletteRoundedIcon /></ListItemDecorator>
-              Change material{suffix}…
+              {multi ? tr('editor.part-menu.change-material-multi', { count }) : tr('editor.menu.change-material')}
             </MenuItem>
           )}
           {(onExportDownload || onExportToLibrary) && (
             <MenuItem onClick={(event) => { event.stopPropagation(); setView('export') }}>
               <ListItemDecorator><IosShareRoundedIcon /></ListItemDecorator>
-              Export as STL{suffix}…
+              {multi ? tr('editor.part-menu.export-stl-multi', { count }) : tr('editor.part-menu.export-stl')}
             </MenuItem>
           )}
           {onEditSettings && (
@@ -125,7 +127,7 @@ export function EditorPartContextMenu({
               <ListDivider />
               <MenuItem onClick={() => { onClose(); onEditSettings() }}>
                 <ListItemDecorator><TuneRoundedIcon /></ListItemDecorator>
-                Part settings{suffix}…
+                {multi ? tr('editor.part-menu.part-settings-multi', { count }) : tr('editor.part-menu.part-settings')}
               </MenuItem>
             </>
           )}
@@ -134,7 +136,7 @@ export function EditorPartContextMenu({
               <ListDivider />
               <MenuItem color="danger" onClick={() => { onClose(); onDelete() }}>
                 <ListItemDecorator><DeleteRoundedIcon /></ListItemDecorator>
-                Delete{suffix}
+                {multi ? tr('editor.part-menu.delete-multi', { count }) : tr('common.delete')}
               </MenuItem>
             </>
           )}

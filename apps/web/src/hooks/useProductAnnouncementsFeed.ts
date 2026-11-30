@@ -15,6 +15,10 @@ export function useProductAnnouncementsFeed(feedUrl: string, refreshHourly = fal
     refetchOnMount: 'always',
     refetchOnWindowFocus: false,
     refetchInterval: refreshHourly ? 60 * 60_000 : false,
-    refetchIntervalInBackground: false
+    refetchIntervalInBackground: false,
+    // Optional news from printstream.app: an install without internet access, or a feed that is
+    // briefly down, must not raise an error toast on every page load. A failure keeps the last
+    // fetched copy, and the footer simply shows no unread count.
+    meta: { suppressGlobalErrorToast: true }
   })
 }

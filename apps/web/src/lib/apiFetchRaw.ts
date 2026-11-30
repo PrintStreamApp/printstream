@@ -26,6 +26,7 @@ import { extractErrorMessage, WEB_BUILD_ID_HEADER } from '@printstream/shared'
 import { observeServedWebBuildId } from './appStaleness'
 import { buildApiUrl } from './apiUrl'
 import { readWorkspaceContextHeader } from './workspaceContext'
+import { trText } from '../localization/i18n'
 
 export async function apiFetchRaw(path: string, init: RequestInit = {}): Promise<Response> {
   const workspaceContext = readWorkspaceContextHeader()
@@ -54,5 +55,5 @@ export async function readApiErrorMessage(response: Response, fallback: string):
   const payload = contentType.includes('application/json')
     ? await response.json().catch(() => null)
     : await response.text().catch(() => '')
-  return extractErrorMessage(payload, fallback)
+  return extractErrorMessage(payload, fallback, trText)
 }

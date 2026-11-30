@@ -16,6 +16,7 @@ import { HorizontalOverflowScroller } from '../../components/HorizontalOverflowS
 import { safeFullscreenControlTop } from '../../lib/dialogPresentation'
 import { GizmoToolbar, KeyboardHelpButton, RAIL_HOVER_LABEL_SX } from './editorPanels'
 import { EDITOR_CHROME_Z_INDEX } from './editorLayers'
+import { useTr } from '../../localization/i18n'
 
 interface EditorViewportControlsProps {
   setStripElement: (element: HTMLElement | null) => void
@@ -46,6 +47,7 @@ interface EditorViewportControlsProps {
 
 /** Keep the same actions reachable on desktop and phones with one shared tool configuration. */
 export function EditorViewportControls(props: EditorViewportControlsProps) {
+  const { tr } = useTr()
   const {
     setStripElement, isMobile, showEditorChrome, fullScreen, sidebarCollapsed,
     onToggleSidebar, onToggleFullScreen, canUndo, canRedo, controlsBusy,
@@ -85,28 +87,28 @@ export function EditorViewportControls(props: EditorViewportControlsProps) {
           '& > *': { pointerEvents: 'auto' }
         }}
       >
-        <ButtonGroup size="sm" variant="outlined" aria-label="Undo and redo">
-          <Tooltip title="Undo (Ctrl/Cmd+Z)">
-            <IconButton onClick={onUndo} disabled={!canUndo || controlsBusy} aria-label="Undo">
+        <ButtonGroup size="sm" variant="outlined" aria-label={tr('editor.viewport.undo-redo')}>
+          <Tooltip title={tr('editor.viewport.undo-tooltip')}>
+            <IconButton onClick={onUndo} disabled={!canUndo || controlsBusy} aria-label={tr('editor.viewport.undo')}>
               <UndoRoundedIcon />
             </IconButton>
           </Tooltip>
-          <Tooltip title="Redo (Ctrl/Cmd+Shift+Z)">
-            <IconButton onClick={onRedo} disabled={!canRedo || controlsBusy} aria-label="Redo">
+          <Tooltip title={tr('editor.viewport.redo-tooltip')}>
+            <IconButton onClick={onRedo} disabled={!canRedo || controlsBusy} aria-label={tr('editor.viewport.redo')}>
               <RedoRoundedIcon />
             </IconButton>
           </Tooltip>
         </ButtonGroup>
         {/* The sidebar is a tab on phones and the viewport already fills a 3D-only view. */}
         {!isMobile && showEditorChrome && (
-          <Tooltip title={sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'}>
+          <Tooltip title={sidebarCollapsed ? tr('editor.viewport.show-sidebar') : tr('editor.viewport.hide-sidebar')}>
             <IconButton
               size="sm"
               variant="soft"
               color="neutral"
               aria-pressed={sidebarCollapsed}
               onClick={onToggleSidebar}
-              aria-label={sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'}
+              aria-label={sidebarCollapsed ? tr('editor.viewport.show-sidebar') : tr('editor.viewport.hide-sidebar')}
             >
               <ViewSidebarRoundedIcon />
             </IconButton>
@@ -115,43 +117,43 @@ export function EditorViewportControls(props: EditorViewportControlsProps) {
         <FullScreenDialogButton
           active={fullScreen}
           onToggle={onToggleFullScreen}
-          contentLabel="3D only"
+          contentLabel={tr('editor.viewport.3d-only')}
           variant="soft"
         />
         {showEditorChrome && hasProcessSettings && (
-          <Tooltip title="Parameter table">
+          <Tooltip title={tr('editor.viewport.parameter-table')}>
             <IconButton
               size="sm"
               variant="soft"
               color="neutral"
               onClick={onOpenParameterTable}
-              aria-label="Parameter table"
+              aria-label={tr('editor.viewport.parameter-table')}
             >
               <TableRowsRoundedIcon />
             </IconButton>
           </Tooltip>
         )}
         {showEditorChrome && hasProject && (
-          <Tooltip title="Project files and details">
+          <Tooltip title={tr('editor.viewport.project-files')}>
             <IconButton
               size="sm"
               variant="soft"
               color="neutral"
               onClick={onOpenProjectFiles}
-              aria-label="Project files and details"
+              aria-label={tr('editor.viewport.project-files')}
             >
               <AttachFileRoundedIcon />
             </IconButton>
           </Tooltip>
         )}
         {showEditorChrome && (
-          <Tooltip title="Editor settings">
+          <Tooltip title={tr('editor.viewport.editor-settings')}>
             <IconButton
               size="sm"
               variant="soft"
               color="neutral"
               onClick={onOpenEditorSettings}
-              aria-label="Editor settings"
+              aria-label={tr('editor.viewport.editor-settings')}
             >
               <TuneRoundedIcon />
             </IconButton>

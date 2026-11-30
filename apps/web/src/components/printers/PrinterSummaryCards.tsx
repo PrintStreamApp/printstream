@@ -18,6 +18,8 @@ import { PrintJobHistoryCard } from '../PrintJobHistoryCard'
 import { SplitButton } from '../SplitButton'
 import { formatPrinterStatsWholeNumber, formatPrinterStatsDecimal } from '../../lib/printersViewHelpers'
 import { SUCCESS_COLOR, FAILED_COLOR, CANCELLED_COLOR, MANUAL_COLOR } from '../../lib/printerViewConstants'
+import { currentDisplayLocale, useTr } from '../../localization/i18n'
+import { withSymbolUnit } from '../../lib/units'
 
 export function PrinterHistoryCard({
   job,
@@ -45,6 +47,7 @@ export function PrinterHistoryCard({
   /** Re-slice the project this print was produced from (see `job.sourceProjectFileId`). */
   onReslice: (job: PrintJob) => void
 }) {
+  const { tr } = useTr()
   const canReprintLibrary = Boolean(
     canDispatchPrints
     && job.finishedAt
@@ -68,23 +71,23 @@ export function PrinterHistoryCard({
       size="sm"
       variant="soft"
       color="neutral"
-      label="Reprint"
-      ariaLabel={`Reprint ${job.jobName}`}
+      label={tr('printer.history.reprint')}
+      ariaLabel={tr('printer.history.reprint-named', { name: job.jobName })}
       startDecorator={<RestartAltRoundedIcon />}
       onClick={() => onReprintLibrary(job)}
     >
       <MenuItem onClick={() => onReslice(job)}>
         <ListItemDecorator><ContentCutRoundedIcon /></ListItemDecorator>
-        Slice again
+        {tr('printer.history.slice-again')}
       </MenuItem>
     </SplitButton>
   ) : canReprintLibrary ? (
     <Button size="sm" variant="soft" startDecorator={<RestartAltRoundedIcon />} onClick={() => onReprintLibrary(job)}>
-      Reprint
+      {tr('printer.history.reprint')}
     </Button>
   ) : canReslice ? (
     <Button size="sm" variant="soft" startDecorator={<ContentCutRoundedIcon />} onClick={() => onReslice(job)}>
-      Slice again
+      {tr('printer.history.slice-again')}
     </Button>
   ) : canReprintCalibration ? (
     <Button
@@ -94,7 +97,7 @@ export function PrinterHistoryCard({
       loading={replayingJobId === job.id}
       onClick={() => onReprintCalibration(job.id)}
     >
-      Reprint
+      {tr('printer.history.reprint')}
     </Button>
   ) : undefined
   const deleteAction = canDeleteJobs ? (
@@ -106,7 +109,7 @@ export function PrinterHistoryCard({
       loading={deletingJobId === job.id}
       onClick={() => onDelete(job.id)}
     >
-      Delete
+      {tr('common.delete')}
     </Button>
   ) : undefined
   const action = reprintAction || deleteAction ? (
@@ -126,6 +129,7 @@ export function PrinterStatsCardGrid({
   stats: PrinterStatsResponse['stats']
   allTime?: boolean
 }) {
+  const { tr } = useTr()
   return (
     <Box
       sx={{
@@ -140,33 +144,33 @@ export function PrinterStatsCardGrid({
     >
       <BreakdownStatCard
         icon={<QueryStatsRoundedIcon />}
-        label="Total prints"
+        label={tr('printer.stats.total-prints')}
         primaryValue={formatPrinterStatsWholeNumber(stats.totalPrints)}
         description={allTime
-          ? 'All recorded jobs for this printer across its lifetime in this workspace, plus any manually added usage.'
-          : 'Jobs finished in the selected period. Manual usage is excluded.'}
+          ? tr('printer.stats.total-prints-all-time')
+          : tr('printer.stats.total-prints-period')}
         items={[
           {
-            label: 'Successful',
+            label: tr('printer.reliability.successful'),
             value: formatPrinterStatsWholeNumber(stats.successfulPrints),
             amount: stats.successfulPrints,
             color: SUCCESS_COLOR
           },
           {
-            label: 'Failed',
+            label: tr('printer.reliability.failed'),
             value: formatPrinterStatsWholeNumber(stats.failedPrints),
             amount: stats.failedPrints,
             color: FAILED_COLOR
           },
           {
-            label: 'Cancelled',
+            label: tr('printer.reliability.cancelled'),
             value: formatPrinterStatsWholeNumber(stats.cancelledPrints),
             amount: stats.cancelledPrints,
             color: CANCELLED_COLOR
           },
           ...(stats.manualPrints > 0
             ? [{
-                label: 'Manually added',
+                label: tr('printer.stats.manually-added'),
                 value: formatPrinterStatsWholeNumber(stats.manualPrints),
                 amount: stats.manualPrints,
                 color: MANUAL_COLOR
@@ -176,31 +180,31 @@ export function PrinterStatsCardGrid({
       />
       <BreakdownStatCard
         icon={<AccessTimeRoundedIcon />}
-        label="Print hours"
+        label={tr('printer.stats.print-hours')}
         primaryValue={`${formatPrinterStatsDecimal(stats.totalPrintHours)} h`}
-        description="Printer runtime."
+        description={tr('printer.stats.print-hours-description')}
         items={[
           {
-            label: 'Successful',
+            label: tr('printer.reliability.successful'),
             value: `${formatPrinterStatsDecimal(stats.successfulPrintHours)} h`,
             amount: stats.successfulPrintHours,
             color: SUCCESS_COLOR
           },
           {
-            label: 'Failed',
+            label: tr('printer.reliability.failed'),
             value: `${formatPrinterStatsDecimal(stats.failedPrintHours)} h`,
             amount: stats.failedPrintHours,
             color: FAILED_COLOR
           },
           {
-            label: 'Cancelled',
+            label: tr('printer.reliability.cancelled'),
             value: `${formatPrinterStatsDecimal(stats.cancelledPrintHours)} h`,
             amount: stats.cancelledPrintHours,
             color: CANCELLED_COLOR
           },
           ...(stats.manualPrintHours > 0
             ? [{
-                label: 'Manually added',
+                label: tr('printer.stats.manually-added'),
                 value: `${formatPrinterStatsDecimal(stats.manualPrintHours)} h`,
                 amount: stats.manualPrintHours,
                 color: MANUAL_COLOR
@@ -210,25 +214,25 @@ export function PrinterStatsCardGrid({
       />
       <BreakdownStatCard
         icon={<ScaleRoundedIcon />}
-        label="Filament printed"
-        primaryValue={stats.filamentKilogramsPrinted == null ? 'Not tracked yet' : `${formatPrinterStatsDecimal(stats.filamentKilogramsPrinted)} kg`}
-        description="Tracked filament mass."
+        label={tr('printer.stats.filament-printed')}
+        primaryValue={stats.filamentKilogramsPrinted == null ? tr('printer.stats.not-tracked-yet') : withSymbolUnit(formatPrinterStatsDecimal(stats.filamentKilogramsPrinted), 'kg', currentDisplayLocale())}
+        description={tr('printer.stats.filament-printed-description')}
         items={[
           {
-            label: 'Successful',
-            value: stats.successfulFilamentKilogramsPrinted == null ? 'Not tracked' : `${formatPrinterStatsDecimal(stats.successfulFilamentKilogramsPrinted)} kg`,
+            label: tr('printer.reliability.successful'),
+            value: stats.successfulFilamentKilogramsPrinted == null ? tr('printer.stats.not-tracked') : withSymbolUnit(formatPrinterStatsDecimal(stats.successfulFilamentKilogramsPrinted), 'kg', currentDisplayLocale()),
             amount: stats.successfulFilamentKilogramsPrinted ?? 0,
             color: SUCCESS_COLOR
           },
           {
-            label: 'Failed',
-            value: stats.failedFilamentKilogramsPrinted == null ? 'Not tracked' : `${formatPrinterStatsDecimal(stats.failedFilamentKilogramsPrinted)} kg`,
+            label: tr('printer.reliability.failed'),
+            value: stats.failedFilamentKilogramsPrinted == null ? tr('printer.stats.not-tracked') : withSymbolUnit(formatPrinterStatsDecimal(stats.failedFilamentKilogramsPrinted), 'kg', currentDisplayLocale()),
             amount: stats.failedFilamentKilogramsPrinted ?? 0,
             color: FAILED_COLOR
           },
           {
-            label: 'Cancelled',
-            value: stats.cancelledFilamentKilogramsPrinted == null ? 'Not tracked' : `${formatPrinterStatsDecimal(stats.cancelledFilamentKilogramsPrinted)} kg`,
+            label: tr('printer.reliability.cancelled'),
+            value: stats.cancelledFilamentKilogramsPrinted == null ? tr('printer.stats.not-tracked') : withSymbolUnit(formatPrinterStatsDecimal(stats.cancelledFilamentKilogramsPrinted), 'kg', currentDisplayLocale()),
             amount: stats.cancelledFilamentKilogramsPrinted ?? 0,
             color: CANCELLED_COLOR
           }
@@ -236,25 +240,25 @@ export function PrinterStatsCardGrid({
       />
       <BreakdownStatCard
         icon={<StraightenRoundedIcon />}
-        label="Filament length"
-        primaryValue={stats.filamentMetersPrinted == null ? 'Not tracked yet' : `${formatPrinterStatsDecimal(stats.filamentMetersPrinted)} m`}
-        description={stats.filamentFeetPrinted == null ? 'Linear filament usage recorded for finished prints on this printer.' : `${formatPrinterStatsDecimal(stats.filamentFeetPrinted)} ft total tracked.`}
+        label={tr('printer.stats.filament-length')}
+        primaryValue={stats.filamentMetersPrinted == null ? tr('printer.stats.not-tracked-yet') : `${formatPrinterStatsDecimal(stats.filamentMetersPrinted)} m`}
+        description={stats.filamentFeetPrinted == null ? tr('printer.stats.filament-length-description') : tr('printer.stats.feet-total-tracked', { feet: formatPrinterStatsDecimal(stats.filamentFeetPrinted) })}
         items={[
           {
-            label: 'Successful',
-            value: stats.successfulFilamentMetersPrinted == null || stats.successfulFilamentFeetPrinted == null ? 'Not tracked' : `${formatPrinterStatsDecimal(stats.successfulFilamentMetersPrinted)} m / ${formatPrinterStatsDecimal(stats.successfulFilamentFeetPrinted)} ft`,
+            label: tr('printer.reliability.successful'),
+            value: stats.successfulFilamentMetersPrinted == null || stats.successfulFilamentFeetPrinted == null ? tr('printer.stats.not-tracked') : `${formatPrinterStatsDecimal(stats.successfulFilamentMetersPrinted)} m / ${formatPrinterStatsDecimal(stats.successfulFilamentFeetPrinted)} ft`,
             amount: stats.successfulFilamentMetersPrinted ?? 0,
             color: SUCCESS_COLOR
           },
           {
-            label: 'Failed',
-            value: stats.failedFilamentMetersPrinted == null || stats.failedFilamentFeetPrinted == null ? 'Not tracked' : `${formatPrinterStatsDecimal(stats.failedFilamentMetersPrinted)} m / ${formatPrinterStatsDecimal(stats.failedFilamentFeetPrinted)} ft`,
+            label: tr('printer.reliability.failed'),
+            value: stats.failedFilamentMetersPrinted == null || stats.failedFilamentFeetPrinted == null ? tr('printer.stats.not-tracked') : `${formatPrinterStatsDecimal(stats.failedFilamentMetersPrinted)} m / ${formatPrinterStatsDecimal(stats.failedFilamentFeetPrinted)} ft`,
             amount: stats.failedFilamentMetersPrinted ?? 0,
             color: FAILED_COLOR
           },
           {
-            label: 'Cancelled',
-            value: stats.cancelledFilamentMetersPrinted == null || stats.cancelledFilamentFeetPrinted == null ? 'Not tracked' : `${formatPrinterStatsDecimal(stats.cancelledFilamentMetersPrinted)} m / ${formatPrinterStatsDecimal(stats.cancelledFilamentFeetPrinted)} ft`,
+            label: tr('printer.reliability.cancelled'),
+            value: stats.cancelledFilamentMetersPrinted == null || stats.cancelledFilamentFeetPrinted == null ? tr('printer.stats.not-tracked') : `${formatPrinterStatsDecimal(stats.cancelledFilamentMetersPrinted)} m / ${formatPrinterStatsDecimal(stats.cancelledFilamentFeetPrinted)} ft`,
             amount: stats.cancelledFilamentMetersPrinted ?? 0,
             color: CANCELLED_COLOR
           }

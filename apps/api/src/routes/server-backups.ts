@@ -20,7 +20,8 @@ import {
   SETTINGS_MANAGE_PERMISSION,
   serverBackupListResponseSchema,
   serverBackupRestoreResponseSchema,
-  serverBackupRunResponseSchema
+  serverBackupRunResponseSchema,
+  text
 } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
 import { requireRequestPermission } from '../lib/authorization.js'
@@ -42,7 +43,7 @@ serverBackupsRouter.use((request, response, next) => {
   // 403, outside it, for a workspace admin the surface does not exist.
   const isPlatformUser = request.auth.actor.type === 'user' && request.auth.actor.isPlatformUser === true
   if (request.workspace || !isPlatformUser) {
-    next(notFound('Server backups are managed from the platform workspace.'))
+    next(notFound(text('error.backups.server-backups-managed-from-platform')))
     return
   }
   next()
@@ -73,12 +74,12 @@ serverBackupsRouter.delete('/:name', async (request, response) => {
   const name = requireRouteParam(request.params.name, 'name')
   const marker = await readPendingRestoreMarker()
   if (marker?.backupName === name) {
-    throw conflict('This backup is staged for restore; it cannot be deleted right now.')
+    throw conflict(text('error.backups.backup-staged-restore-cannot-deleted'))
   }
   try {
     await deleteServerBackup(name)
   } catch {
-    throw notFound('Backup not found.')
+    throw notFound(text('error.backups.backup-not-found'))
   }
   annotateRequestAuditLog(request, {
     action: 'delete-server-backup',

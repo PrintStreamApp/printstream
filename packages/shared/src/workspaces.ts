@@ -5,11 +5,12 @@
  * `src/private` and are not part of the public package surface.
  */
 import { z } from 'zod'
+import { validationMessage } from './messages/validation.js'
 
 export const PUBLIC_DEMO_WORKSPACE_SLUG = 'demo'
 
 export const workspaceSlugSchema = z.string().trim().min(1).max(63).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, {
-  message: 'Workspace slugs must use lowercase letters, numbers, and hyphens only.'
+  message: validationMessage('validation.workspaces.slug-format')
 })
 
 export const workspaceSummarySchema = z.object({

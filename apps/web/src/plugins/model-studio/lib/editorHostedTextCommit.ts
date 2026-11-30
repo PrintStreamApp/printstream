@@ -3,6 +3,7 @@
  * part. The editor supplies the pinned host and live callbacks; this module keeps the session's
  * part mutation, removal safety decision, and mesh refresh in one place.
  */
+import { tr } from '../../../localization/i18n'
 import type { Dispatch, SetStateAction } from 'react'
 import * as THREE from 'three'
 import { toast } from '../../../lib/toast'
@@ -127,7 +128,7 @@ export async function commitHostedText(options: HostedTextCommitOptions): Promis
         parts.pop()
         options.setEditingPartKey(null)
         options.clearSelectedPart()
-        toast.error('This object would have nothing left to print. Change the operation back to Join, or add another part first.')
+        toast.error(tr('editor.text.nothing-left'))
       }
     }
   }

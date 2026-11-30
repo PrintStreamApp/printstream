@@ -115,8 +115,8 @@ import { useEditorObjectListProcessSettings } from './useEditorObjectListProcess
 import { attachEditorPaintOverlay, effectiveEditorPaintCodes } from './lib/editorPaintOverlay'
 import {
   VIEW_CUBE_EDGE_INSET,
-  VIEW_CUBE_HINT,
   VIEW_CUBE_SIZE,
+  viewCubeHint,
   type ViewPreset
 } from './lib/viewCube'
 import { useInitialLibraryImport } from './useInitialLibraryImport'
@@ -273,6 +273,7 @@ import { useEditorMachineSwitchWarnings } from './useEditorMachineSwitchWarnings
 import type { ProcessConfigResolver } from '../../components/ProcessSettingsDialog'
 import { ViewportBuildOverlay } from './ViewportBuildOverlay'
 import { EditorOpeningStatus } from './EditorOpeningStatus'
+import { joinSentences, tr, useTr } from '../../localization/i18n'
 // Same treatment: it pulls in the whole grid and is opened rarely, so it must not ride the
 // editor's own chunk.
 const ParameterTableDialogImpl = lazy(() => import('./ParameterTableDialog'))
@@ -283,7 +284,7 @@ function ParameterTableDialog(props: ComponentProps<typeof ParameterTableDialogI
   // fallback painted a near-full-screen shell that snapped down to a 1200px dialog when the chunk
   // landed -- the exact resize a matching fallback exists to avoid.
   return (
-    <LazyDialogBoundary label="the parameter table" onClose={props.onClose}>
+    <LazyDialogBoundary name="parameter table" pendingLabel={tr('editor.viewport.lazy-opening-parameter-table')} failureTitle={tr('editor.viewport.lazy-failed-parameter-table')} onClose={props.onClose}>
       <ParameterTableDialogImpl {...props} />
     </LazyDialogBoundary>
   )
@@ -295,7 +296,7 @@ interface EditorViewProps {
   /**
    * The base is a brand-new project's throwaway scaffold (a hidden 3MF). The scaffold provides
    * the bed/settings so geometry still loads from it, but saving must NOT overwrite it: the
-   * editor shows "New Project" and its Save prompts for a name + destination (Save as new).
+   * editor shows "New project" and its Save prompts for a name + destination (Save as new).
    */
   isNewProject?: boolean
   /**
@@ -463,18 +464,18 @@ type ModelSourceRequest =
   | { kind: 'addPart'; key: string; subtype: SceneEditPartSubtype }
 
 /** Library-picker copy per {@link ModelSourceRequest} kind ('import' = no pending request). */
-const LIBRARY_PICKER_COPY: Record<'import' | ModelSourceRequest['kind'], { title: string; description: string }> = {
+const LIBRARY_PICKER_COPY: Record<'import' | ModelSourceRequest['kind'], { title: () => string; description: () => string }> = {
   import: {
-    title: 'Add from library',
-    description: 'Choose an STL, STEP, 3MF, OBJ, glTF, AMF, or FBX file to add to this project.'
+    title: () => tr('editor.library-picker.import-title'),
+    description: () => tr('editor.library-picker.import-description')
   },
   replace: {
-    title: 'Replace from library',
-    description: 'Choose an importable model to swap in for the selected object, its position and settings are kept.'
+    title: () => tr('editor.library-picker.replace-title'),
+    description: () => tr('editor.library-picker.replace-description')
   },
   addPart: {
-    title: 'Add part from library',
-    description: 'Choose an importable model to add as a part inside the selected object.'
+    title: () => tr('editor.library-picker.add-part-title'),
+    description: () => tr('editor.library-picker.add-part-description')
   }
 }
 
@@ -512,6 +513,7 @@ function EditorView({
   onSliceInputChanged,
   onSlice
 }: EditorViewProps) {
+  const { tr } = useTr()
   // `hasNoBaseFile` gates DATA loading (a fileless project seeds empty, skipping the scene
   // queries). A scaffold-backed new project DOES have a base file (it carries the bed/settings),
   // so it still loads, only the SAVE/heading behaviour treats it as new.
@@ -775,7 +777,7 @@ function EditorView({
    * unlabelled panel rather than claiming an object-local frame it does not have.
    */
   const placementPanelHeading = gizmoPart && gizmoPart.member.kind !== 'body'
-    ? 'Part placement (within the object)'
+    ? tr('editor.transform.part-placement')
     : undefined
   const [viewerError, setViewerError] = useState<string | null>(null)
   // True while the active plate's models are still being built into the 3D scene.
@@ -1923,19 +1925,19 @@ function EditorView({
     const target = current?.plates.flatMap((plate) => plate.instances).find((instance) => instance.key === key)
     if (!target) return
     const name = await promptText({
-      title: 'Rename object',
-      label: 'Object name',
+      title: tr('editor.objects.rename-title'),
+      label: tr('editor.objects.rename-label'),
       initialValue: target.name,
       // Imported objects keep their mesh-file extension; select only the basename.
       initialSelection: { start: 0, end: splitLibraryFileNameForRename(target.name).baseName.length },
-      confirmLabel: 'Rename'
+      confirmLabel: tr('common.rename')
     })
     if (name === null) return
     const trimmed = name.trim()
     if (!trimmed || trimmed === target.name) return
     // A rename changes only the object-list label; the 3D viewport shows no names ('inert').
     updatePlates((plates) => renameEditorObjectInstances(plates, target, trimmed), 'inert')
-  }, [promptText, updatePlates])
+  }, [promptText, tr, updatePlates])
 
   const { addInstanceToActivePlate, addStagedImport, addPrimitive } = useEditorInstanceInsertion({
     activePlateIndex,
@@ -2074,8 +2076,8 @@ function EditorView({
     if (isObjectMarkedForRepair(state, markId)) return
     recordHistoryRef.current?.()
     state.repairedObjectIds = [...(state.repairedObjectIds ?? []), markId]
-    toast.success('Mesh repair will run for this object when you save.')
-  }, [activePlateIndex, recordHistoryRef])
+    toast.success(tr('editor.objects.repair-on-save'))
+  }, [activePlateIndex, recordHistoryRef, tr])
 
   /** Add one staged part volume to the selected saved object or unsaved import. */
   const handleAddPartVolume = useCallback(async (key: string, subtype: SceneEditPartSubtype, source: AddedPartSource) => {
@@ -2154,8 +2156,8 @@ function EditorView({
     const name = owner
       ? effectiveAddedParts(stateRef.current, owner).find((part) => part.key === partKey)?.name
       : null
-    setEditingPart({ objectId, members: [{ kind: 'added', key: partKey }], name: name ?? 'Part' })
-  }, [])
+    setEditingPart({ objectId, members: [{ kind: 'added', key: partKey }], name: name ?? tr('editor.added-part.part') })
+  }, [tr])
 
   /** Use the shared part selection gesture so added rows support Ctrl and Shift selection. */
   const handleSelectAddedPartRow = useCallback(
@@ -2239,14 +2241,16 @@ function EditorView({
       setExtraSelectedKeys([])
       setSelectedKey(result.key)
       setGizmoMode('translate')
-      toast.success(`Assembled ${result.count} objects into one.`
-        + discardedHelperVolumeNotice(result.discardedHelpers))
+      toast.success(joinSentences([
+        tr('editor.objects.assembled', { count: result.count }),
+        discardedHelperVolumeNotice(result.discardedHelpers)
+      ]))
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Unable to assemble the selected objects.')
+      toast.error(error instanceof Error ? error.message : tr('editor.objects.assemble-failed'))
     } finally {
       setImporting(false)
     }
-  }, [activePlateIndex, updatePlates, importStore, collectHelperVolumesFor,
+  }, [activePlateIndex, tr, updatePlates, importStore, collectHelperVolumesFor,
     allSelectedKeysRef, setExtraSelectedKeys])
 
   useInitialLibraryImport({
@@ -2344,9 +2348,9 @@ function EditorView({
       selectKey: issue.key,
       name: issue.name,
       issues: [issue.summary],
-      fix: { label: 'Make copies independent', onApply: () => handleMakeCopiesIndependent(issue.instanceKeys) }
+      fix: { label: tr('editor.placement.make-copies-independent'), onApply: () => handleMakeCopiesIndependent(issue.instanceKeys) }
     }))
-  ], [placementWarnings, linkedCopyIssues, handleMakeCopiesIndependent])
+  ], [placementWarnings, linkedCopyIssues, handleMakeCopiesIndependent, tr])
   // Dismissing the panel hides the CURRENT set of issues (keyed by the same JSON signature the
   // validator dedupes on, plus the linked-copy issues); any change to the set shows it again.
   const viewportIssuesSig = useMemo(
@@ -2852,7 +2856,7 @@ function EditorView({
   })
 
   // Once an editor-born project has been saved it is a real library file, so it stops presenting
-  // as "New Project" and gains the ordinary Save-version path, without the editor re-mounting.
+  // as "New project" and gains the ordinary Save-version path, without the editor re-mounting.
   const savedAsProject = savedFile !== null
   const showAsNewProject = isNewProject && !savedAsProject
   const { repairingPhysics, physicsRepairError, handleRepairInEditor } = useEditorSettingsRepair({
@@ -2977,11 +2981,11 @@ function EditorView({
   const buildOverlayIncremental = buildIncremental || !sceneReady
   const loadError = [platesQuery.error, initialSceneQuery.error, restScenesQuery.error]
     .find((error): error is Error => error instanceof Error)?.message ?? null
-  let initialLoadLabel = 'Reading plate objects, positions, and settings…'
+  let initialLoadLabel = tr('editor.loading.reading-plate')
   if (platesQuery.isLoading) {
     initialLoadLabel = projectOpenPhase === 'reading-project'
-      ? 'Unpacking project and reading its plates and settings…'
-      : 'Downloading project…'
+      ? tr('editor.loading.unpacking')
+      : tr('editor.loading.downloading')
   }
   // Re-run only the reads that actually failed: the project source's archive memo is cleared on
   // rejection, so an errored query's refetch re-downloads, while a healthy query's data stays put.
@@ -3003,7 +3007,7 @@ function EditorView({
   )
   let sliceMenuDisabledReason = sliceDisabledReason
   if (!state) {
-    sliceMenuDisabledReason = 'Preparing the model…'
+    sliceMenuDisabledReason = tr('editor.loading.preparing-model')
   } else if (slicing || saving) {
     sliceMenuDisabledReason = undefined
   }
@@ -3060,7 +3064,7 @@ function EditorView({
         {showEditorChrome && <ModalClose sx={{ top: 12, right: 12 }} />}
         {showEditorChrome && (
           <DialogFileTitle
-            title={showAsNewProject ? 'New Project' : 'Edit Project'}
+            title={showAsNewProject ? tr('editor.title.new-project') : tr('editor.title.edit-project')}
             fileName={shownFileName}
             sx={{ mb: 1 }}
           />
@@ -3113,11 +3117,11 @@ function EditorView({
           <Box sx={{ flex: 1, display: 'grid', placeItems: 'center' }}>
             <EmptyState
               icon={<OpenWithRoundedIcon />}
-              title="Unable to load this project"
+              title={tr('editor.loading.load-failed')}
               description={loadError}
               action={(
                 <Button size="sm" startDecorator={<ReplayRoundedIcon />} onClick={retryProjectLoad}>
-                  Try again
+                  {tr('library.repair.try-again')}
                 </Button>
               )}
             />
@@ -3204,7 +3208,7 @@ function EditorView({
                     }}
                   >
                     <CircularProgress size="md" />
-                    <Typography level="body-sm" textColor="common.white">Importing model…</Typography>
+                    <Typography level="body-sm" textColor="common.white">{tr('editor.loading.importing-model')}</Typography>
                   </Box>
                 )}
                 <EditorViewportControls
@@ -3442,10 +3446,10 @@ function EditorView({
                 >
                   {/* The gestures are invisible on a cube, so the hint is the only thing that
                       surfaces the edges, the double-click and the Shift modifier. */}
-                  <Tooltip title={VIEW_CUBE_HINT} placement="right" enterDelay={600}>
+                  <Tooltip title={viewCubeHint()} placement="right" enterDelay={600}>
                     <Box
                       ref={setViewCubeContainer}
-                      aria-label="Editor orientation cube"
+                      aria-label={tr('editor.viewport.orientation-cube')}
                       sx={{ width: VIEW_CUBE_SIZE, height: VIEW_CUBE_SIZE, '& canvas': { display: 'block' } }}
                     />
                   </Tooltip>
@@ -3462,7 +3466,7 @@ function EditorView({
                         color="warning"
                         onClick={() => { setViewerError(null); setRebuildToken((token) => token + 1) }}
                       >
-                        Retry
+                        {tr('common.retry')}
                       </Button>
                     }
                   >
@@ -3485,11 +3489,11 @@ function EditorView({
             const renderObjectsContent = (options: { fill: boolean }) => (
               <>
                 <StickySectionHeader justifyContent="space-between">
-                  <Typography level="title-sm">Objects on plate {activePlateIndex}</Typography>
+                  <Typography level="title-sm">{tr('editor.objects.on-plate', { plate: activePlateIndex })}</Typography>
                   <AddObjectMenu
                     importing={importing}
                     disabled={sliceConfig != null && !hasMaterials}
-                    disabledReason="Add a material before adding objects."
+                    disabledReason={tr('editor.objects.add-material-first')}
                     onAddFromLibrary={canImportFromLibrary ? () => { setModelRequest(null); setLibraryPickerOpen(true) } : undefined}
                     onImportFile={() => { setModelRequest(null); fileInputRef.current?.click() }}
                     onAddPrimitive={(kind) => void addPrimitive(kind)}
@@ -3514,7 +3518,7 @@ function EditorView({
                   {activePlate.instances.length === 0 ? (
                     <Box sx={{ p: 1.5 }}>
                       <Typography level="body-sm" textColor="text.tertiary">
-                        No objects on this plate. Use “Add”.
+                        {tr('editor.objects.empty-plate')}
                       </Typography>
                     </Box>
                   ) : (
@@ -3623,10 +3627,10 @@ function EditorView({
                       sx={{ bgcolor: 'transparent', flexShrink: 0 }}
                     >
                       <TabList>
-                        <Tab value="view" sx={{ flex: 1 }}>3D view</Tab>
+                        <Tab value="view" sx={{ flex: 1 }}>{tr('editor.mobile.3d-view')}</Tab>
                         {/* The second tab is the desktop sidebar, whole. With no slice config there
                             is nothing in it but the object list, so name it for what it holds. */}
-                        <Tab value="settings" sx={{ flex: 1 }}>{sliceConfig ? 'Settings' : 'Objects'}</Tab>
+                        <Tab value="settings" sx={{ flex: 1 }}>{sliceConfig ? tr('editor.mobile.settings') : tr('editor.boolean.objects')}</Tab>
                       </TabList>
                     </Tabs>
                   )}
@@ -3691,7 +3695,7 @@ function EditorView({
           <DialogActions sx={{ pt: 1 }}>
             {/* Wrapped rather than passed directly: the handler's first argument names the close
                 SOURCE, and passing it as a click handler would hand it the MouseEvent. */}
-            <Button type="button" variant="plain" onClick={() => { void handleCloseRequest('close-button') }} disabled={saving}>Close</Button>
+            <Button type="button" variant="plain" onClick={() => { void handleCloseRequest('close-button') }} disabled={saving}>{tr('common.close')}</Button>
             {/* Save and Slice stay separate buttons on every width (matching desktop). Each is an
                 `ActionMenuButton`, not a split button: neither label is one action on its own, and
                 as split buttons each had a wide half that quietly picked a route for the user. */}
@@ -3709,7 +3713,7 @@ function EditorView({
               />
             )}
             {!onSlice && onApply && (
-              <Button type="button" variant="soft" color="primary" loading={saving} disabled={!state || saving} onClick={handleApply}>Use this layout</Button>
+              <Button type="button" variant="soft" color="primary" loading={saving} disabled={!state || saving} onClick={handleApply}>{tr('editor.footer.use-layout')}</Button>
             )}
             <SaveMenuButton
               saving={saving}
@@ -3763,7 +3767,7 @@ function EditorView({
                 ? [resolveImportFileSelection(files, importStore.importableFormats)]
                 : resolveImportFileSelections(files, importStore.importableFormats)
             } catch (error) {
-              toast.error(error instanceof Error ? error.message : 'Unable to use the selected files.')
+              toast.error(error instanceof Error ? error.message : tr('editor.objects.files-unusable'))
               return
             }
             const { file, companionFiles } = selections[0]!
@@ -3923,15 +3927,15 @@ function EditorView({
 
     {libraryPickerOpen && (
       <LibraryFilePickerDialog
-        title={LIBRARY_PICKER_COPY[modelRequest?.kind ?? 'import'].title}
-        description={LIBRARY_PICKER_COPY[modelRequest?.kind ?? 'import'].description}
+        title={LIBRARY_PICKER_COPY[modelRequest?.kind ?? 'import'].title()}
+        description={LIBRARY_PICKER_COPY[modelRequest?.kind ?? 'import'].description()}
         initialBridgeId={bridgeId}
         acceptFile={isImportableLibraryFile}
         emptyState={
           <EmptyState
             icon={<InventoryRoundedIcon />}
-            title="No importable files here"
-            description="Open another folder or upload a model first."
+            title={tr('editor.library-picker.empty-title')}
+            description={tr('editor.library-picker.empty-description')}
           />
         }
         onPick={(file) => {
@@ -3949,10 +3953,10 @@ function EditorView({
 
     {saveAsOpen && !savesToLocalFile && (
       <LibraryDestinationDialog
-        title="Save as new file"
-        description="Choose where to save the new file, then confirm the file name. Saving with an existing file's name replaces it."
+        title={tr('editor.save-as.title')}
+        description={tr('editor.save-as.description')}
         showFiles
-        fileNameField={{ label: 'File name', initialValue: saveAsSuggestedName, extension: '.3mf' }}
+        fileNameField={{ label: tr('library.slice.file-name'), initialValue: saveAsSuggestedName, extension: '.3mf' }}
         initialFolderId={saveAsInitialFolderId}
         folders={editorFoldersQuery.data?.folders ?? []}
         bridgeId={saveAsBridgeId}
@@ -3961,7 +3965,7 @@ function EditorView({
         dialogWidth={720}
         submitting={saving}
         error={null}
-        confirmActionLabel={({ outputFolderId, rootDestinationLabel }) => outputFolderId ? 'Save here' : `Save to ${rootDestinationLabel}`}
+        confirmActionLabel={({ outputFolderId, rootDestinationLabel }) => outputFolderId ? tr('library.slice.save-here') : tr('library.slice.save-to-root', { destination: rootDestinationLabel })}
         onClose={() => setSaveAsOpen(false)}
         onSubmit={({ outputFileName, outputFolderId }) => { if (outputFileName) startSaveAs(outputFileName, outputFolderId) }}
       />

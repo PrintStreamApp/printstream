@@ -21,7 +21,8 @@ import {
   updateAuthProviderEnabledRequestSchema,
   updateAuthOauthProviderConfigRequestSchema,
   type AuthOauthProviderConfig,
-  type UpdateAuthOauthProviderConfigRequest
+  type UpdateAuthOauthProviderConfigRequest,
+  text
 } from '@printstream/shared'
 import type { Request, Response } from 'express'
 import type { ApiPlugin } from '../../plugin/types.js'
@@ -47,6 +48,7 @@ import { badRequest, conflict, forbidden } from '../../lib/http-error.js'
 import { clearWorkspaceContextCookie, getCurrentWorkspace, setWorkspaceContextCookie } from '../../lib/workspace-context.js'
 import { getSettingScopePrefix } from '../../lib/workspace-settings.js'
 import { ensureBuiltInAuthGroups } from '../../lib/default-auth-groups.js'
+import { invalidRequest } from '../../lib/validation-error.js'
 
 const DEFAULT_DISPLAY_NAME = 'Single Sign-On'
 const DEFAULT_SCOPES = ['openid', 'profile', 'email']
@@ -129,7 +131,7 @@ export function createAuthOauthPlugin(overrides: Partial<AuthOauthPluginDeps> = 
       context.router.post('/enabled', requireRequestPermission(AUTH_PROVIDERS_MANAGE_PERMISSION), async (request, response) => {
         const parsed = updateAuthProviderEnabledRequestSchema.safeParse(request.body)
         if (!parsed.success) {
-          throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid auth provider state payload.')
+          throw invalidRequest(parsed.error)
         }
 
         const currentEnabled = await readScopedAuthProviderEnabled(context.settings)
@@ -170,7 +172,7 @@ export function createAuthOauthPlugin(overrides: Partial<AuthOauthPluginDeps> = 
       context.router.put('/config', requireRequestPermission(AUTH_PROVIDERS_MANAGE_PERMISSION), async (request, response) => {
         const parsed = updateAuthOauthProviderConfigRequestSchema.safeParse(request.body)
         if (!parsed.success) {
-          throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid OAuth provider configuration.')
+          throw invalidRequest(parsed.error)
         }
 
         await writeOauthConfig(context.settings, parsed.data)
@@ -197,12 +199,12 @@ export function createAuthOauthPlugin(overrides: Partial<AuthOauthPluginDeps> = 
       context.router.get('/authorize', async (request, response) => {
         try {
           if (!(await readScopedAuthProviderEnabled(context.settings))) {
-            throw conflict('Single Sign-On is not enabled in this workspace.')
+            throw conflict(text('error.auth-oauth.single-sign-not-enabled'))
           }
 
           const config = await readOauthConfig(context.settings)
           if (!config.configured || !config.issuerUrl || !config.clientId || !config.clientSecret) {
-            throw conflict('Single Sign-On is not configured yet.')
+            throw conflict(text('error.auth-oauth.single-sign-not-configured'))
           }
 
           const redirectTo = sanitizeRedirectPath(typeof request.query.redirectTo === 'string' ? request.query.redirectTo : null)
@@ -234,18 +236,18 @@ export function createAuthOauthPlugin(overrides: Partial<AuthOauthPluginDeps> = 
       context.router.get('/callback', async (request, response) => {
         try {
           if (!(await readScopedAuthProviderEnabled(context.settings))) {
-            throw conflict('Single Sign-On is not enabled in this workspace.')
+            throw conflict(text('error.auth-oauth.single-sign-not-enabled'))
           }
 
           const config = await readOauthConfig(context.settings)
           if (!config.configured || !config.issuerUrl || !config.clientId || !config.clientSecret) {
-            throw conflict('Single Sign-On is not configured yet.')
+            throw conflict(text('error.auth-oauth.single-sign-not-configured'))
           }
 
           const code = typeof request.query.code === 'string' ? request.query.code.trim() : ''
           const state = typeof request.query.state === 'string' ? request.query.state.trim() : ''
           if (!code || !state) {
-            throw badRequest('Missing OAuth authorization response details.')
+            throw badRequest(text('error.auth-oauth.missing-oauth-authorization-response'))
           }
 
           const expectedState = readRequestCookie(request, OAUTH_STATE_COOKIE_NAME)
@@ -254,7 +256,7 @@ export function createAuthOauthPlugin(overrides: Partial<AuthOauthPluginDeps> = 
           clearOauthFlowCookies(response)
 
           if (!expectedState || !verifier || state !== expectedState) {
-            throw forbidden('The OAuth sign-in attempt could not be verified. Try again.')
+            throw forbidden(text('error.auth-oauth.oauth-sign-in-attempt-could'))
           }
 
           const discovery = await discoverOidcConfiguration(deps.fetch, config.issuerUrl)
@@ -264,7 +266,7 @@ export function createAuthOauthPlugin(overrides: Partial<AuthOauthPluginDeps> = 
           const email = extractVerifiedEmail(profile)
 
           if (!email) {
-            throw forbidden('The identity provider did not return a verified email address.')
+            throw forbidden(text('error.auth-oauth.identity-provider-did-not'))
           }
 
           const user = await findOrProvisionOauthUser(context.prisma, {
@@ -272,10 +274,10 @@ export function createAuthOauthPlugin(overrides: Partial<AuthOauthPluginDeps> = 
             displayName: extractDisplayName(profile)
           })
           if (!user) {
-            throw forbidden('No auth user is provisioned for this identity.')
+            throw forbidden(text('error.auth-oauth.no-auth-user-provisioned'))
           }
           if (user.loginDisabled) {
-            throw forbidden('Sign-in is disabled for this account.')
+            throw forbidden(text('error.auth-oauth.sign-in-disabled-account'))
           }
 
           const session = await createUserSession(context.prisma, user.id, {
@@ -408,7 +410,7 @@ async function discoverOidcConfiguration(fetchImpl: FetchLike, issuerUrl: string
     headers: { Accept: 'application/json' }
   })
   if (!response.ok) {
-    throw badRequest(`The OAuth provider discovery document could not be loaded (${response.status}).`)
+    throw badRequest(text('error.auth-oauth.discovery-document-not-loaded', { status: response.status }))
   }
 
   const payload = await response.json() as Record<string, unknown>
@@ -416,7 +418,7 @@ async function discoverOidcConfiguration(fetchImpl: FetchLike, issuerUrl: string
   const tokenEndpoint = typeof payload.token_endpoint === 'string' ? payload.token_endpoint : null
   const userinfoEndpoint = typeof payload.userinfo_endpoint === 'string' ? payload.userinfo_endpoint : null
   if (!authorizationEndpoint || !tokenEndpoint || !userinfoEndpoint) {
-    throw badRequest('The OAuth provider is missing a required discovery endpoint.')
+    throw badRequest(text('error.auth-oauth.oauth-provider-missing-required'))
   }
   return {
     authorizationEndpoint,
@@ -451,13 +453,13 @@ async function exchangeAuthorizationCode(
     body
   })
   if (!response.ok) {
-    throw forbidden('The OAuth provider rejected the authorization code.')
+    throw forbidden(text('error.auth-oauth.oauth-provider-rejected-authorization'))
   }
 
   const payload = await response.json() as Record<string, unknown>
   const accessToken = typeof payload.access_token === 'string' ? payload.access_token : null
   if (!accessToken) {
-    throw forbidden('The OAuth provider did not return an access token.')
+    throw forbidden(text('error.auth-oauth.oauth-provider-did-not'))
   }
   return { accessToken }
 }
@@ -470,7 +472,7 @@ async function fetchUserInfo(fetchImpl: FetchLike, discovery: OidcDiscoveryDocum
     }
   })
   if (!response.ok) {
-    throw forbidden('The OAuth provider user profile could not be loaded.')
+    throw forbidden(text('error.auth-oauth.oauth-provider-user-profile'))
   }
   return await response.json() as Record<string, unknown>
 }

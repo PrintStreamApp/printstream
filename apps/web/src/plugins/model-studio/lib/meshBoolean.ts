@@ -31,6 +31,7 @@
  */
 
 import { isNonRenderableThreeMfPartSubtype, type SceneEditPartSubtype } from '@printstream/shared'
+import { tr } from '../../../localization/i18n'
 
 /** The three operations, spelled as BambuStudio spells them (`OP_UNION`, `A_NOT_B`, …). */
 export type MeshBooleanOperation = 'union' | 'difference' | 'intersection'
@@ -46,13 +47,14 @@ export type MeshBooleanTargetMode = 'object' | 'part'
  * difference needs at least one on each side of the minus.
  */
 export const MESH_BOOLEAN_WARNINGS = {
-  minVolumesUnion: 'Union operation requires at least two volumes.',
-  minVolumesIntersection: 'Intersection operation requires at least two volumes.',
-  minVolumesDifference: 'Difference operation requires at least one volume in both A and B lists.',
-  minObjectsUnion: 'Union operation requires at least two objects.',
-  minObjectsIntersection: 'Intersection operation requires at least two objects.',
-  minObjectsDifference: 'Difference operation requires at least one object in both A and B lists.'
-} as const
+  // Getters, so each read is in the shown language.
+  get minVolumesUnion() { return tr('editor.boolean.min-volumes-union') },
+  get minVolumesIntersection() { return tr('editor.boolean.min-volumes-intersection') },
+  get minVolumesDifference() { return tr('editor.boolean.min-volumes-difference') },
+  get minObjectsUnion() { return tr('editor.boolean.min-objects-union') },
+  get minObjectsIntersection() { return tr('editor.boolean.min-objects-intersection') },
+  get minObjectsDifference() { return tr('editor.boolean.min-objects-difference') }
+}
 
 /**
  * Whether the current selection satisfies the operation, or the reason it does not.

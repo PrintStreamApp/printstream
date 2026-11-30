@@ -33,17 +33,22 @@ import { Button, DialogActions, DialogContent, DialogTitle, ModalClose, ModalDia
 import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded'
 import { BackAwareModal } from './BackAwareModal'
 import { LazyDialogFallback, type LazyDialogFallbackProps } from './LazyDialogFallback'
+import { useTr } from '../localization/i18n'
 
 export interface LazyDialogBoundaryProps {
   /**
-   * What is opening, as the user would say it: "the parameter table", "printer settings". Lower
-   * case, no leading verb and no trailing ellipsis. It is read into BOTH the loading label
-   * ("Opening the parameter table…") and the failure heading ("Couldn't open the parameter table"),
-   * so a label written as a status line reads wrong in one of the two.
+   * Which dialog this is, in English, for the console line only ("parameter table"). Never shown:
+   * the user reads `pendingLabel` and `failureTitle`.
    */
-  label: string
-  /** Override the pending copy when the default `Opening ${label}...` hides useful work. */
-  pendingLabel?: string
+  name: string
+  /**
+   * The whole loading line, in the shown language ("Opening the parameter table…"). A whole
+   * sentence per caller, never a noun inserted into a shared template, because articles, case and
+   * word order differ between languages.
+   */
+  pendingLabel: string
+  /** The whole failure heading, in the shown language ("Could not open the parameter table"). */
+  failureTitle: string
   /** One short explanation of what the pending step is doing. */
   pendingDescription?: string
   /** Which shell to draw while loading. See {@link LazyDialogFallbackProps.variant}. */
@@ -73,12 +78,12 @@ export interface LazyDialogBoundaryProps {
  * rejection straight back into the boundary. Every call site gates with `{open && …}`, an early
  * `return null`, or an enclosing conditional.
  */
-export function LazyDialogBoundary({ label, pendingLabel, pendingDescription, variant, onClose, children }: LazyDialogBoundaryProps) {
+export function LazyDialogBoundary({ name, pendingLabel, failureTitle, pendingDescription, variant, onClose, children }: LazyDialogBoundaryProps) {
   return (
-    <LazyDialogErrorBoundary label={label} fallback={<LazyDialogFailureNotice label={label} onClose={onClose} />}>
+    <LazyDialogErrorBoundary name={name} fallback={<LazyDialogFailureNotice title={failureTitle} onClose={onClose} />}>
       <Suspense fallback={(
         <LazyDialogFallback
-          label={pendingLabel ?? `Opening ${label}…`}
+          label={pendingLabel}
           description={pendingDescription}
           variant={variant}
           onClose={onClose}
@@ -92,7 +97,7 @@ export function LazyDialogBoundary({ label, pendingLabel, pendingDescription, va
 
 interface ErrorBoundaryProps {
   /** Named in the console line, so a report says which dialog died rather than which component. */
-  label: string
+  name: string
   fallback: ReactNode
   children: ReactNode
 }
@@ -117,7 +122,7 @@ class LazyDialogErrorBoundary extends Component<ErrorBoundaryProps, { failed: bo
     // The only record that names the dialog. React logs its own message, but with a minified
     // component stack and no idea which surface was being opened, and a chunk that 404s after a
     // deploy is worth seeing in a user's console when they report the notice.
-    console.error(`[lazy-dialog] "${this.props.label}" failed to load`, error, info.componentStack)
+    console.error(`[lazy-dialog] "${this.props.name}" failed to load`, error, info.componentStack)
   }
 
   override render(): ReactNode {
@@ -132,7 +137,8 @@ class LazyDialogErrorBoundary extends Component<ErrorBoundaryProps, { failed: bo
  * and that reloading fixes it. Closing calls the caller's `onClose`, which unmounts this along with
  * the boundary, so the notice needs no open state of its own.
  */
-function LazyDialogFailureNotice({ label, onClose }: { label: string; onClose: () => void }) {
+function LazyDialogFailureNotice({ title, onClose }: { title: string; onClose: () => void }) {
+  const { tr } = useTr()
   return (
     <BackAwareModal open onClose={onClose}>
       <ModalDialog variant="outlined" sx={{ maxWidth: 440 }}>
@@ -140,18 +146,17 @@ function LazyDialogFailureNotice({ label, onClose }: { label: string; onClose: (
             `currentColor` anyway, so the title's own colour carries it. */}
         <DialogTitle sx={{ color: 'danger.plainColor' }}>
           <ErrorOutlineRoundedIcon />
-          Couldn&apos;t open {label}
+          {title}
         </DialogTitle>
         {/* No onClick: Joy wires ModalClose to the modal's own onClose, and adding one runs it twice. */}
         <ModalClose />
         <DialogContent>
           <Typography level="body-sm">
-            This usually means a new version was released while the page was open. Nothing has been
-            lost: save your work, then reload the page and try again.
+            {tr('dialogs.lazy.failed-description')}
           </Typography>
         </DialogContent>
         <DialogActions>
-          <Button onClick={onClose}>Close</Button>
+          <Button onClick={onClose}>{tr('common.close')}</Button>
         </DialogActions>
       </ModalDialog>
     </BackAwareModal>

@@ -12,12 +12,21 @@ import { apiFetch } from '../lib/apiClient'
 import { readCurrentWorkspaceScopeKey, workspaceQueryKeys } from '../lib/workspaceScope'
 import { jobBelongsInToastStack, useWatchedRunningJobIds } from '../lib/toastJobVisibility'
 import { StatusToastGroup, type StatusToastGroupItem } from './StatusToastGroup'
+import { tr, useTr } from '../localization/i18n'
+import type { StatusToastGroupWording } from '../lib/statusToastGroup'
 
 const MAX_ITEMS = 8
 const FINISHED_AUTO_DISMISS_MS = 5_000
-const DELETE_WORDING = { activeVerb: 'Deleting', noun: 'item', doneWord: 'deleted' }
+const DELETE_WORDING: StatusToastGroupWording = {
+  running: (count) => tr('toasts.delete.running', { count }),
+  runningOf: (active, total) => tr('toasts.delete.running-of', { active, count: total }),
+  allFailed: (count) => tr('toasts.delete.all-failed', { count }),
+  someFailed: (failed, total) => tr('toasts.delete.some-failed', { failed, count: total }),
+  done: (count) => tr('toasts.delete.done', { count })
+}
 
 export function DeleteOperationToasts() {
+  const { tr } = useTr()
   const workspaceScopeKey = readCurrentWorkspaceScopeKey()
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set())
   const jobsQuery = useQuery({
@@ -79,7 +88,7 @@ export function DeleteOperationToasts() {
     summary: `${job.targetName} - ${job.progressMessage}`,
     error: job.error,
     onDismiss: () => setDismissed((current) => new Set(current).add(job.id)),
-    dismissLabel: `Dismiss the delete notification for ${job.targetName}`
+    dismissLabel: tr('toasts.delete.dismiss', { name: job.targetName })
   }))
 
   if (items.length === 0) return null
@@ -93,7 +102,7 @@ export function DeleteOperationToasts() {
         for (const job of visibleJobs) next.add(job.id)
         return next
       })}
-      dismissAllLabel="Dismiss the delete notifications"
+      dismissAllLabel={tr('toasts.delete.dismiss-all')}
     />
   )
 }
@@ -109,13 +118,13 @@ function isActive(job: DeleteOperationJob): boolean {
 function statusLabel(status: DeleteOperationJob['status']): string {
   switch (status) {
     case 'queued':
-      return 'Queued'
+      return tr('toasts.delete.status.queued')
     case 'running':
-      return 'Deleting'
+      return tr('toasts.delete.status.running')
     case 'completed':
-      return 'Done'
+      return tr('toasts.delete.status.completed')
     case 'failed':
-      return 'Failed'
+      return tr('toasts.delete.status.failed')
   }
 }
 

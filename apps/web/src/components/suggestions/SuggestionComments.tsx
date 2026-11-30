@@ -13,6 +13,7 @@ import type { SuggestionComment } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
 import { Markdown } from '../Markdown'
 import { usePromptDialog } from '../PromptDialogProvider'
+import { useTr } from '../../localization/i18n'
 
 export function SuggestionComments({
   apiBase = '/api/plugins/suggestions',
@@ -23,6 +24,7 @@ export function SuggestionComments({
   suggestionId: string
   comments: ReadonlyArray<SuggestionComment>
 }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const { confirm } = usePromptDialog()
   const [replyTarget, setReplyTarget] = useState<string | null>(null)
@@ -51,11 +53,11 @@ export function SuggestionComments({
 
   const handleDelete = async (comment: SuggestionComment, replyCount: number) => {
     const confirmed = await confirm({
-      title: 'Delete this comment?',
+      title: tr('suggestions.comments.delete-title'),
       description: replyCount > 0
-        ? `The comment and its ${replyCount === 1 ? 'reply' : `${replyCount} replies`} are removed for everyone.`
-        : 'The comment is removed for everyone.',
-      confirmLabel: 'Delete comment',
+        ? tr('suggestions.comments.delete-with-replies', { count: replyCount })
+        : tr('suggestions.comments.delete-body'),
+      confirmLabel: tr('suggestions.comments.delete-confirm'),
       color: 'danger'
     })
     if (confirmed) deleteCommentMutation.mutate(comment.id)
@@ -73,18 +75,18 @@ export function SuggestionComments({
   return (
     <Stack spacing={2}>
       <Typography level="title-md">
-        {comments.length === 0 ? 'Discussion' : `Discussion (${comments.length})`}
+        {comments.length === 0 ? tr('suggestions.comments.discussion') : tr('suggestions.comments.discussion-count', { count: comments.length })}
       </Typography>
 
       <CommentComposer
-        placeholder="Add to the discussion…"
+        placeholder={tr('suggestions.comments.add-placeholder')}
         submitting={addCommentMutation.isPending && replyTarget === null}
         onSubmit={(body) => addCommentMutation.mutate({ body })}
       />
 
       {topLevel.length === 0 ? (
         <Typography level="body-sm" textColor="text.tertiary">
-          No comments yet. Start the discussion.
+          {tr('suggestions.comments.none')}
         </Typography>
       ) : (
         <Stack spacing={1.5}>
@@ -109,7 +111,7 @@ export function SuggestionComments({
                     ))}
                     {replyTarget === comment.id && (
                       <CommentComposer
-                        placeholder={`Reply to ${comment.authorName}…`}
+                        placeholder={tr('suggestions.comments.reply-placeholder', { name: comment.authorName })}
                         autoFocus
                         submitting={addCommentMutation.isPending}
                         onSubmit={(body) => addCommentMutation.mutate({ body, parentId: comment.id })}
@@ -136,6 +138,7 @@ function CommentBlock({
   onReply: () => void
   onDelete: () => void
 }) {
+  const { tr } = useTr()
   return (
     <Stack spacing={0.25}>
       <Stack direction="row" spacing={1} useFlexGap alignItems="baseline" sx={{ flexWrap: 'wrap' }}>
@@ -146,8 +149,11 @@ function CommentBlock({
       </Stack>
       {comment.operatorContext && (
         <Typography level="body-xs" textColor="text.tertiary">
-          Customer {comment.operatorContext.customerId} · Licence {comment.operatorContext.licenseId} · Install{' '}
-          {comment.operatorContext.installationFingerprint}
+          {tr('suggestions.operator-context', {
+            customer: comment.operatorContext.customerId,
+            license: comment.operatorContext.licenseId,
+            install: comment.operatorContext.installationFingerprint
+          })}
         </Typography>
       )}
       <Markdown>{comment.body}</Markdown>
@@ -160,7 +166,7 @@ function CommentBlock({
           onClick={onReply}
           sx={{ minHeight: 0, py: 0.25, color: 'neutral.500' }}
         >
-          Reply
+          {tr('suggestions.comments.reply')}
         </Button>
         {comment.canDelete && (
           <Button
@@ -171,7 +177,7 @@ function CommentBlock({
             onClick={onDelete}
             sx={{ minHeight: 0, py: 0.25 }}
           >
-            Delete
+            {tr('common.delete')}
           </Button>
         )}
       </Stack>
@@ -192,6 +198,7 @@ function CommentComposer({
   onSubmit: (body: string) => void
   onCancel?: () => void
 }) {
+  const { tr } = useTr()
   const [body, setBody] = useState('')
   const canSubmit = body.trim().length > 0
 
@@ -215,11 +222,11 @@ function CommentComposer({
       <Stack direction="row" spacing={1} justifyContent="flex-end">
         {onCancel && (
           <Button type="button" variant="plain" color="neutral" size="sm" onClick={onCancel}>
-            Cancel
+            {tr('common.cancel')}
           </Button>
         )}
         <Button type="submit" size="sm" loading={submitting} disabled={!canSubmit}>
-          Comment
+          {tr('suggestions.comments.comment')}
         </Button>
       </Stack>
     </Box>

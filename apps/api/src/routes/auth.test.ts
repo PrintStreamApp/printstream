@@ -2806,7 +2806,7 @@ test('platform admin users cannot edit other platform admins global profile fiel
 
     assert.equal(response.status, 400)
     assert.deepEqual(await response.json(), {
-      error: 'Invalid auth user payload.'
+      error: 'A value is not valid.'
     })
   })
 })

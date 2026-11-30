@@ -59,3 +59,11 @@ test('a cancelled native browser clears the handoff callback', async () => {
 // Closing jsdom after all tests avoids retaining its browser resources.
 const { after } = await import('node:test')
 after(() => { dom.window.close() })
+
+test('a closed Android model browser counts as cancelled by its code in any language', async () => {
+  const { isModelBrowserCancellation } = await import('./bridge')
+  const translated = Object.assign(new Error('Le téléchargement MakerWorld a été annulé.'), { code: 'CANCELLED' })
+  assert.equal(isModelBrowserCancellation(translated), true)
+  assert.equal(isModelBrowserCancellation(new Error('The Printables download was cancelled.')), true)
+  assert.equal(isModelBrowserCancellation(Object.assign(new Error('Could not download the model.'), { code: 'IO' })), false)
+})

@@ -9,7 +9,8 @@
  */
 import {
   AUTH_USERS_EDIT_PERMISSION,
-  adminSetPasswordRequestSchema
+  adminSetPasswordRequestSchema,
+  text
 } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../../lib/audit-logs.js'
 import {
@@ -18,22 +19,23 @@ import {
   buildScopedAuthUserInclude
 } from '../../lib/auth-user-memberships.js'
 import { requireAuthenticatedRequestPermission } from '../../lib/authorization.js'
-import { badRequest, notFound } from '../../lib/http-error.js'
+import { notFound } from '../../lib/http-error.js'
 import { requireRouteParam } from '../../lib/request-helpers.js'
 import type { ApiPluginContext } from '../../plugin/types.js'
 import { hashPassword } from './password-hash.js'
+import { invalidRequest } from '../../lib/validation-error.js'
 
 export function registerAuthPasswordManagementRoutes(context: ApiPluginContext): void {
   context.router.post('/users/:userId/password', requireAuthenticatedRequestPermission(AUTH_USERS_EDIT_PERMISSION), async (request, response) => {
     const userId = requireRouteParam(request.params.userId, 'userId')
     const parsed = adminSetPasswordRequestSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid set-password payload.')
+    if (!parsed.success) throw invalidRequest(parsed.error)
 
     const user = await context.prisma.authUser.findFirst({
       where: buildManageableAuthUserWhere(userId),
       include: buildScopedAuthUserInclude()
     })
-    if (!user) throw notFound('Auth user not found.')
+    if (!user) throw notFound(text('error.auth-password.auth-user-not-found'))
     assertCanManageScopedAuthUser(request.auth, user)
 
     const passwordHash = await hashPassword(parsed.data.password)
@@ -70,7 +72,7 @@ export function registerAuthPasswordManagementRoutes(context: ApiPluginContext):
       where: buildManageableAuthUserWhere(userId),
       include: buildScopedAuthUserInclude()
     })
-    if (!user) throw notFound('Auth user not found.')
+    if (!user) throw notFound(text('error.auth-password.auth-user-not-found'))
     assertCanManageScopedAuthUser(request.auth, user)
 
     await context.prisma.authPasswordCredential.deleteMany({ where: { userId: user.id } })

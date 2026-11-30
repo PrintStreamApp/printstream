@@ -8,14 +8,16 @@ import { Alert, Box, Card, CardContent, Divider, Stack, Typography } from '@mui/
 import { useQuery } from '@tanstack/react-query'
 import type { WorkspaceMaterialOutcomesResponse, WorkspacePrinterOutcomesResponse } from '@printstream/shared'
 import { apiFetch } from '../lib/apiClient'
-import { compareOutcomes, groupOutcomesByModel, type ReliabilityOutcome } from '../lib/printerReliability'
+import { compareOutcomes, groupOutcomesByModel, outcomeBarLabelText, outcomeSummaryText, type ReliabilityOutcome } from '../lib/printerReliability'
 import { readCurrentWorkspaceScopeKey } from '../lib/workspaceScope'
 import { ListSkeleton } from './ListSkeleton'
 import { Printer3dRoundedIcon } from './Printer3dRoundedIcon'
 import { PrinterHardwareChips } from './printers/PrinterHardwareChips'
 import { statsDateRangeSearch, type StatsDateRangeSelection } from '../lib/statsDateRange'
+import { useTr } from '../localization/i18n'
 
 function PrinterOutcomeRow({ outcome }: { outcome: ReliabilityOutcome }) {
+  const { tr, trText } = useTr()
   const completed = outcome.successfulPrints + outcome.failedPrints
   const allOutcomes = completed + outcome.cancelledPrints
   const successfulPercent = completed > 0 ? outcome.successfulPrints / completed * 100 : null
@@ -39,7 +41,7 @@ function PrinterOutcomeRow({ outcome }: { outcome: ReliabilityOutcome }) {
           ) : null}
           {outcome.printerCount != null ? (
             <Typography level="body-xs" textColor="text.tertiary">
-              {outcome.printerCount} {outcome.printerCount === 1 ? 'printer' : 'printers'}
+              {tr('printer.reliability.printer-count', { count: outcome.printerCount })}
             </Typography>
           ) : null}
         </Stack>
@@ -48,15 +50,15 @@ function PrinterOutcomeRow({ outcome }: { outcome: ReliabilityOutcome }) {
           fontWeight="lg"
           sx={{ flexShrink: 0 }}
           aria-label={successfulPercent == null
-            ? 'No successful or failed prints'
-            : `${Math.round(successfulPercent)} percent of non-cancelled prints succeeded`}
+            ? tr('printer.reliability.no-completed-prints')
+            : tr('printer.reliability.success-rate-label', { count: Math.round(successfulPercent) })}
         >
-          {successfulPercent == null ? 'N/A' : `${Math.round(successfulPercent)}%`}
+          {successfulPercent == null ? tr('printer.reliability.not-available') : `${Math.round(successfulPercent)}%`}
         </Typography>
       </Stack>
       <Box
         role="img"
-        aria-label={`${outcome.name}: ${outcome.successfulPrints} successful, ${outcome.failedPrints} failed, and ${outcome.cancelledPrints} cancelled prints`}
+        aria-label={trText(outcomeBarLabelText(outcome))}
         sx={{ display: 'flex', height: 14, borderRadius: 'sm', overflow: 'hidden', bgcolor: 'neutral.softBg' }}
       >
         {successfulBarPercent > 0 ? (
@@ -70,27 +72,27 @@ function PrinterOutcomeRow({ outcome }: { outcome: ReliabilityOutcome }) {
         ) : null}
       </Box>
       <Typography level="body-xs" textColor="text.tertiary">
-        {outcome.successfulPrints} successful, {outcome.failedPrints} failed
-        {outcome.cancelledPrints > 0 ? `, ${outcome.cancelledPrints} cancelled` : ''}
+        {trText(outcomeSummaryText(outcome))}
       </Typography>
     </Stack>
   )
 }
 
 function ReliabilityLegend() {
+  const { tr } = useTr()
   return (
     <Stack direction="row" spacing={2} alignItems="center" useFlexGap sx={{ flexWrap: 'wrap' }}>
       <Stack direction="row" spacing={0.75} alignItems="center">
         <Box sx={{ width: 10, height: 10, borderRadius: 'xs', bgcolor: 'success.500' }} />
-        <Typography level="body-xs" textColor="text.tertiary">Successful</Typography>
+        <Typography level="body-xs" textColor="text.tertiary">{tr('printer.reliability.successful')}</Typography>
       </Stack>
       <Stack direction="row" spacing={0.75} alignItems="center">
         <Box sx={{ width: 10, height: 10, borderRadius: 'xs', bgcolor: 'danger.500' }} />
-        <Typography level="body-xs" textColor="text.tertiary">Failed</Typography>
+        <Typography level="body-xs" textColor="text.tertiary">{tr('printer.reliability.failed')}</Typography>
       </Stack>
       <Stack direction="row" spacing={0.75} alignItems="center">
         <Box sx={{ width: 10, height: 10, borderRadius: 'xs', bgcolor: 'neutral.500' }} />
-        <Typography level="body-xs" textColor="text.tertiary">Cancelled</Typography>
+        <Typography level="body-xs" textColor="text.tertiary">{tr('printer.reliability.cancelled')}</Typography>
       </Stack>
     </Stack>
   )
@@ -114,7 +116,7 @@ function ReliabilityCardSurface({
   isError,
   isSuccess,
   emptyMessage,
-  errorMessage = 'Printer outcomes could not be loaded right now.'
+  errorMessage
 }: {
   title: string
   description: string
@@ -125,6 +127,7 @@ function ReliabilityCardSurface({
   emptyMessage: string
   errorMessage?: string
 }) {
+  const { tr } = useTr()
   return (
     <Card variant="outlined" sx={{ minWidth: 0, alignSelf: 'start', maxHeight: 480, overflowY: 'auto' }}>
       <CardContent>
@@ -136,7 +139,7 @@ function ReliabilityCardSurface({
           <ReliabilityLegend />
           {isPending ? <ListSkeleton rows={2} /> : null}
           {isError ? (
-            <Alert color="danger" variant="soft">{errorMessage}</Alert>
+            <Alert color="danger" variant="soft">{errorMessage ?? tr('printer.reliability.printer-error')}</Alert>
           ) : null}
           {isSuccess && outcomes.length === 0 ? (
             <Typography level="body-sm" textColor="text.tertiary">{emptyMessage}</Typography>
@@ -155,21 +158,22 @@ function ReliabilityCardSurface({
 function ReliabilityCard({ byModel, dateRange }: { byModel: boolean; dateRange: StatsDateRangeSelection }) {
   const query = usePrinterOutcomesQuery(dateRange)
   const printers = query.data?.printers ?? []
+  const { tr } = useTr()
   const outcomes = byModel
     ? groupOutcomesByModel(printers)
     : printers.map((printer) => ({ ...printer, key: printer.printerId })).sort(compareOutcomes)
 
   return (
     <ReliabilityCardSurface
-      title={byModel ? 'Reliability by model' : 'Printer reliability'}
+      title={byModel ? tr('printer.reliability.by-model-title') : tr('printer.reliability.title')}
       description={byModel
-        ? 'Recorded outcomes across current printers of each model. Cancellations excluded from success rate.'
-        : 'Outcomes in the selected period. Success rate excludes cancellations and manual history.'}
+        ? tr('printer.reliability.by-model-description')
+        : tr('printer.reliability.description')}
       outcomes={outcomes}
       isPending={query.isPending}
       isError={query.isError}
       isSuccess={query.isSuccess}
-      emptyMessage="Add a printer to start tracking outcomes."
+      emptyMessage={tr('printer.reliability.empty')}
     />
   )
 }
@@ -186,6 +190,7 @@ export function ModelReliabilityCard({ dateRange }: { dateRange: StatsDateRangeS
 
 /** Material outcomes only include jobs with a selected-plate material snapshot. */
 export function MaterialReliabilityCard({ dateRange }: { dateRange: StatsDateRangeSelection }) {
+  const { tr } = useTr()
   const scopeKey = readCurrentWorkspaceScopeKey()
   const query = useQuery({
     queryKey: ['workspace-stats', scopeKey, 'material-outcomes', dateRange?.from ?? 'all', dateRange?.to ?? 'all'],
@@ -202,14 +207,14 @@ export function MaterialReliabilityCard({ dateRange }: { dateRange: StatsDateRan
 
   return (
     <ReliabilityCardSurface
-      title="Reliability by material"
-      description="Available for new library prints with readable plate materials. Multi-material jobs count once for each type; cancellations do not affect success rate."
+      title={tr('printer.reliability.by-material-title')}
+      description={tr('printer.reliability.by-material-description')}
       outcomes={outcomes}
       isPending={query.isPending}
       isError={query.isError}
       isSuccess={query.isSuccess}
-      emptyMessage="Material reliability will appear as new prints finish."
-      errorMessage="Material outcomes could not be loaded right now."
+      emptyMessage={tr('printer.reliability.by-material-empty')}
+      errorMessage={tr('printer.reliability.by-material-error')}
     />
   )
 }

@@ -9,7 +9,7 @@
  * CONTRACT: this is the ONLY adapter. The print dialogs and the dispatch guard both call
  * `checkPrinterFilamentBlacklist`, so a print cannot be refused over a nozzle reading the dialog
  * graded differently. Slot LABELS are deliberately not produced here and are injected by the
- * caller instead, following `lowFilamentIssueSentence`: the API names a tray "AMS A Slot 2" and the
+ * caller instead, following `lowFilamentIssueSentence`: the API names a tray "AMS A slot 2" and the
  * web derives its label from the same tray groups its picker draws, and neither should have to
  * adopt the other's wording to use this.
  *
@@ -18,7 +18,9 @@
  * identity takes precedence, including a user-declared vendor; RFID remains the raw-data gate. Reading `trayInfoIdx` here and calling it Bambu would brand any tray whose
  * preset id merely looks Bambu-shaped, which is exactly what the resolver exists to prevent.
  */
-import { amsTrayIndex, amsUnitLetter } from './ams-tray-index.js'
+import { amsTrayIndex } from './ams-tray-index.js'
+import { amsSlotLabelText, externalSpoolLabelText } from './print-compatibility.js'
+import type { LocalizedText } from './messages/localized-text.js'
 import { isFilamentTrackSwitchInstalled, effectiveAmsNozzleId } from './filament-track-switch.js'
 import { resolveFilamentIdentity } from './filament-identity.js'
 import {
@@ -37,14 +39,14 @@ export interface FilamentBlacklistSlotFindings {
   trayIndex: number
   /** The plate filament this tray was mapped to, 1-based, or null for a standalone slot check. */
   plateFilamentId: number | null
-  /** A short fallback label ("AMS A Slot 2"), for a caller with no labeller of its own. */
-  fallbackLabel: string
+  /** A short fallback label ("AMS A slot 2") as catalog text, for a caller with no labeller of its own. */
+  fallbackLabel: LocalizedText
   findings: FilamentBlacklistFinding[]
 }
 
 interface SlotDescriptor {
   trayIndex: number
-  fallbackLabel: string
+  fallbackLabel: LocalizedText
   filamentType: string | null
   trayName: string | null
   trayInfoIdx: string | null
@@ -54,11 +56,6 @@ interface SlotDescriptor {
   occupied: boolean
   materialIdentity?: SlotMaterialIdentity | null
   nozzleId: number | null
-}
-
-function externalSpoolLabel(amsId: number, spoolCount: number): string {
-  if (spoolCount > 1) return amsId === 255 ? 'Ext-R' : 'Ext-L'
-  return 'Ext'
 }
 
 /**
@@ -76,7 +73,7 @@ function describeSlots(status: PrinterStatus): SlotDescriptor[] {
     for (const slot of unit.slots) {
       slots.push({
         trayIndex: amsTrayIndex(unit.type, unit.unitId, slot.slot),
-        fallbackLabel: `AMS ${amsUnitLetter(unit.unitId)} Slot ${slot.slot + 1}`,
+        fallbackLabel: amsSlotLabelText(unit.unitId, slot.slot),
         materialIdentity: slot.materialIdentity,
         filamentType: slot.filamentType,
         trayName: slot.trayName,
@@ -92,7 +89,7 @@ function describeSlots(status: PrinterStatus): SlotDescriptor[] {
   for (const spool of status.externalSpools) {
     slots.push({
       trayIndex: spool.amsId,
-      fallbackLabel: externalSpoolLabel(spool.amsId, status.externalSpools.length),
+      fallbackLabel: externalSpoolLabelText(spool.amsId, status.externalSpools.length),
       materialIdentity: spool.materialIdentity,
       filamentType: spool.filamentType,
       trayName: spool.trayName,

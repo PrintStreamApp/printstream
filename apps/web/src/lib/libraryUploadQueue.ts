@@ -198,7 +198,8 @@ async function runUpload(entry: InternalEntry): Promise<void> {
       entry.status = 'cancelled'
     } else {
       entry.status = 'failed'
-      entry.error = error instanceof Error ? error.message : 'upload failed'
+      // A thrown non-Error has no message worth showing: null lets the panel say "Upload failed" in the shown language.
+      entry.error = error instanceof Error ? error.message : null
     }
     emitChange()
   }

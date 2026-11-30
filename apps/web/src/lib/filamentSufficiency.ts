@@ -11,6 +11,7 @@
  * confirmation grade against the same shared value.
  */
 import { LOW_FILAMENT_HEADROOM_GRAMS } from '@printstream/shared'
+import { tr } from '../localization/i18n'
 
 export { LOW_FILAMENT_HEADROOM_GRAMS }
 
@@ -36,8 +37,10 @@ export function formatFilamentRemaining(
   /** True when the grams sum across several spools: adds a "total" suffix so that's clear. */
   aggregated = false
 ): string {
-  const weight = `~${remainingGrams}g${aggregated ? ' total' : ''}`
-  return remainPercent != null ? `${Math.round(remainPercent)}% (${weight})` : weight
+  const weight = aggregated
+    ? tr('filament.remaining.grams-total', { grams: remainingGrams })
+    : tr('filament.remaining.grams', { grams: remainingGrams })
+  return remainPercent != null ? tr('filament.remaining.percent-with-weight', { percent: Math.round(remainPercent), weight }) : weight
 }
 
 export function filamentRemainingStatus(
@@ -51,11 +54,11 @@ export function filamentRemainingStatus(
   const lead = formatFilamentRemaining(remainingGrams, remainPercent, aggregated)
   if (requiredGrams != null && remainingGrams < requiredGrams) {
     const short = Math.max(1, Math.round(requiredGrams - remainingGrams))
-    return { text: `${lead} · ${short}g short`, tone: 'danger.plainColor' }
+    return { text: tr('filament.remaining.short', { remaining: lead, grams: short }), tone: 'danger.plainColor' }
   }
   if (requiredGrams != null && remainingGrams < requiredGrams + LOW_FILAMENT_HEADROOM_GRAMS) {
-    return { text: `${lead} · low`, tone: 'warning.plainColor' }
+    return { text: tr('filament.remaining.low', { remaining: lead }), tone: 'warning.plainColor' }
   }
   // The "left" word only reads well for a single spool; an aggregate uses the "total" suffix instead.
-  return { text: remainPercent != null || aggregated ? lead : `~${remainingGrams}g left`, tone: 'text.tertiary' }
+  return { text: remainPercent != null || aggregated ? lead : tr('filament.remaining.left', { grams: remainingGrams }), tone: 'text.tertiary' }
 }

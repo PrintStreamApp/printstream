@@ -20,14 +20,17 @@ import type { PluginSurface } from '@printstream/shared'
 export interface WebPluginRoute {
   path: string
   element: ComponentType
-  /** Optional nav label. If omitted, the route is reachable but unlisted. */
-  navLabel?: string
+  /**
+   * Optional nav label, read when the menu renders so it follows the shown language
+   * (`() => tr('orders.nav.label')`). If omitted, the route is reachable but unlisted.
+   */
+  navLabel?: () => string
   /**
    * What this tab is for, shown as its tooltip. The shell only tooltips a tab
    * whose label is already visible when it has something further to say, so
-   * omit this rather than restating `navLabel`.
+   * omit this rather than restating `navLabel`. A function for the same reason as `navLabel`.
    */
-  navDescription?: string
+  navDescription?: () => string
   /**
    * Optional mobile bottom-nav icon for this route's tab. When omitted the
    * shell falls back to a generic plugin icon. Supply a custom icon so the tab

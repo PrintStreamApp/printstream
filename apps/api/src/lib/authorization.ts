@@ -6,13 +6,19 @@
  * without breaking today's unauthenticated installs.
  */
 import type { NextFunction, Request, Response } from 'express'
-import { AUTH_PROVIDERS_MANAGE_PERMISSION, resolvePermissionScope, type PermissionScope } from '@printstream/shared'
+import { AUTH_PROVIDERS_MANAGE_PERMISSION, renderText, resolvePermissionScope, text, type PermissionScope } from '@printstream/shared'
 import { noteRequestAuditPermission } from './audit-logs.js'
 import { authUsesExplicitPermissions, requestHasPermission } from './auth-context.js'
 import { forbidden, unauthorized } from './http-error.js'
 
-export const AUTHENTICATION_REQUIRED_MESSAGE = 'Authentication required.'
-export const PERMISSION_REQUIRED_MESSAGE = 'You do not have permission to perform this action.'
+/** The 401 every guard throws, as catalog text. */
+export const AUTHENTICATION_REQUIRED_TEXT = text('error.auth.authentication-required')
+/** The 403 every guard throws, as catalog text. */
+export const PERMISSION_REQUIRED_TEXT = text('error.auth.permission-required')
+/** {@link AUTHENTICATION_REQUIRED_TEXT} in English, for channels that carry plain text (the WebSocket upgrade). */
+export const AUTHENTICATION_REQUIRED_MESSAGE = renderText('en-US', AUTHENTICATION_REQUIRED_TEXT)
+/** {@link PERMISSION_REQUIRED_TEXT} in English, for channels that carry plain text (WebSocket replies). */
+export const PERMISSION_REQUIRED_MESSAGE = renderText('en-US', PERMISSION_REQUIRED_TEXT)
 
 export function requestIsAuthenticated(request: Request): boolean {
   return request.auth.actor.type !== 'anonymous'
@@ -42,10 +48,10 @@ export function assertRequestPermission(request: Request, permission: Permission
   noteRequestAuditPermission(request, permission)
   if (!shouldEnforcePermission(request, permission)) return
   if (!requestIsAuthenticated(request) && !request.auth.publicDemoGuest) {
-    throw unauthorized(input.unauthenticatedMessage ?? AUTHENTICATION_REQUIRED_MESSAGE)
+    throw unauthorized(input.unauthenticatedMessage ?? AUTHENTICATION_REQUIRED_TEXT)
   }
   if (!requestHasPermission(request, permission)) {
-    throw forbidden(input.forbiddenMessage ?? PERMISSION_REQUIRED_MESSAGE)
+    throw forbidden(input.forbiddenMessage ?? PERMISSION_REQUIRED_TEXT)
   }
 }
 
@@ -71,10 +77,10 @@ export function requireAuthenticatedRequestPermission(permission: PermissionScop
     try {
       noteRequestAuditPermission(request, permission)
       if (request.auth.actor.type !== 'user') {
-        throw unauthorized(AUTHENTICATION_REQUIRED_MESSAGE)
+        throw unauthorized(AUTHENTICATION_REQUIRED_TEXT)
       }
       if (shouldEnforcePermission(request, permission) && !requestHasPermission(request, permission)) {
-        throw forbidden(PERMISSION_REQUIRED_MESSAGE)
+        throw forbidden(PERMISSION_REQUIRED_TEXT)
       }
       next()
     } catch (error) {
@@ -90,7 +96,7 @@ export function requireAuthenticatedCurrentUser() {
   return (request: Request, _response: Response, next: NextFunction): void => {
     try {
       if (request.auth.actor.type !== 'user') {
-        throw unauthorized(AUTHENTICATION_REQUIRED_MESSAGE)
+        throw unauthorized(AUTHENTICATION_REQUIRED_TEXT)
       }
       next()
     } catch (error) {

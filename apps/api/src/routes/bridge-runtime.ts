@@ -7,11 +7,12 @@
 import path from 'node:path'
 import { sendFileFromDir } from '../lib/request-helpers.js'
 import express from 'express'
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import {
   bridgeRuntimeRegistrationRequestSchema,
   bridgeRuntimeRegistrationResponseSchema,
-  type BridgeRuntimeRegistrationRequest
+  type BridgeRuntimeRegistrationRequest,
+  text
 } from '@printstream/shared'
 import { unauthorized } from '../lib/http-error.js'
 import { rootPrisma } from '../lib/prisma.js'
@@ -99,6 +100,7 @@ const BRIDGE_RESPONSE_SELECT = {
   latestAvailableVersion: true,
   lastUpdateCheckAt: true,
   lastUpdateError: true,
+  lastUpdateErrorText: true,
   lastSeenAt: true,
   lastCrashAt: true,
   lastCrashReason: true,
@@ -159,6 +161,7 @@ function buildBridgeMetadataRefresh(parsed: BridgeRuntimeRegistrationRequest, no
     latestAvailableVersion: null,
     lastUpdateCheckAt: now,
     lastUpdateError: null,
+    lastUpdateErrorText: Prisma.DbNull,
     lastSeenAt: now
   }
 }
@@ -169,7 +172,7 @@ bridgeRuntimeRouter.post('/register', async (request, response) => {
 
   if (parsed.bridgeId || parsed.runtimeToken) {
     if (!parsed.bridgeId || !parsed.runtimeToken) {
-      throw unauthorized('Bridge runtime credentials are incomplete.')
+      throw unauthorized(text('error.bridges.bridge-runtime-credentials-incomplete'))
     }
 
     const existing = await rootPrisma.bridge.findUnique({
@@ -178,7 +181,7 @@ bridgeRuntimeRouter.post('/register', async (request, response) => {
     })
 
     if (!existing || !bridgeRuntimeTokenMatches(parsed.runtimeToken, existing.runtimeTokenHash)) {
-      throw unauthorized('Bridge runtime credentials are invalid.')
+      throw unauthorized(text('error.bridges.bridge-runtime-credentials-invalid'))
     }
 
     const updated = await rootPrisma.bridge.update({

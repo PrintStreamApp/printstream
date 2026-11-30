@@ -14,16 +14,21 @@ import { EmptyState } from '../../components/EmptyState'
 import { usePersistentState } from '../../hooks/usePersistentState'
 import { calibrationKindLabel, calibrationValueLabel, calibrationPrinterTargetLabel } from './runPresentation'
 import { savedCalibrationDirectionKey, savedCalibrationDirectoryKey, savedCalibrationSortKey } from './storageKeys'
+import { tr, useTr } from '../../localization/i18n'
+import { filamentColorDisplayName } from '../../lib/filamentColor'
 
-const SORT_OPTIONS = [
-  { value: 'updatedAt', label: 'Last updated' },
-  { value: 'kind', label: 'Test' },
-  { value: 'printerModel', label: 'Printer model' },
-  { value: 'scope', label: 'Save scope' }
+const sortOptions = () => [
+  { value: 'updatedAt', label: tr('calibration.saved.sort-updated') },
+  { value: 'kind', label: tr('calibration.saved.field-test') },
+  { value: 'printerModel', label: tr('calibration.saved.field-printer-model') },
+  { value: 'scope', label: tr('calibration.saved.field-scope') }
 ] as const
-const PAGE_SIZES = [12, 24, 48].map((value) => ({ value, label: `${value} per page` }))
+const pageSizes = () => [12, 24, 48].map((value) => ({ value, label: tr('common.per-page', { count: value }) }))
 const FILTER_FIELDS = [
-  ['kind', 'Test'], ['printerModel', 'Printer model'], ['nozzleDiameter', 'Nozzle size'], ['scope', 'Save scope']
+  ['kind', () => tr('calibration.saved.field-test')],
+  ['printerModel', () => tr('calibration.saved.field-printer-model')],
+  ['nozzleDiameter', () => tr('calibration.saved.field-nozzle-size')],
+  ['scope', () => tr('calibration.saved.field-scope')]
 ] as const
 type FilterField = typeof FILTER_FIELDS[number][0]
 type Prefs = { pageSize: number; filters: Record<FilterField, string[]> }
@@ -37,7 +42,7 @@ function sanitizePrefs(value: unknown): Prefs {
     const stored = raw.filters?.[field]
     filters[field] = Array.isArray(stored) ? stored.filter((entry): entry is string => typeof entry === 'string') : []
   }
-  return { pageSize: PAGE_SIZES.some((option) => option.value === raw.pageSize) ? raw.pageSize! : 12, filters }
+  return { pageSize: pageSizes().some((option) => option.value === raw.pageSize) ? raw.pageSize! : 12, filters }
 }
 
 /** Render search, multi-select facets, sorting and a paginated saved-value list. */
@@ -47,6 +52,7 @@ export function SavedCalibrationDirectory({ results, runs, printers, children }:
   printers: Printer[]
   children: (rows: CalibrationResult[]) => ReactNode
 }) {
+  const { tr } = useTr()
   const [search, setSearch] = useState('')
   const deferredSearch = useDeferredValue(search)
   const [page, setPage] = useState(1)
@@ -54,15 +60,15 @@ export function SavedCalibrationDirectory({ results, runs, printers, children }:
   const { sortBy, sortDirection, sortProps } = useDirectorySortState({
     sortByKey: savedCalibrationSortKey,
     sortDirectionKey: savedCalibrationDirectionKey,
-    options: SORT_OPTIONS,
+    options: sortOptions(),
     defaultSortBy: 'updatedAt',
-    ariaLabel: 'Sort saved calibrations',
+    ariaLabel: tr('calibration.saved.sort-label'),
     onChange: () => setPage(1)
   })
   const label = (field: FilterField, value: string) => field === 'kind'
     ? calibrationKindLabel(value as CalibrationResult['kind'])
-    : field === 'scope' ? (value === 'spool' ? 'Specific spools' : 'Matching filament family')
-      : field === 'nozzleDiameter' ? `${value} mm` : value
+    : field === 'scope' ? (value === 'spool' ? tr('calibration.result.scope-spools') : tr('calibration.result.scope-identity'))
+      : field === 'nozzleDiameter' ? tr('calibration.result.nozzle-option', { diameter: value }) : value
   const printerNames = useMemo(() => new Map(printers.map((printer) => [printer.id, printer.name])), [printers])
   const modelFacets = useMemo(() => new Map(results.map((result) => {
     const target = result.printerTarget
@@ -84,9 +90,10 @@ export function SavedCalibrationDirectory({ results, runs, printers, children }:
       const text = [
         calibrationKindLabel(result.kind), calibrationValueLabel(result.kind, result.value),
         calibrationPrinterTargetLabel(result, printerNames), ...(modelFacets.get(result.id) ?? []), result.nozzleDiameter,
-        result.scope === 'spool' ? 'Specific spools' : 'Matching filament family',
-        result.brand, result.filamentType, result.materialSubtype, result.colorName,
-        run?.brand, run?.filamentType, run?.materialSubtype, run?.colorName
+        result.scope === 'spool' ? tr('calibration.result.scope-spools') : tr('calibration.result.scope-identity'),
+        // Colour names match in English and in the shown language.
+        result.brand, result.filamentType, result.materialSubtype, result.colorName, filamentColorDisplayName(result.colorName),
+        run?.brand, run?.filamentType, run?.materialSubtype, run?.colorName, filamentColorDisplayName(run?.colorName)
       ].filter(Boolean).join(' ').toLowerCase()
       return words.every((word) => text.includes(word))
     }).sort((left, right) => {
@@ -95,7 +102,7 @@ export function SavedCalibrationDirectory({ results, runs, printers, children }:
       return (a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }) || left.id.localeCompare(right.id))
         * (sortDirection === 'asc' ? 1 : -1)
     })
-  }, [results, runs, deferredSearch, prefs.filters, sortBy, sortDirection, printerNames, modelFacets])
+  }, [results, runs, deferredSearch, prefs.filters, sortBy, sortDirection, printerNames, modelFacets, tr])
   useEffect(() => { setPage(1) }, [deferredSearch, prefs])
   const currentPage = Math.min(page, Math.max(1, Math.ceil(visible.length / prefs.pageSize)))
   const start = (currentPage - 1) * prefs.pageSize
@@ -106,25 +113,25 @@ export function SavedCalibrationDirectory({ results, runs, printers, children }:
         pinStorageKey="calibration.saved"
         searchValue={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Search saved calibrations…"
-        searchAriaLabel="Search saved calibrations"
+        searchPlaceholder={tr('calibration.saved.search-placeholder')}
+        searchAriaLabel={tr('calibration.saved.search-label')}
         {...sortProps}
         pageSizeValue={prefs.pageSize}
-        pageSizeOptions={PAGE_SIZES}
+        pageSizeOptions={pageSizes()}
         onPageSizeChange={(pageSize) => setPrefs((previous) => ({ ...previous, pageSize }))}
-        pageSizeAriaLabel="Saved calibrations per page"
-        pageSizeRenderValue={(value) => `${value} per page`}
+        pageSizeAriaLabel={tr('calibration.saved.page-size-label')}
+        pageSizeRenderValue={(value) => tr('common.per-page', { count: value })}
         filters={{
           activeCount,
           clearDisabled: activeCount === 0,
           onClear: () => setPrefs((previous) => ({ ...previous, filters: DEFAULT_PREFS.filters })),
           children: FILTER_FIELDS.map(([field, title]) => (
             <FormControl key={field}>
-              <FormLabel>{title}</FormLabel>
+              <FormLabel>{title()}</FormLabel>
               <Select
                 multiple
                 value={prefs.filters[field]}
-                placeholder="All"
+                placeholder={tr('calibration.saved.filter-all')}
                 renderValue={() => prefs.filters[field].length ? prefs.filters[field].map((value) => label(field, value)).join(', ') : null}
                 onChange={(_event, values) => setPrefs((previous) => ({ ...previous, filters: { ...previous.filters, [field]: values } }))}
                 slotProps={{ listbox: { disablePortal: true } }}
@@ -136,11 +143,11 @@ export function SavedCalibrationDirectory({ results, runs, printers, children }:
         }}
       />
       {visible.length === 0 ? (
-        <EmptyState icon={<ScienceRoundedIcon />} title={results.length ? 'No matching saved values' : 'Nothing saved yet'}
-          description={results.length ? 'Try changing your search or filters.' : 'Enter the result on a run to save it.'} compact />
+        <EmptyState icon={<ScienceRoundedIcon />} title={results.length ? tr('calibration.saved.empty-filtered-title') : tr('calibration.saved.empty-title')}
+          description={results.length ? tr('calibration.saved.empty-filtered-description') : tr('calibration.saved.empty-description')} compact />
       ) : (
         <PaginatedSection
-          showingLabel={`Showing ${start + 1}–${Math.min(start + prefs.pageSize, visible.length)} of ${visible.length}`}
+          showingLabel={tr('calibration.saved.showing-range', { start: start + 1, end: Math.min(start + prefs.pageSize, visible.length), total: visible.length })}
           previousDisabled={currentPage <= 1}
           nextDisabled={start + prefs.pageSize >= visible.length}
           onPrevious={() => setPage(Math.max(1, currentPage - 1))}

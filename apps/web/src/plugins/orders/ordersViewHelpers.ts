@@ -33,10 +33,12 @@ import { type DirectorySortDirection } from '../../components/DirectoryControls'
 import {
   commonFilamentColorName,
   resolveFilamentColorSwatches,
-  resolveProjectFilamentColorName
+  resolveProjectFilamentColorName,
+  filamentColorDisplayName
 } from '../../lib/filamentColor'
 import { bambuMaterialFromPresetName, bambuMaterialFromType } from '../../data/bambuColors'
 import { brandFromPresetName } from '../../data/bambuFilamentPresets'
+import { tr } from '../../localization/i18n'
 
 export interface PrintTargetState {
   orderId: string
@@ -62,12 +64,18 @@ export type OrderListPrintLauncher = (
 ) => void
 
 export const LIST_PAGE_SIZE_OPTIONS = [5, 10, 25] as const
-export const ORDER_SORT_OPTIONS = [
-  { value: 'updated', label: 'Updated' },
-  { value: 'created', label: 'Created' }
-] as const
+/** The fields an order list can sort by. */
+export const ORDER_SORT_FIELDS = ['updated', 'created'] as const
 
-export type OrderSortValue = (typeof ORDER_SORT_OPTIONS)[number]['value']
+/** The order lists' sort options, labeled in the current language. */
+export function orderSortOptions() {
+  return [
+    { value: 'updated', label: tr('orders.sort.updated') },
+    { value: 'created', label: tr('orders.sort.created') }
+  ] as const
+}
+
+export type OrderSortValue = (typeof ORDER_SORT_FIELDS)[number]
 
 /** A started slicing run for an unsliced-3MF order item, awaiting its print. */
 export interface SliceThenPrintState {
@@ -130,13 +138,18 @@ export function countTemplateFiles(template: OrderTemplate): number {
   return new Set(template.items.map((item) => item.libraryFileName)).size
 }
 
+/**
+ * The selected variants an order shows. An order of one copy of its template's default variant
+ * says nothing about variants, since there was no choice to show; that is recognized by the
+ * snapshot flag, never by the variant's name, which can be in any language.
+ */
 export function getVisibleOrderSelectedVariants(order: Order): Order['selectedVariants'] {
   if (order.selectedVariants.length === 0) return []
 
   if (
     order.selectedVariants.length === 1
     && order.selectedVariants[0]?.quantity === 1
-    && order.selectedVariants[0].templateVariantName === 'Default'
+    && order.selectedVariants[0].templateVariantIsDefault
   ) {
     return []
   }
@@ -241,9 +254,9 @@ export function formatTemplateDraftPlateSummary(plate: ThreeMfIndex['plates'][nu
     return uniqueObjects.join(', ')
   }
   if (plate.filaments.length > 0) {
-    return `${plate.filaments.length} filament${plate.filaments.length === 1 ? '' : 's'}`
+    return tr('orders.plate.filament-count', { count: plate.filaments.length })
   }
-  return 'No indexed objects'
+  return tr('orders.plate.no-indexed-objects')
 }
 
 export interface SelectedTemplatePrint {
@@ -396,23 +409,23 @@ export function describeProjectFilamentColorOptions(filament: Pick<ThreeMfProjec
   const material = bambuMaterialFromPresetName(filament.filamentName?.trim() ?? '')
     ?? (filament.filamentType ? bambuMaterialFromType(filament.filamentType) : null)
     ?? filament.filamentType
-    ?? 'filament'
+    ?? tr('orders.filament.fallback')
   const { usesCommonFallback } = resolveProjectFilamentColorOptions(filament)
 
   return !usesCommonFallback && presetBrand === 'Bambu'
-    ? `Bambu ${material} colors`
-    : `${material} color suggestions`
+    ? tr('orders.filament.bambu-colors', { material })
+    : tr('orders.filament.color-suggestions', { material })
 }
 
 export function formatProjectFilamentLabel(filament: ThreeMfProjectFilament): string {
-  const name = filament.filamentName?.trim() || filament.filamentType?.trim() || `Filament #${filament.id}`
+  const name = filament.filamentName?.trim() || filament.filamentType?.trim() || tr('orders.filament.numbered', { id: filament.id })
   const color = formatProjectFilamentColorLabel(filament)
   return [name, color].filter(Boolean).join(' · ')
 }
 
+/** The colour to show for a project filament: its name in the shown language, else its hex. */
 export function formatProjectFilamentColorLabel(filament: Pick<ThreeMfProjectFilament, 'color' | 'filamentName' | 'filamentType'>): string | null {
-  return resolveProjectFilamentColorName(filament)
-    ?? commonFilamentColorName(filament.color)
+  return filamentColorDisplayName(resolveProjectFilamentColorName(filament) ?? commonFilamentColorName(filament.color))
     ?? filament.color?.toUpperCase()
     ?? null
 }

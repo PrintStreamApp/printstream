@@ -185,3 +185,19 @@ test('a build that never confirmed is still rolled back once the lock is free', 
     assert.equal(await readFile(exePath, 'utf8'), 'old build')
   })
 })
+
+test('a running build never confirms a pending update for a different build', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'sea-confirm-other-build-'))
+  try {
+    const input = { exePath: path.join(directory, 'owned.exe'), updateStateFile: path.join(directory, 'self-update.json') }
+    await writeFile(`${input.exePath}.old`, 'old build')
+    await writeSelfUpdateState(input.updateStateFile, { fromFingerprint: 'aaaaaaaaaaaa', toFingerprint: 'bbbbbbbbbbbbffff', updatedAt: new Date().toISOString(), bootAttempts: 0, backupPath: `${input.exePath}.old` })
+    // The old build, still serving for a moment before it restarts into the new one.
+    assert.equal(await confirmSelfUpdateHealthy({ ...input, runningFingerprint: 'aaaaaaaaaaaa' }), false)
+    assert.equal(await readFile(`${input.exePath}.old`, 'utf8'), 'old build', 'the backup stays for a rollback')
+    // The new build itself, by its short fingerprint.
+    assert.equal(await confirmSelfUpdateHealthy({ ...input, runningFingerprint: 'bbbbbbbbbbbb' }), true)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})

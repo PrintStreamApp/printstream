@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { readdir, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { createKeyedMutex } from '../../lib/keyed-mutex.js'
+import { text } from '@printstream/shared'
 import { badRequest, conflict, notFound } from '../../lib/http-error.js'
 
 export interface PreparedDownload {
@@ -69,7 +70,7 @@ export class PreparedImports<T> {
    *   replaced, since it may be someone else's, and only the workspace and overall limits apply.
    */
   async prepare(owner: string, workspaceId: string, download: (signal: AbortSignal) => Promise<PreparedDownload>, options: { identifiable?: boolean } = {}) {
-    if (this.closed) throw conflict('Model importing is shutting down. Try again shortly.')
+    if (this.closed) throw conflict(text('error.remote-imports.model-importing-shutting-down'))
     await this.sweep()
     // Reserve before any further await, so parallel requests each see the others and none slips
     // past a limit while another is still making room. Every count below includes this one.
@@ -82,7 +83,7 @@ export class PreparedImports<T> {
       const inWorkspace = waiting.filter((entry) => entry.workspaceId === workspaceId).length
         + inFlight.filter((other) => other.workspaceId === workspaceId).length
       if (inWorkspace > PREPARED_IMPORT_LIMITS.perWorkspace || waiting.length + inFlight.length > PREPARED_IMPORT_LIMITS.total) {
-        throw conflict('Too many model imports are awaiting a destination. Try again shortly.')
+        throw conflict(text('error.remote-imports.too-many-model-imports'))
       }
     } catch (error) {
       this.preparing.delete(reservation)
@@ -100,7 +101,7 @@ export class PreparedImports<T> {
       const file = await download(cancellation.signal)
       if (this.closed) {
         await this.removeBytes(file.cleanupPath)
-        throw conflict('Model importing is shutting down. Try again shortly.')
+        throw conflict(text('error.remote-imports.model-importing-shutting-down'))
       }
       const id = randomUUID()
       const expiresAt = Date.now() + LIFETIME_MS
@@ -117,7 +118,7 @@ export class PreparedImports<T> {
   async confirm(id: string, owner: string, confirmation: string, save: (file: PreparedDownload) => Promise<T>): Promise<T> {
     return await this.mutex.run(id, async () => {
       const entry = this.owned(id, owner)
-      if (entry.confirmation && entry.confirmation !== confirmation) throw conflict('This model was already confirmed for another destination.')
+      if (entry.confirmation && entry.confirmation !== confirmation) throw conflict(text('error.remote-imports.model-already-confirmed-another'))
       if (entry.completed) return entry.result!
       entry.confirmation = confirmation
       try {
@@ -158,7 +159,7 @@ export class PreparedImports<T> {
       })
     }
     if (mine().length + inFlight() > PREPARED_IMPORT_LIMITS.perOwner) {
-      throw conflict('Your earlier model imports are still downloading or saving. Try again shortly.')
+      throw conflict(text('error.remote-imports.earlier-imports-busy'))
     }
   }
 
@@ -166,7 +167,7 @@ export class PreparedImports<T> {
   async cancel(id: string, owner: string): Promise<void> {
     await this.mutex.run(id, async () => {
       const entry = this.owned(id, owner)
-      if (entry.confirmation) throw conflict('Saving has begun. This import can no longer be cancelled.')
+      if (entry.confirmation) throw conflict(text('error.remote-imports.saving-begun-import-can'))
       this.entries.delete(id)
       await this.removeBytes(entry.download.cleanupPath)
     })
@@ -174,8 +175,8 @@ export class PreparedImports<T> {
 
   private owned(id: string, owner: string): Entry<T> {
     const entry = this.entries.get(id)
-    if (!entry || entry.owner !== owner) throw notFound('Prepared model not found')
-    if (entry.expiresAt <= Date.now()) throw badRequest('This prepared model expired. Import it again.')
+    if (!entry || entry.owner !== owner) throw notFound(text('error.remote-imports.prepared-model-not-found'))
+    if (entry.expiresAt <= Date.now()) throw badRequest(text('error.remote-imports.prepared-model-expired-import'))
     return entry
   }
 

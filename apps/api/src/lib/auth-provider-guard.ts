@@ -9,6 +9,7 @@ import { conflict } from './http-error.js'
 import type { RequestWorkspaceSummary } from './workspace-context.js'
 import { withWorkspaceRequestContext } from './workspace-context.js'
 import { scopeSettingKeyForWorkspace } from './workspace-settings.js'
+import { text } from '@printstream/shared'
 
 export async function assertAuthProviderCanChangeState(input: {
   providerId: string
@@ -27,7 +28,7 @@ export async function assertAuthProviderCanChangeState(input: {
   if (input.nextEnabled && !input.currentEnabled && input.workspace && !selfHosted) {
     const platformAuthEnabled = await withWorkspaceRequestContext(null, async () => await authProviderRegistry.hasEnabledProviders())
     if (!platformAuthEnabled) {
-      throw conflict('Enable platform authentication before configuring workspace sign-in.')
+      throw conflict(text('error.auth.enable-platform-authentication-before-configuring'))
     }
   }
 
@@ -50,7 +51,7 @@ export async function assertAuthProviderCanChangeState(input: {
       return
     }
 
-    throw conflict('Only a support user can disable the last sign-in method in this workspace.')
+    throw conflict(text('error.auth.only-support-user-can-disable'))
   }
 
   const currentProvider = providers.find((provider) => provider.id === input.providerId)
@@ -58,7 +59,7 @@ export async function assertAuthProviderCanChangeState(input: {
     return
   }
 
-  throw conflict('Enable another auth provider before disabling the last sign-in method in this workspace.')
+  throw conflict(text('error.auth.enable-another-auth-provider-before'))
 }
 
 export async function restoreSupportAccessWhenWorkspaceAuthDisabled(input: {

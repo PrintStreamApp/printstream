@@ -12,7 +12,7 @@
 import { useTagAssignment } from '../../hooks/useTagAssignment'
 import LabelIcon from '@mui/icons-material/LabelOutlined'
 import { useCallback, useMemo, useState } from 'react'
-import { Alert, Box, Button, Chip, Stack, Typography } from '@mui/joy'
+import { Alert, Box, Button, Chip, Stack } from '@mui/joy'
 import AddRoundedIcon from '@mui/icons-material/AddRounded'
 import QrCodeScannerRoundedIcon from '@mui/icons-material/QrCodeScannerRounded'
 import EjectRoundedIcon from '@mui/icons-material/EjectRounded'
@@ -33,8 +33,11 @@ import { SpoolDirectoryToolbar } from './SpoolDirectoryToolbar'
 import { SpoolResults } from './SpoolResults'
 import { useSpoolDirectory } from './useSpoolDirectory'
 import { useSpoolSelection } from './useSpoolSelection'
+import { useTr } from '../../localization/i18n'
+import { FittedPageHeader } from '../../components/FittedPageHeader'
 
 export function FilamentView() {
+  const { tr } = useTr()
   const { openTags, tagDialog } = useTagAssignment('spool')
   const spoolsQuery = useSpoolsQuery()
   const { recycle, unassign } = useSpoolMutations()
@@ -67,9 +70,9 @@ export function FilamentView() {
 
   const handleRecycle = async (spool: FilamentSpool) => {
     const ok = await confirm({
-      title: 'Move spool to recycle bin?',
-      description: 'You can restore it later from the recycle bin.',
-      confirmLabel: 'Move to recycle bin',
+      title: tr('spools.recycle.title'),
+      description: tr('spools.recycle.description'),
+      confirmLabel: tr('spools.recycle.confirm'),
       color: 'danger'
     })
     if (ok) recycle.mutate(spool.id)
@@ -79,9 +82,9 @@ export function FilamentView() {
     const targets = selectedSpools
     if (targets.length === 0) return
     const ok = await confirm({
-      title: targets.length === 1 ? 'Move spool to recycle bin?' : `Move ${targets.length} spools to recycle bin?`,
-      description: 'You can restore them later from the recycle bin.',
-      confirmLabel: 'Move to recycle bin',
+      title: tr('spools.recycle.bulk-title', { count: targets.length }),
+      description: tr('spools.recycle.bulk-description'),
+      confirmLabel: tr('spools.recycle.confirm'),
       color: 'danger'
     })
     if (!ok) return
@@ -129,7 +132,7 @@ export function FilamentView() {
 
   const selectionActions = selection.selectionMode ? (
     <BulkSelectionActions onCancel={() => setSelectionMode(false)}>
-      <Button size="sm" variant="soft" startDecorator={<LabelIcon />} disabled={!selectedSpools.length || !directory.tagFilter.canAssign} onClick={() => openTags(selectedSpools.map((spool) => spool.id))}>Tags</Button>
+      <Button size="sm" variant="soft" startDecorator={<LabelIcon />} disabled={!selectedSpools.length || !directory.tagFilter.canAssign} onClick={() => openTags(selectedSpools.map((spool) => spool.id))}>{tr('spools.view.tags')}</Button>
       <Button
         size="sm"
         variant="soft"
@@ -137,7 +140,7 @@ export function FilamentView() {
         disabled={loadedSelected.length === 0 || unassign.isPending}
         onClick={() => void handleBulkUnload()}
       >
-        Unload{loadedSelected.length > 0 ? ` (${loadedSelected.length})` : ''}
+        {loadedSelected.length > 0 ? tr('spools.view.unload-count', { count: loadedSelected.length }) : tr('spools.view.unload')}
       </Button>
       <Button
         size="sm"
@@ -147,7 +150,7 @@ export function FilamentView() {
         loading={recycle.isPending}
         onClick={() => void handleBulkRecycle()}
       >
-        Recycle{selectedSpools.length > 0 ? ` (${selectedSpools.length})` : ''}
+        {selectedSpools.length > 0 ? tr('spools.view.recycle-count', { count: selectedSpools.length }) : tr('spools.view.recycle')}
       </Button>
     </BulkSelectionActions>
   ) : null
@@ -155,31 +158,55 @@ export function FilamentView() {
   return (
     <Stack spacing={1.5}>
       {tagDialog}
-      <Stack direction="row" spacing={1} alignItems="flex-start" justifyContent="space-between" sx={{ flexWrap: 'nowrap' }}>
-        <Box sx={{ minWidth: 0 }}>
-          <Typography level="h3" startDecorator={<FilamentSpoolIcon />}>Filament</Typography>
-          {summary.count > 0 && (
-            <Stack direction="row" spacing={0.75} sx={{ mt: 0.75, flexWrap: 'wrap' }}>
-              <Chip size="sm" variant="soft">{summary.count} spools</Chip>
-              <Chip size="sm" variant="soft">{summary.remainingKg.toFixed(2)} kg left</Chip>
-              {summary.valueCents > 0 && <Chip size="sm" variant="soft">~${(summary.valueCents / 100).toFixed(0)} on hand</Chip>}
-            </Stack>
+      <Box>
+        {/* The summary chips sit on their own row below the header, so whether the actions fit
+            beside the heading depends on the heading alone. Scan is the secondary action that
+            drops to its icon when they do not. */}
+        <FittedPageHeader
+          icon={<FilamentSpoolIcon />}
+          title={tr('spools.view.title')}
+          signature={[
+            tr('spools.view.title'),
+            tr('spools.view.scan'),
+            tr('spools.view.scan-barcode'),
+            tr('common.add'),
+            tr('spools.form.title-add')
+          ].join('|')}
+          actions={(fit) => (
+            <>
+              {fit.withCompactTooltip(tr('spools.view.scan-barcode'), (
+                <Button
+                  size="sm"
+                  variant="soft"
+                  startDecorator={<QrCodeScannerRoundedIcon />}
+                  aria-label={tr('spools.view.scan-barcode')}
+                  onClick={() => setScanning(true)}
+                  sx={fit.iconOnlyButtonWhenCompactSx}
+                >
+                  <Box component="span" sx={fit.hiddenWhenCompactSx}>
+                    <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>{tr('spools.view.scan')}</Box>
+                    <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>{tr('spools.view.scan-barcode')}</Box>
+                  </Box>
+                </Button>
+              ))}
+              <Button size="sm" startDecorator={<AddRoundedIcon />} aria-label={tr('spools.form.title-add')} onClick={() => setCreating(true)}>
+                <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>{tr('common.add')}</Box>
+                <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>{tr('spools.form.title-add')}</Box>
+              </Button>
+            </>
           )}
-        </Box>
-        <Stack direction="row" spacing={1} alignItems="center" sx={{ flexShrink: 0 }}>
-          <Button size="sm" variant="soft" startDecorator={<QrCodeScannerRoundedIcon />} aria-label="Scan barcode" onClick={() => setScanning(true)}>
-            <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>Scan</Box>
-            <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>Scan barcode</Box>
-          </Button>
-          <Button size="sm" startDecorator={<AddRoundedIcon />} aria-label="Add spool" onClick={() => setCreating(true)}>
-            <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>Add</Box>
-            <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>Add spool</Box>
-          </Button>
-        </Stack>
-      </Stack>
+        />
+        {summary.count > 0 && (
+          <Stack direction="row" spacing={0.75} sx={{ mt: 0.75, flexWrap: 'wrap' }}>
+            <Chip size="sm" variant="soft">{tr('spools.view.summary-count', { count: summary.count })}</Chip>
+            <Chip size="sm" variant="soft">{tr('spools.view.summary-remaining', { kilograms: summary.remainingKg.toFixed(2) })}</Chip>
+            {summary.valueCents > 0 && <Chip size="sm" variant="soft">{tr('spools.view.summary-value', { amount: (summary.valueCents / 100).toFixed(0) })}</Chip>}
+          </Stack>
+        )}
+      </Box>
 
       {spoolsQuery.isError && (
-        <Alert color="danger" variant="soft">{extractErrorMessage(spoolsQuery.error, 'Could not load spools.')}</Alert>
+        <Alert color="danger" variant="soft">{extractErrorMessage(spoolsQuery.error, tr('spools.view.load-failed'))}</Alert>
       )}
 
       <SpoolDirectoryToolbar
@@ -192,8 +219,8 @@ export function FilamentView() {
           onActivate: () => setSelectionMode(true),
           onChange: setAllSelected,
           ariaLabel: !selection.selectionMode
-            ? 'Select spools'
-            : allVisibleSelected ? 'Clear all visible spools' : 'Select all visible spools'
+            ? tr('spools.view.select')
+            : allVisibleSelected ? tr('spools.view.clear-all-visible') : tr('spools.view.select-all-visible')
         } : undefined}
       />
 
@@ -206,12 +233,12 @@ export function FilamentView() {
         emptyState={
           <EmptyState
             icon={<FilamentSpoolIcon />}
-            title="No spools yet"
-            description="Add a spool manually or load one into an AMS."
+            title={tr('spools.view.empty-title')}
+            description={tr('spools.view.empty-description')}
           />
         }
         noMatchState={
-          <EmptyState icon={<FilamentSpoolIcon />} title="No matching spools" description="Try adjusting your search or filters." compact />
+          <EmptyState icon={<FilamentSpoolIcon />} title={tr('spools.view.no-match-title')} description={tr('spools.view.no-match-description')} compact />
         }
       />
 

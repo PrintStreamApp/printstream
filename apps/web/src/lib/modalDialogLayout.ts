@@ -26,3 +26,22 @@ export const modalDialogStructuredLayoutStyles = {
   minHeight: 0,
   overflowY: 'hidden'
 } as const
+/**
+ * Keeps a dialog's title clear of its close button.
+ *
+ * Joy positions `ModalClose` absolutely in the dialog's top-right corner, so a title that runs
+ * long (a printer name, a German or Spanish heading) would otherwise run underneath it. This pads
+ * the title that directly follows the close button, the shape almost every dialog uses
+ * (`<ModalClose />` then a `Typography` or `DialogTitle`), by the part of the button that reaches
+ * into the content box: its inset plus its width (2rem, the `md` size every dialog uses), minus
+ * the dialog's own padding, plus a small gap. Both variables are set on the dialog and inherited.
+ * Applied to every `ModalDialog` from the theme (`buildTheme.ts`). The `:where()` keeps the rule
+ * at the dialog's own specificity, so a title that sets its own end padding (`ImageLightbox`,
+ * whose dialog padding differs) still wins. Headers laid out differently (a row with its own
+ * actions, `DialogFileTitle`, a close button placed after the title) reserve their own room.
+ */
+export const modalDialogCloseClearanceStyles = {
+  '& > :where(.MuiModalClose-root) + :where(.MuiTypography-root, .MuiDialogTitle-root)': {
+    paddingInlineEnd: 'max(0px, calc(var(--ModalClose-inset, 0.625rem) + 2rem + 0.25rem - var(--Card-padding, 1rem)))'
+  }
+} as const

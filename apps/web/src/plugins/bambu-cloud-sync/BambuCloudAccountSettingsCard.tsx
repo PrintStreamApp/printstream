@@ -4,8 +4,10 @@ import { SettingsOverviewCard } from '../../components/settings/SettingsOverview
 import { useAuthBootstrapQuery } from '../../lib/authQuery'
 import { buildWorkspacePath, parseWorkspacePathname } from '../../lib/workspaceRoute'
 import { BAMBU_CLOUD_ACCOUNT_SETTINGS_PATH } from './settings-route'
+import { useTr } from '../../localization/i18n'
 
 export function BambuCloudAccountSettingsCard(): JSX.Element | null {
+  const { tr } = useTr()
   const location = useLocation()
   const navigate = useNavigate()
   const authBootstrapQuery = useAuthBootstrapQuery()
@@ -17,8 +19,8 @@ export function BambuCloudAccountSettingsCard(): JSX.Element | null {
 
   return (
     <SettingsOverviewCard
-      title="Bambu account"
-      description="Connect, reconnect, or disconnect the Bambu Lab account used for pasted MakerWorld links and slicing preset sync. App browsing uses a separate website sign-in."
+      title={tr('bambu-cloud.settings.title')}
+      description={tr('bambu-cloud.settings.card-description')}
       onAction={() => navigate(buildWorkspacePath(workspaceSlug, BAMBU_CLOUD_ACCOUNT_SETTINGS_PATH))}
     />
   )

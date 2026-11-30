@@ -13,9 +13,11 @@ import VisibilityRoundedIcon from '@mui/icons-material/VisibilityRounded'
 import PrintRoundedIcon from '@mui/icons-material/PrintRounded'
 import { Box, Button, Stack, Typography } from '@mui/joy'
 import type { SlicingFilamentMapping, SlicingMaterialUsage, SlicingMetadata } from '@printstream/shared'
-import { formatSecondsDuration } from '../../lib/time'
+import { formatDurationSeconds } from '../../lib/time'
 import { formatFilamentCost } from '../../lib/filamentCost'
 import { SliceResultWarnings } from './SliceResultWarnings'
+import { currentDisplayLocale, useTr } from '../../localization/i18n'
+import { formatGrams } from '../../lib/units'
 
 export function SliceEstimates({
   metadata,
@@ -30,22 +32,23 @@ export function SliceEstimates({
   /** Open the print dialog with this plate selected. Omitted when printing is unavailable. */
   onPrintPlate?: (plateIndex: number) => void
 }) {
+  const { tr } = useTr()
   const stats: Array<{ label: string; value: string }> = []
   const plates = metadata?.plates ?? []
   if (metadata?.estimatedPrintTimeSeconds != null && metadata.estimatedPrintTimeSeconds >= 1) {
-    stats.push({ label: 'Estimated print time', value: formatSecondsDuration(metadata.estimatedPrintTimeSeconds) })
+    stats.push({ label: tr('library.slice.estimated-print-time'), value: formatDurationSeconds(metadata.estimatedPrintTimeSeconds, currentDisplayLocale()) })
   }
   if (metadata?.estimatedPrepareTimeSeconds != null && metadata.estimatedPrepareTimeSeconds >= 1) {
-    stats.push({ label: 'Prepare time', value: formatSecondsDuration(metadata.estimatedPrepareTimeSeconds) })
+    stats.push({ label: tr('library.slice.prepare-time'), value: formatDurationSeconds(metadata.estimatedPrepareTimeSeconds, currentDisplayLocale()) })
   }
   if (metadata?.estimatedFilamentWeightGrams != null) {
-    stats.push({ label: 'Material used', value: `${metadata.estimatedFilamentWeightGrams.toFixed(1)} g` })
+    stats.push({ label: tr('library.slice.material-used'), value: formatGrams(metadata.estimatedFilamentWeightGrams, currentDisplayLocale(), { fractionDigits: 1 }) })
   }
   if (metadata?.estimatedFilamentLengthMm != null) {
-    stats.push({ label: 'Material length', value: `${(metadata.estimatedFilamentLengthMm / 1000).toFixed(2)} m` })
+    stats.push({ label: tr('library.slice.material-length'), value: `${(metadata.estimatedFilamentLengthMm / 1000).toFixed(2)} m` })
   }
   if (metadata?.estimatedFilamentCost != null) {
-    stats.push({ label: 'Estimated cost', value: formatFilamentCost(metadata.estimatedFilamentCost) })
+    stats.push({ label: tr('library.slice.estimated-cost'), value: formatFilamentCost(metadata.estimatedFilamentCost) })
   }
 
   const materials = metadata?.materials ?? []
@@ -54,7 +57,7 @@ export function SliceEstimates({
       <Stack spacing={1}>
         <SliceResultWarnings metadata={metadata} />
         <Typography level="body-sm" textColor="text.secondary">
-          Slicing finished. The slicer did not report usage estimates for this job.
+          {tr('library.slice.no-estimates')}
         </Typography>
       </Stack>
     )
@@ -74,7 +77,7 @@ export function SliceEstimates({
     <Stack spacing={1}>
       <SliceResultWarnings metadata={metadata} />
       {plates.length > 1 && (
-        <Typography level="title-sm">All {plates.length} plates</Typography>
+        <Typography level="title-sm">{tr('library.slice.all-plates-count', { count: plates.length })}</Typography>
       )}
       <Stack spacing={0.5}>
         {stats.map((stat) => (
@@ -86,14 +89,14 @@ export function SliceEstimates({
       </Stack>
       {materials.length > 0 && (
         <Stack spacing={0.5}>
-          <Typography level="body-xs" textColor="text.tertiary" sx={{ textTransform: 'uppercase', letterSpacing: 0.4 }}>Per material</Typography>
+          <Typography level="body-xs" textColor="text.tertiary" sx={{ textTransform: 'uppercase', letterSpacing: 0.4 }}>{tr('library.slice.per-material')}</Typography>
           <MaterialUsageRows materials={materials} materialInfoById={materialInfoById} />
         </Stack>
       )}
       {plates.length > 1 && plates.map((plate) => (
         <Stack key={plate.index} spacing={0.25} sx={{ pt: 1, borderTop: '1px solid', borderColor: 'divider' }}>
           <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
-            <Typography level="title-sm">Plate {plate.index}</Typography>
+            <Typography level="title-sm">{tr('library.slice.plate-numbered', { number: plate.index })}</Typography>
             <Stack direction="row" spacing={0.75}>
               {onPreviewPlate && (
                 <Button
@@ -104,7 +107,7 @@ export function SliceEstimates({
                   startDecorator={<VisibilityRoundedIcon />}
                   onClick={() => onPreviewPlate(plate.index)}
                 >
-                  Preview
+                  {tr('library.slice.preview')}
                 </Button>
               )}
               {onPrintPlate && (
@@ -116,19 +119,19 @@ export function SliceEstimates({
                   startDecorator={<PrintRoundedIcon />}
                   onClick={() => onPrintPlate(plate.index)}
                 >
-                  Print
+                  {tr('library.slice.print')}
                 </Button>
               )}
             </Stack>
           </Stack>
           {plate.estimatedPrintTimeSeconds != null && (
-            <EstimateRow label="Estimated print time" value={formatSecondsDuration(plate.estimatedPrintTimeSeconds)} />
+            <EstimateRow label={tr('library.slice.estimated-print-time')} value={formatDurationSeconds(plate.estimatedPrintTimeSeconds, currentDisplayLocale())} />
           )}
           {plate.estimatedFilamentWeightGrams != null && (
-            <EstimateRow label="Material used" value={`${plate.estimatedFilamentWeightGrams.toFixed(1)} g`} />
+            <EstimateRow label={tr('library.slice.material-used')} value={formatGrams(plate.estimatedFilamentWeightGrams, currentDisplayLocale(), { fractionDigits: 1 })} />
           )}
           {plate.estimatedFilamentLengthMm != null && (
-            <EstimateRow label="Material length" value={`${(plate.estimatedFilamentLengthMm / 1000).toFixed(2)} m`} />
+            <EstimateRow label={tr('library.slice.material-length')} value={`${(plate.estimatedFilamentLengthMm / 1000).toFixed(2)} m`} />
           )}
           {plate.materials && plate.materials.length > 0 && (
             <MaterialUsageRows materials={plate.materials} materialInfoById={materialInfoById} />
@@ -147,10 +150,11 @@ function MaterialUsageRows({
   materials: SlicingMaterialUsage[]
   materialInfoById: Map<number, { name: string | null; color: string | null }>
 }) {
+  const { tr } = useTr()
   return materials.map((material, index) => {
     const info = material.id != null ? materialInfoById.get(material.id) : undefined
     const color = info?.color || material.color || null
-    const name = info?.name || material.type || `Material ${material.id ?? index + 1}`
+    const name = info?.name || material.type || tr('library.materials.material-numbered', { number: material.id ?? index + 1 })
     return (
       <Stack key={material.id ?? index} direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
         <Stack direction="row" spacing={0.75} alignItems="center" sx={{ minWidth: 0 }}>
@@ -177,7 +181,7 @@ function EstimateRow({ label, value }: { label: string; value: string }) {
 /** Format the weight and length the engine reported for one project material. */
 function formatMaterialUsage(weightGrams?: number | null, lengthMm?: number | null): string {
   const values: string[] = []
-  if (weightGrams != null) values.push(`${weightGrams.toFixed(1)} g`)
+  if (weightGrams != null) values.push(formatGrams(weightGrams, currentDisplayLocale(), { fractionDigits: 1 }))
   if (lengthMm != null) values.push(`${(lengthMm / 1000).toFixed(2)} m`)
   return values.join(' · ') || '–'
 }

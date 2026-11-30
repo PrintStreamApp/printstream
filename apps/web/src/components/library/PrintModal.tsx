@@ -100,6 +100,7 @@ import {
   AVAILABLE_PRINT_STAGES,
   buildLibraryResourceBasePath,
   buildPrinterTrayGroups,
+  mappedTrayLabel,
   buildPrinterTrayMap,
   visibleMappingFilaments,
   formatCompatibilityIssue,
@@ -116,7 +117,8 @@ import {
   stopEventPropagation,
   type PlateTypeMismatchIssue
 } from '../../lib/libraryViewHelpers'
-import { plateHasSliceData } from '../../lib/slicingPresetMatching'
+import { plateHasSliceData, plateTypeDisplayLabel } from '../../lib/slicingPresetMatching'
+import { formatList, useTr } from '../../localization/i18n'
 
 interface PrintModalProps {
   file: LibraryFile
@@ -203,6 +205,7 @@ export function PrintModal({
   title,
   submitLabel
 }: PrintModalProps) {
+  const { tr } = useTr()
   const { confirm } = usePromptDialog()
   const workspaceScopeKey = readCurrentWorkspaceScopeKey()
   const resourceBasePath = buildLibraryResourceBasePath(file.id, versionId)
@@ -513,9 +516,7 @@ export function PrintModal({
         if (!tray) continue
         selectedTrays.set(filament.id, {
           filamentType: tray.filamentType,
-          label: tray.kind === 'external'
-            ? tray.label
-            : [tray.groupLabel ?? 'AMS', tray.label].join(' '),
+          label: mappedTrayLabel(tray),
           nozzleId: tray.nozzleId
         })
       }
@@ -691,8 +692,8 @@ export function PrintModal({
         const printer = printersById.get(printerId)
         if (!printer) return null
         const message = printerHasChamber(printer.model)
-          ? `[ ${filamentList} ] requires printing in a high-temperature environment. Reminder to close the door if not already closed.`
-          : `[ ${filamentList} ] requires printing in a high-temperature environment.`
+          ? tr('library.print.high-temperature-close-door', { filaments: filamentList })
+          : tr('library.print.high-temperature', { filaments: filamentList })
         return {
           printerId,
           printerName: printer.name,
@@ -700,7 +701,7 @@ export function PrintModal({
         }
       })
       .filter((entry): entry is { printerId: string; printerName: string; message: string } => entry != null)
-  }, [highTemperatureFilamentLabels, printersById, selectedIds])
+  }, [highTemperatureFilamentLabels, printersById, selectedIds, tr])
   const compatiblePrinters = useMemo(
     () => printers.filter((printer) => isPrinterModelCompatible(compatiblePrinterModels, printer.model)),
     [compatiblePrinterModels, printers]
@@ -1109,7 +1110,7 @@ export function PrintModal({
       <Modal open onClose={() => { if (!submitting) dismissCurrentStep() }}>
         <ScrollableModalDialog sx={{ maxWidth: 640, width: '100%' }}>
           <ModalClose disabled={submitting} />
-          <DialogFileTitle title={title ?? 'Send to printer'} fileName={formatLibraryFileName(file.name)} />
+          <DialogFileTitle title={title ?? tr('library.print.send-to-printer')} fileName={formatLibraryFileName(file.name)} />
         <Stack
           direction={{ xs: 'column', sm: 'row' }}
           spacing={1}
@@ -1140,7 +1141,7 @@ export function PrintModal({
               ))}
               {activePlate?.plateType && (
                 <Chip size="sm" variant="soft" color="warning" sx={{ flexShrink: 0 }}>
-                  {activePlate.plateType}
+                  {plateTypeDisplayLabel(activePlate.plateType)}
                 </Chip>
               )}
             </Stack>
@@ -1151,9 +1152,9 @@ export function PrintModal({
           {platesQuery.isError ? (
             <Alert color="danger" variant="soft" startDecorator={<ErrorOutlineRoundedIcon />}>
               <Stack spacing={0.5} alignItems="flex-start">
-                <Typography level="body-sm">Plate and material details could not be loaded.</Typography>
+                <Typography level="body-sm">{tr('library.print.plates-load-failed')}</Typography>
                 <Button size="sm" variant="plain" color="danger" onClick={() => void platesQuery.refetch()}>
-                  Retry
+                  {tr('common.retry')}
                 </Button>
               </Stack>
             </Alert>
@@ -1161,7 +1162,7 @@ export function PrintModal({
           {plates.length > 0 && (
             <>
               <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
-                <Typography level="title-sm">Plate</Typography>
+                <Typography level="title-sm">{tr('library.slice.section-plate')}</Typography>
                 {canOpenThreeDimensionalPreview ? (
                   <Button
                     type="button"
@@ -1172,7 +1173,7 @@ export function PrintModal({
                     onClick={() => setPreviewFileId(file.id)}
                     sx={{ flexShrink: 0 }}
                   >
-                    Preview
+                    {tr('library.slice.preview')}
                   </Button>
                 ) : null}
               </Stack>
@@ -1190,14 +1191,14 @@ export function PrintModal({
             </>
           )}
 
-          <Typography level="title-sm">Printers</Typography>
+          <Typography level="title-sm">{tr('library.print.printers')}</Typography>
           <Sheet variant="outlined" sx={{ p: 1, borderRadius: 'sm' }}>
             <Stack spacing={1}>
               <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
                 <Typography level="body-sm" textColor="text.tertiary">
                   {printerSelectionLocked
-                    ? 'This print is locked to the originating printer.'
-                    : singlePrinterMode ? 'Select a printer for this plate.' : 'Select one or more printers for this plate.'}
+                    ? tr('library.print.locked-to-printer')
+                    : singlePrinterMode ? tr('library.print.select-printer') : tr('library.print.select-printers')}
                 </Typography>
                 {!printerSelectionLocked && ((singlePrinterMode && printers.length > 1) || (!singlePrinterMode && (incompatiblePrinters.length > 0 || busyPrinters.length > 0))) && (
                   <Typography
@@ -1206,18 +1207,18 @@ export function PrintModal({
                     sx={{ cursor: 'pointer', flexShrink: 0 }}
                     onClick={() => setShowOtherPrinters((current) => !current)}
                   >
-                    {showOtherPrinters ? 'Hide other printers' : 'Show other printers'}
+                    {showOtherPrinters ? tr('library.print.hide-other-printers') : tr('library.print.show-other-printers')}
                   </Typography>
                 )}
               </Stack>
               {printers.length === 0 && (
                 <Typography level="body-sm" textColor="text.tertiary">
-                  No printers configured.
+                  {tr('library.print.no-printers')}
                 </Typography>
               )}
               {printers.length > 0 && compatiblePrinterModels.length > 0 && compatiblePrinters.length === 0 && (
                 <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
-                  No compatible printers are configured for this file. It can only be sent to {compatiblePrinterModels.join(', ')}.
+                  {tr('library.print.no-compatible-printers', { models: formatList(compatiblePrinterModels) })}
                 </Alert>
               )}
               {visiblePrinters.map((printer) => {
@@ -1264,9 +1265,9 @@ export function PrintModal({
                             ? async (event) => {
                               event.stopPropagation()
                               const confirmed = await confirm({
-                                title: 'Confirm build plate cleared?',
-                                description: `Confirm that the build plate on ${printer.name} has been cleared?`,
-                                confirmLabel: 'Plate is cleared',
+                                title: tr('library.print.confirm-plate-cleared-title'),
+                                description: tr('library.print.confirm-plate-cleared', { printer: printer.name }),
+                                confirmLabel: tr('library.print.plate-is-cleared'),
                                 color: 'warning'
                               })
                               if (!confirmed) {
@@ -1297,15 +1298,15 @@ export function PrintModal({
                         >
                           {modelCompatible
                             ? plateNeedsClear
-                              ? 'clear plate'
+                              ? tr('library.print.chip-clear-plate')
                               : printerStatusChipLabel(status, available)
-                            : 'model mismatch'}
+                            : tr('library.print.chip-model-mismatch')}
                         </Chip>
                       </Stack>
 
                       {!modelCompatible && compatiblePrinterModels.length > 0 && (
                         <Typography level="body-xs" color="danger" sx={{ mt: 0.5 }}>
-                          This file is only compatible with {compatiblePrinterModels.join(', ')}.
+                          {tr('library.print.only-compatible-with', { models: formatList(compatiblePrinterModels) })}
                         </Typography>
                       )}
 
@@ -1394,11 +1395,11 @@ export function PrintModal({
             />
           )}
 
-          <Typography level="title-sm">Print settings</Typography>
+          <Typography level="title-sm">{tr('library.print.print-settings')}</Typography>
           <Sheet variant="outlined" sx={{ p: 1, borderRadius: 'sm' }}>
             {!hasSelectedPrinters ? (
               <Typography level="body-sm" textColor="text.tertiary">
-                Select at least one printer to review print settings.
+                {tr('library.print.select-printer-for-settings')}
               </Typography>
             ) : (
               <PrintStartOptionsFields
@@ -1429,17 +1430,17 @@ export function PrintModal({
               <Stack spacing={1} sx={{ width: '100%' }}>
                 <Typography level="title-sm">
                   {hasHardNozzleDiameterIssues
-                    ? 'Printer hardware must be fixed'
+                    ? tr('library.print.hardware-must-be-fixed')
                     : hasPlateTypeIssues
-                      ? 'Plate type mismatch detected'
-                      : 'Installed nozzle size not verified'}
+                      ? tr('library.print.plate-type-mismatch')
+                      : tr('library.print.nozzle-not-verified')}
                 </Typography>
                 <Typography level="body-sm">
                   {hasHardNozzleDiameterIssues
-                    ? 'The sliced nozzle diameter does not match the nozzle size saved in printer settings. Update the printer on the Printers page before dispatching.'
+                    ? tr('library.print.hardware-must-be-fixed-detail')
                     : hasPlateTypeIssues
-                      ? 'The saved printer plate type does not match the sliced plate type. Review and confirm before dispatching.'
-                      : 'The installed nozzle size was not detected, so it cannot be checked against the sliced file. Printing is allowed; set the nozzle size on the Printers page to enable the check.'}
+                      ? tr('library.print.plate-type-mismatch-detail')
+                      : tr('library.print.nozzle-not-verified-detail')}
                 </Typography>
                 {nozzleDiameterIssueEntries.map(([printerId, issues]) => {
                   const printer = printers.find((entry) => entry.id === printerId)
@@ -1467,7 +1468,7 @@ export function PrintModal({
                 })}
                 {hasPlateTypeIssues && (
                   <Checkbox
-                    label="Print anyway with the current plate type"
+                    label={tr('library.print.allow-plate-type')}
                     checked={allowPlateTypeMismatch}
                     onChange={(event) => setAllowPlateTypeMismatch(event.target.checked)}
                   />
@@ -1485,12 +1486,16 @@ export function PrintModal({
           {selectedModelMismatchPrinters.length > 0 ? (
             <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
               <Stack spacing={1}>
-                <Typography level="title-sm">Printer model mismatch</Typography>
+                <Typography level="title-sm">{tr('library.print.model-mismatch-title')}</Typography>
                 <Typography level="body-sm">
-                  This file was sliced for {compatiblePrinterModels.join(', ')}. The selected {selectedModelMismatchPrinters.length === 1 ? 'printer is' : 'printers are'} {selectedModelMismatchPrinters.map((printer) => `${printer.name} (${printer.model})`).join(', ')}. Build volume and motion limits may differ.
+                  {tr('library.print.model-mismatch-detail', {
+                    count: selectedModelMismatchPrinters.length,
+                    models: formatList(compatiblePrinterModels),
+                    printers: selectedModelMismatchPrinters.map((printer) => `${printer.name} (${printer.model})`).join(', ')
+                  })}
                 </Typography>
                 <Checkbox
-                  label="Print on the selected model anyway"
+                  label={tr('library.print.allow-model-mismatch')}
                   checked={allowPrinterModelMismatch}
                   onChange={(event) => setAllowPrinterModelMismatch(event.target.checked)}
                 />
@@ -1520,12 +1525,12 @@ export function PrintModal({
             >
               <Stack spacing={1} sx={{ width: '100%' }}>
                 <Typography level="title-sm">
-                  {hasHardCompatibilityIssues ? 'Tray nozzle mismatch detected' : 'Filament mismatch detected'}
+                  {hasHardCompatibilityIssues ? tr('library.print.tray-nozzle-mismatch') : tr('library.print.filament-mismatch')}
                 </Typography>
                 <Typography level="body-sm">
                   {hasHardCompatibilityIssues
-                    ? 'One or more selected trays appear bound to the wrong nozzle for this sliced file. Pick a tray on the matching nozzle, or confirm below to print anyway if the nozzle assignment shown is wrong.'
-                    : 'One or more selected trays do not match the sliced material. Review the warnings below before dispatching.'}
+                    ? tr('library.print.tray-nozzle-mismatch-detail')
+                    : tr('library.print.filament-mismatch-detail')}
                 </Typography>
                 {hardCompatibilityIssueEntries.map(([printerId, issues]) => {
                   const printer = printers.find((entry) => entry.id === printerId)
@@ -1558,7 +1563,7 @@ export function PrintModal({
                   )
                 })}
                 <Checkbox
-                  label="Print anyway with the current tray assignments"
+                  label={tr('library.print.allow-tray-assignments')}
                   checked={allowIncompatibleFilament}
                   onChange={(event) => setAllowIncompatibleFilament(event.target.checked)}
                 />
@@ -1576,13 +1581,13 @@ export function PrintModal({
               onClick={onBack}
               disabled={submitting}
             >
-              Back
+              {tr('common.back')}
             </Button>
           ) : (
             <Box />
           )}
           <Stack direction="row" spacing={1}>
-            <Button variant="plain" onClick={onClose} disabled={submitting}>Cancel</Button>
+            <Button variant="plain" onClick={onClose} disabled={submitting}>{tr('common.cancel')}</Button>
             <Button
               loading={submitting}
               disabled={
@@ -1601,7 +1606,7 @@ export function PrintModal({
               }
               onClick={submit}
             >
-              {submitLabel ?? `Print on ${selectedIds.length} printer${selectedIds.length === 1 ? '' : 's'}`}
+              {submitLabel ?? tr('library.print.print-on-printers', { count: selectedIds.length })}
             </Button>
           </Stack>
         </DialogActions>

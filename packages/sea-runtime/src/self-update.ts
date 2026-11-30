@@ -208,7 +208,7 @@ export async function noteBootAttemptAndMaybeRollback(input: {
     // The work under the lock finished, but releasing the lock failed. The claim
     // may stay behind (clear-lock removes it); this boot must not crash after
     // being counted, so report what the files say happened.
-    console.warn(`The Windows installation lock could not be released after this start was counted. If later updates report the lock as held, run '"${input.exePath}" update clear-lock' from an administrator prompt.`)
+    console.warn(`The Windows installation lock could not be released after this start was counted; this process retries the next time it needs the lock. If updates keep reporting the lock as held, stop the PrintStream service, then run '"${input.exePath}" update clear-lock' from an administrator prompt.`)
     if (await readSelfUpdateState(input.updateStateFile)) return 'counted'
     return await pathExists(`${input.exePath}.failed`) ? 'rolled-back' : 'no-pending-update'
   }
@@ -322,21 +322,28 @@ export async function rollbackSelfUpdate(input: {
 export async function confirmSelfUpdateHealthy(input: {
   updateStateFile: string
   exePath: string
+  /**
+   * The running build's release fingerprint. A pending update for a DIFFERENT build (an old
+   * process still serving in the moment before it restarts into a new one) is left alone, so it
+   * cannot vouch for a build that has not run yet. Omitted or null: not checked.
+   */
+  runningFingerprint?: string | null
 }): Promise<boolean> {
-  if (!await readSelfUpdateState(input.updateStateFile)) return false
+  const pending = await readSelfUpdateState(input.updateStateFile)
+  if (!pending || !isForRunningBuild(pending, input.runningFingerprint)) return false
   try {
     return await finalizeSelfUpdateUnderLock(input)
   } catch (error) {
     if (!(error instanceof WindowsInstallOperationRefusedError)) throw error
     if (error.action !== 'acquire') {
       // Finalized under the lock, but releasing it failed: the update is done.
-      console.warn(`The Windows installation lock could not be released after finalizing this update. If later updates report the lock as held, run '"${input.exePath}" update clear-lock' from an administrator prompt.`)
+      console.warn(`The Windows installation lock could not be released after finalizing this update; this process retries the next time it needs the lock. If updates keep reporting the lock as held, stop the PrintStream service, then run '"${input.exePath}" update clear-lock' from an administrator prompt.`)
       return !await readSelfUpdateState(input.updateStateFile)
     }
     // Record the confirmation in the update state (DATA, never installed files),
     // as the lockless boot count does, so no later start can roll this build back.
     const state = await readSelfUpdateState(input.updateStateFile)
-    if (state && !state.confirmedHealthyAt) {
+    if (state && !state.confirmedHealthyAt && isForRunningBuild(state, input.runningFingerprint)) {
       await writeSelfUpdateState(input.updateStateFile, { ...state, bootAttempts: 0, confirmedHealthyAt: new Date().toISOString() })
     }
     console.warn(
@@ -348,11 +355,20 @@ export async function confirmSelfUpdateHealthy(input: {
   }
 }
 
+/**
+ * Whether a pending update is for the running build. Fingerprints are compared by prefix, since
+ * some records hold the 12-character short form.
+ */
+function isForRunningBuild(state: SelfUpdateStateFile, runningFingerprint: string | null | undefined): boolean {
+  if (!runningFingerprint) return true
+  return state.toFingerprint.startsWith(runningFingerprint) || runningFingerprint.startsWith(state.toFingerprint)
+}
+
 /** The confirmation itself, under the installation lock. */
-async function finalizeSelfUpdateUnderLock(input: { updateStateFile: string; exePath: string }): Promise<boolean> {
+async function finalizeSelfUpdateUnderLock(input: { updateStateFile: string; exePath: string; runningFingerprint?: string | null }): Promise<boolean> {
   return withWindowsInstallOperation(input.exePath, async () => {
     const state = await readSelfUpdateState(input.updateStateFile)
-    if (!state) return false
+    if (!state || !isForRunningBuild(state, input.runningFingerprint)) return false
     assertOwnedBackupPath(input.exePath, state.backupPath)
     await finalizeSelfUpdateFiles(input.exePath, state, input.updateStateFile)
     return true

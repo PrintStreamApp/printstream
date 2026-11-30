@@ -500,6 +500,9 @@ model Bridge {
   latestAvailableVersion String?
   lastUpdateCheckAt      DateTime?
   lastUpdateError        String?
+  /// `lastUpdateError` as catalog text (key and values), so the web shows it in the reader's
+  /// language; null for an older bridge's reason, which has only the English.
+  lastUpdateErrorText    Json?
   lastSeenAt             DateTime?
   // Self-reported crash health: the bridge reports when its previous run died
   // without a clean shutdown. `recentCrashCount` is the bridge's own rolling-window
@@ -1474,6 +1477,10 @@ model OrderTemplateVariant {
   templateId  String
   name        String
   position    Int
+  /// The template's default variant: the one a new template starts with. An order that
+  /// selects only it does not name the variant, so its name can be in any language.
+  /// At most one per template, enforced by the orders plugin.
+  isDefault   Boolean  @default(false)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -1550,6 +1557,10 @@ model OrderVariantSelection {
   orderId             String
   templateVariantId   String?
   templateVariantName String
+  /// SNAPSHOT of the variant's `isDefault` when the order was placed, like
+  /// `templateVariantName`: an order whose only selection is the default variant
+  /// does not show the variant's name.
+  templateVariantIsDefault Boolean @default(false)
   quantity            Int
   position            Int
   createdAt           DateTime @default(now())
@@ -1741,6 +1752,8 @@ model CalibrationRun {
   slicingJobId    String?
   outputFileId    String?
   errorMessage    String?
+  // The same failure as catalog text (a key and its values), when PrintStream worded it.
+  errorText       Json?
   // Result: the user's raw measurement and the value computed from it.
   measuredJson    Json?
   resultValue     Float?

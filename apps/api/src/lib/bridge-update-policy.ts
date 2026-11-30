@@ -19,6 +19,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { isSelfHostedDeployment } from './deployment-mode.js'
 import { env } from './env.js'
+import { storedTextForEnglish } from './stored-localized-text.js'
 
 const CURRENT_BRIDGE_PROTOCOL_VERSION = 1
 /**
@@ -118,6 +119,8 @@ interface BridgeVersionMetadata {
   updateStatus?: string | null
   lastUpdateCheckAt?: Date | null
   lastUpdateError?: string | null
+  /** `lastUpdateError` as catalog text, when the bridge sent one (a JSON column, so checked on read). */
+  lastUpdateErrorText?: unknown
 }
 
 interface CurrentBridgeBuildPointer {
@@ -205,6 +208,8 @@ export function buildBridgeUpdateSummary(bridge: BridgeVersionMetadata, options:
     runnerAbiVersion: bridge.runnerAbiVersion ?? null,
     lastCheckedAt: bridge.lastUpdateCheckAt?.toISOString() ?? null,
     lastError: bridge.lastUpdateError ?? null,
+    // Only while it still describes the English reason: a rolled-back build rewrites the English alone.
+    lastErrorText: storedTextForEnglish(bridge.lastUpdateErrorText, bridge.lastUpdateError),
     manualUpdateCommand: resolveManualUpdateCommand(status, bridge.runnerAbiVersion ?? null, current)
   }
 }

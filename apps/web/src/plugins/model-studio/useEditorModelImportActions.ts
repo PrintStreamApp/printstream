@@ -3,6 +3,7 @@
  * enters through the same loading/error boundary, then hands a staged model to the geometry or
  * source-colour commit owner. EditorView still owns picker routing and the geometry commit ref.
  */
+import { tr } from '../../localization/i18n'
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
 import type { StagedImport } from '@printstream/shared'
 import { toast } from '../../lib/toast'
@@ -54,20 +55,20 @@ export function useEditorModelImportActions(options: ModelImportOptions) {
             continue
           }
           if (await queueSourceColorMapping(staged, target)) continue
-          if (replaceWithStagedRef.current(target.key, staged)) toast.success(`Replaced with ${staged.name}`)
+          if (replaceWithStagedRef.current(target.key, staged)) toast.success(tr('editor.import.replaced-with', { name: staged.name }))
         } catch (error) {
-          let fallback = 'Unable to import the model file.'
-          if (target.kind === 'replace') fallback = 'Unable to replace the model.'
-          else if (source.kind === 'library') fallback = 'Unable to import the selected model.'
+          let fallback = tr('editor.import.file-failed')
+          if (target.kind === 'replace') fallback = tr('editor.import.replace-failed')
+          else if (source.kind === 'library') fallback = tr('editor.import.library-failed')
           const message = error instanceof Error ? error.message : fallback
           // Report immediately even if a later model is slow; the user-facing batch summary
           // appears after staging finishes. Keep file contents and transport details out of logs.
           console.warn('Model Studio import failed', { source: source.kind, operation: target.kind })
-          failures.push(sources.length > 1 && source.kind === 'file' ? `${source.file.name}: ${message}` : message)
+          failures.push(sources.length > 1 && source.kind === 'file' ? tr('editor.import.file-failure', { name: source.file.name, message }) : message)
         }
       }
       if (importedNames.length > 0) {
-        toast.success(sources.length === 1 ? `Imported ${importedNames[0]}` : `Imported ${importedNames.length} models.`)
+        toast.success(sources.length === 1 ? tr('editor.import.imported-name', { name: importedNames[0] ?? '' }) : tr('editor.import.imported-count', { count: importedNames.length }))
       }
       if (failures.length > 0) toast.error(failures.join('\n'))
     } finally {

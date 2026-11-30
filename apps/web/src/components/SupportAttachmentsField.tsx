@@ -16,6 +16,7 @@ import InsertDriveFileOutlinedIcon from '@mui/icons-material/InsertDriveFileOutl
 import { SUPPORT_ATTACHMENTS_MAX_PER_MESSAGE, formatBytes } from '@printstream/shared'
 import type { SupportAttachmentDraftsState } from '../hooks/useSupportAttachmentDrafts'
 import { ProgressSpinner } from './ProgressSpinner'
+import { useTr } from '../localization/i18n'
 
 export function SupportAttachmentsField({
   drafts,
@@ -24,6 +25,7 @@ export function SupportAttachmentsField({
   drafts: SupportAttachmentDraftsState
   disabled?: boolean
 }) {
+  const { tr } = useTr()
   const inputRef = useRef<HTMLInputElement>(null)
 
   return (
@@ -67,7 +69,7 @@ export function SupportAttachmentsField({
         onClick={() => inputRef.current?.click()}
         sx={{ color: 'neutral.500' }}
       >
-        Attach files
+        {tr('support.attachments.attach')}
       </Button>
       <input
         ref={inputRef}
@@ -82,7 +84,7 @@ export function SupportAttachmentsField({
       />
       {drafts.atCapacity && (
         <Chip size="sm" variant="plain" color="neutral" sx={{ color: 'neutral.500' }}>
-          Up to {SUPPORT_ATTACHMENTS_MAX_PER_MESSAGE} files per message
+          {tr('support.attachments.limit', { count: SUPPORT_ATTACHMENTS_MAX_PER_MESSAGE })}
         </Chip>
       )}
     </Stack>

@@ -49,7 +49,7 @@ test('dispatch queue requires workspace context', async () => {
     const response = await fetch(`${baseUrl}/api/print-dispatch`)
 
     assert.equal(response.status, 400)
-    assert.deepEqual(await response.json(), { error: 'Workspace context is required' })
+    assert.deepEqual(await response.json(), { error: 'Workspace context is required.' })
   })
 })
 

@@ -25,14 +25,15 @@ import { type ModalSafeStickyTop } from '../../DirectoryToolbar'
 import { usePersistentState } from '../../../hooks/usePersistentState'
 import { PluginSlot } from '../../../plugin/PluginSlot'
 import { SlicingPresetKindPanel } from './SlicingPresetKindPanel'
+import { tr, useTr } from '../../../localization/i18n'
 import { SlicingPresetUploadCard } from './SlicingPresetUploadCard'
 import { slicingPresetKindTabKey } from '../../../lib/storageKeys'
 
 
-const PROFILE_KINDS: ReadonlyArray<{ kind: SlicingPresetKind; emptyDescription: string }> = [
-  { kind: 'machine', emptyDescription: 'Upload a BambuStudio printer preset to slice with your own machine settings.' },
-  { kind: 'process', emptyDescription: 'Upload a BambuStudio process preset to slice with your own layer and speed settings.' },
-  { kind: 'filament', emptyDescription: 'Upload a BambuStudio filament preset to slice with your own material settings.' }
+const PROFILE_KINDS: ReadonlyArray<{ kind: SlicingPresetKind; emptyDescription: () => string }> = [
+  { kind: 'machine', emptyDescription: () => tr('settings.presets.empty-machine') },
+  { kind: 'process', emptyDescription: () => tr('settings.presets.empty-process') },
+  { kind: 'filament', emptyDescription: () => tr('settings.presets.empty-filament') }
 ]
 
 function sanitizeSlicingPresetKindTab(value: unknown): SlicingPresetKind {
@@ -45,6 +46,7 @@ export function SlicingPresetsSettingsSection({ stickyTop, stickySurface }: {
   /** Passed through to the pinned toolbar's background; see DirectoryPrimaryToolbar. */
   stickySurface?: string
 } = {}): JSX.Element {
+  const { tr } = useTr()
   const [activeKind, setActiveKind] = usePersistentState<SlicingPresetKind>(slicingPresetKindTabKey, 'machine', sanitizeSlicingPresetKindTab)
   const profilesQuery = useQuery({
     queryKey: ['slicing-profiles'],
@@ -64,7 +66,7 @@ export function SlicingPresetsSettingsSection({ stickyTop, stickySurface }: {
   return (
     <Stack spacing={1.5}>
       <Typography level="body-sm" textColor="text.tertiary">
-        Upload BambuStudio presets for printer settings, material settings, and process settings.
+        {tr('settings.presets.section-intro')}
       </Typography>
 
       {/*
@@ -106,7 +108,7 @@ export function SlicingPresetsSettingsSection({ stickyTop, stickySurface }: {
                 <SlicingPresetKindPanel
                   kind={kind}
                   profiles={byKind[kind]}
-                  emptyDescription={emptyDescription}
+                  emptyDescription={emptyDescription()}
                   stickyTop={stickyTop}
                   stickySurface={stickySurface}
                 />

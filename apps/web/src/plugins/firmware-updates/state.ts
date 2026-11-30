@@ -1,6 +1,7 @@
-import { wsEventSchema } from '@printstream/shared'
+import { isLocalizedText, wsEventSchema, type LocalizedText } from '@printstream/shared'
 import { readStoredValue, writeStoredValue } from '../../lib/browserStorageKeys'
 import { firmwareUpdatesCacheKeys } from './storageKeys'
+import { tr } from '../../localization/i18n'
 
 /**
  * Intermediate "stepping-stone" firmware a printer must install before it can flash
@@ -8,7 +9,10 @@ import { firmwareUpdatesCacheKeys } from './storageKeys'
  */
 export interface FirmwarePrerequisite {
   requiredVersion: string
+  /** Bambu's English name for the intermediate build, e.g. "Bridge Firmware". */
   label: string
+  /** The same name as catalog text; absent from an older server. */
+  labelText?: LocalizedText | null
 }
 
 export interface AvailableVersion {
@@ -71,7 +75,11 @@ export interface UploadProgress {
   status: UploadStatus
   progress: number
   message: string
+  /** `message` as catalog text; absent from older servers. */
+  messageText?: LocalizedText | null
   error: string | null
+  /** `error` as catalog text, when the server worded it. */
+  errorText?: LocalizedText | null
   firmwareFilename: string | null
   firmwareVersion: string | null
 }
@@ -121,7 +129,9 @@ export function parseUploadProgressEvent(raw: unknown): UploadProgress | null {
     status: (inner.status as UploadStatus) ?? 'idle',
     progress: typeof inner.progress === 'number' ? inner.progress : 0,
     message: typeof inner.message === 'string' ? inner.message : '',
+    messageText: isLocalizedText(inner.messageText) ? inner.messageText : null,
     error: typeof inner.error === 'string' ? inner.error : null,
+    errorText: isLocalizedText(inner.errorText) ? inner.errorText : null,
     firmwareFilename: typeof inner.firmwareFilename === 'string' ? inner.firmwareFilename : null,
     firmwareVersion: typeof inner.firmwareVersion === 'string' ? inner.firmwareVersion : null
   }
@@ -296,13 +306,17 @@ export function formatFirmwareChipLabel(
   update: UpdateReport | undefined,
   progress: UploadProgress | undefined
 ): string {
-  if (!progress || progress.status === 'idle') return update?.updateAvailable ? 'Update' : 'Firmware'
-  if (progress.status === 'complete') return `Flash${formatVersionTag(progress.firmwareVersion)}`
-  if (progress.status === 'cancelled') return 'Cancelled'
-  if (progress.status === 'error') return 'Upload failed'
-  if (progress.status === 'uploading') return progress.progress > 0 ? `Uploading ${progress.progress}%` : 'Uploading'
-  if (progress.status === 'downloading') return progress.progress > 0 ? `Downloading ${progress.progress}%` : 'Downloading'
-  return 'Preparing update'
+  if (!progress || progress.status === 'idle') return update?.updateAvailable ? tr('firmware.chip.update') : tr('firmware.chip.firmware')
+  if (progress.status === 'complete') {
+    return progress.firmwareVersion
+      ? tr('firmware.chip.flash-version', { version: progress.firmwareVersion })
+      : tr('firmware.chip.flash')
+  }
+  if (progress.status === 'cancelled') return tr('firmware.chip.cancelled')
+  if (progress.status === 'error') return tr('firmware.chip.upload-failed')
+  if (progress.status === 'uploading') return progress.progress > 0 ? tr('firmware.chip.uploading-percent', { percent: progress.progress }) : tr('firmware.chip.uploading')
+  if (progress.status === 'downloading') return progress.progress > 0 ? tr('firmware.chip.downloading-percent', { percent: progress.progress }) : tr('firmware.chip.downloading')
+  return tr('firmware.chip.preparing')
 }
 
 export function firmwareChipColor(

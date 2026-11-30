@@ -26,6 +26,7 @@
  */
 import { assertImportTriangleBudget, computeMeshBounds, weldImportedMeshVertices } from './mesh-stl.js'
 import { ModelImportError } from './imported-mesh.js'
+import { text } from '../messages/localized-text.js'
 import type { ImportedMesh } from './imported-mesh.js'
 import { sampleTexturedTriangles, type DecodedTextureImage, type TexturedTriangle } from './mesh-texture.js'
 import { MAX_MODEL_TEXTURE_PIXELS } from './texture-resources.js'
@@ -56,13 +57,13 @@ export function parseObjMesh(
     materials?: ReadonlyMap<string, ObjMaterialDefinition>
   } = {}
 ): ImportedMesh {
-  const text = new TextDecoder().decode(bytes)
+  const objText = new TextDecoder().decode(bytes)
   // Avoid allocating one object plus UV/color arrays per triangle for ordinary OBJs. A crafted MTL
   // may define an unused texture, so gate on a `usemtl` that actually names a decoded texture.
   const texturedMaterialNames = new Set(
     [...(options.materials ?? [])].filter(([, material]) => material.texture != null).map(([name]) => name)
   )
-  const textureImportEnabled = text.split('\n').some((rawLine) => {
+  const textureImportEnabled = objText.split('\n').some((rawLine) => {
     const fields = rawLine.split('#')[0]!.trim().split(/\s+/)
     return fields[0]?.toLowerCase() === 'usemtl' && texturedMaterialNames.has(fields.slice(1).join(' '))
   })
@@ -85,7 +86,7 @@ export function parseObjMesh(
   const indices: number[] = []
   let triangleCount = 0
 
-  for (const rawLine of text.split('\n')) {
+  for (const rawLine of objText.split('\n')) {
     // A backslash continues a line in OBJ, but `f` statements long enough to need one are vanishingly
     // rare and BambuStudio's own parser does not honour it either, so a continued line is read as two.
     // `#` starts a comment ANYWHERE on the line, not just at its start (BambuStudio's parser strips
@@ -107,13 +108,13 @@ export function parseObjMesh(
       const y = Number.parseFloat(fields[2] ?? '')
       const z = Number.parseFloat(fields[3] ?? '')
       if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
-        throw new ModelImportError('OBJ contained a vertex with unreadable coordinates')
+        throw new ModelImportError(text('editor.import.obj-vertex-unreadable'))
       }
       vertices.push(x, y, z)
       if (fields.length >= 7) {
         const color = fields.slice(4, 8).map((field) => Number.parseFloat(field ?? ''))
         if (color.slice(0, 3).some((channel) => !Number.isFinite(channel))) {
-          throw new ModelImportError('OBJ contained a vertex with unreadable colour channels')
+          throw new ModelImportError(text('editor.import.obj-vertex-color-unreadable'))
         }
         hasVertexColors = true
         vertexColors.push(
@@ -133,7 +134,7 @@ export function parseObjMesh(
       const u = Number.parseFloat(fields[1] ?? '')
       const v = Number.parseFloat(fields[2] ?? '')
       if (!Number.isFinite(u) || !Number.isFinite(v)) {
-        throw new ModelImportError('OBJ contained unreadable texture coordinates')
+        throw new ModelImportError(text('editor.import.obj-texture-coordinates-unreadable'))
       }
       textureCoordinates.push([u, v])
       continue
@@ -151,7 +152,7 @@ export function parseObjMesh(
     // A face vertex is `v`, `v/vt`, `v//vn` or `v/vt/vn`; only the position index is geometry.
     const corners = fields.slice(1)
     if (corners.length < 3) {
-      throw new ModelImportError('OBJ contains polygons with less than 3 vertices')
+      throw new ModelImportError(text('editor.import.obj-polygon-too-small'))
     }
     const resolved: number[] = []
     const resolvedUvs: Array<readonly [number, number] | undefined> | null = textureImportEnabled ? [] : null
@@ -159,13 +160,13 @@ export function parseObjMesh(
       const references = corner.split('/')
       const reference = Number.parseInt(references[0] ?? '', 10)
       if (!Number.isFinite(reference) || reference === 0) {
-        throw new ModelImportError('OBJ contains an unreadable vertex index')
+        throw new ModelImportError(text('editor.import.obj-vertex-index-unreadable'))
       }
       // 1-based forwards, -1-based backwards from the vertices read so far.
       const total = vertices.length / 3
       const index = reference > 0 ? reference - 1 : total + reference
       if (index < 0 || index >= total) {
-        throw new ModelImportError('OBJ contains an invalid vertex index')
+        throw new ModelImportError(text('editor.import.obj-vertex-index-invalid'))
       }
       resolved.push(index)
 
@@ -176,7 +177,7 @@ export function parseObjMesh(
         } else {
           const uvIndex = uvReference > 0 ? uvReference - 1 : textureCoordinates.length + uvReference
           if (uvIndex < 0 || uvIndex >= textureCoordinates.length) {
-            throw new ModelImportError('OBJ contains an invalid texture-coordinate index')
+            throw new ModelImportError(text('editor.import.obj-texture-coordinate-index-invalid'))
           }
           resolvedUvs.push(textureCoordinates[uvIndex])
         }
@@ -233,7 +234,7 @@ export function parseObjMesh(
     }
   }
 
-  if (indices.length === 0) throw new ModelImportError('OBJ contained no triangles')
+  if (indices.length === 0) throw new ModelImportError(text('editor.import.obj-no-triangles'))
   if (hasTexture) return sampleTexturedTriangles(texturedTriangles)
   return weldImportedMeshVertices({
     positions,
@@ -271,12 +272,12 @@ export function parseObjMaterials(bytes: Uint8Array): Map<string, ObjMaterialDef
     if (keyword === 'kd') {
       const channels = fields.slice(1, 4).map((field) => Number.parseFloat(field ?? ''))
       if (channels.length < 3 || channels.some((value) => !Number.isFinite(value))) {
-        throw new ModelImportError(`MTL material "${currentName}" has an unreadable diffuse colour`)
+        throw new ModelImportError(text('editor.import.mtl-diffuse-color-unreadable', { name: currentName }))
       }
       current.color = [clampColor(channels[0]!), clampColor(channels[1]!), clampColor(channels[2]!), current.color[3]]
     } else if (keyword === 'd' || keyword === 'tr') {
       const value = Number.parseFloat(fields[1] ?? '')
-      if (!Number.isFinite(value)) throw new ModelImportError(`MTL material "${currentName}" has unreadable transparency`)
+      if (!Number.isFinite(value)) throw new ModelImportError(text('editor.import.mtl-transparency-unreadable', { name: currentName }))
       current.color[3] = clampColor(keyword === 'tr' ? 1 - value : value)
     } else if (keyword === 'map_kd') {
       const textureName = parseTextureMapName(fields.slice(1))
@@ -324,7 +325,7 @@ export async function resolveObjMaterials(
       image = await decodeTexture(resource.name, resource.bytes)
       decodedPixels += image.width * image.height
       if (decodedPixels > MAX_MODEL_TEXTURE_PIXELS) {
-        throw new ModelImportError('OBJ textures exceed the decoded pixel limit')
+        throw new ModelImportError(text('editor.import.obj-textures-too-large'))
       }
       decoded.set(key, image)
     }

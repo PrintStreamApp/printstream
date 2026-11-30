@@ -4,24 +4,26 @@ import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
 import { Alert, Card, CardContent, Chip, Stack, Typography } from '@mui/joy'
 import { getPluginDisplayName } from '../lib/pluginSettings'
 import { useNotificationChannelEntries } from '../hooks/useNotificationChannelEntries'
+import { useTr } from '../localization/i18n'
 
 export function NotificationChannelsPanel({
-  description = 'Configure how each device or destination receives print alerts. Browser push is per device, while Discord and ntfy deliver through their configured destinations.'
+  description
 }: {
   /** Section intro copy; the default describes the workspace print channels. */
   description?: string
 } = {}) {
+  const { tr } = useTr()
   const { pluginCatalogQuery, channels } = useNotificationChannelEntries()
 
   return (
     <Stack spacing={1.5}>
       <Typography level="body-sm" textColor="text.tertiary">
-        {description}
+        {description ?? tr('notifications.channels.description')}
       </Typography>
       <Alert color="primary" variant="soft" startDecorator={<InfoOutlinedIcon />}>
-        Channel availability reflects installed plugins on this host plus any device-specific setup each channel requires.
+        {tr('notifications.channels.availability')}
       </Alert>
-      {pluginCatalogQuery.isLoading && <Typography level="body-sm">Loading channels…</Typography>}
+      {pluginCatalogQuery.isLoading && <Typography level="body-sm">{tr('notifications.channels.loading')}</Typography>}
       {pluginCatalogQuery.error && (
         <Alert color="danger" variant="soft" startDecorator={<ErrorOutlineRoundedIcon />}>
           {(pluginCatalogQuery.error as Error).message}
@@ -29,7 +31,7 @@ export function NotificationChannelsPanel({
       )}
       {!pluginCatalogQuery.isLoading && !pluginCatalogQuery.error && channels.length === 0 && (
         <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
-          No notification plugins are enabled. Enable at least one notification plugin in Plugins to send alerts.
+          {tr('notifications.channels.none')}
         </Alert>
       )}
       {channels.map((entry) => {
@@ -40,7 +42,7 @@ export function NotificationChannelsPanel({
               <Stack spacing={1.25}>
                 <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
                   <Typography level="title-sm">{getPluginDisplayName(entry.name)}</Typography>
-                  {entry.api && entry.web && <Chip size="sm" variant="soft">api+web</Chip>}
+                  {entry.api && entry.web && <Chip size="sm" variant="soft">{tr('plugins.chip.server-and-app')}</Chip>}
                 </Stack>
                 {entry.description ? (
                   <Typography level="body-xs" textColor="text.tertiary">
@@ -51,7 +53,7 @@ export function NotificationChannelsPanel({
                   <Panel />
                 ) : (
                   <Typography level="body-sm" textColor="text.tertiary">
-                    This notification channel has no configurable settings.
+                    {tr('notifications.channels.no-settings')}
                   </Typography>
                 )}
               </Stack>

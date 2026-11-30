@@ -7,7 +7,7 @@
  */
 import type { Router } from 'express'
 import { z } from 'zod'
-import { hasBambuRfidTag, printerCommandSchema, printerPressureAdvanceProfilesResponseSchema, PRINTERS_MANAGE_AMS_SCOPE, extractErrorMessage } from '@printstream/shared'
+import { hasBambuRfidTag, printerCommandSchema, printerPressureAdvanceProfilesResponseSchema, PRINTERS_MANAGE_AMS_SCOPE, extractErrorMessage, text } from '@printstream/shared'
 import { saveSlotMaterial } from '../lib/slot-materials.js'
 import { validateSlotMaterialCommand } from '../lib/slot-material-command.js'
 import { slotFilamentResolvers } from '../lib/slot-filament-registry.js'
@@ -27,6 +27,7 @@ import { startCalibrationJob } from '../lib/calibration-jobs.js'
 import { requireRouteParam } from '../lib/request-helpers.js'
 import { describePrinterCommandAudit, describePrinterCommandAuditMetadata, getPrinterCommandPermission } from '../lib/printer-command-audit.js'
 import { requireLiveControlConnection, validateCalibrationCommand, validatePrinterControlCommand } from '../lib/printer-command-policy.js'
+import { invalidRequest } from '../lib/validation-error.js'
 
 const pressureAdvanceProfilesQuerySchema = z.object({
   amsId: z.coerce.number().int().min(0),
@@ -39,12 +40,12 @@ export function registerPrinterCommandRoutes(router: Router): void {
   router.post('/:id/command', async (request, response) => {
     const parsed = printerCommandSchema.safeParse(request.body)
     if (!parsed.success) {
-      throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid command payload')
+      throw invalidRequest(parsed.error)
     }
     assertRequestPermission(request, getPrinterCommandPermission(parsed.data))
     const printerId = requireRouteParam(request.params.id, 'Printer id')
     const existing = await prisma.printer.findUnique({ where: { id: printerId } })
-    if (!existing) throw notFound('Printer not found')
+    if (!existing) throw notFound(text('error.printers.not-found'))
     const status = printerManager.getStatus(existing.id)
     const relatedJobId = await resolveRelevantPrintJobId(existing.id)
 
@@ -55,8 +56,8 @@ export function registerPrinterCommandRoutes(router: Router): void {
     if (parsed.data.type === 'setAmsSlot' && parsed.data.materialIdentity) {
       const command = parsed.data
       const slot = status?.ams.find((unit) => unit.unitId === command.amsId)?.slots.find((tray) => tray.slot === command.slotId)
-      if (!slot) throw badRequest('The AMS slot is no longer available')
-      if (hasBambuRfidTag(slot.trayUuid)) throw badRequest('RFID filament details are read-only')
+      if (!slot) throw badRequest(text('error.printers.ams-slot-gone'))
+      if (hasBambuRfidTag(slot.trayUuid)) throw badRequest(text('error.printers.rfid-read-only'))
     }
 
     await validateSlotMaterialCommand(existing.workspaceId, existing.id, parsed.data)
@@ -64,12 +65,12 @@ export function registerPrinterCommandRoutes(router: Router): void {
 
     if (parsed.data.type === 'calibrate') {
       const option = calibrationOption(parsed.data)
-      if (option === 0) throw badRequest('At least one calibration option must be selected')
+      if (option === 0) throw badRequest(text('error.printers.calibration-option-required'))
       const blocked = printGuards.evaluate({ printerId: existing.id, source: 'calibration' })
-      if (blocked) throw conflict(blocked.reason ?? 'Calibration blocked by a plugin')
+      if (blocked) throw conflict(blocked.reason ?? text('error.printers.calibration-blocked-by-plugin'))
       const calibrationJobId = await startCalibrationJob({ printerId: existing.id, printerName: existing.name, option })
       if (!calibrationJobId) {
-        throw badRequest('Printer is not connected: command was not delivered')
+        throw badRequest(text('error.printers.command-not-delivered'))
       }
       annotateRequestAuditLog(request, {
         action: 'start-calibration',
@@ -100,12 +101,12 @@ export function registerPrinterCommandRoutes(router: Router): void {
           response.status(202).end()
           return
         }
-        throw badRequest('Printer is not connected: command was not delivered')
+        throw badRequest(text('error.printers.command-not-delivered'))
       }
     }
     if (settingConfirmation && !await settingConfirmation.promise) {
       console.warn(`[printer-setting] ${existing.name} did not confirm ${parsed.data.type}`)
-      throw conflict('The printer did not confirm the setting change. Its previous value has been kept.')
+      throw conflict(text('error.printers.setting-not-confirmed'))
     }
     const slotCommand = parsed.data
     if ((slotCommand.type === 'setAmsSlot' || slotCommand.type === 'setExternalSpool') && slotCommand.materialIdentity) {
@@ -139,15 +140,15 @@ export function registerPrinterCommandRoutes(router: Router): void {
   router.get('/:id/pressure-advance-profiles', requireRequestPermission(PRINTERS_MANAGE_AMS_SCOPE), async (request, response) => {
     const parsed = pressureAdvanceProfilesQuerySchema.safeParse(request.query)
     if (!parsed.success) {
-      throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid pressure-advance profile query')
+      throw invalidRequest(parsed.error)
     }
 
     const printerId = requireRouteParam(request.params.id, 'Printer id')
     const existing = await prisma.printer.findUnique({ where: { id: printerId } })
-    if (!existing) throw notFound('Printer not found')
+    if (!existing) throw notFound(text('error.printers.not-found'))
 
     const status = printerManager.getStatus(existing.id)
-    requireLiveControlConnection(status, 'Pressure-advance profiles')
+    requireLiveControlConnection(status, text('error.printer-commands.needs-connection.pressure-advance-profiles'))
     const context = resolvePressureAdvanceCommandContext(status, parsed.data.amsId)
 
     try {
@@ -159,7 +160,7 @@ export function registerPrinterCommandRoutes(router: Router): void {
       })
       response.json(printerPressureAdvanceProfilesResponseSchema.parse({ profiles }))
     } catch (error) {
-      throw badRequest(extractErrorMessage(error, 'Unable to load pressure-advance profiles'))
+      throw badRequest(extractErrorMessage(error, '') || text('error.printer-commands.could-not-load-pa-profiles'))
     }
   })
 

@@ -22,6 +22,7 @@
  */
 import { amsUnitLetter, type AmsUnitType } from './ams-tray-index.js'
 import type { AmsUnit } from './printer-contracts.js'
+import { text, type LocalizedText } from './messages/catalogs.js'
 
 export const AMS_DRYING_FILAMENT_TYPES = [
   'PLA',
@@ -287,17 +288,21 @@ export function assessAmsDryingRisk(unit: AmsUnit, temperature: number): AmsDryi
 }
 
 /**
- * One user-facing line per flagged slot ("A2 PLA: safe up to 45°C"). Shared
+ * One user-facing line per flagged slot ("A2 PLA: safe up to 45 °C"). Shared
  * so the web warning and the API rejection describe the same slot the same
- * way.
+ * way; each renders it in its own user's language.
  */
-export function formatAmsDryingRiskLabel(unitId: number, risk: AmsDryingSlotRisk): string {
-  return `${amsUnitLetter(unitId)}${risk.slot + 1} ${risk.filamentType ?? 'Unidentified filament'}: safe up to ${risk.maxSafeTemperature}°C`
+export function formatAmsDryingRiskLabel(unitId: number, risk: AmsDryingSlotRisk): LocalizedText {
+  return text('ams.drying.risk-label', {
+    slot: `${amsUnitLetter(unitId)}${risk.slot + 1}`,
+    filamentType: risk.filamentType ?? text('ams.drying.unidentified-filament'),
+    maxTemperature: risk.maxSafeTemperature
+  })
 }
 
 /**
  * Server-side validation for a start-drying command against the unit's live
- * state. Returns a user-facing rejection message, or `null` when the command
+ * state. Returns the user-facing rejection, as text to render, or `null` when the command
  * may proceed. Hardware violations always reject; heat-distortion risks
  * reject only when the caller has not acknowledged them (the web modal warns
  * the user, then sends `acknowledgeRisks`).
@@ -305,18 +310,20 @@ export function formatAmsDryingRiskLabel(unitId: number, risk: AmsDryingSlotRisk
 export function validateAmsDryingStart(
   unit: AmsUnit,
   command: { temperature: number; acknowledgeRisks: boolean }
-): string | null {
+): LocalizedText | null {
   if (!unit.supportDrying) {
-    return 'This AMS does not support drying'
+    return text('error.ams.drying-unsupported')
   }
   const range = amsDryingTemperatureRange(unit.type)
   if (command.temperature < range.min || command.temperature > range.max) {
-    return `Drying temperature must be between ${range.min} and ${range.max}°C on this AMS`
+    return text('error.ams.drying-temperature-range', { min: range.min, max: range.max })
   }
   const risks = assessAmsDryingRisk(unit, command.temperature)
   if (risks.length > 0 && !command.acknowledgeRisks) {
-    const labels = risks.map((risk) => formatAmsDryingRiskLabel(unit.unitId, risk)).join('; ')
-    return `Drying at ${command.temperature}°C can deform loaded filament (${labels}). Unload it or lower the temperature, or resend with acknowledgeRisks to proceed anyway.`
+    return text('error.ams.drying-deforms-filament', {
+      temperature: command.temperature,
+      risks: risks.map((risk) => formatAmsDryingRiskLabel(unit.unitId, risk))
+    })
   }
   return null
 }

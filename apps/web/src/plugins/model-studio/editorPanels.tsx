@@ -46,7 +46,7 @@ import DeleteRoundedIcon from '@mui/icons-material/DeleteRounded'
 import MoreVertRoundedIcon from '@mui/icons-material/MoreVertRounded'
 import DriveFileRenameOutlineRoundedIcon from '@mui/icons-material/DriveFileRenameOutlineRounded'
 import TuneRoundedIcon from '@mui/icons-material/TuneRounded'
-import { formatPlateTypeLabel } from '../../lib/slicingPresetMatching'
+import { plateTypeDisplayLabel } from '../../lib/slicingPresetMatching'
 import InventoryRoundedIcon from '@mui/icons-material/Inventory2Rounded'
 import LayersRoundedIcon from '@mui/icons-material/LayersRounded'
 import TextFieldsRoundedIcon from '@mui/icons-material/TextFieldsRounded'
@@ -82,17 +82,19 @@ import { SettingsTuneButton } from '../../components/SettingsTuneButton'
 import { ActionMenuButton } from '../../components/ActionMenuButton'
 import { type ContextMenuAnchor } from './contextMenuChrome'
 import { EDITOR_POPUP_Z_INDEX } from './editorLayers'
-import { PART_SUBTYPE_OPTIONS, RESTING_GIZMO_MODE, type GizmoMode, type SelectedTransform, type TransformGizmoMode } from './editorGeometry'
+import { partSubtypeOptions, RESTING_GIZMO_MODE, type GizmoMode, type SelectedTransform, type TransformGizmoMode } from './editorGeometry'
 import { HELPER_VOLUME_SPECS, helperVolumeCssColor } from './lib/helperVolumes'
 import { BODY_PART_INDEX, addedPartHostId, effectivePartFilamentId, instanceVolumeRows, summarizeInstanceMaterial } from './lib/editorModel'
 import type { EditorAddedPart, EditorInstance, EditorPlate } from './lib/editorModel'
-import { PRIMITIVE_LABELS, type PrimitiveKind } from './lib/primitives'
+import { PRIMITIVE_ADD_LABELS, type PrimitiveKind } from './lib/primitives'
 import { plateDisplayName } from './lib/plateName'
 import { useListReorderDrag, useSingleListReorderDrag, type ListReorderGroup } from '../../hooks/useListReorderDrag'
 import { ListReorderCaret } from '../../components/ListReorderCaret'
 import { PLATE_PICKER_TILE_WIDTH_PX } from '../../components/platePickerLayout'
 import type { FilamentOption } from './EditorView'
 import { editorPlateStripCollapsedKey } from './storageKeys'
+import { materialOptionLabel } from './lib/materialOptionLabel'
+import { tr, useTr } from '../../localization/i18n'
 
 /**
  * Hover rule for the tool rail: opens every button's collapsed label together, so the rail
@@ -174,13 +176,13 @@ function plateOverrideCount(plate: EditorPlate): number {
  */
 function plateTileTooltip(plate: EditorPlate, label: string): string {
   const notes: string[] = []
-  if (plate.locked) notes.push('locked')
+  if (plate.locked) notes.push(tr('editor.plate-strip.note-locked'))
   // Formatted, like every other surface that shows a plate type: the stored value may be a
   // code-form token (`textured_pei_plate`) rather than the serialized display form.
-  if (plate.plateTypeOverride) notes.push(`bed type: ${formatPlateTypeLabel(plate.plateTypeOverride)}`)
-  if (plate.printSequence) notes.push(`print sequence: ${plate.printSequence}`)
-  if (plate.spiralMode != null) notes.push(`spiral vase: ${plate.spiralMode ? 'on' : 'off'}`)
-  return notes.length > 0 ? `${label} (${notes.join(', ')})` : label
+  if (plate.plateTypeOverride) notes.push(tr('editor.plate-strip.note-bed-type', { type: plateTypeDisplayLabel(plate.plateTypeOverride) }))
+  if (plate.printSequence) notes.push(tr('editor.plate-strip.note-print-sequence', { sequence: plate.printSequence }))
+  if (plate.spiralMode != null) notes.push(plate.spiralMode ? tr('editor.plate-strip.note-spiral-on') : tr('editor.plate-strip.note-spiral-off'))
+  return notes.length > 0 ? tr('editor.plate-strip.tooltip-with-notes', { label, notes: notes.join(', ') }) : label
 }
 
 export function PlateThumbnailStrip({
@@ -217,6 +219,7 @@ export function PlateThumbnailStrip({
    */
   orientation?: 'horizontal' | 'vertical'
 }) {
+  const { tr } = useTr()
   const vertical = orientation === 'vertical'
   const plateIndices = useMemo(() => plates.map((plate) => plate.index), [plates])
   const { drag, setContainerElement, setCaretElement, setTileElement, handleTilePointerDown, shouldSuppressClick } =
@@ -294,7 +297,7 @@ export function PlateThumbnailStrip({
             // rebuilds the scene, and renaming or deleting a plate does not require opening it.
             onContextMenu={(event) => { event.preventDefault(); setMenuPlateIndex(plate.index) }}
             onPointerDown={(event) => handleTilePointerDown(plate.index, event)}
-            aria-label={`Select ${label}`}
+            aria-label={tr('editor.plate-strip.select', { label })}
             aria-current={active}
             sx={{
               // Expanded: fixed-width tile sized to the (square) thumbnail; the label must not
@@ -412,8 +415,8 @@ export function PlateThumbnailStrip({
                     // Pressing the kebab must not arm a reorder drag on the tile under it.
                     onPointerDown: (event: React.PointerEvent) => event.stopPropagation(),
                     'aria-label': overrideCount > 0
-                      ? `Plate ${plate.index} options (${overrideCount} overridden)`
-                      : `Plate ${plate.index} options`
+                      ? tr('editor.plate-strip.options-overridden', { plate: plate.index, count: overrideCount })
+                      : tr('editor.plate-strip.options', { plate: plate.index })
                   } }}
                   sx={{ minHeight: 22, minWidth: 22, '--IconButton-size': '22px' }}
                 >
@@ -423,11 +426,11 @@ export function PlateThumbnailStrip({
               <Menu placement="bottom-end" sx={{ zIndex: EDITOR_POPUP_Z_INDEX, minWidth: 160 }} onClick={(event) => event.stopPropagation()}>
                 <MenuItem onClick={(event) => { event.stopPropagation(); onRenamePlate(plate.index) }}>
                   <ListItemDecorator><DriveFileRenameOutlineRoundedIcon fontSize="small" /></ListItemDecorator>
-                  Rename
+                  {tr('common.rename')}
                 </MenuItem>
                 <MenuItem onClick={(event) => { event.stopPropagation(); onEditPlateSettings(plate.index) }}>
                   <ListItemDecorator><TuneRoundedIcon fontSize="small" /></ListItemDecorator>
-                  Plate settings
+                  {tr('editor.plate-strip.plate-settings')}
                   {/* Repeated on the row the badge points at, so the count still says how much is
                       overridden once the menu covers the badge that raised the question. */}
                   {overrideCount > 0 && (
@@ -437,7 +440,7 @@ export function PlateThumbnailStrip({
                 {plates.length > 1 && (
                   <MenuItem color="danger" onClick={(event) => { event.stopPropagation(); onRemovePlate(plate.index) }}>
                     <ListItemDecorator><DeleteRoundedIcon fontSize="small" /></ListItemDecorator>
-                    Delete plate
+                    {tr('editor.plate-strip.delete-plate')}
                   </MenuItem>
                 )}
               </Menu>
@@ -445,13 +448,13 @@ export function PlateThumbnailStrip({
           </Sheet>
         )
       })}
-      <Tooltip title="Add plate">
+      <Tooltip title={tr('editor.plate-strip.add-plate')}>
         <IconButton
           size={collapsed ? 'sm' : 'lg'}
           variant="outlined"
           color="neutral"
           onClick={onAddPlate}
-          aria-label="Add plate"
+          aria-label={tr('editor.plate-strip.add-plate')}
           sx={{ flex: '0 0 auto', alignSelf: 'stretch' }}
         >
           <AddRoundedIcon />
@@ -607,6 +610,7 @@ export function GizmoToolbar({
    */
   orientation?: 'horizontal' | 'vertical'
 }) {
+  const { tr } = useTr()
   const isMobile = useMobileViewport()
   // Captions would make the rail far too wide, so the vertical form is icon-only like phones.
   const layout = orientation === 'vertical' ? ('rail' as const) : isMobile ? ('icon' as const) : ('stacked' as const)
@@ -620,33 +624,33 @@ export function GizmoToolbar({
     // tool" would render as nothing lit, which reads as broken rather than as a mode.
     {
       key: RESTING_GIZMO_MODE,
-      label: 'Select',
+      label: tr('editor.tools.select'),
       icon: <NearMeRoundedIcon />,
       active: mode === RESTING_GIZMO_MODE,
       disabled: busy,
       onClick: () => onChange(RESTING_GIZMO_MODE)
     },
     ...([
-      { value: 'translate', label: 'Move', icon: <OpenWithRoundedIcon /> },
-      { value: 'rotate', label: 'Rotate', icon: <ThreeSixtyRoundedIcon /> },
-      { value: 'scale', label: 'Scale', icon: <AspectRatioRoundedIcon /> },
+      { value: 'translate', label: tr('editor.tools.move'), icon: <OpenWithRoundedIcon /> },
+      { value: 'rotate', label: tr('editor.tools.rotate'), icon: <ThreeSixtyRoundedIcon /> },
+      { value: 'scale', label: tr('editor.tools.scale'), icon: <AspectRatioRoundedIcon /> },
       // Tap-a-face icon: the tool rests the CLICKED face on the bed. The plane-
       // through-a-shape icon (Flip) reads as slicing, so it marks the Cut tool.
-      { value: 'layFace', label: 'Place on face', short: 'Lay flat', icon: <TouchAppRoundedIcon /> },
-      { value: 'cut', label: 'Cut', icon: <FlipRoundedIcon /> },
+      { value: 'layFace', label: tr('editor.tools.place-on-face'), short: tr('editor.tools.place-on-face-short'), icon: <TouchAppRoundedIcon /> },
+      { value: 'cut', label: tr('editor.tools.cut'), icon: <FlipRoundedIcon /> },
       // Beside Cut: both reshape the geometry itself rather than painting or placing it, and
       // BambuStudio carries its own `GLGizmoMeshBoolean` in the same toolbar.
-      { value: 'meshBoolean', label: 'Boolean', icon: <JoinInnerRoundedIcon /> },
-      { value: 'simplify', label: 'Simplify', icon: <CompressRoundedIcon /> },
-      { value: 'paintSupports', label: 'Paint supports', short: 'Supports', icon: <BrushRoundedIcon /> },
-      { value: 'paintSeam', label: 'Paint seam', short: 'Seam', icon: <FormatPaintRoundedIcon /> },
-      { value: 'paintColor', label: 'Paint color', short: 'Color', icon: <PaletteRoundedIcon /> },
-      { value: 'paintFuzzy', label: 'Paint fuzzy skin', short: 'Fuzzy', icon: <BlurOnRoundedIcon /> },
-      { value: 'brimEars', label: 'Brim ears', icon: <AdjustRoundedIcon /> },
+      { value: 'meshBoolean', label: tr('editor.tools.boolean'), icon: <JoinInnerRoundedIcon /> },
+      { value: 'simplify', label: tr('editor.tools.simplify'), icon: <CompressRoundedIcon /> },
+      { value: 'paintSupports', label: tr('editor.tools.paint-supports'), short: tr('editor.tools.paint-supports-short'), icon: <BrushRoundedIcon /> },
+      { value: 'paintSeam', label: tr('editor.tools.paint-seam'), short: tr('editor.tools.paint-seam-short'), icon: <FormatPaintRoundedIcon /> },
+      { value: 'paintColor', label: tr('editor.tools.paint-color'), short: tr('editor.tools.paint-color-short'), icon: <PaletteRoundedIcon /> },
+      { value: 'paintFuzzy', label: tr('editor.tools.paint-fuzzy'), short: tr('editor.tools.paint-fuzzy-short'), icon: <BlurOnRoundedIcon /> },
+      { value: 'brimEars', label: tr('editor.tools.brim-ears'), icon: <AdjustRoundedIcon /> },
       // BambuStudio carries layers editing in this same toolbar (`layersediting`), and it belongs
       // here for the same reason the others do: it is an exclusive mode, so the rail is where a user
       // looks to see that they are IN it. Reached from the object context menu too.
-      { value: 'layerHeight', label: 'Variable layer height', short: 'Layers', icon: <LayersRoundedIcon /> },
+      { value: 'layerHeight', label: tr('editor.tools.layer-height'), short: tr('editor.tools.layer-height-short'), icon: <LayersRoundedIcon /> },
     ] as Array<{ value: GizmoMode; label: string; short?: string; icon: JSX.Element }>).map((tool) => ({
       key: tool.value,
       label: tool.label,
@@ -657,20 +661,20 @@ export function GizmoToolbar({
       // Clicking the lit tool toggles back to resting, as `open_gizmo` does.
       onClick: () => onChange(mode === tool.value ? RESTING_GIZMO_MODE : tool.value)
     })),
-    { key: 'drop', label: 'Drop to bed', short: 'Drop', icon: <VerticalAlignBottomRoundedIcon />, disabled, onClick: onDropToBed },
-    { key: 'orient', label: 'Auto-orient (rest on the largest flat face)', short: 'Orient', icon: <AutoFixHighRoundedIcon />, disabled, onClick: onAutoOrient }
+    { key: 'drop', label: tr('editor.menu.drop-to-bed'), short: tr('editor.tools.drop-short'), icon: <VerticalAlignBottomRoundedIcon />, disabled, onClick: onDropToBed },
+    { key: 'orient', label: tr('editor.tools.auto-orient'), short: tr('editor.tools.auto-orient-short'), icon: <AutoFixHighRoundedIcon />, disabled, onClick: onAutoOrient }
   ]
   // Utilities that work without a selection: plate-wide arrange and measure
   // (still a mode, it highlights while active, but it never edits the scene).
   const utilities: ToolbarEntry[] = [
-    { key: 'arrange', label: 'Auto-arrange all objects on this plate', short: 'Arrange', icon: <GridViewRoundedIcon />, disabled: arrangeDisabled, onClick: onArrangeAll },
-    { key: 'measure', label: 'Measure', icon: <StraightenRoundedIcon />, active: mode === 'measure', disabled: busy, onClick: () => onChange(mode === 'measure' ? RESTING_GIZMO_MODE : 'measure') },
+    { key: 'arrange', label: tr('editor.tools.arrange'), short: tr('editor.tools.arrange-short'), icon: <GridViewRoundedIcon />, disabled: arrangeDisabled, onClick: onArrangeAll },
+    { key: 'measure', label: tr('editor.tools.measure'), icon: <StraightenRoundedIcon />, active: mode === 'measure', disabled: busy, onClick: () => onChange(mode === 'measure' ? RESTING_GIZMO_MODE : 'measure') },
     // Text needs no selection: with nothing selected it makes a model of its own, so it belongs
     // with the utilities rather than the selection tools.
-    { key: 'text', label: 'Add text', short: 'Text', icon: <TextFieldsRoundedIcon />, active: mode === 'text', disabled: busy, onClick: () => onChange(mode === 'text' ? RESTING_GIZMO_MODE : 'text') },
+    { key: 'text', label: tr('editor.tools.add-text'), short: tr('editor.tools.add-text-short'), icon: <TextFieldsRoundedIcon />, active: mode === 'text', disabled: busy, onClick: () => onChange(mode === 'text' ? RESTING_GIZMO_MODE : 'text') },
     // Beside Text for the same reason, and because they are the same gesture: extrude a 2D source
     // onto the model, or onto the plate when nothing is selected.
-    { key: 'svg', label: 'Add SVG', short: 'SVG', icon: <ImageRoundedIcon />, active: mode === 'svg', disabled: busy, onClick: () => onChange(mode === 'svg' ? RESTING_GIZMO_MODE : 'svg') }
+    { key: 'svg', label: tr('editor.tools.add-svg'), short: tr('editor.tools.add-svg-short'), icon: <ImageRoundedIcon />, active: mode === 'svg', disabled: busy, onClick: () => onChange(mode === 'svg' ? RESTING_GIZMO_MODE : 'svg') }
   ]
   // The two groups are returned as siblings (no wrapper) so the toolbar's
   // flex-wrap container can break them onto separate rows on phones instead of
@@ -732,25 +736,26 @@ function KeyCap({ children }: { children: React.ReactNode }) {
 }
 
 export function KeyboardHelpButton() {
+  const { tr } = useTr()
   const shortcuts: Array<{ keys: string[]; description: string }> = [
-    { keys: ['↑', '↓', '←', '→'], description: 'Move on bed' },
-    { keys: ['Shift', '↑↓←→'], description: 'Move farther' },
-    { keys: ['Ctrl/Cmd', '↑↓←→'], description: 'Fine move' },
-    { keys: ['[', ']'], description: 'Rotate about Z' },
-    { keys: ['Del'], description: 'Remove' },
-    { keys: ['Shift'], description: 'Snap 45° while rotating' }
+    { keys: ['↑', '↓', '←', '→'], description: tr('editor.shortcuts.move-on-bed') },
+    { keys: ['Shift', '↑↓←→'], description: tr('editor.shortcuts.move-farther') },
+    { keys: ['Ctrl/Cmd', '↑↓←→'], description: tr('editor.shortcuts.fine-move') },
+    { keys: ['[', ']'], description: tr('editor.shortcuts.rotate-about-z') },
+    { keys: ['Del'], description: tr('editor.shortcuts.remove') },
+    { keys: ['Shift'], description: tr('editor.shortcuts.snap-rotation') }
   ]
   // Click-driven popup (not a hover Tooltip) so it also opens on touch devices.
   return (
     <Dropdown>
       <MenuButton
         slots={{ root: IconButton }}
-        slotProps={{ root: { size: 'sm', variant: 'soft', color: 'neutral', 'aria-label': 'Keyboard shortcuts' } }}
+        slotProps={{ root: { size: 'sm', variant: 'soft', color: 'neutral', 'aria-label': tr('editor.shortcuts.title') } }}
       >
         <HelpOutlineRoundedIcon />
       </MenuButton>
       <Menu placement="bottom-start" sx={{ zIndex: EDITOR_POPUP_Z_INDEX, p: 1.25, maxWidth: 280 }}>
-        <Typography level="title-sm" sx={{ mb: 0.75 }}>Keyboard shortcuts</Typography>
+        <Typography level="title-sm" sx={{ mb: 0.75 }}>{tr('editor.shortcuts.title')}</Typography>
         <Stack spacing={0.5}>
           {shortcuts.map((shortcut) => (
             <Stack key={shortcut.description} direction="row" spacing={0.75} alignItems="center">
@@ -810,6 +815,7 @@ export function TransformPanel({
    */
   floating?: boolean
 }) {
+  const { tr } = useTr()
   return (
     <Sheet
       variant={floating ? 'soft' : 'outlined'}
@@ -824,25 +830,25 @@ export function TransformPanel({
     >
       {heading && <Typography level="body-xs" sx={{ fontWeight: 600 }}>{heading}</Typography>}
       {mode === 'translate' && (
-        <AxisGroup label="Position (mm)" values={transform.position} step={1} onChange={onPosition} />
+        <AxisGroup label={tr('editor.transform.position')} values={transform.position} step={1} onChange={onPosition} />
       )}
       {mode === 'rotate' && (
-        <AxisGroup label="Rotation (°)" values={transform.rotationDeg} step={1} onChange={onRotation} />
+        <AxisGroup label={tr('editor.transform.rotation')} values={transform.rotationDeg} step={1} onChange={onRotation} />
       )}
       {mode === 'scale' && (
         <AxisGroup
-          label="Scale (%)"
+          label={tr('editor.transform.scale')}
           values={transform.scalePct}
           step={1}
           onChange={onScale}
           action={
-            <Tooltip title={uniformScale ? 'Uniform scale (locked)' : 'Independent axes'}>
+            <Tooltip title={uniformScale ? tr('editor.transform.uniform-scale-locked') : tr('editor.transform.independent-axes')}>
               <IconButton
                 size="sm"
                 variant={uniformScale ? 'solid' : 'outlined'}
                 color={uniformScale ? 'primary' : 'neutral'}
                 onClick={() => onToggleUniformScale(!uniformScale)}
-                aria-label="Toggle uniform scale"
+                aria-label={tr('editor.transform.toggle-uniform-scale')}
                 aria-pressed={uniformScale}
                 sx={{ flexShrink: 0, '--IconButton-size': `${AXIS_HEADER_HEIGHT}px` }}
               >
@@ -1031,11 +1037,12 @@ export function AddObjectMenu({
   onImportFile: () => void
   onAddPrimitive: (kind: PrimitiveKind) => void
 }) {
+  const { tr } = useTr()
   return (
     // Soft: the panel's Add is not the editor's primary action.
     <ActionMenuButton
-      ariaLabel="add object"
-      label="Add"
+      ariaLabel={tr('editor.objects.add-object')}
+      label={tr('common.add')}
       size="sm"
       variant="soft"
       startDecorator={<AddRoundedIcon />}
@@ -1057,18 +1064,18 @@ export function AddObjectMenu({
       {onAddFromLibrary && (
         <MenuItem onClick={onAddFromLibrary}>
           <ListItemDecorator><InventoryRoundedIcon /></ListItemDecorator>
-          From library…
+          {tr('editor.objects.from-library')}
         </MenuItem>
       )}
       <MenuItem onClick={onImportFile}>
         <ListItemDecorator><UploadFileRoundedIcon /></ListItemDecorator>
-        Upload local file…
+        {tr('editor.objects.upload-local-file')}
       </MenuItem>
       <ListDivider />
-      {(Object.keys(PRIMITIVE_LABELS) as PrimitiveKind[]).map((kind) => (
+      {(Object.keys(PRIMITIVE_ADD_LABELS) as PrimitiveKind[]).map((kind) => (
         <MenuItem key={kind} onClick={() => onAddPrimitive(kind)}>
           <ListItemDecorator><CategoryRoundedIcon /></ListItemDecorator>
-          Add {PRIMITIVE_LABELS[kind].toLowerCase()}
+          {PRIMITIVE_ADD_LABELS[kind]()}
         </MenuItem>
       ))}
     </ActionMenuButton>
@@ -1104,6 +1111,7 @@ export function SaveMenuButton({
   onSaveVersion: () => void
   onSaveAs: () => void
 }) {
+  const { tr } = useTr()
   // Solid primary: Save is the footer's primary action (Slice sits soft to its left).
   // "Save" overwrites the open file, so it greys out until there are unsaved edits (matching
   // BambuStudio's Ctrl+S) while "Save as new…" always stays available, both as the new-project
@@ -1119,27 +1127,27 @@ export function SaveMenuButton({
         type="button"
         variant="solid"
         color="primary"
-        aria-label="save"
+        aria-label={tr('editor.footer.save-aria')}
         startDecorator={<SaveRoundedIcon />}
         loading={saving}
         disabled={disabled || saving}
         onClick={onSaveAs}
       >
-        Save
+        {tr('common.save')}
       </Button>
     )
   }
   return (
     <ActionMenuButton
-      ariaLabel="save"
-      label="Save"
+      ariaLabel={tr('editor.footer.save-aria')}
+      label={tr('common.save')}
       startDecorator={<SaveRoundedIcon />}
       loading={saving}
       disabled={disabled || saving}
       menuSx={{ zIndex: EDITOR_POPUP_Z_INDEX }}
     >
-      <MenuItem disabled={saveVersionDisabled} onClick={onSaveVersion}>Save</MenuItem>
-      <MenuItem onClick={onSaveAs}>Save as new…</MenuItem>
+      <MenuItem disabled={saveVersionDisabled} onClick={onSaveVersion}>{tr('common.save')}</MenuItem>
+      <MenuItem onClick={onSaveAs}>{tr('editor.footer.save-as-new')}</MenuItem>
     </ActionMenuButton>
   )
 }
@@ -1168,6 +1176,7 @@ export function SliceMenuButton({
   onSliceAll: () => void
   onSlicePlate: () => void
 }) {
+  const { tr } = useTr()
   if (plateCount <= 1) {
     // Same variant, decorator and loading/disabled behaviour as the menu form, so the footer does
     // not change shape with the plate count. The disabled tooltip needs its own wrapper for the
@@ -1177,13 +1186,13 @@ export function SliceMenuButton({
         type="button"
         variant="soft"
         color="primary"
-        aria-label="slice"
+        aria-label={tr('editor.footer.slice-aria')}
         startDecorator={<LayersRoundedIcon />}
         loading={slicing}
         disabled={disabled}
         onClick={onSlicePlate}
       >
-        Slice
+        {tr('editor.footer.slice')}
       </Button>
     )
     return disabled && disabledReason
@@ -1200,9 +1209,9 @@ export function SliceMenuButton({
     // NOT disabled while a slice runs -- queueing another plate mid-slice is legitimate, which is
     // why `loading` and `disabled` are separate.
     <ActionMenuButton
-      ariaLabel="slice"
+      ariaLabel={tr('editor.footer.slice-aria')}
       variant="soft"
-      label="Slice"
+      label={tr('editor.footer.slice')}
       startDecorator={<LayersRoundedIcon />}
       loading={slicing}
       disabled={disabled}
@@ -1210,8 +1219,8 @@ export function SliceMenuButton({
       menuPlacement="top-end"
       menuSx={{ zIndex: EDITOR_POPUP_Z_INDEX }}
     >
-      <MenuItem onClick={onSlicePlate}>Slice this plate</MenuItem>
-      <MenuItem onClick={onSliceAll}>Slice all plates</MenuItem>
+      <MenuItem onClick={onSlicePlate}>{tr('editor.footer.slice-this-plate')}</MenuItem>
+      <MenuItem onClick={onSliceAll}>{tr('editor.footer.slice-all-plates')}</MenuItem>
     </ActionMenuButton>
   )
 }
@@ -1266,6 +1275,7 @@ function FilamentBadge({
    */
   mixedColors?: string[]
 }) {
+  const { tr } = useTr()
   const interactive = Boolean(onReassign && options && options.length > 0)
   const mixed = Boolean(mixedColors && mixedColors.length > 1)
   if (filamentId == null && !mixed && !interactive) return null
@@ -1301,15 +1311,15 @@ function FilamentBadge({
     </Box>
   )
   if (!interactive) {
-    return <Tooltip title={title ?? (mixed ? 'Mixed materials' : `Material ${displayNumber}`)}>{swatch}</Tooltip>
+    return <Tooltip title={title ?? (mixed ? tr('editor.material.mixed') : tr('editor.material.row', { number: displayNumber ?? '' }))}>{swatch}</Tooltip>
   }
   return (
     <Dropdown>
-      <Tooltip title={title ?? (mixed ? 'Mixed materials: choose one for every part' : 'Change material')}>
+      <Tooltip title={title ?? (mixed ? tr('editor.material.mixed-choose-one') : tr('editor.material.change'))}>
         <MenuButton
           variant="plain"
           color="neutral"
-          aria-label={title ?? 'Change material'}
+          aria-label={title ?? tr('editor.material.change')}
           sx={{ p: 0, minHeight: 0, minWidth: 0, border: 'none', background: 'none', '&:hover': { background: 'none' }, flexShrink: 0 }}
         >
           {swatch}
@@ -1326,7 +1336,7 @@ function FilamentBadge({
             sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
           >
             <Box sx={{ flexShrink: 0, width: 16, height: 16, borderRadius: '3px', bgcolor: option.color || 'neutral.softBg', border: '1px solid rgba(255,255,255,0.18)' }} />
-            <span>Material {option.number}{option.label ? `: ${option.label}` : ''}{option.colorName ? ` (${option.colorName})` : ''}</span>
+            <span>{materialOptionLabel(option)}</span>
           </MenuItem>
         ))}
       </Menu>
@@ -1364,7 +1374,7 @@ function buildMixedSwatchGradient(colors: string[]): string {
 function HelperVolumeSwatch({ subtype }: { subtype: SceneEditHelperVolumeSubtype }) {
   const spec = HELPER_VOLUME_SPECS[subtype]
   return (
-    <Tooltip title={`${spec.label}: ${spec.hint}`}>
+    <Tooltip title={spec.tooltip()}>
       <Box
         sx={{
           width: 12,
@@ -1381,7 +1391,7 @@ function HelperVolumeSwatch({ subtype }: { subtype: SceneEditHelperVolumeSubtype
 function PartTypeMenu({
   subtype,
   partName,
-  options = PART_SUBTYPE_OPTIONS,
+  options = partSubtypeOptions(),
   onChange
 }: {
   subtype: string | null
@@ -1389,6 +1399,7 @@ function PartTypeMenu({
   options?: ReadonlyArray<{ subtype: SceneEditPartSubtype; label: string }>
   onChange: (subtype: SceneEditPartSubtype) => void
 }) {
+  const { tr } = useTr()
   // Canonicalize: a 3MF may spell the type `ParameterModifier` (older `volume_type` metadata)
   // rather than `modifier_part`, and a raw compare would leave the menu showing "Normal part".
   const current = canonicalThreeMfPartSubtype(subtype)
@@ -1396,14 +1407,14 @@ function PartTypeMenu({
   const currentLabel = options.find((option) => option.subtype === current)?.label ?? current
   return (
     <Dropdown>
-      <Tooltip title={`Part type: ${currentLabel}`}>
+      <Tooltip title={tr('editor.part-type.current', { type: currentLabel })}>
         <MenuButton
           slots={{ root: IconButton }}
           slotProps={{ root: {
             size: 'sm',
             variant: isSpecial ? 'soft' : 'plain',
             color: isSpecial ? 'primary' : 'neutral',
-            'aria-label': `Change type of ${partName}`
+            'aria-label': tr('editor.part-type.change-of', { name: partName })
           } }}
         >
           <CategoryRoundedIcon fontSize="small" />
@@ -1439,8 +1450,9 @@ function RowMenuButton({ label, onOpen }: {
   label: string
   onOpen: (position: ContextMenuAnchor) => void
 }) {
+  const { tr } = useTr()
   return (
-    <Tooltip title="More actions">
+    <Tooltip title={tr('editor.objects.more-actions')}>
       <IconButton
         size="sm"
         variant="plain"
@@ -1635,6 +1647,7 @@ const ObjectListRow = memo(function ObjectListRow({
   handleTilePointerDown,
   shouldSuppressClick
 }: ObjectListRowProps) {
+  const { tr } = useTr()
   const resolveId = resolveFilamentId ?? ((id: number | null) => id)
   const liveColor = (filamentId: number | null, fallback: string | null): string | null =>
     (filamentId != null && filamentColors?.[filamentId]) || fallback || null
@@ -1693,12 +1706,12 @@ const ObjectListRow = memo(function ObjectListRow({
               }}
             >
               <Stack direction="row" spacing={0.5} alignItems="center" sx={{ width: '100%', minWidth: 0 }}>
-                <Tooltip title={printing ? 'Printable, toggle to skip' : 'Skipped, toggle to print'} variant="soft">
+                <Tooltip title={printing ? tr('editor.objects.printable-toggle') : tr('editor.objects.skipped-toggle')} variant="soft">
                   <Switch
                     size="sm"
                     checked={printing}
                     onChange={() => onTogglePrintable(instance.key)}
-                    slotProps={{ input: { 'aria-label': `Print ${instance.name}` } }}
+                    slotProps={{ input: { 'aria-label': tr('editor.objects.print-name', { name: instance.name }) } }}
                     sx={{ flexShrink: 0 }}
                   />
                 </Tooltip>
@@ -1734,7 +1747,7 @@ const ObjectListRow = memo(function ObjectListRow({
                 {linkedCount != null && linkedCount > 1 && (
                   // Linkage is otherwise invisible: users discover it by editing one copy and
                   // watching another change. BambuStudio has the same ambiguity; we name it.
-                  <Tooltip title={`Linked copy: ${linkedCount} instances share this object's parts, materials, paint and settings. Right-click to make one independent.`}>
+                  <Tooltip title={tr('editor.objects.linked-copy', { count: linkedCount })}>
                     <Chip size="sm" variant="soft" color="neutral" sx={{ flexShrink: 0 }}>
                       x{linkedCount}
                     </Chip>
@@ -1757,8 +1770,8 @@ const ObjectListRow = memo(function ObjectListRow({
                     mixedColors={partMaterial.mixedColors}
                     options={filamentOptions}
                     title={showParts
-                      ? (partMaterial.mixedColors ? "Mixed materials: set all parts' material" : "Set all parts' material")
-                      : 'Change material'}
+                      ? (partMaterial.mixedColors ? tr('editor.material.mixed-set-all') : tr('editor.material.set-all'))
+                      : tr('editor.material.change')}
                     onReassign={(fid) => onReassignInstanceFilament(instance.key, fid)}
                   />
                 ) : (
@@ -1772,14 +1785,14 @@ const ObjectListRow = memo(function ObjectListRow({
                 {perObject && sliceObject != null && (
                   <SettingsTuneButton
                     changedCount={overrideCount}
-                    title="Per-object settings"
-                    ariaLabel={`Per-object settings for ${instance.name}`}
+                    title={tr('editor.objects.per-object-settings')}
+                    ariaLabel={tr('editor.objects.per-object-settings-for', { name: instance.name })}
                     onClick={() => perObject.onEditObject(sliceObject, instance.name)}
                   />
                 )}
                 {onObjectContextMenu && (
                   <RowMenuButton
-                    label={`More actions for ${instance.name}`}
+                    label={tr('editor.objects.more-actions-for', { name: instance.name })}
                     onOpen={(position) => onObjectContextMenu(instance.key, position)}
                   />
                 )}
@@ -1830,7 +1843,7 @@ const ObjectListRow = memo(function ObjectListRow({
                       filamentId={resolveId(instance.filamentId)}
                       color={liveColor(resolveId(instance.filamentId), instance.color)}
                       options={filamentOptions}
-                      title="Change material"
+                      title={tr('editor.material.change')}
                       onReassign={(fid) => onReassignInstanceFilament(instance.key, fid)}
                     />
                   )}
@@ -1852,15 +1865,15 @@ const ObjectListRow = memo(function ObjectListRow({
                     return (
                       <SettingsTuneButton
                         changedCount={bodyOverrides}
-                        title="Part settings"
-                        ariaLabel={`Part settings for ${instance.name}`}
+                        title={tr('editor.objects.part-settings')}
+                        ariaLabel={tr('editor.objects.part-settings-for', { name: instance.name })}
                         onClick={() => perObject.onEditPart!(perObjectId, BODY_PART_INDEX, instance.name)}
                       />
                     )
                   })()}
                   {onPartContextMenu && (
                     <RowMenuButton
-                      label={`More actions for ${instance.name}`}
+                      label={tr('editor.objects.more-actions-for', { name: instance.name })}
                       onOpen={(position) => onPartContextMenu(perObjectId, { kind: 'body' }, position, instance.key)}
                     />
                   )}
@@ -1878,7 +1891,7 @@ const ObjectListRow = memo(function ObjectListRow({
                   startDecorator={<ContentCutRoundedIcon fontSize="small" />}
                   sx={{ color: 'text.tertiary' }}
                 >
-                  {cutConnectorCount === 1 ? 'Cut connector' : `Cut connectors (${cutConnectorCount})`}
+                  {cutConnectorCount === 1 ? tr('editor.objects.cut-connector') : tr('editor.objects.cut-connectors', { count: cutConnectorCount })}
                 </Typography>
               </ListItem>
             )}
@@ -1946,21 +1959,21 @@ const ObjectListRow = memo(function ObjectListRow({
                       ...(partDragHost != null ? { touchAction: 'none' } : {})
                     }}
                   >
-                    {part.name ?? `Part ${part.partIndex + 1}`}
+                    {part.name ?? tr('editor.objects.part-number', { number: part.partIndex + 1 })}
                   </Typography>
                   {partCarriesFilament && (
                     <FilamentBadge
                       filamentId={partFilamentId}
                       color={liveColor(partFilamentId, part.color)}
                       options={filamentOptions}
-                      title={helperSubtype ? 'Material printed inside this modifier' : undefined}
+                      title={helperSubtype ? tr('editor.material.inside-modifier') : undefined}
                       onReassign={onReassignFilament && perObjectId != null ? (fid) => onReassignFilament([{ objectId: perObjectId, partIndex: part.partIndex }], fid) : undefined}
                     />
                   )}
                   {onChangePartType && perObjectId != null && (
                     <PartTypeMenu
                       subtype={partSubtype}
-                      partName={part.name ?? `Part ${part.partIndex + 1}`}
+                      partName={part.name ?? tr('editor.objects.part-number', { number: part.partIndex + 1 })}
                       onChange={(subtype) => onChangePartType(perObjectId, part.partIndex, subtype)}
                     />
                   )}
@@ -1975,15 +1988,15 @@ const ObjectListRow = memo(function ObjectListRow({
                       // either way, so the set was never load-bearing here.
                       <SettingsTuneButton
                         changedCount={partOverrides}
-                        title="Part settings"
-                        ariaLabel={`Part settings for ${part.name ?? `Part ${part.partIndex + 1}`}`}
-                        onClick={() => perObject!.onEditPart!(perObjectId, part.partIndex, part.name ?? `Part ${part.partIndex + 1}`)}
+                        title={tr('editor.objects.part-settings')}
+                        ariaLabel={tr('editor.objects.part-settings-for', { name: part.name ?? tr('editor.objects.part-number', { number: part.partIndex + 1 }) })}
+                        onClick={() => perObject!.onEditPart!(perObjectId, part.partIndex, part.name ?? tr('editor.objects.part-number', { number: part.partIndex + 1 }))}
                       />
                     )
                   })()}
                   {onPartContextMenu && perObjectId != null && (
                     <RowMenuButton
-                      label={`More actions for ${part.name ?? `Part ${part.partIndex + 1}`}`}
+                      label={tr('editor.objects.more-actions-for', { name: part.name ?? tr('editor.objects.part-number', { number: part.partIndex + 1 }) })}
                       onOpen={(position) => onPartContextMenu(perObjectId, { kind: 'baked', partIndex: part.partIndex }, position, instance.key)}
                     />
                   )}
@@ -2045,7 +2058,7 @@ const ObjectListRow = memo(function ObjectListRow({
                       filamentId={resolveId(effectivePartFilamentId(part, instance.filamentId))}
                       color={liveColor(resolveId(effectivePartFilamentId(part, instance.filamentId)), null)}
                       options={filamentOptions}
-                      title={addedSubtype === 'modifier_part' ? 'Material printed inside this modifier' : undefined}
+                      title={addedSubtype === 'modifier_part' ? tr('editor.material.inside-modifier') : undefined}
                       onReassign={onChangeAddedPartFilament ? (fid) => onChangeAddedPartFilament([part.key], fid) : undefined}
                     />
                   )}
@@ -2062,14 +2075,14 @@ const ObjectListRow = memo(function ObjectListRow({
                     // languages for "this has overrides" and a volume never said how many.
                     <SettingsTuneButton
                       changedCount={Object.keys(part.settings ?? {}).length}
-                      title="Part settings"
-                      ariaLabel={`Part settings for ${part.name}`}
+                      title={tr('editor.objects.part-settings')}
+                      ariaLabel={tr('editor.objects.part-settings-for', { name: part.name })}
                       onClick={() => onEditAddedPartSettings(perObjectId, part.key)}
                     />
                   )}
                   {onAddedPartContextMenu && perObjectId != null && (
                     <RowMenuButton
-                      label={`More actions for ${part.name}`}
+                      label={tr('editor.objects.more-actions-for', { name: part.name })}
                       onOpen={(position) => onAddedPartContextMenu(perObjectId, part.key, position, instance.key)}
                     />
                   )}

@@ -4,6 +4,7 @@ import {
   bridgeUpdateBlocksPrinting,
   bridgeUpdateNeedsAttention,
   bridgeUpdateSupportsInAppUpdate,
+  bridgeUpdateActionResponseSchema,
   bridgeUpdateStatusSchema,
   type BridgeUpdateStatus
 } from './bridges.js'
@@ -36,4 +37,26 @@ test('bridgeUpdateSupportsInAppUpdate excludes image/runner updates (which need 
   const notSelfUpdatable: BridgeUpdateStatus[] = ['current', 'unknown', 'imageUpdateRequired', 'runnerUpdateRequired']
   for (const status of selfUpdatable) assert.equal(bridgeUpdateSupportsInAppUpdate(status), true, `${status} should self-update`)
   for (const status of notSelfUpdatable) assert.equal(bridgeUpdateSupportsInAppUpdate(status), false, `${status} should not self-update`)
+})
+
+test('bridge update results read with or without catalog text, from older and newer peers', () => {
+  const english = { accepted: false, status: 'current', message: 'Bridge is current.' } as const
+
+  // An older bridge or server sends no `messageText`.
+  assert.deepEqual(bridgeUpdateActionResponseSchema.parse(english), english)
+
+  // A current one sends the sentence as catalog text beside the English.
+  const messageText = { key: 'bridges.update-result.current' }
+  assert.deepEqual(bridgeUpdateActionResponseSchema.parse({ ...english, messageText }), { ...english, messageText })
+
+  // A value this build cannot read is dropped, never a refusal: the server parses an install
+  // result after the bridge has already applied the update.
+  for (const unreadable of [{ key: 42 }, 'Bridge is current.', null]) {
+    const parsed = bridgeUpdateActionResponseSchema.parse({ ...english, messageText: unreadable })
+    assert.equal(parsed.messageText, undefined)
+    assert.equal(parsed.message, english.message)
+  }
+
+  // Fields a newer peer adds are stripped rather than refused.
+  assert.deepEqual(bridgeUpdateActionResponseSchema.parse({ ...english, laterField: true }), english)
 })

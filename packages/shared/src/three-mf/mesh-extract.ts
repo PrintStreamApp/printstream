@@ -32,6 +32,7 @@
  * Counterparts: `apps/api/src/lib/three-mf-mesh-extract.ts` (Node ZIP I/O) and
  * `apps/web/src/plugins/model-studio/lib/localImportStore.ts` (in-tab archive).
  */
+import { LocalizedError, text } from '../messages/localized-text.js'
 import { isNonRenderableThreeMfPartSubtype } from '../three-mf-part-subtype.js'
 import { MAX_IMPORT_TRIANGLES } from './mesh-stl.js'
 import { composeThreeMfTransforms, parseRootBuildItemTransforms, parseRootModelComponents } from './scene-parser.js'
@@ -48,9 +49,10 @@ const IDENTITY_TRANSFORM: readonly number[] = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 
  * A user-facing refusal: the file carries nothing importable, or more than the caller allows.
  *
  * Its own class so each host maps it to its own transport, the api to a 400, the browser to the
- * import toast, without either having to pattern-match a message.
+ * import toast, without either having to pattern-match a message. A `LocalizedError`, so it carries
+ * its catalog text for each host to show in its user's language (see `ModelImportError`).
  */
-export class ThreeMfImportError extends Error {}
+export class ThreeMfImportError extends LocalizedError {}
 
 /**
  * How the extractor reads the archive. Both methods may throw for a file with no Bambu metadata;
@@ -94,8 +96,8 @@ export async function extractThreeMfImportMesh(
   const sources = await resolvePartSources(source, options?.objectId)
   if (sources.length === 0) {
     throw new ThreeMfImportError(options?.objectId != null
-      ? 'That object was not found in this 3MF.'
-      : 'This 3MF contains no importable model geometry.')
+      ? text('editor.import.three-mf-object-not-found')
+      : text('editor.import.three-mf-no-geometry'))
   }
 
   // A foreign 3MF may declare its coordinate space in inches, metres or microns. BambuStudio
@@ -114,7 +116,7 @@ export async function extractThreeMfImportMesh(
     if (!mesh || mesh.indices.length === 0) continue
     totalTriangles += mesh.indices.length / 3
     if (totalTriangles > MAX_IMPORT_TRIANGLES) {
-      throw new ThreeMfImportError('This 3MF has too many triangles to import.')
+      throw new ThreeMfImportError(text('editor.import.three-mf-too-many-triangles'))
     }
     const base = partSource.name?.trim() || `Part ${parts.length + 1}`
     const count = (nameCounts.get(base) ?? 0) + 1
@@ -122,7 +124,7 @@ export async function extractThreeMfImportMesh(
     parts.push({ name: count === 1 ? base : `${base} (${count})`, mesh, subtype: partSource.subtype })
   }
   if (parts.length === 0) {
-    throw new ThreeMfImportError('This 3MF contains no importable model geometry.')
+    throw new ThreeMfImportError(text('editor.import.three-mf-no-geometry'))
   }
   return mergeParts(recentreParts(scaleParts(parts, unitFactor)))
 }
@@ -297,9 +299,9 @@ async function extractComponentMesh(
   if (depth > MAX_COMPONENT_DEPTH) return null
   let xml = entryXmlCache.get(entryPath)
   if (xml == null) {
-    const text = await source.readEntryText(entryPath)
-    if (text == null) return null
-    xml = text
+    const entryText = await source.readEntryText(entryPath)
+    if (entryText == null) return null
+    xml = entryText
     entryXmlCache.set(entryPath, xml)
   }
   const block = findObjectBlock(xml, objectId)

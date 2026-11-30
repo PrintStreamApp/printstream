@@ -61,7 +61,8 @@ import {
   isPermissionVisibleInPlatformContext,
   isPermissionVisibleInWorkspaceContext,
   resolveImpliedPermissions,
-  type Permission
+  type Permission,
+  text
 } from '@printstream/shared'
 import { Prisma } from '@prisma/client'
 import { Router, type Request } from 'express'
@@ -90,11 +91,12 @@ import { hashServiceAccountToken, readRequestAuthSessionSecretHash, requireRecen
 import { assertAuthMutationsAllowed } from '../lib/demo-mode.js'
 import { getCurrentWorkspace } from '../lib/workspace-context.js'
 import { protectedWorkspaceMemberReason } from '../lib/workspace-owner-guard.js'
-import { AUTHENTICATION_REQUIRED_MESSAGE, assertRequestPermission, requireAuthenticatedCurrentUser, requireAuthenticatedRequestPermission, requireRequestPermission } from '../lib/authorization.js'
+import { assertRequestPermission, requireAuthenticatedCurrentUser, requireAuthenticatedRequestPermission, requireRequestPermission, AUTHENTICATION_REQUIRED_TEXT } from '../lib/authorization.js'
 import { assertWorkspaceMayAddPerson, joinWorkspaceOrganisation, listOrganisationCandidates } from '../lib/workspace-invite-policy.js'
 import { badRequest, conflict, forbidden, notFound, unauthorized } from '../lib/http-error.js'
 import { prisma } from '../lib/prisma.js'
 import { isUniqueConstraintError } from '../lib/prisma-errors.js'
+import { invalidRequest } from '../lib/validation-error.js'
 
 type GroupSummaryRow = {
   id: string
@@ -143,9 +145,9 @@ type AuthServiceAccountRow = {
 }
 
 const ADMIN_GROUP_KEY = 'admin'
-const CANNOT_MANAGE_HIGHER_USER_MESSAGE = 'You cannot manage a user with permissions you do not have.'
-const CANNOT_MANAGE_HIGHER_SERVICE_ACCOUNT_MESSAGE = 'You cannot manage a service account with permissions you do not have.'
-const CANNOT_ASSIGN_HIGHER_ROLE_MESSAGE = 'You cannot assign roles with permissions you do not have.'
+const CANNOT_MANAGE_HIGHER_USER_TEXT = text('error.auth-management.cannot-manage-higher-user')
+const CANNOT_MANAGE_HIGHER_SERVICE_ACCOUNT_TEXT = text('error.auth-management.cannot-manage-higher-service-account')
+const CANNOT_ASSIGN_HIGHER_ROLE_TEXT = text('error.auth-management.cannot-assign-higher-role')
 const authServiceAccountInclude = {
   memberships: {
     select: {
@@ -186,13 +188,13 @@ authManagementRouter.get('/me', requireAuthenticatedCurrentUser(), async (reques
 
 authManagementRouter.patch('/me', requireAuthenticatedCurrentUser(), async (request, response) => {
   const parsed = updateCurrentAuthUserRequestSchema.safeParse(request.body)
-  if (!parsed.success) throw badRequest('Invalid auth user payload.')
+  if (!parsed.success) throw invalidRequest(parsed.error)
 
   const existing = await requireCurrentAuthUser(request)
   const nextEmail = parsed.data.email?.trim().toLowerCase()
 
   if (nextEmail && nextEmail !== existing.email) {
-    throw conflict('Verify the new email address before changing it.')
+    throw conflict(text('error.auth-management.verify-new-email-address-before'))
   }
 
   try {
@@ -202,7 +204,7 @@ authManagementRouter.patch('/me', requireAuthenticatedCurrentUser(), async (requ
     })
   } catch (error) {
     if (isUniqueConstraintError(error)) {
-      throw conflict('An auth user with that email already exists.')
+      throw conflict(text('error.auth-management.auth-user-email-already-exists'))
     }
     throw error
   }
@@ -211,7 +213,7 @@ authManagementRouter.patch('/me', requireAuthenticatedCurrentUser(), async (requ
     where: { id: existing.id },
     include: buildScopedAuthUserInclude()
   })
-  if (!updated) throw notFound('Auth user not found.')
+  if (!updated) throw notFound(text('error.auth-management.auth-user-not-found'))
 
   annotateRequestAuditLog(request, {
     action: 'update-account-profile',
@@ -253,7 +255,7 @@ authManagementRouter.get('/status', requireRequestPermission(AUTH_ACCESS_VIEW_PE
 
 authManagementRouter.post('/groups', requireRequestPermission(AUTH_ROLES_CREATE_PERMISSION), async (request, response) => {
   const parsed = createAuthGroupRequestSchema.safeParse(request.body)
-  if (!parsed.success) throw badRequest('Invalid auth group payload.')
+  if (!parsed.success) throw invalidRequest(parsed.error)
   await requireRecentAuthManagementVerification(request)
   const workspaceId = getCurrentWorkspace()?.id ?? null
   const permissions = expandWithImpliedPermissions(parsed.data.permissions)
@@ -296,7 +298,7 @@ authManagementRouter.post('/groups', requireRequestPermission(AUTH_ROLES_CREATE_
 
 authManagementRouter.patch('/groups/:groupId', requireRequestPermission(AUTH_ROLES_EDIT_PERMISSION), async (request, response) => {
   const parsed = updateAuthGroupRequestSchema.safeParse(request.body)
-  if (!parsed.success) throw badRequest('Invalid auth group payload.')
+  if (!parsed.success) throw invalidRequest(parsed.error)
   await requireRecentAuthManagementVerification(request)
   const groupId = requireRouteParam(request.params.groupId, 'groupId')
   const expandedPermissions = parsed.data.permissions ? expandWithImpliedPermissions(parsed.data.permissions) : undefined
@@ -307,9 +309,9 @@ authManagementRouter.patch('/groups/:groupId', requireRequestPermission(AUTH_ROL
   }
 
   const existing = await prisma.authGroup.findFirst({ where: buildScopedAuthGroupWhere(groupId) })
-  if (!existing) throw notFound('Auth group not found.')
+  if (!existing) throw notFound(text('error.auth-management.auth-group-not-found'))
   assertCanAssignPermissions(request, existing.permissions)
-  if (!existing.isEditable) throw conflict('This auth role is not editable.')
+  if (!existing.isEditable) throw conflict(text('error.auth-management.auth-role-not-editable'))
   const affectedUserIds = await listGroupUserIds(groupId)
 
   const updated = await prisma.authGroup.update({
@@ -348,9 +350,9 @@ authManagementRouter.patch('/groups/:groupId', requireRequestPermission(AUTH_ROL
 authManagementRouter.delete('/groups/:groupId', requireRequestPermission(AUTH_ROLES_DELETE_PERMISSION), async (request, response) => {
   const groupId = requireRouteParam(request.params.groupId, 'groupId')
   const existing = await prisma.authGroup.findFirst({ where: buildScopedAuthGroupWhere(groupId) })
-  if (!existing) throw notFound('Auth group not found.')
+  if (!existing) throw notFound(text('error.auth-management.auth-group-not-found'))
   assertCanAssignPermissions(request, existing.permissions)
-  if (!existing.isRemovable) throw conflict('This auth role cannot be removed.')
+  if (!existing.isRemovable) throw conflict(text('error.auth-management.auth-role-cannot-removed'))
   const affectedUserIds = await listGroupUserIds(groupId)
   annotateRequestAuditLog(request, {
     action: 'delete-auth-group',
@@ -398,7 +400,7 @@ authManagementRouter.get(
 
 authManagementRouter.post('/users', requireAuthenticatedRequestPermission(AUTH_USERS_CREATE_PERMISSION), async (request, response) => {
   const parsed = createManagedAuthUserRequestSchema.safeParse(request.body)
-  if (!parsed.success) throw badRequest('Invalid auth user payload.')
+  if (!parsed.success) throw invalidRequest(parsed.error)
 
   const workspaceId = getCurrentWorkspace()?.id ?? null
   const groupIds = parsed.data.groupIds
@@ -439,7 +441,7 @@ authManagementRouter.post('/users', requireAuthenticatedRequestPermission(AUTH_U
       where: buildManageableAuthUserWhere(createdUserId),
       include: buildScopedAuthUserInclude()
     })
-    if (!hydratedUser) throw notFound('Auth user not found.')
+    if (!hydratedUser) throw notFound(text('error.auth-management.auth-user-not-found'))
 
     annotateRequestAuditLog(request, {
       action: 'create-auth-user',
@@ -456,7 +458,7 @@ authManagementRouter.post('/users', requireAuthenticatedRequestPermission(AUTH_U
     }))
   } catch (error) {
     if (isUniqueConstraintError(error)) {
-      throw conflict('An auth user with that email already exists.')
+      throw conflict(text('error.auth-management.auth-user-email-already-exists'))
     }
     throw error
   }
@@ -464,7 +466,7 @@ authManagementRouter.post('/users', requireAuthenticatedRequestPermission(AUTH_U
 
 authManagementRouter.patch('/users/:userId/groups', requireAuthenticatedRequestPermission(AUTH_USERS_ASSIGN_ROLES_PERMISSION), async (request, response) => {
   const parsed = updateAuthUserGroupsRequestSchema.safeParse(request.body)
-  if (!parsed.success) throw badRequest('Invalid auth user group payload.')
+  if (!parsed.success) throw invalidRequest(parsed.error)
   await requireRecentAuthManagementVerification(request)
   assertRequestPermission(request, AUTH_ROLES_ASSIGN_PERMISSION)
 
@@ -473,7 +475,7 @@ authManagementRouter.patch('/users/:userId/groups', requireAuthenticatedRequestP
     where: buildManageableAuthUserWhere(userId),
     include: buildScopedAuthUserInclude()
   })
-  if (!existing) throw notFound('Auth user not found.')
+  if (!existing) throw notFound(text('error.auth-management.auth-user-not-found'))
 
   assertCanManageAuthUser(request, existing)
   const groups = await readExistingScopedGroups(parsed.data.groupIds)
@@ -485,7 +487,7 @@ authManagementRouter.patch('/users/:userId/groups', requireAuthenticatedRequestP
     where: buildManageableAuthUserWhere(userId),
     include: buildScopedAuthUserInclude()
   })
-  if (!updated) throw notFound('Auth user not found.')
+  if (!updated) throw notFound(text('error.auth-management.auth-user-not-found'))
 
   annotateRequestAuditLog(request, {
     action: 'update-auth-user-groups',
@@ -505,7 +507,7 @@ authManagementRouter.patch('/users/:userId/groups', requireAuthenticatedRequestP
 
 authManagementRouter.patch('/users/:userId', requireAuthenticatedCurrentUser(), async (request, response) => {
   const parsed = updateAuthUserRequestSchema.safeParse(request.body)
-  if (!parsed.success) throw badRequest('Invalid auth user payload.')
+  if (!parsed.success) throw invalidRequest(parsed.error)
 
   const userId = requireRouteParam(request.params.userId, 'userId')
   assertUserUpdatePermissions(request, parsed.data)
@@ -513,15 +515,15 @@ authManagementRouter.patch('/users/:userId', requireAuthenticatedCurrentUser(), 
     where: buildManageableAuthUserWhere(userId),
     include: buildScopedAuthUserInclude()
   })
-  if (!existing) throw notFound('Auth user not found.')
+  if (!existing) throw notFound(text('error.auth-management.auth-user-not-found'))
   assertCanManageAuthUser(request, existing)
 
   if (parsed.data.loginDisabled && isCurrentActorUser(request, userId)) {
-    throw conflict('You cannot disable the account you are currently using.')
+    throw conflict(text('error.auth-management.you-cannot-disable-account-you'))
   }
 
   if (!getCurrentWorkspace() && parsed.data.loginDisabled !== undefined) {
-    throw badRequest('Workspace context is required to change sign-in status.')
+    throw badRequest(text('error.auth-management.workspace-context-required-change-sign'))
   }
 
   await assertMembershipChangeAllowed(request, existing, { nextLoginDisabled: parsed.data.loginDisabled })
@@ -544,7 +546,7 @@ authManagementRouter.patch('/users/:userId', requireAuthenticatedCurrentUser(), 
     })
   } catch (error) {
     if (isUniqueConstraintError(error)) {
-      throw conflict('An auth user with that email already exists.')
+      throw conflict(text('error.auth-management.auth-user-email-already-exists'))
     }
     throw error
   }
@@ -553,7 +555,7 @@ authManagementRouter.patch('/users/:userId', requireAuthenticatedCurrentUser(), 
     where: buildManageableAuthUserWhere(userId),
     include: buildScopedAuthUserInclude()
   })
-  if (!updated) throw notFound('Auth user not found.')
+  if (!updated) throw notFound(text('error.auth-management.auth-user-not-found'))
 
   annotateRequestAuditLog(request, {
     action: 'update-auth-user',
@@ -579,10 +581,10 @@ authManagementRouter.delete('/users/:userId', requireAuthenticatedRequestPermiss
     where: buildManageableAuthUserWhere(userId),
     include: buildScopedAuthUserInclude()
   })
-  if (!user) throw notFound('Auth user not found.')
+  if (!user) throw notFound(text('error.auth-management.auth-user-not-found'))
   assertCanManageAuthUser(request, user)
   if (isCurrentActorUser(request, userId)) {
-    throw conflict('You cannot delete the account you are currently using.')
+    throw conflict(text('error.auth-management.you-cannot-delete-account-you'))
   }
 
   await assertMembershipChangeAllowed(request, user, { deleting: true })
@@ -608,7 +610,7 @@ authManagementRouter.get('/users/:userId/sessions', requireAuthenticatedRequestP
     where: buildManageableAuthUserWhere(userId),
     include: buildScopedAuthUserInclude()
   })
-  if (!user) throw notFound('Auth user not found.')
+  if (!user) throw notFound(text('error.auth-management.auth-user-not-found'))
   assertCanManageAuthUser(request, user)
 
   const currentSessionSecretHash = readRequestAuthSessionSecretHash(request)
@@ -637,7 +639,7 @@ authManagementRouter.post('/users/:userId/sessions/:sessionId/revoke', requireAu
     where: buildManageableAuthUserWhere(userId),
     include: buildScopedAuthUserInclude()
   })
-  if (!user) throw notFound('Auth user not found.')
+  if (!user) throw notFound(text('error.auth-management.auth-user-not-found'))
   assertCanManageAuthUser(request, user)
 
   const currentSessionSecretHash = readRequestAuthSessionSecretHash(request)
@@ -651,9 +653,9 @@ authManagementRouter.post('/users/:userId/sessions/:sessionId/revoke', requireAu
       }
     }
   })
-  if (!session) throw notFound('Session not found or no longer active.')
+  if (!session) throw notFound(text('error.auth-management.session-not-found-no-longer'))
   if (currentSessionSecretHash != null && session.secretHash === currentSessionSecretHash) {
-    throw conflict('Use sign out to revoke the session you are currently using.')
+    throw conflict(text('error.auth-management.use-sign-out-revoke-session'))
   }
 
   annotateRequestAuditLog(request, {
@@ -696,7 +698,7 @@ authManagementRouter.get('/service-accounts', requireAuthenticatedRequestPermiss
 
 authManagementRouter.post('/service-accounts', requireAuthenticatedRequestPermission(AUTH_SERVICE_ACCOUNTS_CREATE_PERMISSION), async (request, response) => {
   const parsed = createAuthServiceAccountRequestSchema.safeParse(request.body)
-  if (!parsed.success) throw badRequest('Invalid service account payload.')
+  if (!parsed.success) throw invalidRequest(parsed.error)
 
   if (parsed.data.groupIds.length > 0) {
     assertRequestPermission(request, AUTH_SERVICE_ACCOUNTS_ASSIGN_ROLES_PERMISSION)
@@ -742,7 +744,7 @@ authManagementRouter.post('/service-accounts', requireAuthenticatedRequestPermis
 
 authManagementRouter.patch('/service-accounts/:serviceAccountId', requireAuthenticatedRequestPermission(AUTH_SERVICE_ACCOUNTS_EDIT_PERMISSION), async (request, response) => {
   const parsed = updateAuthServiceAccountRequestSchema.safeParse(request.body)
-  if (!parsed.success) throw badRequest('Invalid service account payload.')
+  if (!parsed.success) throw invalidRequest(parsed.error)
 
   if (parsed.data.groupIds !== undefined) {
     assertRequestPermission(request, AUTH_SERVICE_ACCOUNTS_ASSIGN_ROLES_PERMISSION)
@@ -755,7 +757,7 @@ authManagementRouter.patch('/service-accounts/:serviceAccountId', requireAuthent
     where: buildScopedAuthServiceAccountWhere(serviceAccountId),
     include: authServiceAccountInclude
   })
-  if (!existing) throw notFound('Service account not found.')
+  if (!existing) throw notFound(text('error.auth-management.service-account-not-found'))
   assertCanManageAuthServiceAccount(request, existing)
 
   if (parsed.data.groupIds !== undefined) {
@@ -780,7 +782,7 @@ authManagementRouter.patch('/service-accounts/:serviceAccountId', requireAuthent
     where: buildScopedAuthServiceAccountWhere(serviceAccountId),
     include: authServiceAccountInclude
   })
-  if (!updated) throw notFound('Service account not found.')
+  if (!updated) throw notFound(text('error.auth-management.service-account-not-found'))
 
   annotateRequestAuditLog(request, {
     action: 'update-service-account',
@@ -802,7 +804,7 @@ authManagementRouter.post('/service-accounts/:serviceAccountId/revoke', requireA
     where: buildScopedAuthServiceAccountWhere(serviceAccountId),
     include: authServiceAccountInclude
   })
-  if (!existing) throw notFound('Service account not found.')
+  if (!existing) throw notFound(text('error.auth-management.service-account-not-found'))
   assertCanManageAuthServiceAccount(request, existing)
 
   if (!existing.revokedAt) {
@@ -818,7 +820,7 @@ authManagementRouter.post('/service-accounts/:serviceAccountId/revoke', requireA
     where: buildScopedAuthServiceAccountWhere(serviceAccountId),
     include: authServiceAccountInclude
   })
-  if (!revoked) throw notFound('Service account not found.')
+  if (!revoked) throw notFound(text('error.auth-management.service-account-not-found'))
 
   annotateRequestAuditLog(request, {
     action: 'revoke-service-account',
@@ -841,7 +843,7 @@ authManagementRouter.get('/session-policy', requireRequestPermission(AUTH_SESSIO
 
 authManagementRouter.put('/session-policy', requireRequestPermission(AUTH_SESSION_POLICY_MANAGE_PERMISSION), async (request, response) => {
   const parsed = updateAuthSessionPolicyRequestSchema.safeParse(request.body)
-  if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid auth session policy payload.')
+  if (!parsed.success) throw invalidRequest(parsed.error)
 
   await writeAuthSessionDuration(prisma, parsed.data.sessionDuration)
 
@@ -865,7 +867,7 @@ async function requireRecentAuthManagementVerification(request: Request): Promis
   }
 
   if (request.auth.actor.type !== 'user') {
-    throw unauthorized(AUTHENTICATION_REQUIRED_MESSAGE)
+    throw unauthorized(AUTHENTICATION_REQUIRED_TEXT)
   }
 
   await requireRecentUserSession(prisma, request, request.auth.actor.userId)
@@ -873,7 +875,7 @@ async function requireRecentAuthManagementVerification(request: Request): Promis
 
 async function requireCurrentAuthUser(request: Request): Promise<AuthUserRow> {
   if (request.auth.actor.type !== 'user') {
-    throw unauthorized(AUTHENTICATION_REQUIRED_MESSAGE)
+    throw unauthorized(AUTHENTICATION_REQUIRED_TEXT)
   }
 
   const user = await prisma.authUser.findFirst({
@@ -881,7 +883,7 @@ async function requireCurrentAuthUser(request: Request): Promise<AuthUserRow> {
     include: buildScopedAuthUserInclude()
   })
   if (!user || readScopedAuthUserLoginDisabled(user)) {
-    throw unauthorized(AUTHENTICATION_REQUIRED_MESSAGE)
+    throw unauthorized(AUTHENTICATION_REQUIRED_TEXT)
   }
   return user
 }
@@ -1013,7 +1015,7 @@ async function assertAdminLockoutNotTriggered(
   })
 
   if (otherEnabledAdminCount === 0) {
-    throw conflict('At least one enabled Admin user must remain to prevent lockout.')
+    throw conflict(text('error.auth-management.at-least-one-enabled-admin'))
   }
 }
 
@@ -1027,20 +1029,20 @@ async function readExistingScopedGroups(groupIds: string[]): Promise<Array<{ id:
     select: { id: true, permissions: true }
   })
   if (groups.length !== groupIds.length) {
-    throw notFound('One or more auth groups were not found.')
+    throw notFound(text('error.auth-management.one-more-auth-groups-were'))
   }
   return groups
 }
 
 function assertCanManageAuthUser(request: Request, user: AuthUserRow): void {
   if (canManageAuthUser(request, user)) return
-  throw forbidden(CANNOT_MANAGE_HIGHER_USER_MESSAGE)
+  throw forbidden(CANNOT_MANAGE_HIGHER_USER_TEXT)
 }
 
 function assertCanManageAuthServiceAccount(request: Request, serviceAccount: AuthServiceAccountRow): void {
   if (!request.auth.authEnabled) return
   if (permissionsAreManageableByActor(request.auth, readAuthServiceAccountGrantedPermissions(serviceAccount))) return
-  throw forbidden(CANNOT_MANAGE_HIGHER_SERVICE_ACCOUNT_MESSAGE)
+  throw forbidden(CANNOT_MANAGE_HIGHER_SERVICE_ACCOUNT_TEXT)
 }
 
 function canManageAuthUser(request: Request, user: AuthUserRow): boolean {
@@ -1056,7 +1058,7 @@ function assertCanAssignAuthGroups(request: Request, groups: Array<{ permissions
 function assertCanAssignPermissions(request: Request, permissions: readonly string[]): void {
   if (!request.auth.authEnabled) return
   if (permissionsAreManageableByActor(request.auth, permissions)) return
-  throw forbidden(CANNOT_ASSIGN_HIGHER_ROLE_MESSAGE)
+  throw forbidden(CANNOT_ASSIGN_HIGHER_ROLE_TEXT)
 }
 
 async function ensureScopedBuiltInAuthGroups(): Promise<void> {
@@ -1154,8 +1156,8 @@ function assertContextVisiblePermissions(permissions: readonly string[]): void {
   })
   if (hidden) {
     throw badRequest(workspace
-      ? 'One or more permissions are not available in this workspace.'
-      : 'One or more permissions are not available for platform roles.')
+      ? text('error.auth-management.permissions-unavailable-in-workspace')
+      : text('error.auth-management.permissions-unavailable-for-platform-roles'))
   }
 }
 
@@ -1217,7 +1219,7 @@ function requireWorkspaceId(): string {
   if (workspaceId) {
     return workspaceId
   }
-  throw badRequest('Workspace context is required.')
+  throw badRequest(text('error.auth-management.workspace-context-required'))
 }
 
 function buildScopedAuthGroupWhere(id?: string): Prisma.AuthGroupWhereInput {

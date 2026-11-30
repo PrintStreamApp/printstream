@@ -9,14 +9,16 @@
 /* eslint-disable react-refresh/only-export-components -- plugin entry exports a component intentionally */
 import type { WebPlugin } from '../../plugin/types'
 import { WebhookRecipientsPanel } from '../../plugin/WebhookRecipientsPanel'
+import { useTr } from '../../localization/i18n'
 
 function DiscordPanel() {
+  const { tr } = useTr()
   return (
     <WebhookRecipientsPanel
       pluginName="notifications-discord"
-      urlLabel="Discord webhook URL"
+      urlLabel={tr('notifications.discord.url-label')}
       placeholder="https://discord.com/api/webhooks/…"
-      description="Post notifications to Discord. Add a shared webhook for a team channel, or a personal one that only receives notifications addressed to you."
+      description={tr('notifications.discord.description')}
     />
   )
 }

@@ -10,6 +10,7 @@ import { Box, Checkbox, Stack, Typography } from '@mui/joy'
 import type { PrintJob, Printer, PrinterCardContentSettings, PrinterStatus } from '@printstream/shared'
 import type { PrinterGroup } from '../../lib/printersViewHelpers'
 import type { LinkedDispatchJob } from '../../lib/trackedPrintJobs'
+import { useTr } from '../../localization/i18n'
 import { PrinterCard } from './PrinterCard'
 
 type SharedCardProps = Omit<ComponentProps<typeof PrinterCard>,
@@ -42,6 +43,7 @@ export function PrinterOverviewCardGrid({
   selection,
   cardProps
 }: PrinterOverviewCardGridProps) {
+  const { tr } = useTr()
   return (
     <Stack spacing={2.5}>
       {groups.map((groupEntry) => (
@@ -65,7 +67,7 @@ export function PrinterOverviewCardGrid({
               <Stack key={printer.id} spacing={0.5}>
                 {selection && (
                   <Checkbox
-                    label={`Select ${printer.name}`}
+                    label={tr('printer.overview.select-printer', { name: printer.name })}
                     checked={selection.selectedIds.has(printer.id)}
                     onChange={() => selection.onToggle(printer)}
                   />

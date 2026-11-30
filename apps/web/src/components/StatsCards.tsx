@@ -4,6 +4,7 @@ import { Box, Card, CardContent, Stack, Typography } from '@mui/joy'
 import { createTheme, ThemeProvider as MaterialThemeProvider } from '@mui/material/styles'
 import { LineChart } from '@mui/x-charts/LineChart'
 import { PieChart } from '@mui/x-charts/PieChart'
+import { tr, useTr } from '../localization/i18n'
 
 type BaseStatCardProps = {
   icon: ReactNode
@@ -181,7 +182,7 @@ function buildChartData(items: BreakdownItem[]) {
     .filter((item) => item.amount > 0)
 
   if (segments.length === 0) {
-    return [{ id: 'empty', value: 1, label: 'No tracked data', color: EMPTY_CHART_COLOR }]
+    return [{ id: 'empty', value: 1, label: tr('stats.no-tracked-data'), color: EMPTY_CHART_COLOR }]
   }
 
   return segments.map((item) => ({
@@ -226,6 +227,8 @@ export function BreakdownStatCard({
   /** Cap the named legend rows (the pie still shows every slice). Omit to list all. */
   maxLegendItems?: number
 }) {
+  // Re-renders on a language change; the chart helpers call the module-level `tr`.
+  useTr()
   const chartData = buildChartData(items)
   const chartColors = chartData.map((item) => item.color)
   const legendItems = maxLegendItems == null ? items : items.slice(0, maxLegendItems)
@@ -273,7 +276,7 @@ export function BreakdownStatCard({
               ))}
               {hiddenLegendCount > 0 ? (
                 <Typography level="body-xs" textColor="text.tertiary" sx={{ pl: 2.25 }}>
-                  +{hiddenLegendCount} more
+                  {tr('stats.legend-more', { count: hiddenLegendCount })}
                 </Typography>
               ) : null}
             </Stack>
@@ -354,26 +357,27 @@ export function ActivityTrendStatCard({
   activePrintersValue: string
   activityLast30Days: StatsActivityHistory
 }) {
+  useTr()
   return renderTrendComparisonCard({
     icon,
     label,
     primaryValue: activePrintersValue,
-    chartLabel: 'Daily printers used vs total',
+    chartLabel: tr('stats.activity.chart-label'),
     activityLast30Days,
     series: [
       {
         id: 'total-printers',
-        label: 'Total printers',
+        label: tr('stats.activity.total-printers'),
         color: TOTAL_PRINTER_ACTIVITY_COLOR,
         data: activityLast30Days.map((point) => point.totalPrinterCount),
-        valueFormatter: (value) => value == null ? '' : `${new Intl.NumberFormat().format(value)} printers`
+        valueFormatter: (value) => value == null ? '' : tr('stats.activity.printer-count', { count: value, value: new Intl.NumberFormat().format(value) })
       },
       {
         id: 'active-printers',
-        label: 'Printers used',
+        label: tr('stats.activity.printers-used'),
         color: PRINTER_ACTIVITY_COLOR,
         data: activityLast30Days.map((point) => point.activePrinterCount),
-        valueFormatter: (value) => value == null ? '' : `${new Intl.NumberFormat().format(value)} printers`
+        valueFormatter: (value) => value == null ? '' : tr('stats.activity.printer-count', { count: value, value: new Intl.NumberFormat().format(value) })
       }
     ]
   })
@@ -388,23 +392,24 @@ export function CapacityTrendStatCard({
   capacityValue: string
   activityLast30Days: StatsActivityHistory
 }) {
+  useTr()
   return renderTrendComparisonCard({
     icon,
     label,
     primaryValue: capacityValue,
-    chartLabel: 'Daily print hours used vs capacity',
+    chartLabel: tr('stats.capacity.chart-label'),
     activityLast30Days,
     series: [
       {
         id: 'total-capacity',
-        label: 'Capacity',
+        label: tr('stats.capacity.capacity'),
         color: TOTAL_CAPACITY_COLOR,
         data: activityLast30Days.map((point) => point.capacityPrintHours),
         valueFormatter: (value) => value == null ? '' : `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value)} h`
       },
       {
         id: 'used-capacity',
-        label: 'Print time used',
+        label: tr('stats.capacity.print-time-used'),
         color: USED_CAPACITY_COLOR,
         data: activityLast30Days.map((point) => point.usedPrintHours),
         valueFormatter: (value) => value == null ? '' : `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value)} h`

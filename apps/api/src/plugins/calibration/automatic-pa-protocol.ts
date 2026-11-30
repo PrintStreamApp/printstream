@@ -4,7 +4,7 @@
  * zero means success (it is an error code, not a confidence percentage).
  */
 import { z } from 'zod'
-import { automaticPaSetupSchema, type CalibrationParameters } from '@printstream/shared'
+import { automaticPaSetupSchema, type CalibrationParameters, text } from '@printstream/shared'
 import { badRequest } from '../../lib/http-error.js'
 
 export type AutomaticPaSetup = NonNullable<Extract<CalibrationParameters, { kind: 'pressureAdvance' }>['automaticSetup']>
@@ -26,7 +26,7 @@ export function automaticPaSetup(config: Record<string, string | string[]>, plat
     return (Array.isArray(value) ? value[0] : value) ?? ''
   }
   const bedKey = plate ? BED_KEYS[plate] : undefined
-  if (!bedKey) throw badRequest('Choose a supported build plate for automatic calibration')
+  if (!bedKey) throw badRequest(text('error.calibration.choose-supported-build-plate'))
   const parsed = automaticPaSetupSchema.safeParse({
     nozzleTemperature: Number(scalar('nozzle_temperature')),
     bedTemperature: scalar(bedKey) === '' ? Number.NaN : Number(scalar(bedKey)),
@@ -35,9 +35,9 @@ export function automaticPaSetup(config: Record<string, string | string[]>, plat
     settingId: scalar('setting_id'),
     trayIndex
   })
-  if (!parsed.success) throw badRequest('The filament preset does not provide valid automatic calibration settings')
+  if (!parsed.success) throw badRequest(text('error.calibration.filament-preset-does-not'))
   if (['GFU03', 'GFU04'].includes(parsed.data.filamentId)) {
-    throw badRequest('Automatic Micro Lidar calibration does not support TPU 90A or TPU 85A')
+    throw badRequest(text('error.calibration.automatic-micro-lidar-calibration'))
   }
   return parsed.data
 }

@@ -13,6 +13,7 @@ import {
   resolveDisplayFilamentType,
   type SlicingPresetSummary
 } from '@printstream/shared'
+import { tr } from '../localization/i18n'
 
 export function isSelectableSlicingPreset(profile: SlicingPresetSummary): boolean {
   return !isProjectSlicingPresetId(profile.id)
@@ -369,25 +370,29 @@ export interface SliceDisabledReasonInput {
  */
 export function resolveSliceDisabledReason(input: SliceDisabledReasonInput): string | null {
   if (input.canSlice) return null
-  if (!input.configured) return 'The slicer service isn’t available right now.'
-  if (input.selectedSlicerTargetId.length === 0) return 'Choose a slicer version.'
+  if (!input.configured) return tr('slicing.disabled.unavailable')
+  if (input.selectedSlicerTargetId.length === 0) return tr('slicing.disabled.choose-version')
   if (input.profilesError) return input.profilesError
   // Ahead of the per-field reasons: the engine refuses the file before it reads any setting, so
   // pointing at a field would send the user hunting for something that was never the problem.
-  if (input.blockedByProjectVersion) return 'This project was saved by a newer Bambu Studio than the selected slicer.'
-  if (!input.slicerDataReady) return 'Loading slicer data…'
-  if (input.printerProfileId.length === 0) return 'No matching printer profile is installed for this printer and nozzle.'
-  if (input.printerProfileIncompatible) return 'The selected printer profile doesn’t match the target printer.'
-  if (input.processProfileId.length === 0) return 'Choose a print-settings profile.'
-  if (input.processProfileIncompatible) return 'The selected print settings aren’t compatible with the target printer: choose a compatible profile.'
-  if (input.nozzleDiameterCount === 0) return 'Choose a nozzle size.'
+  if (input.blockedByProjectVersion) return tr('slicing.disabled.project-newer')
+  if (!input.slicerDataReady) return tr('library.slice.loading-slicer-data')
+  if (input.printerProfileId.length === 0) return tr('slicing.disabled.no-printer-profile')
+  if (input.printerProfileIncompatible) return tr('slicing.disabled.printer-profile-mismatch')
+  if (input.processProfileId.length === 0) return tr('slicing.disabled.choose-process')
+  if (input.processProfileIncompatible) return tr('slicing.disabled.process-incompatible')
+  if (input.nozzleDiameterCount === 0) return tr('slicing.disabled.choose-nozzle')
   if (input.staleFilamentSlotNumbers?.length) {
-    const slots = input.staleFilamentSlotNumbers.map((number) => `Material ${number}`).join(', ')
-    return `${slots}: the selected filament is unavailable. Choose a filament in the row${input.staleFilamentSlotNumbers.length > 1 ? 's' : ''} marked "Choose filament".`
+    const slots = input.staleFilamentSlotNumbers.map((number) => tr('library.materials.material-numbered', { number })).join(', ')
+    return tr('slicing.disabled.stale-filament', {
+      slots,
+      count: input.staleFilamentSlotNumbers.length,
+      label: tr('library.materials.choose-filament')
+    })
   }
-  if (input.missingFilamentProfile) return 'Assign a filament to every material slot.'
-  if (input.missingFilamentToolhead) return 'Assign a nozzle to every material slot.'
-  if (input.targetMode === 'realPrinter' && input.printerId.length === 0) return 'Choose a printer to slice for.'
-  if (input.submitting) return 'Slicing…'
-  return 'Some slice settings are incomplete.'
+  if (input.missingFilamentProfile) return tr('slicing.disabled.assign-filament')
+  if (input.missingFilamentToolhead) return tr('slicing.disabled.assign-nozzle')
+  if (input.targetMode === 'realPrinter' && input.printerId.length === 0) return tr('slicing.disabled.choose-printer')
+  if (input.submitting) return tr('slicing.disabled.slicing')
+  return tr('slicing.disabled.incomplete')
 }

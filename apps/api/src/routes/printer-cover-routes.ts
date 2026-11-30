@@ -11,7 +11,8 @@ import {
   buildPlateGcodeFileHint,
   extractObservedPrintPlateIndex,
   PRINTERS_VIEW_PERMISSION,
-  type Printer
+  type Printer,
+  text
 } from '@printstream/shared'
 import { requireRequestPermission } from '../lib/authorization.js'
 import { getActivePrintJobAssets } from '../lib/active-print-job-assets.js'
@@ -91,7 +92,7 @@ export function registerPrinterCoverRoutes(router: Router): void {
 
   router.get('/:id/cover', requireRequestPermission(PRINTERS_VIEW_PERMISSION), async (request, response) => {
     const printer = await requireWorkspaceOwnedConnectedPrinter(requireRouteParam(request.params.id, 'Printer id'))
-    if (!printer) throw notFound('Printer not found')
+    if (!printer) throw notFound(text('error.printers.not-found'))
     const requestStartedAt = Date.now()
     let resolveDurationMs: number | null = null
     let extractDurationMs: number | null = null
@@ -104,7 +105,7 @@ export function registerPrinterCoverRoutes(router: Router): void {
     const taskQuery = typeof request.query.task === 'string' ? request.query.task : null
     const plateQuery = parsePositiveIntQuery(request.query.plate)
     const jobName = status?.jobName ?? printerManager.getLastJobName(printer.id) ?? jobQuery
-    if (!jobName) throw notFound('No active job')
+    if (!jobName) throw notFound(text('error.printers.no-active-job'))
 
     const gcodeFile = choosePreferredCoverFileHint(status?.gcodeFile ?? null, gcodeQuery)
     const taskId = status?.taskId ?? taskQuery
@@ -266,7 +267,7 @@ export function registerPrinterCoverRoutes(router: Router): void {
       finishResolve()
       outcome = 'not-found'
       clearCoverLoadState(printer.id)
-      throw notFound('Cover image unavailable')
+      throw notFound(text('error.printers.cover-unavailable'))
     } finally {
       clearCoverLoadState(printer.id)
       logCoverLoad(printer, {
@@ -301,6 +302,6 @@ async function readCoverFromLocalFile(filePath: string, gcodeFile: string | null
   try {
     return await readCoverFromArchive(filePath, gcodeFile, signal)
   } catch {
-    throw notFound('Cover image not found in print file')
+    throw notFound(text('error.printers.cover-not-in-file'))
   }
 }

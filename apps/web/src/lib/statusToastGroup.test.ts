@@ -6,7 +6,16 @@ import {
   type StatusToastGroupMember
 } from './statusToastGroup'
 
-const DISPATCH_WORDING = { activeVerb: 'Sending', noun: 'print', doneWord: 'sent' }
+// Plain English stand-ins for a surface's catalog sentences: these tests cover which sentence the
+// headline picks and what it counts, not the wording itself.
+const prints = (count: number) => `${count} ${count === 1 ? 'print' : 'prints'}`
+const DISPATCH_WORDING = {
+  running: (count: number) => `Sending ${prints(count)}`,
+  runningOf: (active: number, total: number) => `Sending ${active} of ${prints(total)}`,
+  allFailed: (count: number) => `${prints(count)} failed`,
+  someFailed: (failed: number, total: number) => `${failed} of ${prints(total)} failed`,
+  done: (count: number) => `${prints(count)} sent`
+}
 
 function member(overrides: Partial<StatusToastGroupMember> = {}): StatusToastGroupMember {
   return { active: false, color: 'success', progress: null, ...overrides }

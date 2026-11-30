@@ -14,7 +14,8 @@ import { addedPartHostId, instanceFromStagedImport, stagedFootprint, supportPain
 import type { EditorImportStore } from './lib/editorImportStore'
 import type { SourceColorPaintCommit } from './lib/editorGeometryReplacement'
 import { triangleSoupToBinaryStl } from './lib/meshCut'
-import { PRIMITIVE_LABELS, primitiveTriangleSoup, type PrimitiveKind } from './lib/primitives'
+import { PRIMITIVE_ADDED_MESSAGES, PRIMITIVE_LABELS, primitiveTriangleSoup, type PrimitiveKind } from './lib/primitives'
+import { tr } from '../../localization/i18n'
 
 interface EditorInstanceInsertionOptions {
   activePlateIndex: number
@@ -89,9 +90,9 @@ export function useEditorInstanceInsertion({
       const stl = triangleSoupToBinaryStl(primitiveTriangleSoup(kind))
       const file = new File([stl], `${PRIMITIVE_LABELS[kind]}.stl`, { type: 'application/octet-stream' })
       const staged = await importStore.stageFile(file, 'object')
-      if (addStagedImport(staged)) toast.success(`Added a ${PRIMITIVE_LABELS[kind].toLowerCase()}.`)
+      if (addStagedImport(staged)) toast.success(PRIMITIVE_ADDED_MESSAGES[kind]())
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Unable to add the primitive.')
+      toast.error(error instanceof Error ? error.message : tr('editor.primitive.add-failed'))
     } finally {
       setImporting(false)
     }

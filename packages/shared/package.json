@@ -1,6 +1,6 @@
 {
   "name": "@printstream/shared",
-  "version": "1.3.25",
+  "version": "1.4.0",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",
@@ -18,6 +18,10 @@
     "./three-mf": {
       "types": "./dist/three-mf/index.d.ts",
       "default": "./dist/three-mf/index.js"
+    },
+    "./localized-text": {
+      "types": "./dist/messages/localized-text.d.ts",
+      "default": "./dist/messages/localized-text.js"
     }
   },
   "scripts": {

@@ -1,4 +1,5 @@
 import type { AppLandingPageSetting } from '@printstream/shared'
+import { tr } from '../localization/i18n'
 import { printerViewPath } from './printerViewRoutes'
 
 export interface LandingPageOption {
@@ -6,13 +7,16 @@ export interface LandingPageOption {
   label: string
 }
 
-export const CORE_LANDING_PAGE_OPTIONS: ReadonlyArray<LandingPageOption> = [
-  { value: '/printers', label: 'Printers' },
-  { value: '/library', label: 'Library' },
-  { value: '/jobs', label: 'Jobs' },
-  { value: '/stats', label: 'Stats' },
-  { value: '/settings', label: 'Settings' }
-]
+/** The core pages a workspace can land on, labelled in the current language. */
+export function coreLandingPageOptions(): ReadonlyArray<LandingPageOption> {
+  return [
+    { value: '/printers', label: tr('app.nav.printers') },
+    { value: '/library', label: tr('app.nav.library') },
+    { value: '/jobs', label: tr('app.nav.jobs') },
+    { value: '/stats', label: tr('app.nav.stats') },
+    { value: '/settings', label: tr('settings.title') }
+  ]
+}
 
 /**
  * Offer each saved printer view as a landing target (`/printers/views/<id>`),
@@ -28,7 +32,7 @@ export function withPrinterViewLandingPageOptions(
   if (views.length === 0) return options
   const viewOptions = views.map((view) => ({
     value: printerViewPath(view.id),
-    label: `Printers: ${view.name}`
+    label: tr('app.landing.printer-view', { name: view.name })
   }))
   const printersIndex = options.findIndex((option) => option.value === '/printers')
   if (printersIndex === -1) return [...options, ...viewOptions]

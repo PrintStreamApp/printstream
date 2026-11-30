@@ -12,8 +12,10 @@ import type { SupportConversationListResponse } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
 import { ConversationDialog } from './ConversationDialog'
 import { ConversationRow } from './ConversationRow'
+import { useTr } from '../../localization/i18n'
 
 export function HelpDialogConversations({ base = '/api/support' }: { base?: string }) {
+  const { tr } = useTr()
   const [openConversationId, setOpenConversationId] = useState<string | null>(null)
 
   const conversationsQuery = useQuery<SupportConversationListResponse>({
@@ -28,7 +30,7 @@ export function HelpDialogConversations({ base = '/api/support' }: { base?: stri
   return (
     <Stack spacing={1}>
       <Divider />
-      <Typography level="title-sm">Your conversations</Typography>
+      <Typography level="title-sm">{tr('support.your-conversations')}</Typography>
       <Stack spacing={1}>
         {conversations.map((conversation) => (
           <ConversationRow

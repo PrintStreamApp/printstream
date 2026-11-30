@@ -29,11 +29,13 @@ import SmartToyRoundedIcon from '@mui/icons-material/SmartToyRounded'
 import SupportAgentRoundedIcon from '@mui/icons-material/SupportAgentRounded'
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
 import {
+  AUTH_RECENT_VERIFICATION_REQUIRED_CODE,
   AUTH_RECENT_VERIFICATION_REQUIRED_MESSAGE,
   AUTH_SESSION_DURATION_MINUTES_MIN,
   type AuthBootstrap,
   type AuthSessionDuration,
   extractErrorMessage,
+  isApiErrorCode,
   type AuthManagementStatus,
   type AuthGroup,
   type AuthGroupListResponse,
@@ -78,6 +80,8 @@ import { type DirectoryViewMode } from './DirectoryControls'
 import { DirectoryPrimaryToolbar } from './DirectoryToolbar'
 import { MultiSelectOption } from './MultiSelectOption'
 import { useMobileViewport } from './useMobileViewport'
+import { useTr } from '../localization/i18n'
+import { localizePermissionDefinitions } from '../lib/permissionText'
 import { PageSectionHeading, pageSectionStackSpacing } from './dashboard/PageSectionHeading'
 import { SectionNav } from './dashboard/SectionNav'
 import { sectionScrollMarginTop } from './dashboard/SectionNav.constants'
@@ -94,7 +98,7 @@ import {
   readAuthAlertDecorator,
   type RevealedServiceAccountToken,
   samePermissions,
-  SESSION_DURATION_OPTIONS,
+  sessionDurationOptions,
   type SessionDurationSelectValue,
   shouldAutoOpenCreatedUserEditor,
   USER_PAGE_SIZE_OPTIONS
@@ -199,6 +203,7 @@ export function AuthAccessSection({
   onOpenRoles
 }: AuthAccessSectionProps) {
   const isMobile = useMobileViewport()
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   // Support access (platform/support users entering a workspace) is a cloud-only
   // concept; self-hosted (OSS) is single-workspace with no such users.
@@ -287,7 +292,7 @@ export function AuthAccessSection({
   const [sessionDurationSelection, setSessionDurationSelection] = useState<SessionDurationSelectValue | null>(() => {
     if (!status?.sessionDuration) return null
 
-    return SESSION_DURATION_OPTIONS.some((option) => option.value === status.sessionDuration)
+    return sessionDurationOptions().some((option) => option.value === status.sessionDuration)
       ? status.sessionDuration
       : CUSTOM_SESSION_DURATION_OPTION
   })
@@ -321,7 +326,7 @@ export function AuthAccessSection({
   })
 
   function isRecentAuthError(error: unknown): boolean {
-    return extractErrorMessage(error) === AUTH_RECENT_VERIFICATION_REQUIRED_MESSAGE
+    return isApiErrorCode(error, AUTH_RECENT_VERIFICATION_REQUIRED_CODE, AUTH_RECENT_VERIFICATION_REQUIRED_MESSAGE)
   }
 
   function openRecentVerification(action: PendingSensitiveAction) {
@@ -584,8 +589,9 @@ export function AuthAccessSection({
   }
 
   const permissionDefinitions = useMemo(
-    () => status?.permissionDefinitions ?? [],
-    [status?.permissionDefinitions]
+    () => localizePermissionDefinitions(status?.permissionDefinitions ?? []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `tr` changes with the language; the labels built here read it.
+    [status?.permissionDefinitions, tr]
   )
   const permissionSections = useMemo(
     () => buildPermissionSections(permissionDefinitions),
@@ -604,11 +610,11 @@ export function AuthAccessSection({
     ? Number.parseInt(normalizedCustomSessionDurationMinutes, 10)
     : Number.NaN
   const customSessionDurationError = normalizedCustomSessionDurationMinutes.length === 0
-    ? 'Enter a duration in whole minutes.'
+    ? tr('access.sessions.enter-whole-minutes')
     : !Number.isInteger(parsedCustomSessionDurationMinutes)
-      ? 'Enter a duration in whole minutes.'
+      ? tr('access.sessions.enter-whole-minutes')
       : parsedCustomSessionDurationMinutes < AUTH_SESSION_DURATION_MINUTES_MIN
-        ? `Custom sessions must be at least ${AUTH_SESSION_DURATION_MINUTES_MIN} minutes.`
+        ? tr('access.sessions.custom-minimum', { minutes: AUTH_SESSION_DURATION_MINUTES_MIN })
         : null
   const customSessionDurationValue = customSessionDurationError == null
     ? (`custom:${parsedCustomSessionDurationMinutes}` as AuthSessionDuration)
@@ -616,21 +622,21 @@ export function AuthAccessSection({
   const effectiveSessionDurationSelection = sessionDurationSelection ?? (
     !status?.sessionDuration
       ? null
-      : SESSION_DURATION_OPTIONS.some((option) => option.value === status.sessionDuration)
+      : sessionDurationOptions().some((option) => option.value === status.sessionDuration)
         ? status.sessionDuration
         : CUSTOM_SESSION_DURATION_OPTION
   )
   const showCustomSessionDurationControls = effectiveSessionDurationSelection === CUSTOM_SESSION_DURATION_OPTION
   const sessionDurationLabel = formatSessionDurationSelectLabel(effectiveSessionDurationSelection)
-    ?? (statusLoading ? 'Loading…' : 'Select duration')
+    ?? (statusLoading ? tr('access.sessions.loading') : tr('access.sessions.select-duration'))
   const sessionDurationDetail = !status
-    ? 'Loading the current policy…'
+    ? tr('access.sessions.loading-policy')
     : effectiveSessionDurationSelection == null || effectiveSessionDurationSelection === CUSTOM_SESSION_DURATION_OPTION
       ? formatSessionDurationDetail(status.sessionDuration)
       : formatSessionDurationDetail(effectiveSessionDurationSelection)
   const customSessionDurationOptionDetail = customSessionDurationValue
     ? formatSessionDurationDetail(customSessionDurationValue)
-    : `Set a custom idle timeout of at least ${AUTH_SESSION_DURATION_MINUTES_MIN} minutes.`
+    : tr('access.sessions.custom-option-detail', { minutes: AUTH_SESSION_DURATION_MINUTES_MIN })
   const adminGroupKey = 'admin'
   const authHealthSignals = useMemo(
     () => deriveAuthHealthSignals(users, { localAuthEnabled, adminGroupKey }),
@@ -676,18 +682,18 @@ export function AuthAccessSection({
   const showRoles = (mode === 'roles' || (hasEnabledAuthProvider && mode === 'full')) && (canViewRoles || canCreateRoles)
   const showServiceAccounts = (mode === 'full' || mode === 'overview') && hasWorkspaceScopedSettings && (canViewServiceAccounts || canCreateServiceAccounts)
   const sections = [
-    ...(showSessionSecurity ? [{ id: 'session-security', label: 'Session security' }] : []),
-    ...(showSessionDuration ? [{ id: 'session-duration', label: 'Session duration' }] : []),
-    ...(showUsers ? [{ id: 'users', label: 'Users' }] : []),
-    ...(showRoles ? [{ id: 'roles', label: mode === 'roles' ? 'Role permissions' : 'Access control' }] : []),
-    ...(showServiceAccounts ? [{ id: 'service-accounts', label: 'Service accounts' }] : []),
-    ...(showSupportControls && hasWorkspaceScopedSettings ? [{ id: 'support-access', label: 'Support access' }] : [])
+    ...(showSessionSecurity ? [{ id: 'session-security', label: tr('access.sections.session-security') }] : []),
+    ...(showSessionDuration ? [{ id: 'session-duration', label: tr('access.sections.session-duration') }] : []),
+    ...(showUsers ? [{ id: 'users', label: tr('access.sections.users') }] : []),
+    ...(showRoles ? [{ id: 'roles', label: mode === 'roles' ? tr('access.sections.role-permissions') : tr('access.sections.access-control') }] : []),
+    ...(showServiceAccounts ? [{ id: 'service-accounts', label: tr('access.sections.service-accounts') }] : []),
+    ...(showSupportControls && hasWorkspaceScopedSettings ? [{ id: 'support-access', label: tr('access.sections.support-access') }] : [])
   ]
   const showSectionNav = sections.length > 1
-  const rolesSectionTitle = mode === 'roles' ? 'Role permissions' : 'Access control'
+  const rolesSectionTitle = mode === 'roles' ? tr('access.sections.role-permissions') : tr('access.sections.access-control')
   const rolesSectionDescription = mode === 'roles'
-    ? 'Compare permissions across roles and open any role to edit its access policy.'
-    : 'Manage auth roles and the exact permissions each role grants.'
+    ? tr('access.sections.role-permissions-description')
+    : tr('access.sections.access-control-description')
   const normalizedUserSearch = userSearch.trim().toLowerCase()
   const availableUserRoleOptions = useMemo(() => buildUserRoleOptions(users), [users])
   const visibleUsers = useMemo(
@@ -710,13 +716,13 @@ export function AuthAccessSection({
   }, [safeUserPage, userPageSize, visibleUsers])
   const usersShowingLabel = useMemo(() => {
     if (visibleUsers.length === 0) {
-      return 'No users found'
+      return tr('access.users.none-found')
     }
 
     const start = (safeUserPage - 1) * userPageSize + 1
     const end = Math.min(safeUserPage * userPageSize, visibleUsers.length)
-    return `Showing ${start}-${end} of ${visibleUsers.length}`
-  }, [safeUserPage, userPageSize, visibleUsers.length])
+    return tr('common.showing-range', { start, end, total: visibleUsers.length })
+  }, [safeUserPage, userPageSize, visibleUsers.length, tr])
 
   useEffect(() => {
     if (editorState?.mode === 'group' && !editingGroup && groupsQuery.data) {
@@ -751,7 +757,7 @@ export function AuthAccessSection({
     }
 
     setSessionDurationSelection(
-      SESSION_DURATION_OPTIONS.some((option) => option.value === status.sessionDuration)
+      sessionDurationOptions().some((option) => option.value === status.sessionDuration)
         ? status.sessionDuration
         : CUSTOM_SESSION_DURATION_OPTION
     )
@@ -924,15 +930,15 @@ export function AuthAccessSection({
   return (
     <Stack spacing={pageSectionStackSpacing}>
       <>
-          {showSectionNav && <SectionNav aria-label="Authentication sections" sections={sections} mb={0} />}
+          {showSectionNav && <SectionNav aria-label={tr('access.sections.nav-label')} sections={sections} mb={0} />}
 
           {(showSessionSecurity || showAuthHealth || showManagementOverview) && (
             <Box id="session-security" sx={{ scrollMarginTop: sectionScrollMarginTop }}>
               <Stack spacing={1.25}>
                 <PageSectionHeading
                   icon={<ShieldRoundedIcon />}
-                  title="Session security"
-                  description="Review authentication health and browser-session policy."
+                  title={tr('access.sections.session-security')}
+                  description={tr('access.sections.session-security-description')}
                 />
 
                 <Card variant="outlined">
@@ -940,7 +946,7 @@ export function AuthAccessSection({
                     <Stack spacing={1.5}>
                       {showAuthHealth && (
                         <Stack spacing={1}>
-                          <Typography level="title-sm">Auth health</Typography>
+                          <Typography level="title-sm">{tr('access.health.title')}</Typography>
                           {authHealthSignals.map((signal) => (
                             <Alert key={signal.id} color={signal.color} variant="soft" startDecorator={readAuthAlertDecorator(signal.color)}>
                               <Stack spacing={0.35}>
@@ -973,11 +979,11 @@ export function AuthAccessSection({
               <Stack spacing={1.25}>
                 <PageSectionHeading
                   icon={<ScheduleRoundedIcon />}
-                  title="Session duration"
-                  description="Choose how long browser sessions stay active without user activity."
+                  title={tr('access.sections.session-duration')}
+                  description={tr('access.sections.session-duration-description')}
                   actions={status ? (
                     <Chip size="sm" variant="soft" color="primary">
-                      Idle timeout: {formatSessionDurationLabel(status.sessionDuration)}
+                      {tr('access.sessions.idle-timeout', { duration: formatSessionDurationLabel(status.sessionDuration) })}
                     </Chip>
                   ) : undefined}
                 />
@@ -992,10 +998,10 @@ export function AuthAccessSection({
                       )}
 
                       <FormControl size="sm" sx={{ maxWidth: 420 }}>
-                          <FormLabel>Duration</FormLabel>
+                          <FormLabel>{tr('access.sessions.duration')}</FormLabel>
                           <Select<SessionDurationSelectValue>
                             value={effectiveSessionDurationSelection}
-                            placeholder={statusLoading ? 'Loading…' : 'Select duration'}
+                            placeholder={statusLoading ? tr('access.sessions.loading') : tr('access.sessions.select-duration')}
                             renderValue={() => (
                               <Stack
                                 direction="row"
@@ -1038,7 +1044,7 @@ export function AuthAccessSection({
                               }
                             }}
                           >
-                            {SESSION_DURATION_OPTIONS.map((option) => (
+                            {sessionDurationOptions().map((option) => (
                               <Option key={option.value} value={option.value} label={option.label}>
                                 <Stack
                                   direction="row"
@@ -1056,7 +1062,7 @@ export function AuthAccessSection({
                                 </Stack>
                               </Option>
                             ))}
-                            <Option value={CUSTOM_SESSION_DURATION_OPTION} label="Custom">
+                            <Option value={CUSTOM_SESSION_DURATION_OPTION} label={tr('access.sessions.custom')}>
                               <Stack
                                 direction="row"
                                 spacing={1.25}
@@ -1065,7 +1071,7 @@ export function AuthAccessSection({
                                 sx={{ width: '100%', minWidth: 0 }}
                               >
                                 <Typography level="body-sm" noWrap sx={{ flexShrink: 0 }}>
-                                  Custom
+                                  {tr('access.sessions.custom')}
                                 </Typography>
                                 <Typography level="body-xs" textColor="text.tertiary" noWrap title={customSessionDurationOptionDetail} sx={{ minWidth: 0, textAlign: 'right' }}>
                                   {customSessionDurationOptionDetail}
@@ -1077,7 +1083,7 @@ export function AuthAccessSection({
 
                       {showCustomSessionDurationControls && (
                         <FormControl size="sm" error={Boolean(customSessionDurationError)} sx={{ maxWidth: 360 }}>
-                          <FormLabel>Custom duration (minutes)</FormLabel>
+                          <FormLabel>{tr('access.sessions.custom-duration-label')}</FormLabel>
                           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'stretch', sm: 'flex-end' }}>
                             <Input
                               value={customSessionDurationMinutes}
@@ -1101,7 +1107,7 @@ export function AuthAccessSection({
                               }}
                               disabled={!canManageSessionPolicy || !status || statusLoading || updateSessionPolicyMutation.isPending || !customSessionDurationValue || customSessionDurationValue === status?.sessionDuration}
                             >
-                              Apply custom
+                              {tr('access.sessions.apply-custom')}
                             </Button>
                           </Stack>
                         </FormControl>
@@ -1109,11 +1115,11 @@ export function AuthAccessSection({
 
                       {showCustomSessionDurationControls && (
                         <Typography level="body-xs" textColor={customSessionDurationError ? 'danger.600' : 'text.tertiary'}>
-                          {customSessionDurationError ?? `Use any whole-minute duration of at least ${AUTH_SESSION_DURATION_MINUTES_MIN} minutes.`}
+                          {customSessionDurationError ?? tr('access.sessions.custom-hint', { minutes: AUTH_SESSION_DURATION_MINUTES_MIN })}
                         </Typography>
                       )}
                       <Typography level="body-xs" textColor="text.tertiary">
-                        Active browser sessions extend this timeout as users make authenticated requests. Sensitive actions can still require recent verification.
+                        {tr('access.sessions.extend-note')}
                       </Typography>
                     </Stack>
                   </CardContent>
@@ -1127,12 +1133,12 @@ export function AuthAccessSection({
               <Stack spacing={1.25}>
                 <PageSectionHeading
                   icon={<PeopleRoundedIcon />}
-                  title="Users"
-                  description="People who can sign in to this workspace, and the roles they hold."
+                  title={tr('access.sections.users')}
+                  description={tr('access.users.section-description')}
                   count={status?.counts.users ?? users.length}
                   actions={canCreateUsers ? (
                     <Button size="sm" variant="solid" color="primary" onClick={openCreateUserDialog}>
-                      Create user
+                      {tr('access.users.create')}
                     </Button>
                   ) : undefined}
                 />
@@ -1144,8 +1150,8 @@ export function AuthAccessSection({
                         pinStorageKey="settings.users"
                         searchValue={userSearch}
                         onSearchChange={setUserSearch}
-                        searchPlaceholder="Search by name, email, or role"
-                        searchAriaLabel="Filter users"
+                        searchPlaceholder={tr('access.users.search-placeholder')}
+                        searchAriaLabel={tr('access.users.filter-label')}
                         filters={{
                           activeCount: Number(userStatusFilter !== 'all') + Number(userRoleFilters.length > 0),
                           onClear: clearUserFilters,
@@ -1153,7 +1159,7 @@ export function AuthAccessSection({
                           children: (
                             <>
                               <FormControl>
-                                <FormLabel>Status</FormLabel>
+                                <FormLabel>{tr('access.users.status')}</FormLabel>
                                 <Select<UserStatusFilter>
                                   size="sm"
                                   value={userStatusFilter}
@@ -1166,21 +1172,21 @@ export function AuthAccessSection({
                                 </Select>
                               </FormControl>
                               <FormControl>
-                                <FormLabel>Role</FormLabel>
+                                <FormLabel>{tr('access.users.role')}</FormLabel>
                                 <Select
                                   multiple
                                   size="sm"
                                   value={userRoleFilters}
                                   onChange={(_event, value) => setUserRoleFilters(value ?? [])}
-                                  placeholder="All roles"
+                                  placeholder={tr('access.users.all-roles')}
                                   renderValue={() => userRoleFilters.length === 0 ? null : userRoleFilters
                                     .map((value) => value === UNASSIGNED_USER_ROLE_FILTER
-                                      ? 'No roles assigned'
+                                      ? tr('access.users.no-roles-assigned')
                                       : (availableUserRoleOptions.find((option) => option.value === value)?.label ?? value))
                                     .join(', ')}
                                   slotProps={{ listbox: { disablePortal: true } }}
                                 >
-                                  <MultiSelectOption value={UNASSIGNED_USER_ROLE_FILTER} selected={userRoleFilters.includes(UNASSIGNED_USER_ROLE_FILTER)}>No roles assigned</MultiSelectOption>
+                                  <MultiSelectOption value={UNASSIGNED_USER_ROLE_FILTER} selected={userRoleFilters.includes(UNASSIGNED_USER_ROLE_FILTER)}>{tr('access.users.no-roles-assigned')}</MultiSelectOption>
                                   {availableUserRoleOptions.map((option) => (
                                     <MultiSelectOption key={option.value} value={option.value} selected={userRoleFilters.includes(option.value)}>{option.label}</MultiSelectOption>
                                   ))}
@@ -1190,16 +1196,16 @@ export function AuthAccessSection({
                           )
                         }}
                         pageSizeValue={userPageSize}
-                        pageSizeOptions={USER_PAGE_SIZE_OPTIONS.map((value) => ({ value, label: `${value} per page` }))}
+                        pageSizeOptions={USER_PAGE_SIZE_OPTIONS.map((value) => ({ value, label: tr('common.per-page', { count: value }) }))}
                         onPageSizeChange={setUserPageSize}
-                        pageSizeAriaLabel="Users per page"
-                        pageSizeRenderValue={(value) => `${value} per page`}
+                        pageSizeAriaLabel={tr('access.users.per-page-label')}
+                        pageSizeRenderValue={(value) => tr('common.per-page', { count: value })}
                         sortValue={userSortKey}
                         sortOptions={USER_SORT_OPTIONS}
                         onSortValueChange={setUserSortKey}
                         sortDirection={userSortDirection}
                         onSortDirectionChange={setUserSortDirection}
-                        sortAriaLabel="Sort users by"
+                        sortAriaLabel={tr('access.users.sort-label')}
                         viewMode={userViewMode}
                         onViewModeChange={setUserViewMode}
                         disableIconModeOnMobile                      />
@@ -1212,13 +1218,13 @@ export function AuthAccessSection({
                   <Card variant="outlined">
                     <CardContent>
                       <Typography level="body-sm" textColor="text.tertiary">
-                        Viewing existing users requires the View Users permission.
+                        {tr('access.users.view-needs-permission')}
                       </Typography>
                     </CardContent>
                   </Card>
                 ) : usersQuery.isLoading ? (
                   <Typography level="body-sm" textColor="text.tertiary">
-                    Loading users…
+                    {tr('access.users.loading')}
                   </Typography>
                 ) : usersQuery.error ? (
                   <Alert color="danger" variant="soft">
@@ -1228,7 +1234,7 @@ export function AuthAccessSection({
                   <Card variant="outlined">
                     <CardContent>
                       <Typography level="body-sm" textColor="text.tertiary">
-                        No auth users exist yet.
+                        {tr('access.users.none-yet')}
                       </Typography>
                     </CardContent>
                   </Card>
@@ -1237,12 +1243,12 @@ export function AuthAccessSection({
                     <CardContent>
                       <Stack spacing={1}>
                         <Typography level="body-sm" textColor="text.tertiary">
-                          No users matched the current search or filters.
+                          {tr('access.users.no-matches')}
                         </Typography>
                         {hasActiveUserFilters && (
                           <Box>
                             <Button size="sm" variant="soft" color="neutral" onClick={clearUserFilters}>
-                              Clear filters
+                              {tr('access.users.clear-filters')}
                             </Button>
                           </Box>
                         )}
@@ -1283,7 +1289,7 @@ export function AuthAccessSection({
                             component={canOpenUser ? 'button' : 'div'}
                             type={canOpenUser ? 'button' : undefined}
                             variant="outlined"
-                            aria-label={canOpenUser ? `Manage ${getUserDisplayLabel(user)}` : undefined}
+                            aria-label={canOpenUser ? tr('access.users.manage-label', { name: getUserDisplayLabel(user) }) : undefined}
                             onClick={canOpenUser ? () => openUserEditor(user.id) : undefined}
                             sx={canOpenUser ? {
                               p: 2,
@@ -1315,13 +1321,13 @@ export function AuthAccessSection({
                                 <Stack spacing={0.6} sx={{ minWidth: 0 }}>
                                   <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
                                     <Typography level="title-sm" sx={{ minWidth: 0 }}>{getUserDisplayLabel(user)}</Typography>
-                                    {user.loginDisabled && <Chip size="sm" variant="soft" color="warning">Sign-in disabled</Chip>}
+                                    {user.loginDisabled && <Chip size="sm" variant="soft" color="warning">{tr('access.users.sign-in-disabled')}</Chip>}
                                   </Stack>
                                   <Typography level="body-sm" textColor="text.tertiary">
-                                    {user.displayName?.trim() ? user.email : 'No display name set'}
+                                    {user.displayName?.trim() ? user.email : tr('access.users.no-display-name')}
                                   </Typography>
                                   <Typography level="body-xs" textColor="text.tertiary">
-                                    Added {formatDateTime(user.createdAt)}
+                                    {tr('access.users.added', { date: formatDateTime(user.createdAt) })}
                                   </Typography>
 
                                   <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
@@ -1333,11 +1339,11 @@ export function AuthAccessSection({
                                       ))
                                       : (
                                         <Chip size="sm" variant="outlined" color="neutral">
-                                          No roles assigned
+                                          {tr('access.users.no-roles-assigned')}
                                         </Chip>
                                       )}
                                     <Chip size="sm" variant="soft" color="success">
-                                      {user.passkeyCount} passkey{user.passkeyCount === 1 ? '' : 's'}
+                                      {tr('access.users.passkey-count', { count: user.passkeyCount })}
                                     </Chip>
                                   </Stack>
                                 </Stack>
@@ -1353,7 +1359,7 @@ export function AuthAccessSection({
                                       <KeyboardArrowRightRoundedIcon />
                                     </Typography>
                                   ) : user.canManage === false ? (
-                                    <Chip size="sm" variant="soft" color="warning">Higher access</Chip>
+                                    <Chip size="sm" variant="soft" color="warning">{tr('access.roles.higher-access')}</Chip>
                                   ) : null}
                                 </Box>
                               </Box>
@@ -1379,7 +1385,7 @@ export function AuthAccessSection({
                   actions={(
                     <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
                       <Chip size="sm" variant="soft" color="neutral">
-                        {permissionDefinitions.length} permission{permissionDefinitions.length === 1 ? '' : 's'}
+                        {tr('access.count.permissions', { count: permissionDefinitions.length })}
                       </Chip>
                       {canCreateRoles && (
                         <Button
@@ -1389,7 +1395,7 @@ export function AuthAccessSection({
                           onClick={openCreateRole}
                           disabled={permissionDefinitions.length === 0}
                         >
-                          Create role
+                          {tr('access.roles.create')}
                         </Button>
                       )}
                     </Stack>
@@ -1398,7 +1404,7 @@ export function AuthAccessSection({
 
               {statusLoading && !status && (
                 <Typography level="body-sm" textColor="text.tertiary">
-                  Loading auth access policy…
+                  {tr('access.roles.loading-policy')}
                 </Typography>
               )}
 
@@ -1412,13 +1418,13 @@ export function AuthAccessSection({
                 <Card variant="outlined">
                   <CardContent>
                     <Typography level="body-sm" textColor="text.tertiary">
-                      Viewing existing roles requires the View Roles permission.
+                      {tr('access.roles.view-needs-permission')}
                     </Typography>
                   </CardContent>
                 </Card>
               ) : groupsQuery.isLoading ? (
                 <Typography level="body-sm" textColor="text.tertiary">
-                  Loading roles…
+                  {tr('access.roles.loading')}
                 </Typography>
               ) : groupsQuery.error ? (
                 <Alert color="danger" variant="soft">
@@ -1428,7 +1434,7 @@ export function AuthAccessSection({
                 <Card variant="outlined">
                   <CardContent>
                     <Typography level="body-sm" textColor="text.tertiary">
-                      No roles exist yet. Create one to start assigning reusable access policy.
+                      {tr('access.roles.none-yet')}
                     </Typography>
                   </CardContent>
                 </Card>
@@ -1436,7 +1442,7 @@ export function AuthAccessSection({
                 <Card variant="outlined">
                   <CardContent>
                     <Typography level="body-sm" textColor="text.tertiary">
-                      No permissions are available yet.
+                      {tr('access.roles.no-permissions')}
                     </Typography>
                   </CardContent>
                 </Card>
@@ -1459,12 +1465,12 @@ export function AuthAccessSection({
               <Stack spacing={1.25}>
                 <PageSectionHeading
                   icon={<SmartToyRoundedIcon />}
-                  title="Service accounts"
-                  description="Create machine identities with role-based permissions for automation and integrations."
+                  title={tr('access.sections.service-accounts')}
+                  description={tr('access.service-accounts.section-description')}
                   count={status?.counts.serviceAccounts ?? serviceAccounts.length}
                   actions={canCreateServiceAccounts ? (
                     <Button size="sm" variant="solid" color="primary" onClick={openCreateServiceAccount}>
-                      Create service account
+                      {tr('access.service-accounts.create')}
                     </Button>
                   ) : undefined}
                 />
@@ -1479,13 +1485,13 @@ export function AuthAccessSection({
                   <Card variant="outlined">
                     <CardContent>
                       <Typography level="body-sm" textColor="text.tertiary">
-                        Viewing existing service accounts requires the View Service Accounts permission.
+                        {tr('access.service-accounts.view-needs-permission')}
                       </Typography>
                     </CardContent>
                   </Card>
                 ) : serviceAccountsQuery.isLoading ? (
                   <Typography level="body-sm" textColor="text.tertiary">
-                    Loading service accounts…
+                    {tr('access.service-accounts.loading')}
                   </Typography>
                 ) : serviceAccountsQuery.error ? (
                   <Alert color="danger" variant="soft">
@@ -1495,7 +1501,7 @@ export function AuthAccessSection({
           <Card variant="outlined">
             <CardContent>
               <Typography level="body-sm" textColor="text.tertiary">
-                No service accounts yet. Create one to issue a token for automation.
+                {tr('access.service-accounts.none-yet')}
               </Typography>
             </CardContent>
           </Card>
@@ -1517,17 +1523,17 @@ export function AuthAccessSection({
                         <Box sx={{ minWidth: 0 }}>
                           <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
                             <Typography level="title-sm">{serviceAccount.name}</Typography>
-                            {serviceAccount.revokedAt && <Chip size="sm" variant="soft" color="danger">Revoked</Chip>}
+                            {serviceAccount.revokedAt && <Chip size="sm" variant="soft" color="danger">{tr('access.service-accounts.revoked')}</Chip>}
                           </Stack>
                           <Typography level="body-sm" textColor="text.tertiary">
-                            Token prefix: {serviceAccount.tokenPrefix}
+                            {tr('access.service-accounts.token-prefix', { prefix: serviceAccount.tokenPrefix })}
                           </Typography>
                           <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
                             {serviceAccount.revokedAt
-                              ? `Revoked ${formatDateTime(serviceAccount.revokedAt)}`
+                              ? tr('access.service-accounts.revoked-at', { date: formatDateTime(serviceAccount.revokedAt) })
                               : serviceAccount.lastUsedAt
-                                ? `Last used ${formatDateTime(serviceAccount.lastUsedAt)}`
-                                : 'Never used'}
+                                ? tr('access.service-accounts.last-used', { date: formatDateTime(serviceAccount.lastUsedAt) })
+                                : tr('access.service-accounts.never-used')}
                           </Typography>
                         </Box>
 
@@ -1540,7 +1546,7 @@ export function AuthAccessSection({
                               disabled={!serviceAccount.canManage}
                               onClick={() => openServiceAccountEditor(serviceAccount.id)}
                             >
-                              {serviceAccount.canManage ? 'Edit access' : 'Higher access'}
+                              {serviceAccount.canManage ? tr('access.service-accounts.edit-access') : tr('access.roles.higher-access')}
                             </Button>
                           )}
                           {!serviceAccount.revokedAt && canRevokeServiceAccounts && serviceAccount.canManage && (
@@ -1551,7 +1557,7 @@ export function AuthAccessSection({
                               loading={isRevoking}
                               onClick={() => revokeServiceAccountMutation.mutate(serviceAccount.id)}
                             >
-                              Revoke
+                              {tr('access.service-accounts.revoke')}
                             </Button>
                           )}
                         </Stack>
@@ -1559,10 +1565,10 @@ export function AuthAccessSection({
 
                       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
                         <Chip size="sm" variant="soft" color="neutral">
-                          {serviceAccount.groups.length} role{serviceAccount.groups.length === 1 ? '' : 's'}
+                          {tr('access.count.roles', { count: serviceAccount.groups.length })}
                         </Chip>
                         <Chip size="sm" variant="soft" color="neutral">
-                          Created {formatDateTime(serviceAccount.createdAt)}
+                          {tr('access.service-accounts.created', { date: formatDateTime(serviceAccount.createdAt) })}
                         </Chip>
                       </Stack>
 
@@ -1575,7 +1581,7 @@ export function AuthAccessSection({
                           ))
                           : (
                             <Chip size="sm" variant="outlined" color="neutral">
-                              No roles assigned
+                              {tr('access.users.no-roles-assigned')}
                             </Chip>
                           )}
                       </Stack>
@@ -1595,11 +1601,11 @@ export function AuthAccessSection({
               <Stack spacing={1.25}>
                 <PageSectionHeading
                   icon={<SupportAgentRoundedIcon />}
-                  title="Support access"
-                  description="Choose whether support users can enter this workspace and what they can do while helping."
+                  title={tr('access.sections.support-access')}
+                  description={tr('access.support-access.description')}
                   actions={(
                     <Chip size="sm" variant="soft" color={supportAccessEnabled ? 'success' : 'warning'}>
-                      {supportAccessEnabled ? 'Enabled' : 'Disabled'}
+                      {supportAccessEnabled ? tr('access.support-access.enabled') : tr('access.support-access.disabled')}
                     </Chip>
                   )}
                 />
@@ -1615,8 +1621,8 @@ export function AuthAccessSection({
                     <Stack spacing={1.25}>
                       <Typography level="body-sm">
                         {supportAccessEnabled
-                          ? 'Support users can currently enter this workspace to assist with setup and troubleshooting.'
-                          : 'Support users are currently blocked from entering this workspace.'}
+                          ? tr('access.support-access.enabled-body')
+                          : tr('access.support-access.disabled-body')}
                       </Typography>
                       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ xs: 'stretch', sm: 'center' }}>
                         <Button
@@ -1627,7 +1633,7 @@ export function AuthAccessSection({
                           disabled={!canManageSupportAccess || generalSettingsQuery.isLoading || supportAccessDisableBlockedByMissingAdmin || supportAccessDisableWaitingForUsers}
                           onClick={() => updateSupportAccessMutation.mutate({ supportAccessEnabled: !supportAccessEnabled })}
                         >
-                          {supportAccessEnabled ? 'Disable support access' : 'Enable support access'}
+                          {supportAccessEnabled ? tr('access.support-access.disable') : tr('access.support-access.enable')}
                         </Button>
                         <Button
                           size="sm"
@@ -1635,24 +1641,24 @@ export function AuthAccessSection({
                           disabled={generalSettingsQuery.isLoading}
                           onClick={openSupportPermissionsDialog}
                         >
-                          {canManageSupportAccess ? 'Edit allowed actions' : 'View allowed actions'}
+                          {canManageSupportAccess ? tr('access.support-access.edit-actions') : tr('access.support-access.view-actions')}
                         </Button>
                         {!canManageSupportAccess && (
                           <Typography level="body-xs" textColor="text.tertiary">
-                            Requires the Manage Support Access permission.
+                            {tr('access.support-access.needs-permission')}
                           </Typography>
                         )}
                       </Stack>
 
                       {supportAccessDisableBlockedByMissingAdmin && (
                         <Typography level="body-xs" textColor="warning.500">
-                          Create or re-enable an Admin user before disabling support access.
+                          {tr('access.support-access.needs-admin')}
                         </Typography>
                       )}
 
                       {supportAccessPermissions.length === 0 && (
                         <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
-                          Support users currently have no allowed actions in this workspace.
+                          {tr('access.support-access.no-actions')}
                         </Alert>
                       )}
                     </Stack>
@@ -1789,10 +1795,10 @@ export function AuthAccessSection({
 
       <ProviderRecentVerificationDialog
         open={pendingSensitiveAction != null}
-        title={pendingSensitiveAction?.type === 'update-support-access' ? 'Verify to change support access' : 'Verify to change auth access'}
+        title={pendingSensitiveAction?.type === 'update-support-access' ? tr('access.verify.support-title') : tr('access.verify.access-title')}
         description={pendingSensitiveAction?.type === 'update-support-access'
-          ? 'For security, confirm it is really you before changing support access.'
-          : 'For security, confirm it is really you before changing role assignments or permission policy.'}
+          ? tr('access.verify.support-body')
+          : tr('access.verify.access-body')}
         email={actorEmail}
         authProviders={authProviders}
         onClose={closeRecentVerification}

@@ -14,7 +14,7 @@
  * - `POST /api/plugins/email-smtp/test`: send a test email to a given address.
  */
 import { z } from 'zod'
-import { SETTINGS_MANAGE_PERMISSION } from '@printstream/shared'
+import { SETTINGS_MANAGE_PERMISSION, text } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../../lib/audit-logs.js'
 import { emailTransportRegistry, type RegisteredEmailTransport } from '../../lib/email-delivery.js'
 import { badRequest } from '../../lib/http-error.js'
@@ -22,6 +22,7 @@ import { requireRequestPermission } from '../../lib/authorization.js'
 import { encryptSecret } from '../../lib/secret-encryption.js'
 import type { ApiPlugin } from '../../plugin/types.js'
 import { createSmtpTransport, readSmtpConfig, type SmtpTransporterFactory } from './transport.js'
+import { invalidRequest } from '../../lib/validation-error.js'
 
 const smtpConfigSchema = z.object({
   host: z.string().trim().min(1).max(255),
@@ -63,7 +64,7 @@ export function createEmailSmtpPlugin(deps: { createTransporter?: SmtpTransporte
 
       context.router.put('/config', requireRequestPermission(SETTINGS_MANAGE_PERMISSION), async (request, response) => {
         const parsed = smtpConfigSchema.safeParse(request.body)
-        if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid SMTP configuration.')
+        if (!parsed.success) throw invalidRequest(parsed.error)
         const data = parsed.data
 
         await context.settings.set('host', data.host)
@@ -105,9 +106,9 @@ export function createEmailSmtpPlugin(deps: { createTransporter?: SmtpTransporte
 
       context.router.post('/test', requireRequestPermission(SETTINGS_MANAGE_PERMISSION), async (request, response) => {
         const parsed = smtpTestSchema.safeParse(request.body)
-        if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid test recipient.')
+        if (!parsed.success) throw invalidRequest(parsed.error)
         if (!(await readSmtpConfig(context.settings))) {
-          throw badRequest('Configure SMTP before sending a test email.')
+          throw badRequest(text('error.email-smtp.configure-smtp-before-sending'))
         }
         try {
           await transport.send({

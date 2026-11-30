@@ -18,6 +18,7 @@ import {
 } from '@mui/joy'
 import { listItemDecoratorClasses } from '@mui/joy/ListItemDecorator'
 import { sectionTabSx } from '../theme/theme'
+import { useTr } from '../localization/i18n'
 
 interface AppNavigationMenuProps {
   accountLabel?: string
@@ -45,6 +46,7 @@ export function AppNavigationMenu({
   actions,
   mobile = false
 }: AppNavigationMenuProps) {
+  const { tr } = useTr()
   if (!onOpenAccount && !onOpenWorkspaceChooser && !actions) return null
 
   return (
@@ -70,7 +72,7 @@ export function AppNavigationMenu({
           slots={{ root: IconButton }}
           slotProps={{
             root: {
-              'aria-label': 'More'
+              'aria-label': tr('app.nav.more')
             }
           }}
           sx={[
@@ -102,7 +104,7 @@ export function AppNavigationMenu({
             <MenuItem disabled={workspaceActionDisabled} onClick={onOpenWorkspaceChooser}>
               {workspaceActionIcon ? <ListItemDecorator>{workspaceActionIcon}</ListItemDecorator> : null}
               <Stack spacing={0}>
-                <Typography level="body-md">{workspaceActionLabel ?? 'Switch workspace'}</Typography>
+                <Typography level="body-md">{workspaceActionLabel ?? tr('app.nav.switch-workspace')}</Typography>
                 {workspaceContextLabel && workspaceContextLabel !== workspaceActionLabel ? (
                   <Typography level="body-sm" textColor="text.tertiary">{workspaceContextLabel}</Typography>
                 ) : null}
@@ -113,7 +115,7 @@ export function AppNavigationMenu({
             <MenuItem onClick={onOpenAccount}>
               {accountIcon ? <ListItemDecorator>{accountIcon}</ListItemDecorator> : null}
               <Stack spacing={0}>
-                <Typography level="body-md">Account</Typography>
+                <Typography level="body-md">{tr('app.nav.account')}</Typography>
                 {accountLabel ? <Typography level="body-sm" textColor="text.tertiary">{accountLabel}</Typography> : null}
               </Stack>
             </MenuItem>

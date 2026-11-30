@@ -19,7 +19,7 @@
  * consent flags (`allow*`) are the exception and are never restored: see the note
  * at the call site.
  */
-import { printFromLibrarySchema } from '@printstream/shared'
+import { printFromLibrarySchema, text } from '@printstream/shared'
 import type { PrintDispatchJob, PrintFromLibrary } from '@printstream/shared'
 import { badRequest, conflict, notFound } from './http-error.js'
 import { readRecordedPrintStartOptions } from './print-job-options.js'
@@ -192,22 +192,22 @@ export async function reprintJobFromRow(input: {
 
   if (jobKind === 'calibration') {
     assertPermission(jobKind)
-    if (row.calibrationOption == null) throw badRequest('Calibration details are missing for this job')
+    if (row.calibrationOption == null) throw badRequest(text('error.reprint.calibration-details-missing-job'))
 
     const targetPrinterId = overrides.printerId ?? row.printerId
     const printer = await prisma.printer.findFirst({ where: { id: targetPrinterId, workspaceId } })
-    if (!printer) throw notFound('Printer not found')
-    if (!printerManager.getPrinter(printer.id)) throw badRequest('Printer is not connected: command was not delivered')
+    if (!printer) throw notFound(text('error.reprint.printer-not-found'))
+    if (!printerManager.getPrinter(printer.id)) throw badRequest(text('error.reprint.printer-not-connected-command-was'))
 
     const blocked = printGuards.evaluate({ printerId: printer.id, source: 'calibration' })
-    if (blocked) throw conflict(blocked.reason ?? 'Calibration blocked by a plugin')
+    if (blocked) throw conflict(blocked.reason ?? text('error.reprint.calibration-blocked-by-plugin'))
 
     const started = await startCalibrationJob({
       printerId: printer.id,
       printerName: printer.name,
       option: row.calibrationOption
     })
-    if (!started) throw badRequest('Printer is not connected: command was not delivered')
+    if (!started) throw badRequest(text('error.reprint.printer-not-connected-command-was'))
 
     return {
       kind: 'calibration',
@@ -221,7 +221,7 @@ export async function reprintJobFromRow(input: {
     assertPermission(jobKind)
     // Reached when the retained copy was reclaimed. Says what is actually wrong: this used to
     // fall through to the external rejection, which blamed the wrong thing entirely.
-    if (!row.fileId) throw badRequest('The stored copy of this print is no longer available, so it cannot be reprinted')
+    if (!row.fileId) throw badRequest(text('error.reprint.stored-copy-print-no-longer'))
 
     const restartOptions = buildReprintOptions(row, overrides)
 
@@ -233,5 +233,5 @@ export async function reprintJobFromRow(input: {
     return { kind: 'file', job }
   }
 
-  throw badRequest('Externally started jobs cannot be restarted from history')
+  throw badRequest(text('error.reprint.externally-started-jobs-cannot-restarted'))
 }

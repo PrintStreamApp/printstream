@@ -19,6 +19,7 @@ import {
   engineHasByObjectLinkedCopyDefect,
   type ByObjectLinkedCopyPlacement
 } from './by-object-linked-copies.js'
+import { renderText } from '../messages/catalogs.js'
 
 const ENGINE = { family: 'bambustudio', version: '2.8.2.61' }
 
@@ -130,10 +131,10 @@ test('only verified Bambu Studio versions are flagged', () => {
 
 test('the wording names the object and what will happen', () => {
   const together = assessByObjectLinkedCopies({ engine: ENGINE, printSequence: 'by object', placements: [place('A', 70, 128), place('A', 190, 128)] })[0]!
-  assert.match(describeByObjectLinkedCopyIssue(together, 'Gutter'), /^Gutter: its 2 linked copies will print together layer by layer/)
+  assert.match(renderText('en-US', describeByObjectLinkedCopyIssue(together, 'Gutter')), /^Gutter: its 2 linked copies will print together layer by layer/)
 
   const dropped = assessByObjectLinkedCopies({ engine: ENGINE, printSequence: 'by object', placements: [place('A', 40, 60), place('A', 140, 60), place('B', 90, 190)] })[0]!
-  assert.match(describeByObjectLinkedCopyIssue(dropped, 'Gutter'), /^Gutter: 1 linked copy will be left out of the print/)
+  assert.match(renderText('en-US', describeByObjectLinkedCopyIssue(dropped, 'Gutter')), /^Gutter: 1 linked copy will be left out of the print/)
 })
 
 /** A two-plate archive: plate 1 holds object 5 twice, plate 2 holds objects 7 and 5 (twice). */
@@ -161,7 +162,7 @@ test('an archive is assessed per plate under each plate\'s effective sequence', 
     [1, 5, 'printsTogether'],
     [2, 5, 'copiesDropped']
   ])
-  assert.match(byObjectProject[0]!.message, /^Gutter: its 2 linked copies/)
+  assert.match(renderText('en-US', byObjectProject[0]!.message), /^Gutter: its 2 linked copies/)
 
   // A plate's own sequence beats the project's, in both directions.
   const plateOverride = assessThreeMfByObjectLinkedCopies({ ...archive({ plateOneSequence: 'by object' }), engine: ENGINE })

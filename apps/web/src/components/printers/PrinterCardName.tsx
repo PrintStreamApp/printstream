@@ -12,6 +12,7 @@ import { Box, Stack, Tooltip, Typography } from '@mui/joy'
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded'
 import type { Printer } from '@printstream/shared'
 import { OverflowTooltipText } from '../OverflowTooltipText'
+import { useTr } from '../../localization/i18n'
 
 export interface PrinterCardNameProps {
   printer: Printer
@@ -20,6 +21,7 @@ export interface PrinterCardNameProps {
 }
 
 export function PrinterCardName({ printer, cardRef, onOpenDetails }: PrinterCardNameProps) {
+  const { tr } = useTr()
   return (
     <Stack
       direction="row"
@@ -30,11 +32,11 @@ export function PrinterCardName({ printer, cardRef, onOpenDetails }: PrinterCard
       sx={{ minWidth: '4.5rem', flex: 1 }}
     >
       {onOpenDetails ? (
-        <Tooltip title={`Open ${printer.name}`} placement="top" arrow>
+        <Tooltip title={tr('printer.card.open-name', { name: printer.name })} placement="top" arrow>
           <Box
             component="button"
             type="button"
-            aria-label={`Open ${printer.name} printer view`}
+            aria-label={tr('printer.card.open-view-label', { name: printer.name })}
             onClick={() => onOpenDetails(printer)}
             sx={{
               '--printer-name-color': 'var(--joy-palette-text-secondary)',

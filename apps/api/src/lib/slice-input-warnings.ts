@@ -19,6 +19,7 @@ import {
   parseModelSettingsPlates,
   type ByObjectLinkedCopyEngine
 } from '@printstream/shared/three-mf'
+import { renderText } from '@printstream/shared'
 import { readEntry } from './three-mf.js'
 import { THREE_MF_MODEL_ENTRY_MAX_BYTES } from './three-mf-reader.js'
 
@@ -63,7 +64,8 @@ export async function predictSliceInputWarnings(input: {
       ...(input.plate > 0 ? { plates: [input.plate] } : {})
     })
 
-    return warnings.map((warning) => warning.message)
+    // Slice warnings are stored and sent as English text; the editor shows the same check translated.
+    return warnings.map((warning) => renderText('en-US', warning.message))
   } catch (error) {
     console.warn(`[slicing] Could not check the slice input for linked-copy problems: ${error instanceof Error ? error.message : String(error)}`)
     return []

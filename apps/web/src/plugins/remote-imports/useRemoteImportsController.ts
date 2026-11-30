@@ -24,6 +24,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { apiFetch } from '../../lib/apiClient'
 import { buildWorkspacePath } from '../../lib/workspaceRoute'
+import { tr, trTextOr } from '../../localization/i18n'
 import {
   buildLibraryFolderRoute,
   buildLibraryModelStudioImportHandoffRoute,
@@ -214,7 +215,7 @@ export function useRemoteImportsController(launch?: ImportLaunch) {
   const libraryFolderName = capabilitiesQuery.data?.libraryFolderName ?? IMPORTED_MODELS_FOLDER_NAME
   const destinationFolderLabel = pickedFolderId
     ? destinationFolders.find((folder) => folder.id === pickedFolderId)?.name ?? libraryFolderName
-    : 'Library root'
+    : tr('remote-imports.destination.library-root')
   const destinationBridgeName = bridges.find((bridge) => bridge.id === destination.bridgeId)?.name
   const destinationLabel = bridges.length > 1 && destinationBridgeName
     ? `${destinationBridgeName} / ${destinationFolderLabel}`
@@ -256,7 +257,7 @@ export function useRemoteImportsController(launch?: ImportLaunch) {
       return {
         ...result,
         destinationBridgeId: chosen.bridgeId || null,
-        destinationLabel: 'your library'
+        destinationLabel: tr('remote-imports.destination.your-library')
       }
     }
   })
@@ -286,7 +287,7 @@ export function useRemoteImportsController(launch?: ImportLaunch) {
       resume?: boolean
       openPrintSetup: boolean
     }): Promise<NativeModelImportResult | null> => {
-      if (!workspaceSlug) throw new Error('This model import is no longer available.')
+      if (!workspaceSlug) throw new Error(tr('remote-imports.session.no-longer-available'))
       const nativeResult = await downloadAndImportFromModelProvider({
         provider,
         modelUrl: startUrl,
@@ -350,7 +351,7 @@ export function useRemoteImportsController(launch?: ImportLaunch) {
         printWasRequested: openPrintSetup,
         openedInEditor: 'openAfterImport' in result && result.openAfterImport === 'model-studio',
         destinationBridgeId: savedBridgeId || null,
-        destinationLabel: 'your library'
+        destinationLabel: tr('remote-imports.destination.your-library')
       }
     }
   })
@@ -383,7 +384,7 @@ export function useRemoteImportsController(launch?: ImportLaunch) {
     : importMutation.isError
       ? ('message' in importMutation.error && typeof importMutation.error.message === 'string'
           ? importMutation.error.message
-          : 'Import failed')
+          : tr('remote-imports.session.import-failed'))
       : searchError
   const challengeGuidance = getRemoteImportErrorGuidance(
     importMutation.isError ? importMutation.error.message : searchError
@@ -409,7 +410,7 @@ export function useRemoteImportsController(launch?: ImportLaunch) {
     hasUrl: Boolean(importUrl),
     hasBridge: Boolean(destination.bridgeId),
     strategy: importResolution.strategy,
-    resolutionMessage: importResolution.message,
+    resolutionMessage: trTextOr(importResolution.messageText, importResolution.message),
     hasSelectedCandidate: selectedCandidate != null,
     isDirectPrintable: selectedCandidate
       ? canPrintRemoteImportCandidateDirectly(selectedCandidate)
@@ -450,7 +451,7 @@ export function useRemoteImportsController(launch?: ImportLaunch) {
   return {
     goToLibrary,
     showNoBridgesPlaceholder,
-    browseError: browseQuery.isError ? 'Could not load library storage. Close this dialog and try again.' : null,
+    browseError: browseQuery.isError ? tr('remote-imports.session.storage-failed') : null,
     nativeProvidersLoading: isNativeApp() && nativeProvidersQuery.isPending,
     canBrowseNativeMakerWorld,
     canBrowseNativePrintables,

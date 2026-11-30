@@ -19,6 +19,7 @@ import {
 import { buildAutoMatchRequirements, buildAutoMatchSlots } from './autoTrayMatch'
 import { buildPrinterTrayGroups } from './libraryViewHelpers'
 import type { SlotFilamentIdentityLookup } from './slotFilamentIdentity'
+import { tr } from '../localization/i18n'
 
 /**
  * The mapped slots that will run out on this printer, worst shortfall first. Empty when the
@@ -43,7 +44,7 @@ export function findPrinterLowFilamentSlots(
 }
 
 /**
- * How the print dialogs name the slot behind a tray index ("AMS A Slot 2"). Falls back to the
+ * How the print dialogs name the slot behind a tray index ("AMS A slot 2"). Falls back to the
  * bare index rather than inventing a name for a slot the status no longer reports.
  */
 export function printerSlotLabeller(status: PrinterStatus | undefined): (trayIndex: number) => string {
@@ -52,8 +53,8 @@ export function printerSlotLabeller(status: PrinterStatus | undefined): (trayInd
       .flatMap((group) => group.trays)
       .map((tray) => [
         tray.mappingValue,
-        tray.kind === 'ams' && tray.groupLabel ? `${tray.groupLabel} ${tray.label}` : tray.label
+        tray.kind === 'ams' && tray.groupLabel ? tr('library.print.slot-label', { group: tray.groupLabel, slot: tray.label }) : tray.label
       ] as const)
   )
-  return (trayIndex) => trays.get(trayIndex) ?? `Slot ${trayIndex}`
+  return (trayIndex) => trays.get(trayIndex) ?? tr('library.print.slot-numbered', { number: trayIndex })
 }

@@ -35,8 +35,8 @@ import { shouldShowNoConnectedPrintersEmptyState } from '../lib/printersEmptySta
 import { usePlateClearingSync } from '../lib/plateClearing'
 import { useRuntimePolicy } from '../lib/runtimePolicy'
 import { buildWorkspacePath, buildWorkspaceSelectionPath } from '../lib/workspaceRoute'
-import { jobToLibraryFile, printerStateFilterLabel, shouldShowPrinterOverviewDirectoryControls } from '../lib/printersViewHelpers'
-import { NEW_VIEW_OPTION_VALUE, PUBLIC_DEMO_PRINTER_MUTATION_NOTICE, DEFAULT_SINGLE_PRINTER_CARD_CONTENT_SETTINGS } from '../lib/printerViewConstants'
+import { jobToLibraryFile, shouldShowPrinterOverviewDirectoryControls, type PrinterStateFilter } from '../lib/printersViewHelpers'
+import { NEW_VIEW_OPTION_VALUE, publicDemoPrinterMutationNotice, DEFAULT_SINGLE_PRINTER_CARD_CONTENT_SETTINGS } from '../lib/printerViewConstants'
 import { PluginSlot } from '../plugin/PluginSlot'
 import { PrinterOverviewHeader } from '../components/printers/PrinterOverviewHeader'
 import { PrinterOverviewCardGrid } from '../components/printers/PrinterOverviewCardGrid'
@@ -47,13 +47,25 @@ import { PrinterSavedViewDialogs } from '../components/printers/PrinterSavedView
 import { PrinterCardContentSettingsModal } from '../components/printers/PrinterCardContentSettingsModal'
 import { PrinterOverviewToolbar } from '../components/printers/PrinterOverviewToolbar'
 import { ListSkeleton } from '../components/ListSkeleton'
+import { tr, useTr } from '../localization/i18n'
+import { RichText } from '../localization/RichText'
 
 /**
  * Printers dashboard. Lists configured printers with their live status
  * (sourced from the WS-fed `printer-status` cache) and supports adding
  * a new printer via a small modal.
  */
+/** The empty-state sentence for each printer state filter: one sentence per state, so each language words it its own way. */
+const NO_PRINTERS_IN_STATE: Record<Exclude<PrinterStateFilter, 'all'>, () => string> = {
+  idle: () => tr('printer.overview.none-in-state-idle'),
+  printing: () => tr('printer.overview.none-in-state-printing'),
+  paused: () => tr('printer.overview.none-in-state-paused'),
+  error: () => tr('printer.overview.none-in-state-error'),
+  offline: () => tr('printer.overview.none-in-state-offline')
+}
+
 export function PrintersView() {
+  const { tr } = useTr()
   const [statsDateRange, setStatsDateRange] = useState<StatsDateRangeSelection>(() => recentStatsDateRange(30))
   const { demoMode } = useRuntimePolicy()
   const navigate = useNavigate()
@@ -234,8 +246,11 @@ export function PrintersView() {
     return map
   }, [bridgesQuery.data?.bridges])
   const resolveBridgeName = useCallback(
-    (bridgeId: string | null) => (bridgeId ? bridgeNameById.get(bridgeId) ?? 'Unknown bridge' : 'No bridge'),
-    [bridgeNameById]
+    (bridgeId: string | null) => (bridgeId ? bridgeNameById.get(bridgeId) ?? null : null),
+    // `tr` stays a dependency so the overview's groups, whose labels are translated, rebuild when
+    // the language changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `tr` changes with the language; the labels built here read it.
+    [bridgeNameById, tr]
   )
   const { filteredPrinters, printerGroups, overviewPageCount, safeOverviewPage } = usePrinterOverviewResults({
     printers: printerRows,
@@ -304,7 +319,7 @@ export function PrintersView() {
       {demoMode && (
         <Alert color="neutral" variant="outlined" startDecorator={<InfoOutlinedIcon />}>
           <Typography level="body-sm">
-            {PUBLIC_DEMO_PRINTER_MUTATION_NOTICE}
+            {publicDemoPrinterMutationNotice()}
           </Typography>
         </Alert>
       )}
@@ -312,12 +327,12 @@ export function PrintersView() {
       {singlePrinterView ? (
         <NestedViewHeader
           crumbs={[
-            { label: 'Printers', onClick: () => navigate(workspacePath('/printers')) },
-            { label: selectedPrinter?.name ?? 'Printer' }
+            { label: tr('printer.overview.title'), onClick: () => navigate(workspacePath('/printers')) },
+            { label: selectedPrinter?.name ?? tr('printer.detail.fallback-name') }
           ]}
           description={selectedPrinter
-            ? `${selectedPrinter.model} details, live status, controls, storage, and print history.`
-            : 'Live status, controls, storage, and print history for this printer.'}
+            ? tr('printer.detail.description-with-model', { model: selectedPrinter.model })
+            : tr('printer.detail.description')}
           action={selectedPrinter ? (
             <Button
               size="sm"
@@ -326,13 +341,13 @@ export function PrintersView() {
               startDecorator={<TuneRoundedIcon />}
               onClick={() => setSingleViewSettingsOpen(true)}
             >
-              View settings
+              {tr('printer.detail.view-settings')}
             </Button>
           ) : null}
         />
       ) : !authBootstrapQuery.isSuccess || !canViewPrinters || showNoConnectedBridgesPlaceholder ? (
         <Stack spacing={1}>
-          <Typography level="h3" startDecorator={<Printer3dRoundedIcon />}>Printers</Typography>
+          <Typography level="h3" startDecorator={<Printer3dRoundedIcon />}>{tr('printer.overview.title')}</Typography>
         </Stack>
       ) : (
         <PrinterOverviewHeader
@@ -363,8 +378,8 @@ export function PrintersView() {
       {authBootstrapQuery.isSuccess && !canViewPrinters && (
         <EmptyState
           icon={<Printer3dRoundedIcon />}
-          title="Printer access required"
-          description="Your account can view the app shell, but not the printers dashboard."
+          title={tr('printer.overview.access-required-title')}
+          description={tr('printer.overview.access-required-description')}
         />
       )}
 
@@ -425,10 +440,10 @@ export function PrintersView() {
         />
       ) : showNoConnectedBridgesPlaceholder ? (
         <NoConnectedBridgesEmptyState
-          title="Connect a bridge to add printers"
-          description="Connect a bridge in Settings to bring local printers online and start monitoring them here."
-          managedTitle="Waiting for your printers"
-          managedDescription="Your printers will appear here once PrintStream's printer connection service is online."
+          title={tr('printer.overview.connect-bridge-title')}
+          description={tr('printer.overview.connect-bridge-description')}
+          managedTitle={tr('printer.overview.waiting-title')}
+          managedDescription={tr('printer.overview.waiting-description')}
           canOpenBridgesSettings={canOpenBridgesSettings}
           onOpenBridgesSettings={() => navigate(workspacePath('/settings/bridges'))}
         />
@@ -449,7 +464,7 @@ export function PrintersView() {
                 indeterminate: selectedTagPrinters.length > 0 && !allTagPrintersSelected,
                 onActivate: () => setTagSelectionMode(true),
                 onChange: printerSelection.setAllSelected,
-                ariaLabel: 'Select printers'
+                ariaLabel: tr('printer.overview.select-printers')
               } : undefined}
               search={overviewSearch}
               onSearchChange={(value) => { setOverviewPage(0); setOverviewSearch(value) }}
@@ -484,12 +499,16 @@ export function PrintersView() {
               sx={{ borderRadius: 'md', px: 1.5, py: 1, display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}
             >
               <Typography level="body-sm">
-                Unsaved changes to <strong>{activePrinterView.name}</strong>
+                <RichText
+                  i18nKey="printer.overview.unsaved-view-changes"
+                  values={{ name: activePrinterView.name }}
+                  tags={{ strong: (children) => <strong>{children}</strong> }}
+                />
               </Typography>
               <Stack direction="row" spacing={1} sx={{ ml: 'auto' }}>
-                <Button size="sm" variant="plain" color="neutral" onClick={clearViewDraft}>Reset</Button>
+                <Button size="sm" variant="plain" color="neutral" onClick={clearViewDraft}>{tr('common.reset')}</Button>
                 <Button size="sm" variant="solid" color="primary" startDecorator={<SaveRoundedIcon />} onClick={saveActiveView}>
-                  Save changes
+                  {tr('common.save-changes')}
                 </Button>
               </Stack>
             </Sheet>
@@ -504,7 +523,7 @@ export function PrintersView() {
                 startDecorator={<SortRoundedIcon />}
                 onClick={() => setSortDialogOpen(true)}
               >
-                Edit manual order
+                {tr('printer.overview.edit-manual-order')}
               </Button>
             </Box>
           )}
@@ -517,34 +536,34 @@ export function PrintersView() {
           }) && (
             <EmptyState
               icon={<Printer3dRoundedIcon />}
-              title="No printers connected"
-              description="Add a printer to get started."
+              title={tr('printer.overview.none-connected-title')}
+              description={tr('printer.overview.none-connected-description')}
             />
           )}
 
           {printers.length > 0 && filteredPrinters.length === 0 && !printersQuery.isLoading && !printersQuery.error && (
             <EmptyState
               icon={<Printer3dRoundedIcon />}
-              title="No printers match this filter"
+              title={tr('printer.overview.none-match-title')}
               description={
                 effectiveModelFilter.length === 0
                   && effectiveNozzleDiameterFilter.length === 0
                   && effectivePlateTypeFilter.length === 0
                   && deferredOverviewSearch.trim() === ''
                   && effectiveStateFilter !== 'all'
-                  ? `No printers are currently in the ${printerStateFilterLabel(effectiveStateFilter).toLowerCase()} state.`
-                  : 'No printers match the current search or filters.'
+                  ? NO_PRINTERS_IN_STATE[effectiveStateFilter]()
+                  : tr('printer.overview.none-match-description')
               }
             />
           )}
 
           {tagDialog}
           {tagSelectionMode && canManagePrinters && <BulkSelectionActions onCancel={() => { setTagSelectionMode(false) }}>
-            <Button size="sm" variant="soft" startDecorator={<LabelIcon />} disabled={!selectedTagPrinters.length} onClick={() => openTags(selectedTagPrinters.map((printer) => printer.id))}>Tags</Button>
+            <Button size="sm" variant="soft" startDecorator={<LabelIcon />} disabled={!selectedTagPrinters.length} onClick={() => openTags(selectedTagPrinters.map((printer) => printer.id))}>{tr('printer.overview.tags')}</Button>
           </BulkSelectionActions>}
           {filteredPrinters.length > 0 && (
             <PaginatedSection
-              showingLabel={`Showing ${safeOverviewPage * overviewPageSize + 1}-${Math.min(filteredPrinters.length, (safeOverviewPage + 1) * overviewPageSize)} of ${filteredPrinters.length}`}
+              showingLabel={tr('common.showing-range', { start: safeOverviewPage * overviewPageSize + 1, end: Math.min(filteredPrinters.length, (safeOverviewPage + 1) * overviewPageSize), total: filteredPrinters.length })}
               previousDisabled={safeOverviewPage === 0}
               nextDisabled={safeOverviewPage >= overviewPageCount - 1}
               onPrevious={() => setOverviewPage((current) => Math.max(0, current - 1))}
@@ -624,7 +643,7 @@ export function PrintersView() {
           setPrinterCardContentSettings(input.cardContentSettings)
           setDefaultViewPrinterIds(input.printerIds)
           setDefaultViewSort(input.sort)
-          toast.success('Overview updated')
+          toast.success(tr('printer.overview.updated'))
           setPrinterViewsDialogOpen(false)
         }}
       />
@@ -654,9 +673,9 @@ export function PrintersView() {
 
       <ConfirmActionDialog
         open={deleteHistoryJobTarget != null}
-        title="Delete history entry?"
-        description={deleteHistoryJobTarget ? `Delete "${deleteHistoryJobTarget.jobName}" from print history? This also removes any saved cover and snapshot images for this job.` : ''}
-        confirmLabel="Delete history entry"
+        title={tr('printer.history.delete-title')}
+        description={deleteHistoryJobTarget ? tr('printer.history.delete-description', { name: deleteHistoryJobTarget.jobName }) : ''}
+        confirmLabel={tr('printer.history.delete-confirm')}
         pending={deleteHistoryJob.isPending && deleteHistoryJob.variables === deleteHistoryJobTarget?.id}
         onClose={() => setDeleteHistoryJobTarget(null)}
         onConfirm={() => {

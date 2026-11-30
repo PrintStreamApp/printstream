@@ -4,6 +4,7 @@ import React from 'react'
 import { useEffect, useState } from 'react'
 import { appShellDesktopSecondaryNavHostId } from '../AppShell.constants'
 import { smoothScrollToElement } from '../../lib/smoothScroll'
+import { tr } from '../../localization/i18n'
 
 function scrollToSection(id: string) {
   const target = document.getElementById(id)
@@ -32,7 +33,7 @@ const sectionNavPalette = {
 export function SectionNav({
   sections,
   mb = 3,
-  'aria-label': ariaLabel = 'Page sections'
+  'aria-label': ariaLabel
 }: {
   sections: SectionNavEntry[]
   mb?: number
@@ -47,7 +48,7 @@ export function SectionNav({
   const desktopNav = (
     <Box
       component="nav"
-      aria-label={ariaLabel}
+      aria-label={ariaLabel ?? tr('common.page-sections')}
       sx={{
         display: { xs: 'none', sm: 'flex' },
         mb,

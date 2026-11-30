@@ -12,7 +12,8 @@ import {
   createCalibrationRunSchema,
   manualCalibrationResultSchema,
   saveCalibrationResultSchema,
-  submitCalibrationMeasurementSchema
+  submitCalibrationMeasurementSchema,
+  text
 } from '@printstream/shared'
 import type { ApiPluginContext } from '../../plugin/types.js'
 import { annotateRequestAuditLog } from '../../lib/audit-logs.js'
@@ -25,6 +26,7 @@ import { printRun, saveRunResult, startRun, submitMeasurement, syncSliceStatus, 
 import { saveManualResult } from './manual-result.js'
 import type { AnyPrismaClient } from '../../lib/prisma.js'
 import type { AutomaticPaRuns } from './automatic-pa.js'
+import { invalidRequest } from '../../lib/validation-error.js'
 
 export function registerCalibrationRoutes(context: ApiPluginContext, deps: CalibrationRunManagerDeps, automatic: AutomaticPaRuns): void {
   const { router, prisma } = context
@@ -38,7 +40,7 @@ export function registerCalibrationRoutes(context: ApiPluginContext, deps: Calib
 
   router.post('/runs', requireRequestPermission(PRINTERS_CONTROL_PERMISSION), async (request, response) => {
     const parsed = createCalibrationRunSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid calibration request')
+    if (!parsed.success) throw invalidRequest(parsed.error)
     const workspaceId = requireRequestWorkspaceId(request)
     const workspace = request.workspace ?? { id: workspaceId, slug: workspaceId, name: workspaceId }
     const run = isAutomaticPressureAdvance(parsed.data.parameters)
@@ -56,7 +58,7 @@ export function registerCalibrationRoutes(context: ApiPluginContext, deps: Calib
   router.get('/runs/:id', requireRequestPermission(PRINTERS_VIEW_PERMISSION), async (request, response) => {
     const workspaceId = requireRequestWorkspaceId(request)
     const run = await getRun(prisma, workspaceId, requireRouteParam(request.params.id, 'Calibration run id'))
-    if (!run) throw notFound('Calibration run not found')
+    if (!run) throw notFound(text('error.calibration.calibration-run-not-found'))
     response.json({ run: toCalibrationRunDto(await syncSliceStatus(prisma, workspaceId, run)) })
   })
 
@@ -64,7 +66,7 @@ export function registerCalibrationRoutes(context: ApiPluginContext, deps: Calib
     const workspaceId = requireRequestWorkspaceId(request)
     const runId = requireRouteParam(request.params.id, 'Calibration run id')
     const run = await getRun(prisma, workspaceId, runId)
-    if (!run) throw notFound('Calibration run not found')
+    if (!run) throw notFound(text('error.calibration.calibration-run-not-found'))
     if (isAutomaticPressureAdvance(toCalibrationRunParameters(run))) {
       await automatic.start(prisma, workspaceId, run)
     } else {
@@ -76,11 +78,11 @@ export function registerCalibrationRoutes(context: ApiPluginContext, deps: Calib
 
   router.post('/runs/:id/measurement', requireRequestPermission(PRINTERS_CONTROL_PERMISSION), async (request, response) => {
     const parsed = submitCalibrationMeasurementSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid measurement')
+    if (!parsed.success) throw invalidRequest(parsed.error)
     const workspaceId = requireRequestWorkspaceId(request)
     const runId = requireRouteParam(request.params.id, 'Calibration run id')
     const run = await getRun(prisma, workspaceId, runId)
-    if (!run) throw notFound('Calibration run not found')
+    if (!run) throw notFound(text('error.calibration.calibration-run-not-found'))
     const parameters = toCalibrationRunParameters(run)
     const value = await submitMeasurement(prisma, workspaceId, runId, parsed.data.measurement, parameters)
     annotateRequestAuditLog(request, { action: 'record-calibration-measurement', resource: 'calibration run', summary: 'Recorded a calibration measurement.', metadata: { runId } })
@@ -89,7 +91,7 @@ export function registerCalibrationRoutes(context: ApiPluginContext, deps: Calib
 
   router.post('/runs/:id/save', requireRequestPermission(PRINTERS_CONTROL_PERMISSION), async (request, response) => {
     const parsed = saveCalibrationResultSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid save request')
+    if (!parsed.success) throw invalidRequest(parsed.error)
     const workspaceId = requireRequestWorkspaceId(request)
     const runId = requireRouteParam(request.params.id, 'Calibration run id')
     await saveRunResult(deps, prisma, workspaceId, runId, parsed.data)
@@ -102,7 +104,7 @@ export function registerCalibrationRoutes(context: ApiPluginContext, deps: Calib
     const runId = requireRouteParam(request.params.id, 'Calibration run id')
     const run = await getRun(prisma, workspaceId, runId)
     if (run?.status === 'printing' && isAutomaticPressureAdvance(toCalibrationRunParameters(run))) {
-      throw badRequest('Stop the calibration on the printer before deleting its run')
+      throw badRequest(text('error.calibration.stop-calibration-printer-before'))
     }
     await deleteRun(prisma, workspaceId, runId)
     annotateRequestAuditLog(request, { action: 'delete-calibration-run', resource: 'calibration run', summary: 'Deleted a calibration run.', metadata: { runId } })
@@ -117,7 +119,7 @@ export function registerCalibrationRoutes(context: ApiPluginContext, deps: Calib
 
   router.post('/results', requireRequestPermission(PRINTERS_CONTROL_PERMISSION), async (request, response) => {
     const parsed = manualCalibrationResultSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid calibration value')
+    if (!parsed.success) throw invalidRequest(parsed.error)
     const rows = await saveManualResult(prisma, requireRequestWorkspaceId(request), parsed.data)
     annotateRequestAuditLog(request, {
       action: 'save-manual-calibration', resource: 'calibration result',
@@ -137,15 +139,15 @@ export function registerCalibrationRoutes(context: ApiPluginContext, deps: Calib
 
   router.put('/results/:id', requireRequestPermission(PRINTERS_CONTROL_PERMISSION), async (request, response) => {
     const parsed = manualCalibrationResultSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid calibration value')
+    if (!parsed.success) throw invalidRequest(parsed.error)
     const workspaceId = requireRequestWorkspaceId(request)
     const id = requireRouteParam(request.params.id, 'Calibration result id')
     // Replace the selected rule atomically. A scope change must not leave the old rule active.
     const rows = await prisma.$transaction(async (transaction) => {
       const existing = await transaction.calibrationResult.findFirst({ where: { id, workspaceId } })
-      if (!existing) throw notFound('Calibration result not found')
+      if (!existing) throw notFound(text('error.calibration.calibration-result-not-found'))
       if (existing.runId && parsed.data.calibration.kind !== existing.kind) {
-        throw badRequest('The calibration type must match its source run')
+        throw badRequest(text('error.calibration.calibration-type-must-match'))
       }
       const input = parsed.data
       // Legacy clients must not broaden an existing exact-printer rule while editing its value.
@@ -156,7 +158,7 @@ export function registerCalibrationRoutes(context: ApiPluginContext, deps: Calib
         const existingMode = existing.pressureAdvanceMode === 'linear' ? 'linear' : 'native'
         const requestedMode = input.calibration.pressureAdvanceMode ?? existingMode
         if (existing.runId && requestedMode !== existingMode) {
-          throw badRequest('The compensation mode must match its source run')
+          throw badRequest(text('error.calibration.compensation-mode-must-match'))
         }
         // Older clients omit mode. Editing a value must not silently reinterpret its K.
         input.calibration.pressureAdvanceMode = requestedMode

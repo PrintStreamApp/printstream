@@ -18,6 +18,7 @@
  */
 import { unzipSync, strFromU8 } from 'fflate'
 import { MAX_AMF_SOURCE_BYTES, ModelImportError } from '@printstream/shared/three-mf'
+import { text, withText } from '../../../localization/textError'
 
 /**
  * Largest AMF document to decode out of an archive, shared with the API as
@@ -69,15 +70,15 @@ export function readZippedAmfDocument(bytes: Uint8Array): string {
       })
     }
   } catch {
-    throw new ModelImportError('AMF archive could not be read')
+    throw withText(new ModelImportError(), text('editor.import.amf-unreadable'))
   }
   const names = Object.keys(entries).filter((name) => !name.endsWith('/'))
   const chosen = names.find((name) => name.toLowerCase().endsWith('.amf')) ?? names[0]
   const document = chosen == null ? undefined : entries[chosen]
-  if (!document && oversizedDocument) throw new ModelImportError('AMF is too large to import')
-  if (!document) throw new ModelImportError('AMF archive contained no document')
+  if (!document && oversizedDocument) throw withText(new ModelImportError(), text('editor.import.amf-too-large'))
+  if (!document) throw withText(new ModelImportError(), text('editor.import.amf-no-document'))
   // The filter rejected on the central-directory size before inflation; this measured check keeps
   // the host invariant explicit if the codec ever accepts an archive whose declaration is wrong.
-  if (document.byteLength > MAX_AMF_SOURCE_BYTES) throw new ModelImportError('AMF is too large to import')
+  if (document.byteLength > MAX_AMF_SOURCE_BYTES) throw withText(new ModelImportError(), text('editor.import.amf-too-large'))
   return strFromU8(document)
 }

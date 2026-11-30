@@ -9,6 +9,7 @@ import React, { useRef } from 'react'
 import { Box, Input, Option, Select, Stack, Switch, Textarea, Tooltip, Typography } from '@mui/joy'
 import { FILAMENT_INDEX_PROCESS_KEYS, serializeProcessBool, type ProcessSettingOption, isNilSettingValue } from '@printstream/shared'
 import { settingFieldBlurRestore } from './settingFieldBlur'
+import { useTr } from '../../localization/i18n'
 
 /**
  * One fixed width for every scalar value control (numeric inputs, percent fields, and enum
@@ -113,6 +114,7 @@ function FilamentSwatch({ color }: { color: string | null }) {
 }
 
 function SettingControl(props: SettingValueFieldProps): JSX.Element {
+  const { tr } = useTr()
   const { settingKey, option, value: scalar, enabled = true, enumRestriction, showOwnLabel, ownLabel, isCode, modified, unsaved, mixed, filamentChoices, onScalarChange } = props
   // A nil is BambuStudio's "not overridden", not a value: show an empty field, never the word.
   // A mixed key likewise has no single value to show: empty control, "Mixed" placeholder.
@@ -149,12 +151,12 @@ function SettingControl(props: SettingValueFieldProps): JSX.Element {
     return (
       <Select
         value={mixed ? null : normalized}
-        placeholder={mixed ? 'Mixed' : undefined}
+        placeholder={mixed ? tr('settings.value.mixed') : undefined}
         disabled={!enabled}
         onChange={(_event, value) => { if (typeof value === 'string') onScalarChange(settingKey, value) }}
         sx={{ width: SCALAR_CONTROL_WIDTH }}
       >
-        <Option value="0">Default</Option>
+        <Option value="0">{tr('settings.value.default')}</Option>
         {filamentChoices.map((choice) => (
           <Option key={choice.id} value={String(choice.id)}>
             <Stack direction="row" spacing={0.75} alignItems="center" sx={{ minWidth: 0 }}>
@@ -163,7 +165,7 @@ function SettingControl(props: SettingValueFieldProps): JSX.Element {
             </Stack>
           </Option>
         ))}
-        {outOfRange && <Option value={normalized}>Material {normalized} (missing)</Option>}
+        {outOfRange && <Option value={normalized}>{tr('settings.value.material-missing', { index: normalized })}</Option>}
       </Select>
     )
   }
@@ -179,7 +181,7 @@ function SettingControl(props: SettingValueFieldProps): JSX.Element {
         <Box
           component="input"
           type="color"
-          aria-label={`${option.label} swatch`}
+          aria-label={tr('settings.value.swatch', { label: option.label })}
           value={/^#[0-9a-f]{6}$/i.test(value) ? value : '#000000'}
           disabled={!enabled}
           onChange={(event: React.ChangeEvent<HTMLInputElement>) => onScalarChange(settingKey, event.target.value)}
@@ -192,7 +194,7 @@ function SettingControl(props: SettingValueFieldProps): JSX.Element {
         <Input
           value={value}
           disabled={!enabled}
-          placeholder={mixed ? 'Mixed' : 'Not set'}
+          placeholder={mixed ? tr('settings.value.mixed') : tr('settings.value.not-set')}
           onChange={(event) => onScalarChange(settingKey, event.target.value)}
           sx={{ flex: 1, minWidth: 0 }}
         />
@@ -217,7 +219,7 @@ function SettingControl(props: SettingValueFieldProps): JSX.Element {
             otherwise silently claim every member is off. Toggling sets one value for all. */}
         {mixed && (
           <Typography level="body-xs" textColor="text.tertiary">
-            Mixed
+            {tr('settings.value.mixed')}
           </Typography>
         )}
       </Stack>
@@ -230,7 +232,7 @@ function SettingControl(props: SettingValueFieldProps): JSX.Element {
     return (
       <Select
         value={mixed ? null : value}
-        placeholder={mixed ? 'Mixed' : undefined}
+        placeholder={mixed ? tr('settings.value.mixed') : undefined}
         disabled={!enabled}
         onChange={(_event, value) => { if (typeof value === 'string') onScalarChange(settingKey, value) }}
         sx={{ width: SCALAR_CONTROL_WIDTH }}
@@ -258,7 +260,7 @@ function SettingControl(props: SettingValueFieldProps): JSX.Element {
         minRows={Math.min(Math.max(option.height ?? 3, 3), 12)}
         value={value}
         disabled={!enabled}
-        placeholder={mixed ? 'Mixed' : undefined}
+        placeholder={mixed ? tr('settings.value.mixed') : undefined}
         onChange={(event) => onScalarChange(settingKey, event.target.value)}
         sx={{ flex: 1, fontFamily: monospace ? 'code' : undefined, minWidth: 280 }}
       />
@@ -283,7 +285,7 @@ function SettingControl(props: SettingValueFieldProps): JSX.Element {
       type={useNumberInput ? 'number' : 'text'}
       value={isPurePercent ? value.replace(/%/g, '').trim() : value}
       disabled={!enabled}
-      placeholder={mixed ? 'Mixed' : undefined}
+      placeholder={mixed ? tr('settings.value.mixed') : undefined}
       onChange={(event) => {
         const raw = event.target.value
         if (isPurePercent) {

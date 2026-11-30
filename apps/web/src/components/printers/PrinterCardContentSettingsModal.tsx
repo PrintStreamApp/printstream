@@ -4,6 +4,7 @@ import type { PrinterCardContentSettings } from '@printstream/shared'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../../components/ScrollableDialog'
 import { BackAwareModal as Modal } from '../../components/BackAwareModal'
 import { PrinterCardContentSettingsFields } from './PrinterCardContentSettingsFields'
+import { useTr } from '../../localization/i18n'
 
 /**
  * The single-printer view editor: a focused "Edit view" dialog exposing only
@@ -23,6 +24,7 @@ export function PrinterCardContentSettingsModal({
   onClose: () => void
   onSave: (settings: PrinterCardContentSettings) => void
 }) {
+  const { tr } = useTr()
   const [draft, setDraft] = useState<PrinterCardContentSettings>(() => ({ ...initialSettings }))
 
   const handleSubmit = (event: React.FormEvent<HTMLDivElement>) => {
@@ -38,9 +40,9 @@ export function PrinterCardContentSettingsModal({
         sx={{ width: { xs: '96vw', sm: 520 }, maxWidth: '100%' }}
       >
         <ModalClose />
-        <Typography level="h4">Edit view</Typography>
+        <Typography level="h4">{tr('printer.card-settings.edit-view-title')}</Typography>
         <Typography level="body-sm" textColor="text.tertiary">
-          Choose which status blocks appear on the printer card. These settings apply to the single-printer view for every printer.
+          {tr('printer.card-settings.edit-view-description')}
         </Typography>
 
         <ScrollableDialogBody sx={{ mt: 1.5 }}>
@@ -57,11 +59,11 @@ export function PrinterCardContentSettingsModal({
             color="neutral"
             onClick={() => setDraft({ ...defaultSettings })}
           >
-            Reset to defaults
+            {tr('printer.view.reset-to-defaults')}
           </Button>
           <Stack direction="row" spacing={1} alignItems="center">
-            <Button type="button" variant="plain" color="neutral" onClick={onClose}>Cancel</Button>
-            <Button type="submit">Save</Button>
+            <Button type="button" variant="plain" color="neutral" onClick={onClose}>{tr('common.cancel')}</Button>
+            <Button type="submit">{tr('common.save')}</Button>
           </Stack>
         </Stack>
       </ScrollableModalDialog>

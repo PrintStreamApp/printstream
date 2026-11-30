@@ -23,10 +23,12 @@ import type { ThreeMfIndex } from '@printstream/shared'
 import { BackAwareModal } from '../../components/BackAwareModal'
 import { DialogSection } from '../../components/DialogSection'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../../components/ScrollableDialog'
-import { formatSecondsDuration } from '../../lib/time'
+import { formatDurationSeconds } from '../../lib/time'
 import { aggregatePlateFilaments, platePrintedGrams, summarizeAllPlates } from './lib/allPlatesStats'
 import { plateDisplayName } from './lib/plateName'
 import { formatFilamentCost } from '../../lib/filamentCost'
+import { currentDisplayLocale, useTr } from '../../localization/i18n'
+import { formatGrams } from '../../lib/units'
 
 export interface AllPlatesStatsDialogProps {
   open: boolean
@@ -36,6 +38,7 @@ export interface AllPlatesStatsDialogProps {
 }
 
 export function AllPlatesStatsDialog({ open, onClose, plates, projectFilaments }: AllPlatesStatsDialogProps) {
+  const { tr } = useTr()
   // Skip the aggregation while closed, but keep the modal MOUNTED. This dialog is a permanent
   // sibling of the preview modal, so it re-renders on every layer-slider drag frame and must not
   // re-walk every plate's filament list each time. It used to `return null` instead, which
@@ -64,18 +67,18 @@ export function AllPlatesStatsDialog({ open, onClose, plates, projectFilaments }
     <BackAwareModal open={open} onClose={onClose}>
       <ScrollableModalDialog sx={{ maxWidth: 720, width: '100%' }}>
         <ModalClose />
-        <Typography level="title-lg">Statistics of all plates</Typography>
+        <Typography level="title-lg">{tr('editor.dialogs.all-plates.title')}</Typography>
         <ScrollableDialogBody sx={{ mt: 1.5, px: 0 }}>
           <Stack spacing={2}>
-            <DialogSection title="Material">
+            <DialogSection title={tr('editor.dialogs.all-plates.material')}>
               <Sheet variant="outlined" sx={{ borderRadius: 'sm', overflow: 'auto' }}>
                 <Table size="sm" borderAxis="xBetween" hoverRow>
                   <thead>
                     <tr>
-                      <th>Filament</th>
-                      <th style={{ width: '6rem', textAlign: 'right' }}>Weight</th>
-                      <th style={{ width: '6rem', textAlign: 'right' }}>Length</th>
-                      {showsCost && <th style={{ width: '6rem', textAlign: 'right' }}>Cost</th>}
+                      <th>{tr('editor.dialogs.all-plates.filament')}</th>
+                      <th style={{ width: '6rem', textAlign: 'right' }}>{tr('editor.dialogs.all-plates.weight')}</th>
+                      <th style={{ width: '6rem', textAlign: 'right' }}>{tr('editor.dialogs.all-plates.length')}</th>
+                      {showsCost && <th style={{ width: '6rem', textAlign: 'right' }}>{tr('editor.dialogs.all-plates.cost')}</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -96,7 +99,7 @@ export function AllPlatesStatsDialog({ open, onClose, plates, projectFilaments }
                             <Typography level="body-sm" noWrap>{filament.label}</Typography>
                           </Stack>
                         </th>
-                        <td style={{ textAlign: 'right' }}>{filament.grams.toFixed(1)} g</td>
+                        <td style={{ textAlign: 'right' }}>{formatGrams(filament.grams, currentDisplayLocale(), { fractionDigits: 1 })}</td>
                         <td style={{ textAlign: 'right' }}>{filament.meters.toFixed(2)} m</td>
                         {showsCost && (
                           <td style={{ textAlign: 'right' }}>
@@ -108,8 +111,8 @@ export function AllPlatesStatsDialog({ open, onClose, plates, projectFilaments }
                   </tbody>
                   <tfoot>
                     <tr>
-                      <th scope="row">Total</th>
-                      <td style={{ textAlign: 'right' }}>{totalGrams.toFixed(1)} g</td>
+                      <th scope="row">{tr('editor.dialogs.all-plates.total')}</th>
+                      <td style={{ textAlign: 'right' }}>{formatGrams(totalGrams, currentDisplayLocale(), { fractionDigits: 1 })}</td>
                       <td style={{ textAlign: 'right' }}>{totalMeters.toFixed(2)} m</td>
                       {showsCost && <td style={{ textAlign: 'right' }}>{formatFilamentCost(totalCost)}</td>}
                     </tr>
@@ -118,19 +121,19 @@ export function AllPlatesStatsDialog({ open, onClose, plates, projectFilaments }
               </Sheet>
               {showsCost && (
                 <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.75 }}>
-                  Cost uses the price per kilogram saved in the project, which records no currency.
+                  {tr('editor.dialogs.all-plates.cost-note')}
                 </Typography>
               )}
             </DialogSection>
 
-            <DialogSection title="Plates">
+            <DialogSection title={tr('editor.dialogs.all-plates.plates')}>
               <Sheet variant="outlined" sx={{ borderRadius: 'sm', overflow: 'auto' }}>
                 <Table size="sm" borderAxis="xBetween" hoverRow>
                   <thead>
                     <tr>
-                      <th>Plate</th>
-                      <th style={{ width: '7rem', textAlign: 'right' }}>Time</th>
-                      <th style={{ width: '6rem', textAlign: 'right' }}>Weight</th>
+                      <th>{tr('editor.dialogs.all-plates.plate')}</th>
+                      <th style={{ width: '7rem', textAlign: 'right' }}>{tr('editor.dialogs.all-plates.time')}</th>
+                      <th style={{ width: '6rem', textAlign: 'right' }}>{tr('editor.dialogs.all-plates.weight')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -144,10 +147,10 @@ export function AllPlatesStatsDialog({ open, onClose, plates, projectFilaments }
                             </Typography>
                           </th>
                           <td style={{ textAlign: 'right' }}>
-                            {plate.prediction != null ? formatSecondsDuration(Math.round(plate.prediction)) : 'Not sliced'}
+                            {plate.prediction != null ? formatDurationSeconds(Math.round(plate.prediction), currentDisplayLocale()) : tr('editor.dialogs.all-plates.not-sliced')}
                           </td>
                           <td style={{ textAlign: 'right' }}>
-                            {grams != null ? `${grams.toFixed(1)} g` : '-'}
+                            {grams != null ? formatGrams(grams, currentDisplayLocale(), { fractionDigits: 1 }) : '-'}
                           </td>
                         </tr>
                       )
@@ -155,26 +158,25 @@ export function AllPlatesStatsDialog({ open, onClose, plates, projectFilaments }
                   </tbody>
                   <tfoot>
                     <tr>
-                      <th scope="row">Total</th>
-                      <td style={{ textAlign: 'right' }}>{formatSecondsDuration(Math.round(totalSeconds))}</td>
+                      <th scope="row">{tr('editor.dialogs.all-plates.total')}</th>
+                      <td style={{ textAlign: 'right' }}>{formatDurationSeconds(Math.round(totalSeconds), currentDisplayLocale())}</td>
                       {/* The sum of THIS column, not the filament table's: the two read different
                           slice_info fields and a plate can record either one alone. */}
-                      <td style={{ textAlign: 'right' }}>{totalPlateGrams.toFixed(1)} g</td>
+                      <td style={{ textAlign: 'right' }}>{formatGrams(totalPlateGrams, currentDisplayLocale(), { fractionDigits: 1 })}</td>
                     </tr>
                   </tfoot>
                 </Table>
               </Sheet>
               {unslicedPlates > 0 && (
                 <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.75 }}>
-                  {unslicedPlates === 1 ? 'One plate has' : `${unslicedPlates} plates have`} not been sliced, so
-                  {unslicedPlates === 1 ? ' it contributes' : ' they contribute'} nothing to these totals.
+                  {tr('editor.dialogs.all-plates.unsliced-note', { count: unslicedPlates })}
                 </Typography>
               )}
             </DialogSection>
           </Stack>
         </ScrollableDialogBody>
         <DialogActions>
-          <Button onClick={onClose}>Done</Button>
+          <Button onClick={onClose}>{tr('common.done')}</Button>
         </DialogActions>
       </ScrollableModalDialog>
     </BackAwareModal>

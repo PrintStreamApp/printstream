@@ -27,7 +27,8 @@ type Options = {
   page: number
   setPage: Dispatch<SetStateAction<number>>
   pageSize: number
-  resolveBridgeName: (bridgeId: string | null) => string
+  /** A bridge's name, or null when the bridge is not known (the overview labels it). */
+  resolveBridgeName: (bridgeId: string | null) => string | null
 }
 
 /** Return the rows and groups visible on the current safe page. */

@@ -19,8 +19,10 @@
 import { Alert, Link, Stack, Typography } from '@mui/joy'
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
 import { blacklistProhibitions, type FilamentBlacklistFinding } from '@printstream/shared'
+import { useTr } from '../../localization/i18n'
 
 export function AmsSlotBlacklistNotice({ findings }: { findings: FilamentBlacklistFinding[] }) {
+  const { tr } = useTr()
   if (findings.length === 0) return null
   // One alert, coloured by the worst finding: this is a notice about one slot's one material, and
   // splitting it in two the way the print dialogs do would be two alerts saying the same thing.
@@ -34,7 +36,7 @@ export function AmsSlotBlacklistNotice({ findings }: { findings: FilamentBlackli
     >
       <Stack spacing={0.5} sx={{ width: '100%' }}>
         <Typography level="title-sm">
-          {hasProhibition ? 'Bambu does not support this material here' : 'Handle this material with care'}
+          {hasProhibition ? tr('ams.blacklist.prohibited-title') : tr('ams.blacklist.caution-title')}
         </Typography>
         {findings.map((finding) => (
           <Typography key={finding.message} level="body-xs">
@@ -42,15 +44,14 @@ export function AmsSlotBlacklistNotice({ findings }: { findings: FilamentBlackli
             {finding.wikiUrl ? (
               <>
                 {' '}
-                <Link href={finding.wikiUrl} target="_blank" rel="noreferrer">Learn more</Link>
+                <Link href={finding.wikiUrl} target="_blank" rel="noreferrer">{tr('common.learn-more')}</Link>
               </>
             ) : null}
           </Typography>
         ))}
         {hasProhibition ? (
           <Typography level="body-xs" textColor="text.tertiary">
-            You can still record it here so the slot matches what is loaded. Printing with it needs a
-            separate confirmation.
+            {tr('ams.blacklist.record-anyway')}
           </Typography>
         ) : null}
       </Stack>

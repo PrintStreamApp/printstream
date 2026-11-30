@@ -56,7 +56,9 @@ test('settings read remains available without auth permissions', async () => {
       supportAccessEnabled: true,
       supportAccessPermissions: listAllWorkspaceSupportPermissions(),
       editorShowBedModel: true,
-      editorSidebarSide: 'right'
+      editorSidebarSide: 'right',
+      language: null,
+      messageLanguage: null
     })
   })
 })
@@ -125,7 +127,9 @@ test('settings write allows actors with settings.manage permission', async () =>
       supportAccessEnabled: true,
       supportAccessPermissions: listAllWorkspaceSupportPermissions(),
       editorShowBedModel: true,
-      editorSidebarSide: 'right'
+      editorSidebarSide: 'right',
+      language: null,
+      messageLanguage: null
     })
   })
 })
@@ -331,7 +335,9 @@ test('settings write for support access allows a recently verified admin', async
       supportAccessEnabled: false,
       supportAccessPermissions: ['printers.view'],
       editorShowBedModel: true,
-      editorSidebarSide: 'right'
+      editorSidebarSide: 'right',
+      language: null,
+      messageLanguage: null
     })
   })
 })

@@ -1,22 +1,24 @@
 /** Official store badges shared by app promotion and download surfaces. */
 import { Box } from '@mui/joy'
 import type { MouseEventHandler } from 'react'
+import { tr } from '../localization/i18n'
 
 export type NativeAppStore = 'google-play' | 'microsoft-store'
 
 const STORE_BADGES: Record<NativeAppStore, {
-  alt: string
+  /** The badge's accessible name, read at render so it follows the shown language. */
+  alt: () => string
   src: string
   width: number
 }> = {
   'google-play': {
-    alt: 'Get it on Google Play',
+    alt: () => tr('native.store-badge.google-play'),
     src: '/store-badges/google-play.png',
     // Google's official PNG includes transparent clear space around the badge.
     width: 180
   },
   'microsoft-store': {
-    alt: 'Download from Microsoft Store',
+    alt: () => tr('native.store-badge.microsoft-store'),
     src: '/store-badges/microsoft-store.svg',
     width: 161
   }
@@ -45,7 +47,7 @@ export function StoreBadgeLink({ store, href, onClick }: StoreBadgeLinkProps) {
       href={href}
       target="_blank"
       rel="noreferrer noopener"
-      aria-label={badge.alt}
+      aria-label={badge.alt()}
       onClick={onClick}
       sx={{
         alignItems: 'center',

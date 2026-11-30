@@ -3,6 +3,7 @@ import { Alert } from '@mui/joy'
 import CloudSyncRoundedIcon from '@mui/icons-material/CloudSyncRounded'
 import { extractErrorMessage, type BambuCloudSyncCheckResponse } from '@printstream/shared'
 import { describeOutstanding, describeOutstandingLabel } from './syncStatusText'
+import { tr } from '../../localization/i18n'
 
 interface SyncNoticeProps {
   check: BambuCloudSyncCheckResponse | undefined
@@ -13,21 +14,21 @@ interface SyncNoticeProps {
 
 /** Distinguish an unknown preview, pending work, and a verified empty preview. */
 function describeSyncNotice({ check, checking, syncing, error }: SyncNoticeProps): string {
-  if (syncing) return 'Syncing presets with Bambu Cloud…'
-  if (checking) return 'Checking for preset updates…'
-  if (error) return `Could not check preset updates: ${extractErrorMessage(error)}`
-  if (!check?.connected) return 'Preset update status is not available yet.'
+  if (syncing) return tr('bambu-cloud.syncing')
+  if (checking) return tr('bambu-cloud.notice.checking')
+  if (error) return tr('bambu-cloud.notice.check-failed', { error: extractErrorMessage(error) })
+  if (!check?.connected) return tr('bambu-cloud.notice.unavailable')
 
   const importable = check.pullable ?? 0
   const uploadable = check.pushable ?? 0
   const pending = check.pending ?? 0
   if (importable + uploadable > 0) {
-    return `${describeOutstandingLabel(importable, uploadable)}. ${describeOutstanding(importable, uploadable, pending, check.checkedAt)}`
+    return tr('bambu-cloud.outstanding.with-label', { label: describeOutstandingLabel(importable, uploadable), details: describeOutstanding(importable, uploadable, pending, check.checkedAt) })
   }
   if (pending > 0) return describeOutstanding(0, 0, pending, check.checkedAt)
   const held = check.held ?? 0
-  if (held > 0) return `${held} preset${held === 1 ? ' is' : 's are'} on hold after a sync rejection.`
-  return 'Presets are up to date.'
+  if (held > 0) return tr('bambu-cloud.notice.held', { count: held })
+  return tr('bambu-cloud.notice.up-to-date')
 }
 
 /** Keep loading and check failures visible instead of claiming there is nothing to sync. */

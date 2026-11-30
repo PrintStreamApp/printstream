@@ -12,6 +12,7 @@ import { useState } from 'react'
 import type { MaintenanceCustomTaskRequest, MaintenanceLubricant } from '@printstream/shared'
 import { DialogSection } from '../../components/DialogSection'
 import { FormDialog } from '../../components/FormDialog'
+import { useTr } from '../../localization/i18n'
 
 interface AddMaintenanceTaskDialogProps {
   busy: boolean
@@ -26,6 +27,7 @@ function parseInterval(value: string): number | null {
 }
 
 export function AddMaintenanceTaskDialog({ busy, error, onClose, onCreate }: AddMaintenanceTaskDialogProps) {
+  const { tr } = useTr()
   const [title, setTitle] = useState('')
   const [lubricant, setLubricant] = useState<MaintenanceLubricant>('none')
   const [days, setDays] = useState('90')
@@ -46,28 +48,28 @@ export function AddMaintenanceTaskDialog({ busy, error, onClose, onCreate }: Add
     <FormDialog
       onClose={onClose}
       busy={busy}
-      title="Add a maintenance task"
-      description="Tracked on this printer only, alongside the recommended ones."
+      title={tr('maintenance.add.title')}
+      description={tr('maintenance.add.description')}
       error={error}
-      submitLabel="Add task"
+      submitLabel={tr('maintenance.add.submit')}
       onSubmit={handleSubmit}
       submitDisabled={title.trim().length === 0}
     >
       <Stack spacing={2}>
-        <DialogSection title="Task">
+        <DialogSection title={tr('maintenance.add.section-task')}>
           <Stack spacing={1.5}>
             <FormControl required>
-              <FormLabel>Name</FormLabel>
+              <FormLabel>{tr('maintenance.add.name')}</FormLabel>
               <Input
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
-                placeholder="Clean the chamber fan"
+                placeholder={tr('maintenance.add.name-placeholder')}
                 disabled={busy}
                 autoFocus
               />
             </FormControl>
             <FormControl>
-              <FormLabel>Lubricant</FormLabel>
+              <FormLabel>{tr('maintenance.add.lubricant')}</FormLabel>
               <Select
                 value={lubricant}
                 onChange={(_event, value) => {
@@ -76,28 +78,28 @@ export function AddMaintenanceTaskDialog({ busy, error, onClose, onCreate }: Add
                 }}
                 disabled={busy}
               >
-                <Option value="none">None</Option>
-                <Option value="oil">Oil</Option>
-                <Option value="grease">Grease</Option>
+                <Option value="none">{tr('maintenance.lubricant.none')}</Option>
+                <Option value="oil">{tr('maintenance.lubricant.oil')}</Option>
+                <Option value="grease">{tr('maintenance.lubricant.grease')}</Option>
               </Select>
             </FormControl>
           </Stack>
         </DialogSection>
 
-        <DialogSection title="Remind me" description="Leave a box empty to skip that measure. Whichever comes first makes the task due.">
+        <DialogSection title={tr('maintenance.add.section-remind')} description={tr('maintenance.add.section-remind-description')}>
           <Stack spacing={1.5}>
             <FormControl>
-              <FormLabel>Every N days</FormLabel>
+              <FormLabel>{tr('maintenance.add.every-days')}</FormLabel>
               <Input type="number" size="sm" slotProps={{ input: { min: 1 } }} value={days} onChange={(event) => setDays(event.target.value)} disabled={busy} />
             </FormControl>
             <FormControl>
-              <FormLabel>Every N print hours</FormLabel>
+              <FormLabel>{tr('maintenance.add.every-print-hours')}</FormLabel>
               <Input type="number" size="sm" slotProps={{ input: { min: 1 } }} value={printHours} onChange={(event) => setPrintHours(event.target.value)} disabled={busy} />
             </FormControl>
             <FormControl>
-              <FormLabel>Every N kilograms of filament</FormLabel>
+              <FormLabel>{tr('maintenance.add.every-kilograms')}</FormLabel>
               <Input type="number" size="sm" slotProps={{ input: { min: 1, step: 'any' } }} value={filamentKilograms} onChange={(event) => setFilamentKilograms(event.target.value)} disabled={busy} />
-              <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>One roll is one kilogram.</Typography>
+              <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>{tr('maintenance.add.roll-hint')}</Typography>
             </FormControl>
           </Stack>
         </DialogSection>

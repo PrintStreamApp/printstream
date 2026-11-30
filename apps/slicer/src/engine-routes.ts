@@ -9,6 +9,8 @@
  */
 import type { Express } from 'express'
 import { findCatalogueEngine, listCatalogue } from './engines/catalogue.js'
+import { text } from '@printstream/shared'
+import { sliceRefusalBody } from './slice-failure.js'
 import { beginInstall, failInstall, finishInstall, installStatus, isInstalling, reportInstall } from './engines/progress.js'
 import { installEngine, removeEngine } from './engines/install.js'
 import { readManifest as readEngineManifest } from './engines/manifest.js'
@@ -43,7 +45,7 @@ export function registerEngineRoutes(app: Express): void {
   app.post('/engines/:id/install', (request, response) => {
     const id = String(request.params.id ?? '')
     if (!findCatalogueEngine(id)) {
-      response.status(404).json({ error: `No installable engine named ${id} on this platform.` })
+      response.status(404).json(sliceRefusalBody(text('slicer.engine-install.unknown-engine', { id })))
       return
     }
     // Already running: answer the same 202 rather than starting a second download
@@ -63,14 +65,14 @@ export function registerEngineRoutes(app: Express): void {
       id,
       onProgress: (progress) => {
         const fraction = progress.totalBytes ? (progress.receivedBytes ?? 0) / progress.totalBytes : undefined
-        reportInstall(id, progress.label, fraction)
+        reportInstall(id, progress.labelText, fraction)
       }
     }).then(
       () => finishInstall(id),
       (error: unknown) => {
         const message = error instanceof Error ? error.message : String(error)
         console.error(`[engines] install of ${id} failed:`, message)
-        failInstall(id, message)
+        failInstall(id, error)
       }
     )
     response.status(202).json({ status: installStatus(id) })

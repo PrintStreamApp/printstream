@@ -13,6 +13,7 @@
  */
 import * as THREE from 'three'
 import { createWebglRenderer } from './webglRenderer'
+import { tr } from '../../../localization/i18n'
 
 export const BAMBU_THREE_MF_ISO_VIEW = { x: -0.5, y: -0.5, z: Math.SQRT1_2 } as const
 export const BAMBU_THREE_MF_ISO_UP = { x: 0, y: 0, z: 1 } as const
@@ -54,13 +55,14 @@ export const VIEW_CUBE_FACE_PRESETS: Array<Exclude<ViewPreset, 'iso'>> = [
   'rear'
 ]
 
-export const VIEW_CUBE_FACE_LABELS: Record<Exclude<ViewPreset, 'iso'>, string> = {
-  front: 'Front',
-  rear: 'Rear',
-  left: 'Left',
-  right: 'Right',
-  top: 'Top',
-  bottom: 'Bottom'
+/** The words painted on the cube's faces, in the shown language (read when the cube is built). */
+export const VIEW_CUBE_FACE_LABELS: Readonly<Record<Exclude<ViewPreset, 'iso'>, string>> = {
+  get front() { return tr('editor.viewport.cube-face.front') },
+  get rear() { return tr('editor.viewport.cube-face.rear') },
+  get left() { return tr('editor.viewport.cube-face.left') },
+  get right() { return tr('editor.viewport.cube-face.right') },
+  get top() { return tr('editor.viewport.cube-face.top') },
+  get bottom() { return tr('editor.viewport.cube-face.bottom') }
 }
 
 /**
@@ -306,8 +308,9 @@ export function oppositeViewCubeRegion(region: ViewCubeRegion): ViewCubeRegion {
  * targets, that a second click flips you to the far side, or that Shift keeps where you were
  * looking instead of recentring.
  */
-export const VIEW_CUBE_HINT =
-  'Click a face, edge or corner to look from it. Double-click for the opposite side. Shift-click to keep your pan and zoom.'
+export function viewCubeHint(): string {
+  return tr('editor.viewport.view-cube-hint')
+}
 
 /** Quaternion that orients the cube so a given preset faces the camera. */
 export function createViewQuaternion(preset: ViewPreset): THREE.Quaternion {

@@ -37,19 +37,27 @@ import { BackAwareModal as Modal } from './BackAwareModal'
 import { ScrollableDialogBody, ScrollableModalDialog } from './ScrollableDialog'
 import { SupportAttachmentsField } from './SupportAttachmentsField'
 import { ConversationDialog } from './support/ConversationDialog'
+import { tr, trText, useTr } from '../localization/i18n'
 
 type HelpKind = CreateSupportConversationRequest['kind']
 
-const KIND_LABELS: Record<HelpKind, string> = {
-  feedback: 'Feedback',
-  bug: 'Bug report',
-  question: 'Question'
+const KIND_LABELS: Record<HelpKind, () => string> = {
+  feedback: () => tr('support.kind.feedback'),
+  bug: () => tr('support.kind.bug'),
+  question: () => tr('support.kind.question')
 }
 
-const KIND_PLACEHOLDERS: Record<HelpKind, string> = {
-  feedback: 'What would make PrintStream better for you?',
-  bug: 'What went wrong? What did you expect to happen?',
-  question: 'What can we help you with?'
+const KIND_PLACEHOLDERS: Record<HelpKind, () => string> = {
+  feedback: () => tr('help.placeholder.feedback'),
+  bug: () => tr('help.placeholder.bug'),
+  question: () => tr('help.placeholder.question')
+}
+
+/** The mail subject for each kind, one sentence per kind rather than a label lowercased into one. */
+const KIND_EMAIL_SUBJECTS: Record<HelpKind, () => string> = {
+  feedback: () => tr('help.email-subject.feedback'),
+  bug: () => tr('help.email-subject.bug'),
+  question: () => tr('help.email-subject.question')
 }
 
 const COMPOSE_FORM_ID = 'help-feedback-compose'
@@ -62,6 +70,8 @@ export function HelpFeedbackDialog({
   /** Hide the `help.conversations` slot when the host page already lists them. */
   showConversations?: boolean
 }) {
+  // Re-renders on a language change; the label tables call the module-level `tr`.
+  useTr()
   const { selfHosted } = useRuntimePolicy()
   const conversationSlots = usePluginSlots('help.conversations')
   const cloudConnectionActive = conversationSlots.some((slot) => slot.pluginName === 'cloud-connection')
@@ -76,9 +86,10 @@ export function HelpFeedbackDialog({
   let supportUnavailableReason: string | null = null
   if (selfHosted && cloudConnectionActive) {
     if (licenseQuery.isError) {
-      supportUnavailableReason = `Could not check the installed licence: ${licenseQuery.error.message}`
+      supportUnavailableReason = tr('help.license-check-failed', { error: licenseQuery.error.message })
     } else if (licenseQuery.data) {
-      supportUnavailableReason = inAppSupportUnavailabilityReason(licenseQuery.data.status)
+      const reason = inAppSupportUnavailabilityReason(licenseQuery.data.status)
+      supportUnavailableReason = reason ? trText(reason) : null
     }
   }
   const checkingSupport = selfHosted && cloudConnectionActive && licenseQuery.isPending
@@ -101,7 +112,7 @@ export function HelpFeedbackDialog({
 
   /** Open the composed message in the user's mail client. Mailto cannot carry attachments. */
   const openEmailDraft = () => {
-    const subject = `PrintStream ${KIND_LABELS[kind].toLowerCase()}`
+    const subject = KIND_EMAIL_SUBJECTS[kind]()
     window.location.href = `mailto:${SUPPORT_CONTACT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message.trim())}`
     onClose()
   }
@@ -144,13 +155,13 @@ export function HelpFeedbackDialog({
 
   let transportDescription: string
   if (checkingSupport) {
-    transportDescription = 'Checking whether this license includes in-app support.'
+    transportDescription = tr('help.transport.checking')
   } else if (!inAppSupport) {
-    transportDescription = `Opens an email draft to ${SUPPORT_CONTACT_EMAIL} in your mail app.`
+    transportDescription = tr('help.transport.email', { email: SUPPORT_CONTACT_EMAIL })
   } else if (selfHosted) {
-    transportDescription = 'Sends this message, attachments, workspace name and identifier, current page, app build, browser details, license key, and installation ID to PrintStream Cloud. We reply here and email the license owner if the reply is not read within five minutes.'
+    transportDescription = tr('help.transport.self-hosted')
   } else {
-    transportDescription = 'Starts a conversation with the PrintStream team. We reply here and under Messages on your Account page.'
+    transportDescription = tr('help.transport.cloud')
   }
 
   return (
@@ -158,7 +169,7 @@ export function HelpFeedbackDialog({
       <Modal open onClose={onClose}>
         <ScrollableModalDialog sx={{ maxWidth: 520 }}>
           <ModalClose />
-          <DialogTitle>Help &amp; feedback</DialogTitle>
+          <DialogTitle>{tr('help.title')}</DialogTitle>
           <Typography level="body-sm" textColor="text.tertiary">
             {transportDescription}
           </Typography>
@@ -174,30 +185,30 @@ export function HelpFeedbackDialog({
                 sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}
               >
                 <FormControl>
-                  <FormLabel>What kind of message is this?</FormLabel>
+                  <FormLabel>{tr('help.kind-label')}</FormLabel>
                   <RadioGroup
                     orientation="horizontal"
                     value={kind}
                     onChange={(event) => setKind(event.target.value as HelpKind)}
                     sx={{ gap: 2, flexWrap: 'wrap' }}
                   >
-                    <Radio value="question" label={KIND_LABELS.question} />
-                    <Radio value="feedback" label={KIND_LABELS.feedback} />
-                    <Radio value="bug" label={KIND_LABELS.bug} />
+                    <Radio value="question" label={KIND_LABELS.question()} />
+                    <Radio value="feedback" label={KIND_LABELS.feedback()} />
+                    <Radio value="bug" label={KIND_LABELS.bug()} />
                   </RadioGroup>
                 </FormControl>
                 <FormControl>
-                  <FormLabel>Message</FormLabel>
+                  <FormLabel>{tr('help.message')}</FormLabel>
                   <Textarea
                     value={message}
                     autoFocus
                     minRows={4}
                     maxRows={10}
-                    placeholder={KIND_PLACEHOLDERS[kind]}
+                    placeholder={KIND_PLACEHOLDERS[kind]()}
                     onChange={(event) => setMessage(event.target.value)}
                     slotProps={!inAppSupport ? undefined : { textarea: { onPaste: handleImagePaste } }}
                   />
-                  {inAppSupport && <FormHelperText>Markdown is supported. Paste images to attach them.</FormHelperText>}
+                  {inAppSupport && <FormHelperText>{tr('help.markdown-hint')}</FormHelperText>}
                 </FormControl>
                 {/* Self-hosted submissions become a mailto: draft, which cannot carry uploads. */}
                 {inAppSupport && <SupportAttachmentsField drafts={attachmentDrafts} disabled={submitting} />}
@@ -206,7 +217,7 @@ export function HelpFeedbackDialog({
                     <Typography color="danger" level="body-sm">{error}</Typography>
                     {selfHosted ? (
                       <Button size="sm" variant="plain" color="neutral" onClick={openEmailDraft}>
-                        Open email draft instead
+                        {tr('help.open-email-instead')}
                       </Button>
                     ) : null}
                   </Stack>
@@ -216,9 +227,9 @@ export function HelpFeedbackDialog({
             </Stack>
           </ScrollableDialogBody>
           <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 0.5 }}>
-            <Button type="button" variant="plain" onClick={onClose}>Cancel</Button>
+            <Button type="button" variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
             <Button type="submit" form={COMPOSE_FORM_ID} loading={submitting || checkingSupport} disabled={!canSubmit}>
-              {inAppSupport ? 'Send' : 'Open email draft'}
+              {inAppSupport ? tr('support.send') : tr('help.open-email')}
             </Button>
           </Stack>
         </ScrollableModalDialog>

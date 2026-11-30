@@ -6,6 +6,7 @@
  */
 import { z } from 'zod'
 import { printFromLibrarySchema, threeMfProjectFilamentSchema } from './printer.js'
+import { validationMessage } from './messages/validation.js'
 
 const shortTextSchema = z.string().trim().min(1).max(160)
 const optionalCodeSchema = z.string().trim().min(1).max(80).nullable()
@@ -42,6 +43,11 @@ export type OrderTemplatePrintInput = z.infer<typeof orderTemplatePrintInputSche
 
 export const orderTemplateVariantInputSchema = z.object({
   name: shortTextSchema,
+  /**
+   * The template's default variant (at most one). When no variant in a request sends this, the
+   * server treats a first variant named exactly "Default" as the default, as older clients meant.
+   */
+  isDefault: z.boolean().optional(),
   items: z.array(orderTemplatePrintInputSchema).min(1).max(200)
 })
 export type OrderTemplateVariantInput = z.infer<typeof orderTemplateVariantInputSchema>
@@ -62,7 +68,7 @@ export const orderTemplateUpdateSchema = z.object({
   notesTemplate: optionalLongTextSchema.optional(),
   variants: z.array(orderTemplateVariantInputSchema).min(1).max(25).optional()
 }).refine((value) => Object.keys(value).length > 0, {
-  message: 'Provide at least one field to update'
+  message: validationMessage('validation.update-empty')
 })
 export type OrderTemplateUpdateInput = z.infer<typeof orderTemplateUpdateSchema>
 
@@ -81,6 +87,8 @@ export type OrderTemplatePrint = z.infer<typeof orderTemplatePrintSchema>
 export const orderTemplateVariantSchema = z.object({
   id: z.string(),
   name: z.string(),
+  /** The template's default variant. Defaults to false for a server that predates the flag. */
+  isDefault: z.boolean().default(false),
   position: z.number().int().nonnegative(),
   items: z.array(orderTemplatePrintSchema)
 })
@@ -125,7 +133,7 @@ export const orderUpdateSchema = z.object({
   notes: optionalLongTextSchema.optional(),
   status: orderStatusSchema.optional()
 }).refine((value) => Object.keys(value).length > 0, {
-  message: 'Provide at least one field to update'
+  message: validationMessage('validation.update-empty')
 })
 export type OrderUpdateInput = z.infer<typeof orderUpdateSchema>
 
@@ -180,6 +188,11 @@ export const orderSelectedVariantSchema = z.object({
   id: z.string(),
   templateVariantId: z.string().nullable(),
   templateVariantName: z.string(),
+  /**
+   * Whether the variant was the template's default when the order was placed (a snapshot). An
+   * order whose only selection is one default copy does not name the variant.
+   */
+  templateVariantIsDefault: z.boolean().default(false),
   quantity: z.number().int().positive(),
   position: z.number().int().nonnegative()
 })

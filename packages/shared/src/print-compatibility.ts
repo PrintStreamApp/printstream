@@ -3,6 +3,8 @@
  * printer tray selections chosen in the UI or enforced by the API.
  */
 import type { PrinterModel } from './printer.js'
+import { amsUnitLetter } from './ams-tray-index.js'
+import { text, type LocalizedText } from './messages/localized-text.js'
 
 export interface FilamentCompatibilityRequirement {
   filamentId: number
@@ -13,7 +15,8 @@ export interface FilamentCompatibilityRequirement {
 
 export interface FilamentCompatibilityTray {
   filamentType: string | null
-  label?: string | null
+  /** How the surface names the tray: catalog text from the API, the picker's own label on the web. */
+  label?: string | LocalizedText | null
   nozzleId?: number | null
 }
 
@@ -31,7 +34,7 @@ export interface FilamentCompatibilityIssue {
   requiredFamily: string | null
   selectedFilamentType: string | null
   selectedFamily: string | null
-  trayLabel: string | null
+  trayLabel: string | LocalizedText | null
   nozzleId: number | null
   trayNozzleId: number | null
   typeMismatch: boolean
@@ -266,18 +269,44 @@ export function findNozzleDiameterCompatibilityIssues(
   return issues
 }
 
+/**
+ * The name of a printer nozzle, as catalog text so it reads in the reader's language when it is
+ * inserted into a sentence or shown as a label. `nozzleId` is the extruder id (0 is the right
+ * nozzle on a two-nozzle printer, 1 the left). `short` gives a compact label ("Nozzle R"); `long`
+ * gives the spelled-out name ("Right nozzle"). A printer known to have one nozzle (`nozzleCount`
+ * of 1 or less) gets the generic "Nozzle", or lowercase "nozzle" in the long form, which is used
+ * inside sentences. Returns null when there is no usable id.
+ */
 export function formatNozzleLabel(
   nozzleId: number | null | undefined,
   variant: 'short' | 'long' = 'short',
   nozzleCount?: number | null
-): string | null {
+): LocalizedText | null {
   if (nozzleId == null || !Number.isFinite(nozzleId)) return null
   if (nozzleId === 0 && nozzleCount != null && nozzleCount <= 1) {
-    return variant === 'short' ? 'Nozzle' : 'nozzle'
+    return variant === 'short' ? text('printer.controls.nozzle') : text('printer.nozzle.label-single-long')
   }
-  if (nozzleId === 0) return variant === 'short' ? 'Nozzle R' : 'Right nozzle'
-  if (nozzleId === 1) return variant === 'short' ? 'Nozzle L' : 'Left nozzle'
-  return variant === 'short' ? `Nozzle ${nozzleId}` : `Nozzle ${nozzleId}`
+  if (nozzleId === 0) return variant === 'short' ? text('printer.nozzle.label-right-short') : text('printer.controls.right-nozzle')
+  if (nozzleId === 1) return variant === 'short' ? text('printer.nozzle.label-left-short') : text('printer.controls.left-nozzle')
+  // Any further extruder is named by its raw id, as before (both variants read the same).
+  return text('slicing.toolhead.nozzle-number', { number: nozzleId })
+}
+
+/**
+ * The name of one AMS slot as the API's refusals write it ("AMS A slot 1"), as catalog text.
+ * `slotIndex` is the zero-based slot within the unit.
+ */
+export function amsSlotLabelText(unitId: number, slotIndex: number): LocalizedText {
+  return text('printer.ams.slot-label', { letter: amsUnitLetter(unitId), slot: slotIndex + 1 })
+}
+
+/**
+ * The short name of an external spool holder ("Ext", or "Ext-L" and "Ext-R" when the printer has
+ * two), as catalog text. `amsId` 255 is the main (right) holder.
+ */
+export function externalSpoolLabelText(amsId: number, spoolCount: number): LocalizedText {
+  if (spoolCount > 1) return amsId === 255 ? text('printer.external-spool.right') : text('printer.external-spool.left')
+  return text('printer.external-spool.single')
 }
 
 export function findFilamentCompatibilityIssues(

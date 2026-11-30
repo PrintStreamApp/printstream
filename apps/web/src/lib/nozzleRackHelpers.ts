@@ -6,6 +6,7 @@
  */
 import { formatNozzleDiameterLabel, type NozzleRack, type NozzleRackSlot, type NozzleRackStatus } from '@printstream/shared'
 import { formatNozzleFlow, formatNozzleMaterial } from './printersViewHelpers'
+import { tr } from '../localization/i18n'
 
 /** `0.4 mm · Hardened steel · High flow` for one hotend, best-effort from what the printer reports. */
 export function formatNozzleSlotHardware(slot: NozzleRackSlot): string {
@@ -17,26 +18,26 @@ export function formatNozzleSlotHardware(slot: NozzleRackSlot): string {
   const flow = formatNozzleFlow(slot.flow)
   if (flow) parts.push(flow)
   if (parts.length === 0 && slot.typeCode) parts.push(slot.typeCode)
-  return parts.length > 0 ? parts.join(' · ') : 'Nozzle'
+  return parts.length > 0 ? parts.join(' · ') : tr('printer.nozzle-rack.nozzle')
 }
 
-const NOZZLE_RACK_STATUS_LABELS: Record<NozzleRackStatus, string> = {
-  idle: 'Idle',
-  hotendCentre: 'Positioning hotend',
-  toolheadCentre: 'Positioning toolhead',
-  calibrateHotendRack: 'Calibrating rack',
-  cutMaterial: 'Cutting filament',
-  unlockHotend: 'Unlocking hotend',
-  liftHotendRack: 'Lifting rack',
-  placeHotend: 'Placing hotend',
-  pickHotend: 'Picking hotend',
-  lockHotend: 'Locking hotend',
-  unknown: 'Unknown'
+const NOZZLE_RACK_STATUS_LABELS: Record<NozzleRackStatus, () => string> = {
+  idle: () => tr('printer.nozzle-rack.status.idle'),
+  hotendCentre: () => tr('printer.nozzle-rack.status.hotend-centre'),
+  toolheadCentre: () => tr('printer.nozzle-rack.status.toolhead-centre'),
+  calibrateHotendRack: () => tr('printer.nozzle-rack.status.calibrate-hotend-rack'),
+  cutMaterial: () => tr('printer.nozzle-rack.status.cut-material'),
+  unlockHotend: () => tr('printer.nozzle-rack.status.unlock-hotend'),
+  liftHotendRack: () => tr('printer.nozzle-rack.status.lift-hotend-rack'),
+  placeHotend: () => tr('printer.nozzle-rack.status.place-hotend'),
+  pickHotend: () => tr('printer.nozzle-rack.status.pick-hotend'),
+  lockHotend: () => tr('printer.nozzle-rack.status.lock-hotend'),
+  unknown: () => tr('printer.nozzle-rack.status.unknown')
 }
 
 /** Human label for the rack motion state. */
 export function formatNozzleRackStatus(status: NozzleRackStatus): string {
-  return NOZZLE_RACK_STATUS_LABELS[status] ?? 'Unknown'
+  return (NOZZLE_RACK_STATUS_LABELS[status] ?? NOZZLE_RACK_STATUS_LABELS.unknown)()
 }
 
 /** A nozzle change is underway whenever the rack is doing anything other than sitting idle. */
@@ -61,7 +62,7 @@ export function summarizeNozzleRack(rack: NozzleRack): NozzleRackSummary {
   const spares = rack.nozzles.filter((slot) => slot.onRack)
   const changing = isNozzleRackChanging(rack)
   const chipLabel = changing
-    ? 'Changing nozzle'
-    : `${spares.length} in rack`
+    ? tr('printer.nozzle-rack.changing')
+    : tr('printer.nozzle-rack.in-rack', { count: spares.length })
   return { mounted, spares, changing, chipLabel }
 }

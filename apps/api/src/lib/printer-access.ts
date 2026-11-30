@@ -15,6 +15,7 @@ import type { Printer } from '@printstream/shared'
 import { notFound } from './http-error.js'
 import { prisma } from './prisma.js'
 import { printerManager } from './printer-manager.js'
+import { text } from '@printstream/shared'
 
 /**
  * Resolve the live printer for `printerId`, but only if it belongs to the request's
@@ -25,9 +26,9 @@ import { printerManager } from './printer-manager.js'
 export async function requireWorkspaceOwnedConnectedPrinter(printerId: string): Promise<Printer> {
   // The workspace-scoped client returns null for an id owned by another workspace.
   const owned = await prisma.printer.findUnique({ where: { id: printerId }, select: { id: true } })
-  if (!owned) throw notFound('Printer not found or not connected')
+  if (!owned) throw notFound(text('error.printers.not-found-or-offline'))
   const printer = printerManager.getPrinter(printerId)
-  if (!printer) throw notFound('Printer not found or not connected')
+  if (!printer) throw notFound(text('error.printers.not-found-or-offline'))
   return printer
 }
 
@@ -38,5 +39,5 @@ export async function requireWorkspaceOwnedConnectedPrinter(printerId: string): 
  */
 export async function assertWorkspaceOwnsPrinter(printerId: string): Promise<void> {
   const owned = await prisma.printer.findUnique({ where: { id: printerId }, select: { id: true } })
-  if (!owned) throw notFound('Printer not found or not connected')
+  if (!owned) throw notFound(text('error.printers.not-found-or-offline'))
 }

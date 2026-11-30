@@ -10,6 +10,7 @@
  * missing and the runner explains the CLI remains available.
  */
 import { linuxJournalViewerScript } from './linux-journal-viewer.js'
+import { englishTrayText, TRAY_RELAUNCH_EXIT_CODE, type TrayText } from './tray-text.js'
 
 export function generateLinuxTrayScript(input: {
   iconPath: string
@@ -17,8 +18,19 @@ export function generateLinuxTrayScript(input: {
   statusFile: string
   serviceId: string
   exePath: string
+  /** The menu's wording, already in the shown language; English when omitted. */
+  text?: TrayText
+  /**
+   * The status file's `locale` the text was chosen for ('' when it had none). When the file later
+   * names a different one, the script exits with {@link TRAY_RELAUNCH_EXIT_CODE} so the runner
+   * starts it again in the new language. Omitted: the tray never relaunches for a language change.
+   */
+  localeSource?: string
 }): string {
+  const text = input.text ?? englishTrayText(input.appName)
+  const localeSource = input.localeSource === undefined ? 'None' : pyQuote(input.localeSource)
   return `#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 import json
 import os
 import subprocess
@@ -29,6 +41,13 @@ SERVICE_UNIT = ${pyQuote(`${input.serviceId}.service`)}
 ICON_PATH = ${pyQuote(input.iconPath)}
 APP_NAME = ${pyQuote(input.appName)}
 EXE_PATH = ${pyQuote(input.exePath)}
+# The host's wording, already in the shown language. Values that carry a placeholder in braces
+# ({status}, {unit}, ...) are filled in with str.replace, never str.format, so a translation that
+# contains other braces cannot break them.
+TEXT = ${pyDict(text)}
+# The status file's locale this menu was built for (None: never relaunch for a language change).
+LOCALE_SOURCE = ${localeSource}
+RELAUNCH = False
 
 try:
     import gi
@@ -53,7 +72,7 @@ ${linuxJournalViewerScript}
 
 def bridge_status():
     try:
-        with open(STATUS_FILE) as handle:
+        with open(STATUS_FILE, encoding="utf-8") as handle:
             status = json.load(handle)
     except Exception:
         return None
@@ -78,10 +97,10 @@ class Tray:
         self.connect_code = ""
         self.app_url = ""
         self.menu = Gtk.Menu()
-        self.open_item = Gtk.MenuItem(label="Open " + APP_NAME)
+        self.open_item = Gtk.MenuItem(label=TEXT["open"])
         self.open_item.connect("activate", self.open_app)
         self.menu.append(self.open_item)
-        self.status_item = Gtk.MenuItem(label="Starting...")
+        self.status_item = Gtk.MenuItem(label=TEXT["starting"])
         self.status_item.set_sensitive(False)
         self.menu.append(self.status_item)
         self.version_item = Gtk.MenuItem(label="")
@@ -90,37 +109,37 @@ class Tray:
         self.code_item = Gtk.MenuItem(label="")
         self.code_item.set_sensitive(False)
         self.menu.append(self.code_item)
-        self.connect_item = Gtk.MenuItem(label="Open connect page")
+        self.connect_item = Gtk.MenuItem(label=TEXT["openConnectPage"])
         self.connect_item.connect("activate", self.open_connect_page)
         self.menu.append(self.connect_item)
         # The paired counterpart of "Open connect page": once there is a
         # workspace, that is what the tray is asked for, not a pairing code.
-        self.workspace_item = Gtk.MenuItem(label="Open workspace")
+        self.workspace_item = Gtk.MenuItem(label=TEXT["openWorkspace"])
         self.workspace_item.connect("activate", self.open_workspace)
         self.menu.append(self.workspace_item)
-        self.copy_code_item = Gtk.MenuItem(label="Copy connect code")
+        self.copy_code_item = Gtk.MenuItem(label=TEXT["copyConnectCode"])
         self.copy_code_item.connect("activate", self.copy_connect_code)
         self.menu.append(self.copy_code_item)
         self.menu.append(Gtk.SeparatorMenuItem())
-        self.start_service_item = Gtk.MenuItem(label="Start service")
+        self.start_service_item = Gtk.MenuItem(label=TEXT["startService"])
         self.start_service_item.connect("activate", self.start_service)
         self.menu.append(self.start_service_item)
-        self.stop_service_item = Gtk.MenuItem(label="Stop service")
+        self.stop_service_item = Gtk.MenuItem(label=TEXT["stopService"])
         self.stop_service_item.connect("activate", self.stop_service)
         self.menu.append(self.stop_service_item)
-        self.restart_service_item = Gtk.MenuItem(label="Restart service")
+        self.restart_service_item = Gtk.MenuItem(label=TEXT["restartService"])
         self.restart_service_item.connect("activate", self.restart_service)
         self.menu.append(self.restart_service_item)
-        self.update_item = Gtk.MenuItem(label="Update " + APP_NAME)
+        self.update_item = Gtk.MenuItem(label=TEXT["update"])
         self.update_item.connect("activate", self.update_bridge)
         self.menu.append(self.update_item)
-        logs_item = Gtk.MenuItem(label="View logs")
+        logs_item = Gtk.MenuItem(label=TEXT["viewLogs"])
         logs_item.connect("activate", self.view_logs)
         self.menu.append(logs_item)
-        uninstall_item = Gtk.MenuItem(label="Uninstall " + APP_NAME)
+        uninstall_item = Gtk.MenuItem(label=TEXT["uninstall"])
         uninstall_item.connect("activate", self.uninstall_bridge)
         self.menu.append(uninstall_item)
-        quit_item = Gtk.MenuItem(label="Quit tray")
+        quit_item = Gtk.MenuItem(label=TEXT["quit"])
         quit_item.connect("activate", Gtk.main_quit)
         self.menu.append(quit_item)
         self.menu.show_all()
@@ -213,12 +232,12 @@ class Tray:
     def uninstall_bridge(self, *_args):
         dialog = Gtk.MessageDialog(
             transient_for=None, flags=0, message_type=Gtk.MessageType.WARNING,
-            text="Remove " + APP_NAME + "?")
+            text=TEXT["removeTitle"])
         dialog.format_secondary_text(
-            "\\"Delete everything\\" also deletes all data, including your library files (cannot be undone).")
-        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
-        dialog.add_button("Keep data", Gtk.ResponseType.NO)
-        dialog.add_button("Delete everything", Gtk.ResponseType.YES)
+            TEXT["removeDetail"])
+        dialog.add_button(TEXT["cancel"], Gtk.ResponseType.CANCEL)
+        dialog.add_button(TEXT["keepData"], Gtk.ResponseType.NO)
+        dialog.add_button(TEXT["deleteEverything"], Gtk.ResponseType.YES)
         response = dialog.run()
         dialog.destroy()
         if response == Gtk.ResponseType.CANCEL:
@@ -233,9 +252,15 @@ class Tray:
         Gtk.main_quit()
 
     def refresh(self):
+        global RELAUNCH
         status = bridge_status()
+        # The language the service now records differs from this menu's: start over in it.
+        if status is not None and LOCALE_SOURCE is not None and (status.get("locale") or "") != LOCALE_SOURCE:
+            RELAUNCH = True
+            Gtk.main_quit()
+            return False
         if status is None:
-            self.status_item.set_label(APP_NAME + " not running")
+            self.status_item.set_label(TEXT["notRunning"])
             self.app_url = ""
             self.open_item.hide()
             self.version_item.hide()
@@ -250,6 +275,8 @@ class Tray:
             self.start_service_item.show()
             self.stop_service_item.hide()
             self.restart_service_item.hide()
+            if self.status_icon is not None:
+                self.status_icon.set_tooltip_text(TEXT["notRunningTooltip"])
             return True
         # Workspace is optional even for a live bridge. Its absence never
         # means the server stopped, and a server uses appUrl instead.
@@ -258,10 +285,10 @@ class Tray:
             self.workspace_item.show()
         else:
             self.workspace_item.hide()
-        # Prefer the app's own human wording for the lifecycle; fall back to the
-        # raw token for an app (or an older service) that publishes no label.
-        lifecycle = status.get("lifecycleLabel") or status.get("lifecycle", "unknown")
-        self.status_item.set_label("Status: " + lifecycle)
+        # The tray's own wording for the lifecycle first (it matches the menu's language), then
+        # the app's published label, then the raw token for an older service with neither.
+        lifecycle = TEXT.get("lifecycle", {}).get(status.get("lifecycle", "")) or status.get("lifecycleLabel") or status.get("lifecycle", "unknown")
+        self.status_item.set_label(TEXT["status"].replace("{status}", lifecycle))
         self.app_url = status.get("appUrl") or ""
         if self.app_url:
             self.open_item.show()
@@ -280,7 +307,7 @@ class Tray:
         else:
             version = None
         if version:
-            self.version_item.set_label("Version: " + str(version)[:12])
+            self.version_item.set_label(TEXT["version"].replace("{version}", str(version)[:12]))
             self.version_item.show()
         else:
             self.version_item.hide()
@@ -288,7 +315,7 @@ class Tray:
         if code:
             self.connect_code = str(code)
             self.connect_url = status.get("connectUrl") or ""
-            self.code_item.set_label("Connect code: " + str(code))
+            self.code_item.set_label(TEXT["connectCode"].replace("{code}", str(code)))
             self.code_item.show()
             if self.connect_url:
                 self.connect_item.show()
@@ -305,7 +332,7 @@ class Tray:
             self.update_item.show()
         else:
             self.update_item.hide()
-        tooltip = APP_NAME + " - " + lifecycle
+        tooltip = TEXT["tooltip"].replace("{status}", lifecycle)
         if self.status_icon is not None:
             self.status_icon.set_tooltip_text(tooltip)
         return True
@@ -313,9 +340,19 @@ class Tray:
 
 Tray()
 Gtk.main()
+if RELAUNCH:
+    sys.exit(${TRAY_RELAUNCH_EXIT_CODE})
 `
 }
 
 function pyQuote(value: string): string {
   return JSON.stringify(value)
+}
+
+/**
+ * A Python dict literal of string values. JSON's object syntax is valid Python for string values,
+ * and keeps non-ASCII text as UTF-8 (the script declares its encoding).
+ */
+function pyDict(values: TrayText): string {
+  return JSON.stringify(values)
 }

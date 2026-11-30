@@ -42,6 +42,7 @@ import { formatLibraryFileName } from '../../../lib/libraryDisplay'
 import { EmptyState } from '../../../components/EmptyState'
 import { NestedViewHeader } from '../../../components/NestedViewHeader'
 import { SquareMediaFrame } from '../../../components/SquareMediaFrame'
+import { useTr } from '../../../localization/i18n'
 import { formatProjectFilamentLabel, getVisibleOrderSelectedVariants, stopEventPropagation } from '../ordersViewHelpers'
 
 export function EmptyBlock({
@@ -82,7 +83,9 @@ export function DetailHeader({
   subtitle?: string
   onBack: () => void
 }) {
-  const rootLabel = kind === 'Order' ? 'Orders' : 'Templates'
+  const { tr } = useTr()
+  const rootLabel = kind === 'Order' ? tr('orders.view.title') : tr('orders.view.templates')
+  const kindLabel = kind === 'Order' ? tr('orders.shared.order') : tr('orders.shared.template')
 
   return (
     title && subtitle
@@ -99,7 +102,7 @@ export function DetailHeader({
         <NestedViewHeader
           crumbs={[
             { label: rootLabel, onClick: onBack },
-            { label: kind }
+            { label: kindLabel }
           ]}
         />
         )
@@ -107,23 +110,25 @@ export function DetailHeader({
 }
 
 export function DetailNotFound({ kind, loading, onBack }: { kind: 'order' | 'template'; loading: boolean; onBack: () => void }) {
+  const { tr } = useTr()
   if (loading) {
-    return <Typography level="body-sm" textColor="text.tertiary">Loading {kind}…</Typography>
+    return <Typography level="body-sm" textColor="text.tertiary">{kind === 'order' ? tr('orders.shared.loading-order') : tr('orders.shared.loading-template')}</Typography>
   }
+  const unavailable = kind === 'order' ? tr('orders.shared.order-unavailable') : tr('orders.shared.template-unavailable')
 
   return (
     <Stack spacing={1.5}>
       <NestedViewHeader
         crumbs={[
-          { label: kind === 'order' ? 'Orders' : 'Templates', onClick: onBack },
-          { label: kind === 'order' ? 'Order' : 'Template' }
+          { label: kind === 'order' ? tr('orders.view.title') : tr('orders.view.templates'), onClick: onBack },
+          { label: kind === 'order' ? tr('orders.shared.order') : tr('orders.shared.template') }
         ]}
-        description={`The requested ${kind} is no longer available.`}
+        description={unavailable}
       />
       <EmptyState
         icon={<FolderOpenRoundedIcon />}
-        title={`${kind === 'order' ? 'Order' : 'Template'} not found`}
-        description={`The requested ${kind} is no longer available.`}
+        title={kind === 'order' ? tr('orders.shared.order-not-found') : tr('orders.shared.template-not-found')}
+        description={unavailable}
         compact
       />
     </Stack>
@@ -131,23 +136,25 @@ export function DetailNotFound({ kind, loading, onBack }: { kind: 'order' | 'tem
 }
 
 export function OrderProgressChips({ order, compact = false }: { order: Order; compact?: boolean }) {
+  const { tr } = useTr()
   return (
     <>
-      <Chip size={compact ? 'sm' : 'md'} variant="soft">{order.progress.completed}/{order.progress.total} done</Chip>
+      <Chip size={compact ? 'sm' : 'md'} variant="soft">{tr('orders.shared.progress-done', { completed: order.progress.completed, total: order.progress.total })}</Chip>
       {order.progress.awaitingConfirmation > 0 && (
-        <Chip size={compact ? 'sm' : 'md'} color="warning" variant="soft">{order.progress.awaitingConfirmation} awaiting</Chip>
+        <Chip size={compact ? 'sm' : 'md'} color="warning" variant="soft">{tr('orders.shared.progress-awaiting', { count: order.progress.awaitingConfirmation })}</Chip>
       )}
       {order.progress.active > 0 && (
-        <Chip size={compact ? 'sm' : 'md'} color="primary" variant="soft">{order.progress.active} active</Chip>
+        <Chip size={compact ? 'sm' : 'md'} color="primary" variant="soft">{tr('orders.shared.progress-active', { count: order.progress.active })}</Chip>
       )}
       {order.progress.pending > 0 && (
-        <Chip size={compact ? 'sm' : 'md'} color="neutral" variant="soft">{order.progress.pending} left</Chip>
+        <Chip size={compact ? 'sm' : 'md'} color="neutral" variant="soft">{tr('orders.shared.progress-left', { count: order.progress.pending })}</Chip>
       )}
     </>
   )
 }
 
 export function OrderSelectedVariantChips({ order, compact = false }: { order: Order; compact?: boolean }) {
+  const { tr } = useTr()
   const visibleVariants = getVisibleOrderSelectedVariants(order)
   if (visibleVariants.length === 0) return null
 
@@ -155,7 +162,7 @@ export function OrderSelectedVariantChips({ order, compact = false }: { order: O
     <>
       {visibleVariants.map((variant) => (
         <Chip key={variant.id} size={compact ? 'sm' : 'md'} variant="soft" color="neutral">
-          {variant.quantity} x {variant.templateVariantName}
+          {tr('orders.shared.variant-quantity', { quantity: variant.quantity, name: variant.templateVariantName })}
         </Chip>
       ))}
     </>
@@ -181,6 +188,7 @@ export function OrderRowMenu({
   pendingOrderId: string | null
   canManageOrders: boolean
 }) {
+  const { tr } = useTr()
   const deleting = pendingDeleteOrderId === order.id
   const editing = pendingEditOrderId === order.id
   const updating = pendingOrderId === order.id
@@ -190,25 +198,25 @@ export function OrderRowMenu({
       <Dropdown>
         <MenuButton
           slots={{ root: IconButton }}
-          slotProps={{ root: { size: 'sm', variant: 'plain', color: 'neutral', 'aria-label': `${order.name} actions` } }}
+          slotProps={{ root: { size: 'sm', variant: 'plain', color: 'neutral', 'aria-label': tr('orders.shared.order-actions', { name: order.name }) } }}
         >
           <MoreVertIcon />
         </MenuButton>
         <Menu placement="bottom-end">
           <MenuItem disabled={!canManageOrders || editing} onClick={() => onEditOrder(order)}>
             <ListItemDecorator><EditRoundedIcon /></ListItemDecorator>
-            {editing ? 'Saving…' : 'Edit'}
+            {editing ? tr('orders.shared.saving') : tr('common.edit')}
           </MenuItem>
           <MenuItem
             disabled={!canManageOrders || updating}
             onClick={() => onToggleOrderStatus(order.id, order.status === 'active' ? 'completed' : 'active')}
           >
             <ListItemDecorator><TaskAltRoundedIcon /></ListItemDecorator>
-            {updating ? 'Updating…' : order.status === 'active' ? 'Mark complete' : 'Reopen'}
+            {updating ? tr('orders.shared.updating') : order.status === 'active' ? tr('orders.shared.mark-complete') : tr('orders.shared.reopen')}
           </MenuItem>
           <MenuItem color="danger" disabled={!canManageOrders || deleting} onClick={() => onDeleteOrder(order.id)}>
             <ListItemDecorator><DeleteRoundedIcon /></ListItemDecorator>
-            {deleting ? 'Deleting…' : 'Delete'}
+            {deleting ? tr('orders.shared.deleting') : tr('common.delete')}
           </MenuItem>
         </Menu>
       </Dropdown>
@@ -217,16 +225,17 @@ export function OrderRowMenu({
 }
 
 export function TemplateItemSummary({ templateItem }: { templateItem: OrderTemplate['items'][number] }) {
+  const { tr } = useTr()
   const fileLabel = formatLibraryFileName(templateItem.libraryFileName)
   const plateLabel = useLibraryPlateLabel(templateItem.libraryFileId, templateItem.plate, templateItem.fileAvailable)
-  const title = `${plateLabel} from ${fileLabel}`
+  const title = tr('orders.shared.plate-from-file', { plate: plateLabel, file: fileLabel })
 
   return (
     <Tooltip
       title={(
         <Stack spacing={0.25}>
           <Typography level="body-sm">{fileLabel}</Typography>
-          {!templateItem.fileAvailable && <Typography level="body-xs">Missing file</Typography>}
+          {!templateItem.fileAvailable && <Typography level="body-xs">{tr('orders.shared.missing-file')}</Typography>}
         </Stack>
       )}
     >
@@ -254,7 +263,7 @@ export function TemplateItemSummary({ templateItem }: { templateItem: OrderTempl
               justifyContent="center"
               sx={{ width: '100%', height: '100%', p: 1, textAlign: 'center' }}
             >
-              <Typography level="body-xs" textColor="text.tertiary">Plate</Typography>
+              <Typography level="body-xs" textColor="text.tertiary">{tr('library.plate.label')}</Typography>
               <Typography level="title-sm">{templateItem.plate}</Typography>
             </Stack>
           )}
@@ -276,7 +285,7 @@ export function TemplateItemSummary({ templateItem }: { templateItem: OrderTempl
             variant="soft"
             sx={{ position: 'absolute', left: 8, right: 8, bottom: 8, justifyContent: 'center', pointerEvents: 'none' }}
           >
-            Missing
+            {tr('orders.shared.missing')}
           </Chip>
         )}
       </Box>
@@ -295,6 +304,7 @@ export function OrderPrintPlateThumb({
   fileAvailable: boolean
   projectFilamentOverrides: Order['prints'][number]['projectFilamentOverrides']
 }) {
+  const { tr } = useTr()
   if (!libraryFileId || !fileAvailable) {
     return (
       <Sheet
@@ -333,7 +343,7 @@ export function OrderPrintPlateThumb({
       <Box
         component="img"
         src={buildApiUrl(`/api/library/${libraryFileId}/thumbnail?plate=${plate}`)}
-        alt={`Plate ${plate}`}
+        alt={tr('library.plate.number', { number: plate })}
         loading="lazy"
         sx={{
           width: '100%',
@@ -421,6 +431,7 @@ export function OrderPrintPlateName({
 
 // eslint-disable-next-line react-refresh/only-export-components
 export function useLibraryPlateLabel(libraryFileId: string | null, plate: number, fileAvailable: boolean): string {
+  const { tr } = useTr()
   const platesQuery = useQuery<ThreeMfIndex>({
     queryKey: ['library-plates', libraryFileId],
     queryFn: ({ signal }) => apiFetch<ThreeMfIndex>(`/api/library/${libraryFileId}/plates`, { signal }),
@@ -429,5 +440,5 @@ export function useLibraryPlateLabel(libraryFileId: string | null, plate: number
   })
 
   const resolvedPlate = platesQuery.data?.plates.find((entry) => entry.index === plate)
-  return resolvedPlate?.name?.trim() || `Plate ${plate}`
+  return resolvedPlate?.name?.trim() || tr('library.plate.number', { number: plate })
 }

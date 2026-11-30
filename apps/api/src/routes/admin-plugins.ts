@@ -14,7 +14,7 @@
  */
 import { Router } from 'express'
 import type { NextFunction, Request, Response } from 'express'
-import { PLUGINS_MANAGE_PERMISSION, updateWorkspacePluginAvailabilitySchema } from '@printstream/shared'
+import { PLUGINS_MANAGE_PERMISSION, updateWorkspacePluginAvailabilitySchema, text } from '@printstream/shared'
 import multer from 'multer'
 import os from 'node:os'
 import path from 'node:path'
@@ -33,13 +33,14 @@ import { assertRequestPermission } from '../lib/authorization.js'
 import { assertFileUploadsAllowed } from '../lib/demo-mode.js'
 import { badRequest, forbidden, notFound } from '../lib/http-error.js'
 import { broadcastPluginsChanged } from '../lib/ws-resource-events.js'
+import { invalidRequest } from '../lib/validation-error.js'
 
 export const adminPluginsRouter = Router()
 adminPluginsRouter.use((request, _response, next) => {
   try {
     assertRequestPermission(request, PLUGINS_MANAGE_PERMISSION)
     if (request.workspace) {
-      throw forbidden('Switch to the platform workspace to manage plugin installation and workspace availability.')
+      throw forbidden(text('error.plugins.switch-platform-workspace-manage-plugin'))
     }
     next()
   } catch (error) {
@@ -78,10 +79,10 @@ const enabledSchema = z.object({ enabled: z.boolean() })
 
 adminPluginsRouter.post('/:name/enabled', async (request, response) => {
   const parsed = enabledSchema.safeParse(request.body)
-  if (!parsed.success) throw badRequest('Expected { enabled: boolean }')
+  if (!parsed.success) throw badRequest(text('error.plugins.expected-enabled-boolean'))
   const existing = pluginRegistry.get(request.params.name)
-  if (!existing) throw notFound('Plugin not found')
-  if (!existing.installed) throw badRequest('Plugin is not installed')
+  if (!existing) throw notFound(text('error.plugins.plugin-not-found'))
+  if (!existing.installed) throw badRequest(text('error.plugins.plugin-not-installed'))
   const info = await pluginRegistry.setEnabled(request.params.name, parsed.data.enabled)
   annotateRequestAuditLog(request, {
     action: parsed.data.enabled ? 'enable-plugin' : 'disable-plugin',
@@ -97,10 +98,10 @@ adminPluginsRouter.post('/:name/enabled', async (request, response) => {
 
 adminPluginsRouter.post('/:name/platform-enabled', async (request, response) => {
   if (typeof request.body?.enabled !== 'boolean') {
-    throw badRequest('Expected { enabled: boolean }')
+    throw badRequest(text('error.plugins.expected-enabled-boolean'))
   }
   const existing = pluginRegistry.get(request.params.name)
-  if (!existing) throw notFound('Plugin not found')
+  if (!existing) throw notFound(text('error.plugins.plugin-not-found'))
   try {
     const info = await pluginRegistry.setPlatformEnabled(request.params.name, request.body.enabled)
     annotateRequestAuditLog(request, {
@@ -114,16 +115,16 @@ adminPluginsRouter.post('/:name/platform-enabled', async (request, response) => 
     })
     response.json({ plugin: info })
   } catch (error) {
-    throw badRequest(error instanceof Error ? error.message : 'Could not update the plugin.')
+    throw badRequest(error instanceof Error ? error.message : text('error.plugins.could-not-update'))
   }
 })
 
 adminPluginsRouter.post('/:name/install', requireSelfHostedPluginAdministration, async (request, response) => {
   const name = requireRouteParam(request.params.name, 'name')
   const existing = pluginRegistry.get(name)
-  if (!existing) throw notFound('Plugin not found')
+  if (!existing) throw notFound(text('error.plugins.plugin-not-found'))
   if (existing.source !== 'builtin') {
-    throw badRequest('External plugins are installed via /upload')
+    throw badRequest(text('error.plugins.external-plugins-installed-via-upload'))
   }
   const info = await pluginRegistry.install(name)
   annotateRequestAuditLog(request, {
@@ -140,7 +141,7 @@ adminPluginsRouter.post('/:name/install', requireSelfHostedPluginAdministration,
 adminPluginsRouter.post('/:name/uninstall', requireSelfHostedPluginAdministration, async (request, response) => {
   const name = requireRouteParam(request.params.name, 'name')
   const existing = pluginRegistry.get(name)
-  if (!existing) throw notFound('Plugin not found')
+  if (!existing) throw notFound(text('error.plugins.plugin-not-found'))
   // Destructive: the HTTP verb is POST, but this removes the plugin.
   annotateRequestAuditLog(request, {
     action: 'uninstall-plugin',
@@ -162,7 +163,7 @@ adminPluginsRouter.post('/:name/uninstall', requireSelfHostedPluginAdministratio
 
 adminPluginsRouter.put('/:name/workspace-availability', async (request, response) => {
   const parsed = updateWorkspacePluginAvailabilitySchema.safeParse(request.body)
-  if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid workspace availability payload')
+  if (!parsed.success) throw invalidRequest(parsed.error)
 
   const info = await pluginRegistry.setWorkspaceAvailability(request.params.name, parsed.data)
   annotateRequestAuditLog(request, {
@@ -191,7 +192,7 @@ adminPluginsRouter.put('/:name/workspace-availability', async (request, response
  */
 function requireSelfHostedPluginAdministration(_request: Request, _response: Response, next: NextFunction): void {
   if (!isSelfHostedDeployment()) {
-    next(forbidden('Plugin install and uninstall are only available on self-hosted deployments; use the enable toggles instead.'))
+    next(forbidden(text('error.plugins.plugin-install-uninstall-only-available')))
     return
   }
   next()
@@ -200,7 +201,7 @@ function requireSelfHostedPluginAdministration(_request: Request, _response: Res
 export function createSelfHostedPluginUploadGuard(isSelfHosted: () => boolean) {
   return function requireSelfHostedPluginUploads(_request: Request, _response: Response, next: NextFunction): void {
     if (!isSelfHosted()) {
-      next(forbidden('Plugin uploads are only available on self-hosted deployments.'))
+      next(forbidden(text('error.plugins.plugin-uploads-only-available-self')))
       return
     }
     next()
@@ -209,7 +210,7 @@ export function createSelfHostedPluginUploadGuard(isSelfHosted: () => boolean) {
 
 // Demo gate first so demo visitors get the demo-specific message.
 adminPluginsRouter.post('/upload', requireFileUploadsAllowed, createSelfHostedPluginUploadGuard(isSelfHostedDeployment), upload.single('package'), async (request, response) => {
-  if (!request.file) throw badRequest('No file uploaded under field "package"')
+  if (!request.file) throw badRequest(text('validation.request-invalid'))
   const tmpPath = path.resolve(request.file.path)
   try {
     const manifest = await installPluginFromArchive(tmpPath)
@@ -237,7 +238,7 @@ adminPluginsRouter.post('/upload', requireFileUploadsAllowed, createSelfHostedPl
 })
 
 adminPluginsRouter.get('/:name/settings', async (request, response) => {
-  if (!pluginRegistry.get(request.params.name)) throw notFound('Plugin not found')
+  if (!pluginRegistry.get(request.params.name)) throw notFound(text('error.plugins.plugin-not-found'))
   const settings = await pluginRegistry.listSettings(request.params.name)
   response.json({ settings })
 })

@@ -19,7 +19,8 @@ import {
   stringValue,
   type SlicingPresetKind,
   type SlicingPresetSummary,
-  type UploadSlicingPreset
+  type UploadSlicingPreset,
+  text
 } from '@printstream/shared'
 import {
   extractUploadedProfiles as extractUploadedProfilesShared,
@@ -86,7 +87,7 @@ export interface CreateCustomSlicingPresetsResult {
 export async function createCustomSlicingPreset(workspaceId: string, input: UploadSlicingPreset): Promise<SlicingPresetSummary> {
   const { profiles } = await createCustomSlicingPresets(workspaceId, input)
   const profile = profiles[0]
-  if (!profile) throw badRequest('Uploaded profile file did not contain any slicing presets')
+  if (!profile) throw badRequest(text('error.slicing-presets.uploaded-profile-file-did-not'))
   return profile
 }
 
@@ -197,7 +198,7 @@ export async function upsertCustomSlicingPresetRecords(
 export async function deleteCustomSlicingPreset(workspaceId: string, profileId: string): Promise<void> {
   const profiles = await readProfiles(workspaceId)
   const next = profiles.filter((profile) => profile.id !== profileId)
-  if (next.length === profiles.length) throw notFound('Slicing profile not found')
+  if (next.length === profiles.length) throw notFound(text('error.slicing-presets.slicing-profile-not-found'))
   await writeProfiles(workspaceId, next)
 }
 
@@ -211,13 +212,13 @@ export async function resolveSlicingPresetFiles(workspaceId: string, profileIds:
     if (isProjectSlicingPresetId(id)) continue
     const builtin = parseBuiltinSlicingPresetId(id)
     if (builtin) {
-      if (builtin.kind !== requested.kind) throw badRequest('Selected slicing profile type does not match the requested field')
+      if (builtin.kind !== requested.kind) throw badRequest(text('error.slicing-presets.selected-slicing-profile-type-does'))
       resolved.push({ id, source: 'builtin', kind: builtin.kind, name: builtin.name })
       continue
     }
     const custom = customProfiles.find((profile) => profile.id === id)
-    if (!custom) throw notFound('Slicing profile not found')
-    if (custom.kind !== requested.kind) throw badRequest('Selected slicing profile type does not match the requested field')
+    if (!custom) throw notFound(text('error.slicing-presets.slicing-profile-not-found'))
+    if (custom.kind !== requested.kind) throw badRequest(text('error.slicing-presets.selected-slicing-profile-type-does'))
     resolved.push({ id, source: 'custom', kind: custom.kind, name: custom.name, content: custom.content })
   }
   return resolved
@@ -404,7 +405,7 @@ function parseProfileJson(content: string, fallbackKind?: SlicingPresetKind): { 
   try {
     return parseProfileJsonShared(content, fallbackKind)
   } catch (error) {
-    throw badRequest(error instanceof Error ? error.message : 'Profile must be valid BambuStudio JSON')
+    throw badRequest(error instanceof Error ? error.message : text('error.slicing-presets.profile-not-valid-json'))
   }
 }
 
@@ -413,6 +414,6 @@ async function extractUploadedProfiles(input: UploadSlicingPreset): Promise<Uplo
   try {
     return await extractUploadedProfilesShared(input, (bytes) => readPresetArchive(Buffer.from(bytes)))
   } catch (error) {
-    throw badRequest(error instanceof Error ? error.message : 'Uploaded profile file could not be read')
+    throw badRequest(error instanceof Error ? error.message : text('error.slicing-presets.uploaded-profile-unreadable'))
   }
 }

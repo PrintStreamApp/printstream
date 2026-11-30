@@ -5,12 +5,13 @@ import type { PrintJob } from '@printstream/shared'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { bambuMaterialFromPresetName, readableTextColor } from '../data/bambuColors'
 import { brandFromPresetName } from '../data/bambuFilamentPresets'
-import { resolveProjectFilamentColorName } from '../lib/filamentColor'
+import { filamentColorDisplayName, resolveProjectFilamentColorName } from '../lib/filamentColor'
 import { formatJobDispatchDetails } from '../lib/jobHistory'
 import { formatLibraryFileName } from '../lib/libraryDisplay'
-import { formatDateTime, formatSecondsDuration } from '../lib/time'
+import { formatDateTime, formatDurationSeconds } from '../lib/time'
 import { buildWorkspacePath, parseWorkspacePathname } from '../lib/workspaceRoute'
 import { JobHistoryMedia } from './JobHistoryMedia'
+import { currentDisplayLocale, tr, useTr } from '../localization/i18n'
 
 export function PrintJobHistoryCard({
   job,
@@ -27,6 +28,7 @@ export function PrintJobHistoryCard({
   mediaSize?: 'default' | 'compact'
   cardVariant?: 'outlined' | 'soft' | 'plain' | 'solid'
 }) {
+  const { tr } = useTr()
   return (
     <Card variant={cardVariant} sx={{ height: '100%', width: '100%', minWidth: 0 }}>
       <CardContent sx={{ height: '100%', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
@@ -53,12 +55,12 @@ export function PrintJobHistoryCard({
             <Stack spacing={0.75} sx={{ minWidth: 0 }}>
               <Stack direction="row" alignItems="center" spacing={1} sx={{ minWidth: 0, flexWrap: 'wrap' }}>
                 <Typography level="title-md" sx={{ minWidth: 0, overflowWrap: 'anywhere', textWrap: 'balance' }}>
-                  {formatLibraryFileName(job.fileName || job.jobName || 'Untitled')}
+                  {formatLibraryFileName(job.fileName || job.jobName || tr('jobs.history.untitled'))}
                 </Typography>
                 <Chip size="sm" variant="soft" color={historyResultColor(job.result)} sx={{ flexShrink: 0 }}>
                   {historyResultLabel(job.result)}
                 </Chip>
-                <Chip size="sm" variant="outlined" color="neutral" sx={{ flexShrink: 0 }}>Print</Chip>
+                <Chip size="sm" variant="outlined" color="neutral" sx={{ flexShrink: 0 }}>{tr('jobs.history.print-chip')}</Chip>
               </Stack>
               <Typography level="body-sm" textColor="text.tertiary" sx={{ textWrap: 'pretty', overflowWrap: 'anywhere' }}>
                 {showPrinterLink ? (
@@ -68,7 +70,7 @@ export function PrintJobHistoryCard({
                 ) : formatJobDispatchDetails(job)}
               </Typography>
               <Typography level="body-xs" textColor="text.tertiary" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-                {formatDateTime(job.startedAt)}{job.durationSeconds != null ? ` - ${formatSecondsDuration(job.durationSeconds)}` : ''}
+                {formatDateTime(job.startedAt)}{job.durationSeconds != null ? ` - ${formatDurationSeconds(job.durationSeconds, currentDisplayLocale())}` : ''}
               </Typography>
               <ProjectFilamentChipRow chips={job.projectFilamentChips} />
             </Stack>
@@ -229,29 +231,30 @@ function historyResultColor(result: PrintJob['result']): ColorPaletteProp {
 function historyResultLabel(result: PrintJob['result']): string {
   switch (result) {
     case 'success':
-      return 'Success'
+      return tr('jobs.history.result.success')
     case 'failed':
-      return 'Failed'
+      return tr('jobs.history.result.failed')
     case 'cancelled':
-      return 'Cancelled'
+      return tr('jobs.history.result.cancelled')
     case 'unknown':
-      return 'Unknown'
+      return tr('jobs.history.result.unknown')
   }
 }
 
 function formatActivityActor(entry: PrintJob['activity'][number]): string {
-  return entry.actorLabel?.trim() || entry.actorUserId || entry.actorServiceAccountId || 'Someone'
+  return entry.actorLabel?.trim() || entry.actorUserId || entry.actorServiceAccountId || tr('jobs.history.someone')
 }
 
 function FilamentTooltipBody({ label, color }: { label: string; color: string | null }) {
+  const { tr } = useTr()
   // Bambu marketing names only when the filament's own name is Bambu-branded,
   // a bare hex must not resolve to another family's marketing colour.
   const bambuMaterial = brandFromPresetName(label.trim()) === 'Bambu' ? bambuMaterialFromPresetName(label) : null
   const headerBg = color ?? 'var(--joy-palette-neutral-800)'
   const headerFg = color ? readableTextColor(color) : 'var(--joy-palette-text-primary)'
-  const colorLabel = resolveProjectFilamentColorName({ color, filamentName: label, filamentType: null })
-    ?? (color ? 'Custom colour' : 'No colour')
-  const materialLabel = bambuMaterial ? `Bambu ${bambuMaterial}` : 'Project filament'
+  const colorLabel = filamentColorDisplayName(resolveProjectFilamentColorName({ color, filamentName: label, filamentType: null }))
+    ?? (color ? tr('filament.tooltip.custom-colour') : tr('library.filament.no-colour'))
+  const materialLabel = bambuMaterial ? tr('filament.bambu-material', { material: bambuMaterial }) : tr('library.filament.project-filament')
   const basicType = extractBasicFilamentType(label, bambuMaterial)
 
   return (
@@ -284,14 +287,14 @@ function FilamentTooltipBody({ label, color }: { label: string; color: string | 
           {colorLabel}
         </Typography>
         <Typography level="body-xs" sx={{ color: 'inherit', opacity: 0.85, flexShrink: 0 }}>
-          Filament
+          {tr('filament.section.filament')}
         </Typography>
       </Stack>
       <Stack spacing={0.5} sx={{ px: 1.25, py: 1 }}>
         <Typography level="body-sm">{label}</Typography>
         <Typography level="body-xs" textColor="text.tertiary">{materialLabel}</Typography>
         {basicType && (
-          <Typography level="body-xs" textColor="text.tertiary">Type: {basicType}</Typography>
+          <Typography level="body-xs" textColor="text.tertiary">{tr('jobs.history.filament-type', { type: basicType })}</Typography>
         )}
       </Stack>
     </Stack>

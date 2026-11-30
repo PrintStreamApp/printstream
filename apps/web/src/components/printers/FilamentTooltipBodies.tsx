@@ -12,6 +12,7 @@ import { Stack, Typography } from '@mui/joy'
 import type { AmsSlot, ExternalSpool } from '@printstream/shared'
 import {
   filamentBackground,
+  filamentColorDisplayName,
   filamentTextColor,
   hasLoadedFilament,
   isRawTrayCode,
@@ -20,6 +21,7 @@ import {
 } from '../../lib/filamentColor'
 import { filamentPresetLabel } from '../../lib/printersViewHelpers'
 import { PluginSlot } from '../../plugin/PluginSlot'
+import { useTr } from '../../localization/i18n'
 
 export function AmsSlotTooltipBody({ slot, slotLabel, printerId, amsId, slotId }: {
   slot: AmsSlot
@@ -28,6 +30,7 @@ export function AmsSlotTooltipBody({ slot, slotLabel, printerId, amsId, slotId }
   amsId?: number
   slotId?: number
 }) {
+  const { tr } = useTr()
   const filament = resolveFilamentDisplay(slot)
   const presetLabel = filamentPresetLabel(slot.trayInfoIdx, filament.material, slot.filamentType, { trayUuid: slot.trayUuid })
   const colorName = resolveFilamentSwatchName(slot)
@@ -72,13 +75,13 @@ export function AmsSlotTooltipBody({ slot, slotLabel, printerId, amsId, slotId }
           sx={{ color: 'inherit', fontWeight: 'lg', flex: 1, minWidth: 0 }}
           noWrap
         >
-          {colorName ?? (hasFilament ? 'Custom colour' : 'Empty')}
+          {filamentColorDisplayName(colorName) ?? (hasFilament ? tr('filament.tooltip.custom-colour') : tr('filament.tooltip.empty'))}
         </Typography>
         <Typography
           level="body-xs"
           sx={{ color: 'inherit', opacity: 0.85, flexShrink: 0 }}
         >
-          Slot {slotLabel}
+          {tr('filament.tooltip.slot', { slot: slotLabel })}
         </Typography>
       </Stack>
       <Stack spacing={0.5} sx={{ px: 1.25, py: 1 }}>
@@ -87,7 +90,7 @@ export function AmsSlotTooltipBody({ slot, slotLabel, printerId, amsId, slotId }
             <PluginSlot
               name="printer.amsSlot.filamentIdentity"
               context={{ printerId, amsId, slotId }}
-              fallback={<Typography level="body-sm">{presetLabel ?? 'Unknown filament'}</Typography>}
+              fallback={<Typography level="body-sm">{presetLabel ?? tr('filament.tooltip.unknown-filament')}</Typography>}
             />
             {slot.trayName && slot.trayName !== slot.filamentType && slot.trayName !== presetLabel && slot.trayName !== colorName && !isRawTrayCode(slot.trayName) && (
               <Typography level="body-xs" textColor="text.tertiary">
@@ -96,12 +99,12 @@ export function AmsSlotTooltipBody({ slot, slotLabel, printerId, amsId, slotId }
             )}
             {slot.remainPercent != null && remainGrams != null && (
               <Typography level="body-xs" textColor="text.tertiary">
-                {Math.round(slot.remainPercent)}% remaining (~{remainGrams}g)
+                {tr('filament.tooltip.remaining', { percent: Math.round(slot.remainPercent), grams: remainGrams })}
               </Typography>
             )}
           </>
         ) : (
-          <Typography level="body-sm" textColor="text.tertiary">No filament loaded</Typography>
+          <Typography level="body-sm" textColor="text.tertiary">{tr('filament.tooltip.no-filament-loaded')}</Typography>
         )}
       </Stack>
     </Stack>
@@ -109,6 +112,7 @@ export function AmsSlotTooltipBody({ slot, slotLabel, printerId, amsId, slotId }
 }
 
 export function ExternalSpoolTooltipBody({ spool, label, printerId }: { spool: ExternalSpool; label: string; printerId?: string }) {
+  const { tr } = useTr()
   const filament = resolveFilamentDisplay(spool)
   const presetLabel = filamentPresetLabel(spool.trayInfoIdx, filament.material, spool.filamentType, { trayUuid: spool.trayUuid })
   const colorName = resolveFilamentSwatchName(spool)
@@ -149,7 +153,7 @@ export function ExternalSpoolTooltipBody({ spool, label, printerId }: { spool: E
           sx={{ color: 'inherit', fontWeight: 'lg', flex: 1, minWidth: 0 }}
           noWrap
         >
-          {colorName ?? (hasFilament ? 'Custom colour' : 'Empty')}
+          {filamentColorDisplayName(colorName) ?? (hasFilament ? tr('filament.tooltip.custom-colour') : tr('filament.tooltip.empty'))}
         </Typography>
         <Typography level="body-xs" sx={{ color: 'inherit', opacity: 0.85, flexShrink: 0 }}>
           {label}
@@ -161,7 +165,7 @@ export function ExternalSpoolTooltipBody({ spool, label, printerId }: { spool: E
             <PluginSlot
               name="printer.amsSlot.filamentIdentity"
               context={{ printerId, amsId: spool.amsId, slotId: null }}
-              fallback={<Typography level="body-sm">{presetLabel ?? 'Unknown filament'}</Typography>}
+              fallback={<Typography level="body-sm">{presetLabel ?? tr('filament.tooltip.unknown-filament')}</Typography>}
             />
             {spool.trayName && spool.trayName !== spool.filamentType && spool.trayName !== presetLabel && spool.trayName !== colorName && !isRawTrayCode(spool.trayName) && (
               <Typography level="body-xs" textColor="text.tertiary">
@@ -170,15 +174,15 @@ export function ExternalSpoolTooltipBody({ spool, label, printerId }: { spool: E
             )}
             {spool.remainPercent != null && remainGrams != null && (
               <Typography level="body-xs" textColor="text.tertiary">
-                {Math.round(spool.remainPercent)}% remaining (~{remainGrams}g)
+                {tr('filament.tooltip.remaining', { percent: Math.round(spool.remainPercent), grams: remainGrams })}
               </Typography>
             )}
           </>
         ) : (
-          <Typography level="body-sm" textColor="text.tertiary">No filament configured</Typography>
+          <Typography level="body-sm" textColor="text.tertiary">{tr('filament.tooltip.no-filament-configured')}</Typography>
         )}
         <Typography level="body-xs" textColor="text.tertiary">
-          Manual slot only. RFID scan and auto-detection are not available.
+          {tr('filament.tooltip.manual-slot-only')}
         </Typography>
       </Stack>
     </Stack>

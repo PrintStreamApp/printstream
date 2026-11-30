@@ -14,7 +14,8 @@ import {
   type QueueItemPlacement,
   type QueuePrintOptions,
   type QueueRequiredFilament,
-  type QueueTargetKind
+  type QueueTargetKind,
+  text
 } from '@printstream/shared'
 import type { LibraryFile, Prisma } from '@prisma/client'
 import { z } from 'zod'
@@ -44,16 +45,16 @@ export async function resolveQueueableLibraryFile(
   deps: { unhide: typeof unhideSlicedOutput } = { unhide: unhideSlicedOutput }
 ): Promise<LibraryFile> {
   let file = await prisma.libraryFile.findFirst({ where: { id: fileId, deletedAt: null } })
-  if (!file) throw notFound('Library file not found')
+  if (!file) throw notFound(text('error.print-queue.library-file-not-found'))
   if (file.hidden) {
-    if (file.origin !== 'slice') throw notFound('Library file not found')
+    if (file.origin !== 'slice') throw notFound(text('error.print-queue.library-file-not-found'))
     const kept = await deps.unhide(file.id)
     const survivor = await prisma.libraryFile.findUnique({ where: { id: kept.id } })
-    if (!survivor) throw notFound('Library file not found')
+    if (!survivor) throw notFound(text('error.print-queue.library-file-not-found'))
     file = survivor
   }
   if (!isDirectPrintableFileName(file.name)) {
-    throw badRequest('Only .gcode or .gcode.3mf files can be queued')
+    throw badRequest(text('error.print-queue.only-gcode-gcode-3mf'))
   }
   return file
 }

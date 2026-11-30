@@ -11,12 +11,13 @@ import { rm } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import path from 'node:path'
-import type { SlicingOutputLine } from '@printstream/shared'
+import { text, type SlicingOutputLine } from '@printstream/shared'
 import { env } from './env.js'
 import { terminateSlicerChild } from './terminate-child.js'
 import { outputSignalsSliceComplete } from './slice-progress.js'
-import { appendCappedTail, appendOutput, appendStructuredOutput } from './slice-output.js'
+import { appendCappedTail, appendDiagnosticLine, appendOutput } from './slice-output.js'
 import { classifyCliFailure, formatRuntimeCompatibilityError } from './slice-error.js'
+import { SliceFailure } from './slice-failure.js'
 import { engineProcessEnvironment, engineProcessIdentity } from './engine-process-security.js'
 import type { RuntimeSlicerTarget } from './slicer-targets.js'
 
@@ -66,8 +67,9 @@ export async function getSupportedCliFlags(
       }
       const compatibilityError = formatRuntimeCompatibilityError(stderr || stdout)
       if (compatibilityError) {
-        console.warn(`[slicer:getSupportedCliFlags] --help probe failed: ${compatibilityError}`)
-        reject(new Error(compatibilityError))
+        const failure = new SliceFailure(compatibilityError)
+        console.warn(`[slicer:getSupportedCliFlags] --help probe failed: ${failure.message}`)
+        reject(failure)
         return
       }
       const helpError = stderr.trim() || stdout.trim() || `Slicer CLI help exited with code ${code ?? 'unknown'}`
@@ -130,11 +132,11 @@ export async function executeCli(input: {
         noteOutput(text)
       })
       progressPipeReader.on('error', (error) => {
-        appendStructuredOutput(input.outputLines, 'system', `Progress pipe read failed: ${error.message}`)
+        appendDiagnosticLine(input.outputLines, `Progress pipe read failed: ${error.message}`)
       })
       args.push('--pipe', progressPipePath)
     } catch (error) {
-      appendStructuredOutput(input.outputLines, 'system', `Failed to enable --pipe progress: ${String((error as Error)?.message ?? error)}`)
+      appendDiagnosticLine(input.outputLines, `Failed to enable --pipe progress: ${String((error as Error)?.message ?? error)}`)
       if (progressPipePath) await rm(progressPipePath, { force: true }).catch(() => undefined)
       progressPipePath = null
       progressPipeReader = null
@@ -170,7 +172,7 @@ export async function executeCli(input: {
       const timeout = setTimeout(() => {
         console.warn(`[slicer:executeCli] timed out after ${env.SLICER_TIMEOUT_MS}ms; terminating CLI`)
         cancelTermination = terminateSlicerChild(child)
-        reject(new Error('Slicer CLI timed out'))
+        reject(new SliceFailure(text('slicer.error.cli-timed-out')))
       }, env.SLICER_TIMEOUT_MS)
       // Stall + completion guard (polled):
       //  - Once BambuStudio reports "All done, Success" the artifact is fully written; give
@@ -195,7 +197,7 @@ export async function executeCli(input: {
         if (idleMs >= env.SLICER_STALL_TIMEOUT_MS) {
           console.warn(`[slicer:executeCli] no CLI output for ${idleMs}ms; terminating (stalled)`)
           cancelTermination = terminateSlicerChild(child)
-          reject(new Error('Slicer stopped responding (no progress). It may have stalled: try slicing again.'))
+          reject(new SliceFailure(text('slicer.error.stalled')))
         }
       }, 5_000)
       guard.unref?.()
@@ -210,7 +212,7 @@ export async function executeCli(input: {
         console.warn('[slicer:executeCli] client cancelled; terminating CLI')
         cancelTermination = terminateSlicerChild(child)
         clearTimers()
-        reject(new Error('Slicing cancelled'))
+        reject(new SliceFailure(text('slicing.cancelled')))
       }
       if (input.signal) {
         if (input.signal.aborted) { onAbort(); return }
@@ -252,12 +254,13 @@ export async function executeCli(input: {
           // `slice-error.ts` owns which explanation wins and, critically, which text each one is
           // graded on: the crash grader needs the --pipe progress frames, which live only in
           // `allChannelsCombined`.
-          reject(new Error(classifyCliFailure({
+          const failure = classifyCliFailure({
             allChannelsText: allChannelsCombined,
             stdoutText: stdoutCombined,
             stderrText: stderrCombined,
             exitCode: code
-          })))
+          })
+          reject(new SliceFailure(failure))
         }
       })
     })

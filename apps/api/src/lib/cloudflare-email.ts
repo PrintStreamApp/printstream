@@ -3,6 +3,7 @@
  */
 import { env } from './env.js'
 import { HttpError } from './http-error.js'
+import { text } from '@printstream/shared'
 
 interface CloudflareEmailInput {
   to: string
@@ -27,7 +28,7 @@ type EmailFetch = typeof fetch
 export async function sendCloudflareEmail(input: CloudflareEmailInput): Promise<void> {
   const config = readCloudflareEmailConfig()
   if (!config) {
-    throw new HttpError(503, 'Email delivery is not configured.')
+    throw new HttpError(503, text('error.email.email-delivery-not-configured'))
   }
 
   await createCloudflareEmailSender(config)(input)
@@ -70,7 +71,7 @@ export function createCloudflareEmailSender(config: CloudflareEmailConfig, fetch
 
     const result = await readCloudflareResponse(response)
     if (!response.ok || isCloudflareFailure(result)) {
-      throw new HttpError(502, 'Email delivery failed.')
+      throw new HttpError(502, text('error.email.email-delivery-failed'))
     }
   }
 }
@@ -94,7 +95,7 @@ function readCloudflareEmailConfig(): CloudflareEmailConfig | null {
   const fromEmail = env.CLOUDFLARE_EMAIL_FROM_EMAIL?.trim()
   if (!accountId && !apiToken && !fromEmail) return null
   if (!accountId || !apiToken || !fromEmail) {
-    throw new HttpError(503, 'Email delivery is misconfigured.')
+    throw new HttpError(503, text('error.email.email-delivery-misconfigured'))
   }
 
   return {

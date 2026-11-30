@@ -28,7 +28,8 @@ import ImageRoundedIcon from '@mui/icons-material/ImageRounded'
 import type { SceneEditPartSubtype } from '@printstream/shared'
 import { TOOL_PANEL_ANCHOR } from './editorPanels'
 import { TOOL_PANEL_Z_INDEX } from './editorLayers'
-import { ADDED_PART_SUBTYPES, addedPartLabel } from './lib/addedParts'
+import { ADDED_PART_DISPLAY_LABELS, ADDED_PART_SUBTYPES } from './lib/addedParts'
+import { useTr } from '../../localization/i18n'
 import { NumberField } from './NumberField'
 
 export interface SvgToolValue {
@@ -82,6 +83,7 @@ export function SvgToolPanel({
   value, onChange, fileName, heightMm, hasArtwork, emptyReason, busy, hasHost, hasBackground,
   onChooseFile, onAdd, onClose, replacingParts = 0
 }: SvgToolPanelProps) {
+  const { tr } = useTr()
   const reediting = replacingParts > 0
   const set = <K extends keyof SvgToolValue>(key: K, next: SvgToolValue[K]) => onChange({ ...value, [key]: next })
 
@@ -94,17 +96,17 @@ export function SvgToolPanel({
         width: 'min(300px, calc(100% - 16px))', maxHeight: 'calc(100% - 16px)', overflowY: 'auto'
       }}
     >
-      <Typography level="title-sm" startDecorator={<ImageRoundedIcon />}>SVG</Typography>
+      <Typography level="title-sm" startDecorator={<ImageRoundedIcon />}>{tr('editor.svg.title')}</Typography>
       <Typography level="body-xs" textColor="text.tertiary">
         {reediting
-          ? 'Re-extrudes the artwork already on this model. Every piece of it still in the project is replaced.'
+          ? tr('editor.svg.reedit-hint')
           : hasHost
-            ? 'The artwork is added to the selected model as a part you can then move like any other.'
-            : 'The artwork is added as its own model on the plate.'}
+            ? tr('editor.svg.part-hint')
+            : tr('editor.svg.own-model-hint')}
       </Typography>
 
       <Button size="sm" variant="outlined" color="neutral" onClick={onChooseFile} loading={busy}>
-        {fileName ? (reediting ? 'Replace the artwork…' : 'Choose a different file…') : 'Choose an SVG…'}
+        {fileName ? (reediting ? tr('editor.svg.replace-artwork') : tr('editor.svg.choose-different')) : tr('editor.svg.choose')}
       </Button>
       {fileName && (
         <Typography level="body-xs" noWrap title={fileName}>{fileName}</Typography>
@@ -114,7 +116,7 @@ export function SvgToolPanel({
       )}
 
       <NumberField
-        label="Width (mm)"
+        label={tr('editor.svg.width')}
         value={value.widthMm}
         limits={{ min: 1, max: 1000 }}
         step={1}
@@ -124,11 +126,11 @@ export function SvgToolPanel({
       <Typography level="body-xs" textColor="text.tertiary">
         {/* The one dimension the user cannot set: it comes from the file, so show what they will get
             rather than making them work it out from the artwork's proportions. */}
-        {hasArtwork ? `Height ${heightMm.toFixed(1)} mm, from the file's proportions` : 'Height follows the file'}
+        {hasArtwork ? tr('editor.svg.height', { height: heightMm.toFixed(1) }) : tr('editor.svg.height-follows')}
       </Typography>
 
       <NumberField
-        label="Thickness (mm)"
+        label={tr('editor.text.thickness')}
         value={value.thickness}
         limits={{ min: 0.1, max: 100 }}
         onChange={(next) => set('thickness', next)}
@@ -137,7 +139,7 @@ export function SvgToolPanel({
       {hasBackground && (
         <Checkbox
           size="sm"
-          label="Include the background shape"
+          label={tr('editor.svg.include-background')}
           checked={value.includeBackground}
           onChange={(event) => set('includeBackground', event.target.checked)}
           slotProps={{ label: { sx: { fontSize: 'sm' } } }}
@@ -147,29 +149,29 @@ export function SvgToolPanel({
         <Typography level="body-xs" textColor="text.tertiary">
           {/* Said plainly because the artwork will come in looking different from the file, and a
               silently dropped shape reads as the tool losing part of it. */}
-          One shape spans the whole artwork and is treated as its background. It is left out.
+          {tr('editor.svg.background-left-out')}
         </Typography>
       )}
 
       {hasHost && (
         <FormControl size="sm">
-          <FormLabel>Operation</FormLabel>
+          <FormLabel>{tr('editor.text.operation')}</FormLabel>
           <Select
             size="sm"
             value={value.operation}
             onChange={(_event, next) => { if (next) set('operation', next) }}
           >
             {ADDED_PART_SUBTYPES.map((subtype) => (
-              <Option key={subtype} value={subtype}>{addedPartLabel(subtype)}</Option>
+              <Option key={subtype} value={subtype}>{ADDED_PART_DISPLAY_LABELS[subtype]()}</Option>
             ))}
           </Select>
         </FormControl>
       )}
 
       <Stack direction="row" spacing={1} justifyContent="flex-end">
-        <Button size="sm" variant="plain" color="neutral" onClick={onClose}>Cancel</Button>
+        <Button size="sm" variant="plain" color="neutral" onClick={onClose}>{tr('common.cancel')}</Button>
         <Button size="sm" onClick={onAdd} disabled={!hasArtwork} loading={busy}>
-          {reediting ? (replacingParts === 1 ? 'Update part' : `Update ${replacingParts} parts`) : 'Add'}
+          {reediting ? tr('editor.svg.update-parts', { count: replacingParts }) : tr('common.add')}
         </Button>
       </Stack>
     </Stack>

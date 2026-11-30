@@ -14,7 +14,9 @@
  */
 /// <reference lib="webworker" />
 import { evaluateMeshBooleanSoups, MeshBooleanOpenOperandError } from './meshBooleanCore'
+import type { LocalizedText } from '@printstream/shared'
 import type { MeshBooleanOperation } from './meshBoolean'
+import { errorWire, text } from '../../../localization/textError'
 
 /** Client -> worker: one evaluation. Every buffer is transferred, so the client sends copies. */
 export interface MeshBooleanRequest {
@@ -39,7 +41,8 @@ export interface MeshBooleanRequest {
 export type MeshBooleanResponse =
   | { kind: 'ready' }
   | { kind: 'done'; id: number; soup: ArrayBuffer }
-  | { kind: 'dataError'; id: number; message: string }
+  /** `message` is for logs; `text`, when present, is what the page shows (`textError.ts`). */
+  | { kind: 'dataError'; id: number; message: string; text?: LocalizedText }
   | { kind: 'openOperand'; id: number; operandIndex: number }
 
 const context = globalThis as unknown as DedicatedWorkerGlobalScope
@@ -58,13 +61,11 @@ context.onmessage = (event: MessageEvent<MeshBooleanRequest>) => {
       const response: MeshBooleanResponse = { kind: 'done', id, soup: soup.buffer as ArrayBuffer }
       context.postMessage(response, [soup.buffer as ArrayBuffer])
     } catch (error) {
+      // Plain fields: an Error's attached catalog text would not survive the structured clone.
+      const wire = errorWire(error, text('editor.boolean.failed'))
       const response: MeshBooleanResponse = error instanceof MeshBooleanOpenOperandError
         ? { kind: 'openOperand', id, operandIndex: error.operandIndex }
-        : {
-            kind: 'dataError',
-            id,
-            message: error instanceof Error ? error.message : 'The boolean could not be evaluated.'
-          }
+        : { kind: 'dataError', id, message: wire.message, text: wire.text }
       context.postMessage(response)
     }
   })()

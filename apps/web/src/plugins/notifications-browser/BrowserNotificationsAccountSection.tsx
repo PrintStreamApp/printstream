@@ -15,15 +15,17 @@ import { isNativeApp } from '../../native/bridge'
 import { AccountNotificationChannelCard } from '../../components/AccountNotificationChannelCard'
 import { useAuthBootstrapQuery } from '../../lib/authQuery'
 import { scopeAcceptsPersonalNotifications } from '../../lib/personalNotificationScope'
+import { useTr } from '../../localization/i18n'
 import { BrowserNotificationsPanel } from './BrowserNotificationsPanel'
 
 export function BrowserNotificationsAccountSection() {
+  const { tr } = useTr()
   const bootstrap = useAuthBootstrapQuery().data
   if (isNativeApp()) return null
   if (!scopeAcceptsPersonalNotifications(bootstrap)) return null
 
   return (
-    <AccountNotificationChannelCard icon={<NotificationsActiveRoundedIcon />} title="This device">
+    <AccountNotificationChannelCard icon={<NotificationsActiveRoundedIcon />} title={tr('notifications.browser.account-title')}>
       <BrowserNotificationsPanel />
     </AccountNotificationChannelCard>
   )

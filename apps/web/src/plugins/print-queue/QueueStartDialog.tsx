@@ -29,8 +29,10 @@ import { findPrinterLowFilamentSlots, printerSlotLabeller } from '../../lib/lowF
 import { FilamentBlacklistAlert } from '../../components/FilamentBlacklistAlert'
 import { LowFilamentAlert } from '../../components/LowFilamentAlert'
 import { useSlotFilamentIdentityLookup } from '../../lib/slotFilamentIdentity'
+import { formatList, useTr } from '../../localization/i18n'
 import { matchPrinterAspects, type PrinterAspectMatch } from './printerAspectMatch'
 import { MatchChip } from './MatchChip'
+import { plateTypeDisplayLabel } from '../../lib/slicingPresetMatching'
 
 /** Printer name + its per-aspect match chips: rendered both inside each dropdown option and as the
  *  selected value, so the chosen printer (and how ready it is) is always visible on the closed picker. */
@@ -94,6 +96,7 @@ export function QueueStartDialog({
   ) => void
   onClose: () => void
 }) {
+  const { tr } = useTr()
   const filaments = useMemo(() => toMappingFilaments(item), [item])
 
   // Grams each required filament needs (from the slice), keyed by project filament id, so the slot picker
@@ -230,12 +233,12 @@ export function QueueStartDialog({
     <Modal open onClose={onClose}>
       <ModalDialog sx={{ maxWidth: 520, width: '100%' }}>
         <ModalClose />
-        <DialogTitle>Start print: {printedName}</DialogTitle>
+        <DialogTitle>{tr('queue.start.title', { name: printedName })}</DialogTitle>
         <DialogContent>
           <Stack spacing={1.5}>
             {ranked.length === 0 ? (
               <Alert color="warning" variant="soft">
-                No connected, idle printer can start this right now. Free up a printer (or connect one) and try again.
+                {tr('queue.start.no-printer')}
               </Alert>
             ) : (
               <>
@@ -244,13 +247,13 @@ export function QueueStartDialog({
                   <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap>
                     {item.compatibleModels.length > 0 ? <MatchChip label={item.compatibleModels.join('/')} state="info" /> : null}
                     {item.nozzleDiameters.length > 0 ? <MatchChip label={`${item.nozzleDiameters.join('/')} mm`} state="info" /> : null}
-                    {item.plateType ? <MatchChip label={item.plateType} state="info" /> : null}
-                    {item.requiredFilaments.length > 0 ? <MatchChip label={`${item.requiredFilaments.length} material${item.requiredFilaments.length === 1 ? '' : 's'}`} state="info" icon={<FilamentSpoolIcon />} /> : null}
+                    {item.plateType ? <MatchChip label={plateTypeDisplayLabel(item.plateType)} state="info" /> : null}
+                    {item.requiredFilaments.length > 0 ? <MatchChip label={tr('queue.start.material-count', { count: item.requiredFilaments.length })} state="info" icon={<FilamentSpoolIcon />} /> : null}
                   </Stack>
                 ) : null}
 
                 <FormControl size="sm">
-                  <FormLabel>Printer: most ready first</FormLabel>
+                  <FormLabel>{tr('queue.start.printer-label')}</FormLabel>
                   {/* The shared picker rather than a local dropdown: a farm needs search, a model
                       filter and paging, and this is the same control the slice settings use. The
                       readiness chips ride its per-row `meta`, and the ranking its `rank`. */}
@@ -263,13 +266,13 @@ export function QueueStartDialog({
                   >
                     {selectedEntry
                       ? <PrinterOptionRow name={selectedEntry.printer.name} match={selectedEntry.match} />
-                      : 'Choose a printer'}
+                      : tr('queue.start.choose-printer')}
                   </Button>
                 </FormControl>
                 {printerPickerOpen && (
                   <PrinterPickerDialog
                     open
-                    title="Choose a printer: most ready first"
+                    title={tr('queue.start.picker-title')}
                     entries={ranked.map(({ printer, match }, index) => ({
                       printer,
                       rank: index,
@@ -295,7 +298,7 @@ export function QueueStartDialog({
                 {filaments.length > 0 && selectedPrinter ? (
                   <>
                     <Typography level="body-xs" textColor="text.tertiary">
-                      Assign each material to a slot. Slots that aren't an exact match are flagged but can still be used.
+                      {tr('queue.start.assign-slots')}
                     </Typography>
                     <PrinterMapping
                       printer={selectedPrinter}
@@ -320,17 +323,17 @@ export function QueueStartDialog({
                   </>
                 ) : (
                   <Typography level="body-xs" textColor="text.tertiary">
-                    This print has no material requirements: start it on the selected printer.
+                    {tr('queue.start.no-materials')}
                   </Typography>
                 )}
                 {hasPrinterModelMismatch ? (
                   <Alert color="warning" variant="soft">
                     <Stack spacing={1}>
                       <Typography level="body-sm">
-                        This file was sliced for {item.compatibleModels.join(', ')}, not {selectedPrinter?.model}. Printer dimensions and motion limits may differ.
+                        {tr('queue.start.model-mismatch', { models: formatList(item.compatibleModels), model: selectedPrinter?.model ?? '' })}
                       </Typography>
                       <Checkbox
-                        label="Print on this model anyway"
+                        label={tr('queue.start.print-anyway')}
                         checked={allowPrinterModelMismatch}
                         onChange={(event) => setAllowPrinterModelMismatch(event.target.checked)}
                       />
@@ -342,7 +345,7 @@ export function QueueStartDialog({
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button variant="plain" color="neutral" onClick={onClose}>Cancel</Button>
+          <Button variant="plain" color="neutral" onClick={onClose}>{tr('common.cancel')}</Button>
           <Button
             color="primary"
             loading={busy}
@@ -364,7 +367,7 @@ export function QueueStartDialog({
               }
             }}
           >
-            Start print
+            {tr('queue.start.start-print')}
           </Button>
         </DialogActions>
       </ModalDialog>

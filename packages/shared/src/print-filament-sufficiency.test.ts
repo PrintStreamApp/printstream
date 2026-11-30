@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { findLowFilamentSlots, lowFilamentIssueSentence } from './print-filament-sufficiency.js'
+import { renderText } from './messages/catalogs.js'
 import type { QueueLoadedSlot, QueueRequiredFilament } from './print-queue.js'
 
 function required(overrides: Partial<QueueRequiredFilament> = {}): QueueRequiredFilament {
@@ -129,8 +130,8 @@ test('the sentence says what is actually wrong at each end of the threshold', ()
     ...NO_REFILL
   })[0]!
   assert.equal(
-    lowFilamentIssueSentence(short, 'AMS A Slot 1'),
-    'AMS A Slot 1 has about 40g of PLA left, and this plate needs 200g.'
+    renderText('en-US', lowFilamentIssueSentence(short, 'AMS A slot 1')),
+    'AMS A slot 1 has about 40 g of PLA left, and this plate needs 200 g.'
   )
 
   // Over the plate's own figure but inside the 25g margin: "has 210g and needs 200g" would
@@ -141,7 +142,7 @@ test('the sentence says what is actually wrong at each end of the threshold', ()
     amsMapping: [0],
     ...NO_REFILL
   })[0]!
-  assert.match(tight && lowFilamentIssueSentence(tight, 'AMS A Slot 1'), /barely over the 200g/)
+  assert.match(renderText('en-US', lowFilamentIssueSentence(tight, 'AMS A slot 1')), /barely over the 200 g/)
 })
 
 test('a filament the plate consumes nothing of is never short', () => {

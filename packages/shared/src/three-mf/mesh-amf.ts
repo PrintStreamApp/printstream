@@ -31,6 +31,7 @@
 import { assertImportTriangleBudget, computeMeshBounds, mergeImportedMeshes, weldImportedMeshVertices } from './mesh-stl.js'
 import { MODEL_UNIT_MILLIMETRES } from './model-unit.js'
 import { ModelImportError } from './imported-mesh.js'
+import { text } from '../messages/localized-text.js'
 import type { ImportedMesh, ImportedMeshPart } from './imported-mesh.js'
 
 /**
@@ -69,7 +70,7 @@ export function parseAmfMesh(source: string): ImportedMesh {
   // The second is that a commented-out `<volume>` would otherwise be scanned as a real one.
   const xml = stripXmlComments(source)
   if (/<constellation\b/i.test(xml)) {
-    throw new ModelImportError('AMF constellation instances are not supported')
+    throw new ModelImportError(text('editor.import.amf-constellation'))
   }
   const scale = amfUnitScale(xml)
   const parts: ImportedMeshPart[] = []
@@ -93,13 +94,13 @@ export function parseAmfMesh(source: string): ImportedMesh {
   let volumeName: string | null = null
   let metadataType: string | null = null
 
-  const text = (end: number): string => xml.slice(textStart, end).trim()
+  const elementText = (end: number): string => xml.slice(textStart, end).trim()
 
   while ((match = tagPattern.exec(xml)) !== null) {
     const closing = match[1] === '/'
     const name = match[2]!.toLowerCase()
     const selfClosing = match[4] === '/'
-    const contents = text(match.index)
+    const contents = elementText(match.index)
     textStart = tagPattern.lastIndex
 
     if (selfClosing) continue
@@ -142,7 +143,7 @@ export function parseAmfMesh(source: string): ImportedMesh {
         break
       case 'v1': case 'v2': case 'v3': {
         const index = Number.parseInt(contents, 10)
-        if (!Number.isFinite(index)) throw new ModelImportError('AMF contains an unreadable vertex index')
+        if (!Number.isFinite(index)) throw new ModelImportError(text('editor.import.amf-vertex-index-unreadable'))
         corners.push(index)
         break
       }
@@ -152,10 +153,10 @@ export function parseAmfMesh(source: string): ImportedMesh {
         // three vertices means the file disagrees with itself, and skipping it leaves a hole the
         // user cannot see in a mesh that then slices as an open shell. The OBJ parser refuses the
         // same shape ("polygons with less than 3 vertices"), and so does BambuStudio.
-        if (corners.length !== 3) throw new ModelImportError('AMF contains a triangle with less than 3 vertices')
+        if (corners.length !== 3) throw new ModelImportError(text('editor.import.amf-triangle-too-small'))
         for (const corner of corners) {
           if (corner < 0 || corner * 3 + 2 >= vertices.length) {
-            throw new ModelImportError('AMF contains an invalid vertex index')
+            throw new ModelImportError(text('editor.import.amf-vertex-index-invalid'))
           }
           volumeIndices.push(corner)
         }
@@ -191,7 +192,7 @@ export function parseAmfMesh(source: string): ImportedMesh {
     }
   }
 
-  if (parts.length === 0) throw new ModelImportError('AMF contained no triangles')
+  if (parts.length === 0) throw new ModelImportError(text('editor.import.amf-no-triangles'))
   return mergeAmfParts(parts)
 }
 

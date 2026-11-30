@@ -11,6 +11,7 @@ import { BackAwareModal } from '../../components/BackAwareModal'
 import { ProgressBar } from '../../components/ProgressBar'
 import type { ChunkedLibraryUploadProgress } from '../../lib/chunkedLibraryUpload'
 import { editorPreparationPresentation } from './lib/editorPreparationPresentation'
+import { useTr } from '../../localization/i18n'
 
 export type EditorPreparationAction = 'save' | 'slice'
 export type SavePreparationPhase = 'checking' | 'creating'
@@ -41,9 +42,10 @@ export function EditorPreparationDialog({
   onRetryStatus?: () => void
   onStopWaiting?: () => void
 }) {
+  const { tr } = useTr()
   if (!action) return null
   if (error) {
-    const title = action === 'slice' ? 'Could not start slicing' : 'Could not save project'
+    const title = action === 'slice' ? tr('editor.dialogs.preparation.slice-failed-title') : tr('editor.dialogs.preparation.save-failed-title')
     return (
       <BackAwareModal open onClose={() => { onCancel() }}>
         <ModalDialog
@@ -58,8 +60,8 @@ export function EditorPreparationDialog({
             <Typography level="body-sm" color="danger">{error}</Typography>
           </Stack>
           <DialogActions>
-            <Button variant="plain" color="neutral" onClick={onCancel}>Close</Button>
-            {onRetry && <Button variant="solid" onClick={onRetry}>Try again</Button>}
+            <Button variant="plain" color="neutral" onClick={onCancel}>{tr('common.close')}</Button>
+            {onRetry && <Button variant="solid" onClick={onRetry}>{tr('editor.dialogs.preparation.try-again')}</Button>}
           </DialogActions>
         </ModalDialog>
       </BackAwareModal>
@@ -105,22 +107,22 @@ export function EditorPreparationDialog({
           )}
           {cancellationLocked && !reconciling && !recoveryRequired && !transferDescription && (
             <Typography level="body-sm" textColor="text.tertiary">
-              This last step cannot be cancelled.
+              {tr('editor.dialogs.preparation.cannot-cancel')}
             </Typography>
           )}
           {reconciling && !transferDescription && (
             <Typography level="body-sm" textColor="text.tertiary">
               {action === 'save'
-                ? 'The save request did not return a result. Checking that same save now; the project is not being uploaded again.'
-                : 'The preparation request did not return a result. Checking that same request now; the project is not being uploaded again.'}
+                ? tr('editor.dialogs.preparation.save-reconciling')
+                : tr('editor.dialogs.preparation.slice-reconciling')}
             </Typography>
           )}
           {recoveryRequired && (
             <Stack spacing={0.75}>
               <Typography level="body-sm" textColor="text.tertiary">
                 {action === 'save'
-                  ? 'The save still has no confirmed result. Retry, or stop checking and inspect the Library before saving again.'
-                  : 'The project still has no confirmed result. Retry, or stop checking and return to the editor.'}
+                  ? tr('editor.dialogs.preparation.save-recovery')
+                  : tr('editor.dialogs.preparation.slice-recovery')}
               </Typography>
               {recoveryMessage && (
                 <Typography level="body-xs" textColor="text.tertiary">{recoveryMessage}</Typography>
@@ -131,17 +133,17 @@ export function EditorPreparationDialog({
         {(reconciling || recoveryRequired) && (onRetryStatus || onStopWaiting || action === 'slice') && (
           <DialogActions>
             {action === 'save' && onStopWaiting && (
-              <Button variant="plain" color="neutral" onClick={onStopWaiting}>Stop checking</Button>
+              <Button variant="plain" color="neutral" onClick={onStopWaiting}>{tr('editor.dialogs.preparation.stop-checking')}</Button>
             )}
             {action === 'slice' && (
-              <Button variant="plain" color="neutral" onClick={onCancel}>Cancel</Button>
+              <Button variant="plain" color="neutral" onClick={onCancel}>{tr('common.cancel')}</Button>
             )}
-            {recoveryRequired && onRetryStatus && <Button variant="solid" onClick={onRetryStatus}>Retry status check</Button>}
+            {recoveryRequired && onRetryStatus && <Button variant="solid" onClick={onRetryStatus}>{tr('editor.dialogs.preparation.retry-status')}</Button>}
           </DialogActions>
         )}
         {!cancellationLocked && !reconciling && !recoveryRequired && (
           <DialogActions>
-            <Button variant="plain" color="neutral" onClick={onCancel}>Cancel</Button>
+            <Button variant="plain" color="neutral" onClick={onCancel}>{tr('common.cancel')}</Button>
           </DialogActions>
         )}
       </ModalDialog>

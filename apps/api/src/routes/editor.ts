@@ -29,7 +29,8 @@ import {
   importNormalizationSchema,
   stageImportFromLibrarySchema,
   type ExportArrangedThreeMf,
-  type StagedImport
+  type StagedImport,
+  text
 } from '@printstream/shared'
 import { z } from 'zod'
 import {
@@ -53,6 +54,7 @@ import { extractThreeMfImportMesh } from '../lib/three-mf-mesh-extract.js'
 import { prisma } from '../lib/prisma.js'
 import { requireRequestWorkspaceId, requireRouteParam, sendModelBuffer } from '../lib/request-helpers.js'
 import { buildEditedThreeMf, createObjectCustomizedThreeMf, embedPlateThumbnails, rekeyReplacedObjectOverrides } from '../lib/three-mf.js'
+import { invalidRequest } from '../lib/validation-error.js'
 
 const MAX_IMPORT_UPLOAD_BYTES = 256 * 1024 * 1024
 
@@ -126,16 +128,16 @@ const uploadImportFiles: RequestHandler = (request, response, next) => {
     if (error instanceof multer.MulterError) {
       if (error.code === 'LIMIT_FILE_SIZE') {
         next(new HttpError(413, error.field === 'companion'
-          ? 'An OBJ companion resource exceeds its size limit'
-          : `Imported file exceeds ${Math.floor(MAX_IMPORT_UPLOAD_BYTES / (1024 * 1024))} MB limit`))
+          ? text('error.editor.obj-companion-too-large')
+          : text('error.editor.import-over-size-limit', { megabytes: Math.floor(MAX_IMPORT_UPLOAD_BYTES / (1024 * 1024)) })))
         return
       }
       if (error.code === 'LIMIT_FILE_COUNT') {
-        next(new HttpError(413, `An OBJ can include at most ${MAX_OBJ_MATERIAL_FILES} material and ${MAX_OBJ_TEXTURE_FILES} texture files`))
+        next(new HttpError(413, text('error.editor.obj-can-include-at-most', { maxMaterialFiles: MAX_OBJ_MATERIAL_FILES, maxTextureFiles: MAX_OBJ_TEXTURE_FILES })))
         return
       }
       if (error.code === 'LIMIT_UNEXPECTED_FILE') {
-        next(badRequest('Unexpected file field in model import'))
+        next(badRequest(text('error.editor.unexpected-file-field-model-import')))
         return
       }
     }
@@ -155,7 +157,7 @@ function importCompanionFiles(request: Express.Request): Express.Multer.File[] {
   for (const companion of companions) {
     const extension = path.extname(companion.originalname).toLowerCase()
     if (extension !== '.mtl' && extension !== '.png' && extension !== '.jpg' && extension !== '.jpeg') {
-      throw badRequest('Only MTL, PNG, and JPEG files can accompany an OBJ import')
+      throw badRequest(text('error.editor.only-mtl-png-jpeg-files'))
     }
     if (extension === '.mtl') {
       materialCount += 1
@@ -165,14 +167,14 @@ function importCompanionFiles(request: Express.Request): Express.Multer.File[] {
       textureBytes += companion.size
     }
     if (materialCount > MAX_OBJ_MATERIAL_FILES || textureCount > MAX_OBJ_TEXTURE_FILES) {
-      throw new HttpError(413, `An OBJ can include at most ${MAX_OBJ_MATERIAL_FILES} material and ${MAX_OBJ_TEXTURE_FILES} texture files`)
+      throw new HttpError(413, text('error.editor.obj-can-include-at-most', { maxMaterialFiles: MAX_OBJ_MATERIAL_FILES, maxTextureFiles: MAX_OBJ_TEXTURE_FILES }))
     }
     if (materialBytes > MAX_OBJ_MATERIAL_BYTES) {
-      throw new HttpError(413, 'OBJ material files exceed the 16 MB combined limit')
+      throw new HttpError(413, text('error.editor.obj-material-files-exceed-16'))
     }
-    if (textureBytes > MAX_OBJ_TEXTURE_BYTES) throw new HttpError(413, 'OBJ textures exceed the 64 MB combined limit')
+    if (textureBytes > MAX_OBJ_TEXTURE_BYTES) throw new HttpError(413, text('error.editor.obj-textures-exceed-64-mb'))
     const name = companion.originalname.toLowerCase()
-    if (names.has(name)) throw badRequest(`Duplicate companion file: ${companion.originalname}`)
+    if (names.has(name)) throw badRequest(text('error.editor.duplicate-companion-file', { name: companion.originalname }))
     names.add(name)
   }
   return companions
@@ -186,14 +188,14 @@ editorRouter.post(
     const workspaceId = requireRequestWorkspaceId(request)
     const files = request.files as Record<string, Express.Multer.File[]> | undefined
     const file = files?.file?.[0]
-    if (!file) throw badRequest('No file uploaded')
+    if (!file) throw badRequest(text('error.editor.no-file-uploaded'))
     const format = detectImportFormat(file.originalname)
     if (!format) {
-      throw badRequest(`Only ${describeImportFormats()} files can be imported from your device`)
+      throw badRequest(text('error.editor.only-files-can-imported-from', { importFormats: describeImportFormats() }))
     }
     const companions = importCompanionFiles(request)
     if (companions.length > 0 && format !== 'obj') {
-      throw badRequest('Companion resources are only supported with OBJ imports')
+      throw badRequest(text('error.editor.companion-resources-only-supported-obj'))
     }
     const mesh = format === '3mf'
       ? await extractThreeMfMeshFromBuffer(file.buffer)
@@ -223,16 +225,16 @@ editorRouter.post(
   async (request, response) => {
     const workspaceId = requireRequestWorkspaceId(request)
     const parsed = stageImportFromLibrarySchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid import request')
+    if (!parsed.success) throw invalidRequest(parsed.error)
 
     const libraryFile = await prisma.libraryFile.findFirst({
       where: { id: parsed.data.libraryFileId, workspaceId },
       select: { id: true, workspaceId: true, name: true, ownerBridgeId: true, storedPath: true, folderId: true }
     })
-    if (!libraryFile) throw notFound('Library file not found')
+    if (!libraryFile) throw notFound(text('error.editor.library-file-not-found'))
     const format = detectImportFormat(libraryFile.name)
     if (!format) {
-      throw badRequest(`Only ${describeImportFormats()} library files can be added this way`)
+      throw badRequest(text('error.editor.only-library-files-can-added', { importFormats: describeImportFormats() }))
     }
 
     const localPath = await resolveLibraryFileToLocalPath(libraryFile)
@@ -259,7 +261,7 @@ editorRouter.get(
     const workspaceId = requireRequestWorkspaceId(request)
     const importId = requireRouteParam(request.params.importId, 'Import id')
     const record = getStagedImport(importId, workspaceId)
-    if (!record) throw notFound('Imported model not found or expired')
+    if (!record) throw notFound(text('error.editor.imported-model-not-found-expired'))
     const mesh = stagedImportMesh(record.mesh, request.query.part)
     // `meshToBinaryStl` is shared code and returns a Uint8Array; the response helper takes a
     // Buffer. Buffer.from over the same memory, no copy.
@@ -276,7 +278,7 @@ editorRouter.get(
     const workspaceId = requireRequestWorkspaceId(request)
     const importId = requireRouteParam(request.params.importId, 'Import id')
     const record = getStagedImport(importId, workspaceId)
-    if (!record) throw notFound('Imported model not found or expired')
+    if (!record) throw notFound(text('error.editor.imported-model-not-found-expired'))
     const colors = stagedImportMesh(record.mesh, request.query.part).triangleCornerColors
     if (!colors) {
       response.status(204).end()
@@ -294,28 +296,30 @@ editorRouter.get(
 /** Resolve the merged staged mesh or one named part from a route's optional `?part=N`. */
 function stagedImportMesh(mesh: ImportedMesh, partParam: unknown): ImportedMesh {
   if (partParam == null) return mesh
-  if (typeof partParam !== 'string') throw badRequest('Invalid import part')
+  if (typeof partParam !== 'string') throw badRequest(text('validation.request-invalid'))
   const index = Number(partParam)
   const parts = mesh.parts
-  if (!Number.isInteger(index) || index < 0) throw badRequest('Invalid import part')
+  if (!Number.isInteger(index) || index < 0) throw badRequest(text('validation.request-invalid'))
   if (!parts || parts.length <= 1) {
     if (index === 0) return mesh
-    throw badRequest('Invalid import part')
+    throw badRequest(text('validation.request-invalid'))
   }
   if (index >= parts.length) {
-    throw badRequest('Invalid import part')
+    throw badRequest(text('validation.request-invalid'))
   }
   return parts[index]!.mesh
 }
 
-/** Name the failing field so a malformed save/export is actionable (full issues go to the log). */
+/**
+ * Parses a save or export body. A malformed one is refused like every other route's
+ * (`invalidRequest`), so the schema's own reason (a `validation.slicing.*` message) reaches the
+ * user, and its full issues go to the log.
+ */
 function parseArrangedBody<T>(schema: { safeParse: (body: unknown) => z.SafeParseReturnType<unknown, T> }, body: unknown, what: string): T {
   const parsed = schema.safeParse(body)
   if (!parsed.success) {
-    const issue = parsed.error.issues[0]
-    const where = issue?.path.length ? ` (at ${issue.path.join('.')})` : ''
     console.warn(`[editor] ${what} validation failed:`, JSON.stringify(parsed.error.issues))
-    throw badRequest(`Invalid ${what} request: ${issue?.message ?? 'validation failed'}${where}`)
+    throw invalidRequest(parsed.error)
   }
   return parsed.data
 }
@@ -341,7 +345,7 @@ async function bakeArrangedThreeMf(
       select: { id: true, name: true, ownerBridgeId: true, storedPath: true, folderId: true }
     })
     : null
-  if (baseFileId && !baseFile) throw notFound('Base file not found')
+  if (baseFileId && !baseFile) throw notFound(text('error.editor.base-file-not-found'))
 
   // Editing an archived version: build from THAT version's bytes. The save target is
   // unchanged (the parent file), so persisting archives the current content and the
@@ -352,7 +356,7 @@ async function bakeArrangedThreeMf(
       select: { id: true, ownerBridgeId: true, storedPath: true }
     })
     : null
-  if (baseVersionId && !baseVersion) throw notFound('Base version not found')
+  if (baseVersionId && !baseVersion) throw notFound(text('error.editor.base-version-not-found'))
 
   // An explicit content base (the editor pinning the version it OPENED) is resolved WITHOUT
   // reference to the save target: see the schema doc. A saveAs continues the session against a
@@ -386,10 +390,7 @@ async function bakeArrangedThreeMf(
   // running a bundle old enough to predate the pin, which `appStaleness.ts` will reload. A clear
   // failure is recoverable; a corrupted save is not, and it is not even visible.
   if (!input.ignoreBaseContent && baseFile && !pinnedBase && !baseVersion) {
-    throw badRequest(
-      'This editor session did not say which version of the file it is editing.'
-      + ' Reload the page and try again.'
-    )
+    throw badRequest(text('error.editor.session-missing-base-version'))
   }
   const baseSource = input.ignoreBaseContent ? null : (pinnedBase ?? baseVersion ?? baseFile)
   const basePath = baseSource ? await resolveLibraryFileToLocalPath(baseSource) : null
@@ -585,7 +586,7 @@ editorRouter.post(
         hidden: false,
         request,
         auditAction: 'upload',
-        missingBridgeMessage: 'Select a bridge before saving the edited model'
+        missingBridgeMessage: text('error.editor.select-bridge-before-saving-edit')
       })
 
       annotateRequestAuditLog(request, {
@@ -662,7 +663,7 @@ const newProjectSchema = z.object({
 editorRouter.post('/new-project', requireRequestPermission(LIBRARY_UPLOAD_PERMISSION), async (request, response) => {
   const workspaceId = requireRequestWorkspaceId(request)
   const parsed = newProjectSchema.safeParse(request.body ?? {})
-  if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid new project request')
+  if (!parsed.success) throw invalidRequest(parsed.error)
   const rawName = parsed.data.name?.trim() || 'Untitled'
   const fileName = rawName.toLowerCase().endsWith('.3mf') ? rawName : `${rawName}.3mf`
 
@@ -689,7 +690,7 @@ editorRouter.post('/new-project', requireRequestPermission(LIBRARY_UPLOAD_PERMIS
       bridgeId: parsed.data.bridgeId ?? null,
       hidden: true,
       origin: 'scaffold',
-      missingBridgeMessage: 'Select a bridge before creating a project'
+      missingBridgeMessage: text('error.editor.select-bridge-before-creating-project')
     })
     annotateRequestAuditLog(request, {
       action: 'create-editor-project',
@@ -711,7 +712,7 @@ editorRouter.post('/scaffold/:id/discard', requireRequestPermission(LIBRARY_UPLO
   const workspaceId = requireRequestWorkspaceId(request)
   const fileId = requireRouteParam(request.params.id, 'File id')
   const row = await prisma.libraryFile.findFirst({ where: { id: fileId, workspaceId }, select: { id: true, name: true } })
-  if (!row) throw notFound('Project not found')
+  if (!row) throw notFound(text('error.editor.project-not-found'))
   const discarded = await discardHiddenSlicedOutput(fileId)
   // Destructive (POST verb): an abandoned new-project scaffold is deleted.
   annotateRequestAuditLog(request, {

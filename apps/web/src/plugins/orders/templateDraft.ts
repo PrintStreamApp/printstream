@@ -1,5 +1,6 @@
 import type { OrderTemplate, OrderTemplateVariantInput } from '@printstream/shared'
 import { randomUUID } from '../../lib/randomId'
+import { tr } from '../../localization/i18n'
 
 /**
  * Helpers for the orders template editor's grouped per-file draft state.
@@ -26,14 +27,29 @@ export interface TemplateDraftVariant {
   /** Stable client-generated id for the React list key (see TemplateDraftItem). */
   id: string
   name: string
+  /**
+   * The template's default variant: the one a new template starts with. An order that selects
+   * only one copy of it does not name the variant, so its name can be in any language.
+   */
+  isDefault: boolean
   items: TemplateDraftItem[]
 }
 
-export function createEmptyTemplateDraftVariant(name = 'Default'): TemplateDraftVariant {
+/** An empty, non-default variant with the given name, for the editor's "add variant" action. */
+export function createEmptyTemplateDraftVariant(name: string): TemplateDraftVariant {
   return {
     id: randomUUID(),
     name,
+    isDefault: false,
     items: [createEmptyTemplateDraftItem()]
+  }
+}
+
+/** The variant a new template starts with: the default, named in the shown language. */
+export function createDefaultTemplateDraftVariant(): TemplateDraftVariant {
+  return {
+    ...createEmptyTemplateDraftVariant(tr('orders.template-dialog.default-variant')),
+    isDefault: true
   }
 }
 
@@ -80,12 +96,13 @@ export function groupTemplateItems(items: OrderTemplate['items']): TemplateDraft
 
 export function groupTemplateVariants(variants: OrderTemplate['variants']): TemplateDraftVariant[] {
   if (variants.length === 0) {
-    return [createEmptyTemplateDraftVariant()]
+    return [createDefaultTemplateDraftVariant()]
   }
 
   return variants.map((variant) => ({
     id: randomUUID(),
     name: variant.name,
+    isDefault: variant.isDefault,
     items: groupTemplateItems(variant.items)
   }))
 }
@@ -104,6 +121,8 @@ export function flattenTemplateDraftItems(items: TemplateDraftItem[]): OrderTemp
 export function flattenTemplateDraftVariants(variants: TemplateDraftVariant[]): OrderTemplateVariantInput[] {
   return variants.map((variant) => ({
     name: variant.name.trim(),
+    // Always sent, so the server never falls back to recognizing the default by its English name.
+    isDefault: variant.isDefault,
     items: flattenTemplateDraftItems(variant.items)
   }))
 }

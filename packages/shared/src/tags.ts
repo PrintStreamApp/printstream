@@ -1,5 +1,6 @@
 /** Workspace tag vocabulary and incremental assignment contract, shared by all entity kinds. */
 import { z } from 'zod'
+import { validationMessage } from './messages/validation.js'
 
 export const tagEntityKindSchema = z.enum(['printer', 'file', 'spool'])
 export type TagEntityKind = z.infer<typeof tagEntityKindSchema>
@@ -29,7 +30,7 @@ export const tagAssignmentInputSchema = z.object({
   entityIds: z.array(z.string().min(1)).min(1).max(1000),
   add: z.array(z.string().min(1)).max(100).default([]),
   remove: z.array(z.string().min(1)).max(100).default([])
-}).refine((value) => !value.add.some((id) => value.remove.includes(id)), 'A tag cannot be added and removed together')
+}).refine((value) => !value.add.some((id) => value.remove.includes(id)), validationMessage('validation.tags.add-remove-conflict'))
 export type TagAssignmentInput = z.infer<typeof tagAssignmentInputSchema>
 
 /** Every selected tag is required, regardless of group; an empty selection includes untagged entities. */

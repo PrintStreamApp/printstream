@@ -8,6 +8,7 @@
  * simplifies a custom polygon.
  */
 import type { ProcessConfig, ProcessConfigValue } from './process-settings.js'
+import { renderText, text, type LocalizedText } from './messages/catalogs.js'
 
 export const MAX_CUSTOM_PRINTER_HEIGHT_MM = 1000
 
@@ -115,24 +116,27 @@ export function readRectangularMachineBuildVolume(config: ProcessConfig): ReadMa
   }
 }
 
-/** Returns a user-facing validation problem, or null when the build volume is serializable. */
-export function validateRectangularMachineBuildVolume(volume: RectangularMachineBuildVolume): string | null {
-  const measurements: Array<[label: string, value: number]> = [
-    ['Bed width', volume.width],
-    ['Bed depth', volume.depth],
-    ['Printable height', volume.height],
-    ['X origin', volume.originX],
-    ['Y origin', volume.originY]
+/**
+ * Returns a user-facing validation problem as catalog text, or null when the build volume is
+ * serializable. One sentence per field, so each reads naturally once translated.
+ */
+export function validateRectangularMachineBuildVolume(volume: RectangularMachineBuildVolume): LocalizedText | null {
+  const measurements: Array<[problem: LocalizedText, value: number]> = [
+    [text('machine.build-volume.bed-width-not-number'), volume.width],
+    [text('machine.build-volume.bed-depth-not-number'), volume.depth],
+    [text('machine.build-volume.height-not-number'), volume.height],
+    [text('machine.build-volume.origin-x-not-number'), volume.originX],
+    [text('machine.build-volume.origin-y-not-number'), volume.originY]
   ]
   const invalid = measurements.find(([, value]) => !Number.isFinite(value))
-  if (invalid) return `${invalid[0]} must be a number.`
-  if (volume.width <= 0 || volume.depth <= 0) return 'Bed width and depth must be greater than zero.'
-  if (volume.height <= 0) return 'Printable height must be greater than zero.'
+  if (invalid) return invalid[0]
+  if (volume.width <= 0 || volume.depth <= 0) return text('machine.build-volume.bed-size-not-positive')
+  if (volume.height <= 0) return text('machine.build-volume.height-not-positive')
   if (volume.height > MAX_CUSTOM_PRINTER_HEIGHT_MM) {
-    return `Printable height cannot exceed ${MAX_CUSTOM_PRINTER_HEIGHT_MM} mm.`
+    return text('machine.build-volume.height-too-large', { max: MAX_CUSTOM_PRINTER_HEIGHT_MM })
   }
   if (volume.originX >= volume.width || volume.originY >= volume.depth) {
-    return 'The G-code origin must be before the bed\'s far-right and rear edges.'
+    return text('machine.build-volume.origin-outside-bed')
   }
   const serializedCoordinates = [
     -volume.originX,
@@ -141,7 +145,7 @@ export function validateRectangularMachineBuildVolume(volume: RectangularMachine
     volume.depth - volume.originY
   ]
   if (serializedCoordinates.some((coordinate) => !Number.isFinite(coordinate))) {
-    return 'The bed size and origin are too large to serialize safely.'
+    return text('machine.build-volume.too-large-to-serialize')
   }
   return null
 }
@@ -156,7 +160,7 @@ export function applyRectangularMachineBuildVolume(
   volume: RectangularMachineBuildVolume
 ): ProcessConfig {
   const problem = validateRectangularMachineBuildVolume(volume)
-  if (problem) throw new RangeError(problem)
+  if (problem) throw new RangeError(renderText('en-US', problem))
   if (hasPerExtruderMachineBuildVolume(config)) {
     throw new RangeError('Build-volume editing is unavailable for printer profiles with per-extruder printable areas or heights.')
   }

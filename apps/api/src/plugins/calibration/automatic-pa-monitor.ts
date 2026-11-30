@@ -4,8 +4,14 @@
  * task identity. The caller owns persistence and reports interruption as failure.
  */
 import { setTimeout as delay } from 'node:timers/promises'
-import { isPrinterActiveJobStage, type PrinterStatus } from '@printstream/shared'
+import { LocalizedError, isPrinterActiveJobStage, text, type PrinterStatus } from '@printstream/shared'
 import { automaticPaResult, type AutomaticPaSetup } from './automatic-pa-protocol.js'
+
+/**
+ * Why observation gave up, as catalog text, so the failed run shows the reason in the reader's
+ * language. Classify by class or `text.key`, never by message.
+ */
+export class AutomaticPaMonitorError extends LocalizedError {}
 
 interface Observation {
   status(): PrinterStatus | undefined
@@ -28,15 +34,15 @@ export async function observeAutomaticPa(setup: AutomaticPaSetup, nozzleDiameter
   while (true) {
     observation.signal.throwIfAborted()
     const status = observation.status()
-    if (!status?.online) throw new Error('Printer disconnected during calibration. Run it again for a fresh result.')
-    if (status.stage === 'failed') throw new Error('Calibration was cancelled or failed on the printer')
-    if (taskId && status.taskId && taskId !== status.taskId) throw new Error('The printer started a different job during calibration')
+    if (!status?.online) throw new AutomaticPaMonitorError(text('error.calibration.automatic-printer-disconnected'))
+    if (status.stage === 'failed') throw new AutomaticPaMonitorError(text('error.calibration.automatic-printer-cancelled'))
+    if (taskId && status.taskId && taskId !== status.taskId) throw new AutomaticPaMonitorError(text('error.calibration.automatic-different-job'))
     if (isPrinterActiveJobStage(status.stage)) {
       sawActive = true
       taskId ??= status.taskId
     }
-    if (now() - started > 30 * 60_000) throw new Error('Automatic calibration timed out')
-    if (!sawActive && now() - started > 90_000) throw new Error('The printer did not report the calibration starting')
+    if (now() - started > 30 * 60_000) throw new AutomaticPaMonitorError(text('error.calibration.automatic-timed-out'))
+    if (!sawActive && now() - started > 90_000) throw new AutomaticPaMonitorError(text('error.calibration.automatic-not-started'))
     if (sawActive && status.stage === 'finished') {
       finishedAt ??= now()
       const reply = await observation.result()
@@ -46,11 +52,11 @@ export async function observeAutomaticPa(setup: AutomaticPaSetup, nozzleDiameter
       const afterReply = observation.status()
       if (!afterReply?.online || afterReply.stage !== 'finished'
         || (taskId && afterReply.taskId && taskId !== afterReply.taskId)) {
-        throw new Error('The printer changed jobs while returning the calibration measurement')
+        throw new AutomaticPaMonitorError(text('error.calibration.automatic-changed-jobs'))
       }
       const result = automaticPaResult(reply, setup, nozzleDiameter)
       if (result) return result
-      if (now() - finishedAt > 60_000) throw new Error('The printer did not return a matching calibration measurement')
+      if (now() - finishedAt > 60_000) throw new AutomaticPaMonitorError(text('error.calibration.automatic-no-matching-result'))
     }
     await wait()
   }

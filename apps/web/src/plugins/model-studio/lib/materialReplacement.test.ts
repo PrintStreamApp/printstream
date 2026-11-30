@@ -89,7 +89,7 @@ test('source paint scan finds whole and split paint across model entries', () =>
     ['3D/Objects/part.model:20', new Set([2, 4])]
   ])
   entries.set('3D/Objects/part.model', '<object id="20"><triangle paint_color="invalid"/></object>')
-  assert.throws(() => sourceColorPaintMaterialIds(archive), /Unrecognized colour paint/)
+  assert.throws(() => sourceColorPaintMaterialIds(archive), /Unrecognized color paint/)
 })
 
 test('source paint follows live parts and yields to complete session paint', () => {

@@ -38,6 +38,7 @@
  * `apps/api/src/lib/print-filament-compatibility.ts`; the browser adapter is
  * `apps/web/src/lib/filamentBlacklist.ts`, rendered by `components/FilamentBlacklistAlert.tsx`.
  */
+import { chainTexts, text, type LocalizedText } from './messages/catalogs.js'
 import {
   FILAMENT_BLACKLIST_RULES,
   type FilamentBlacklistAction,
@@ -260,13 +261,17 @@ export function blacklistWarnings(
  *
  * Composed here rather than at the call site so the dispatch refusal and the dialog's alert quote
  * the same text, per the contract in the module header. `slotLabel` is injected because only the
- * caller knows how its surface names a slot ("AMS A Slot 2", "Ext-L").
+ * caller knows how its surface names a slot ("AMS A slot 2", "Ext-L").
  */
 export function filamentBlacklistRefusalMessage(
-  entries: readonly { slotLabel: string; findings: readonly FilamentBlacklistFinding[] }[]
-): string {
+  entries: readonly { slotLabel: string | LocalizedText; findings: readonly FilamentBlacklistFinding[] }[]
+): LocalizedText {
+  // A finding's own message is the printer maker's English, passed through as a value.
   const details = entries.flatMap((entry) =>
-    blacklistProhibitions(entry.findings).map((finding) => `${entry.slotLabel}: ${finding.message}`))
-  return `This material cannot be printed from the selected slot. ${details.join(' | ')}`
-    + ' Load a supported filament, or confirm the unsupported combination in the print dialog.'
+    blacklistProhibitions(entry.findings).map((finding) =>
+      text('error.filament-blacklist.slot-finding', { slot: entry.slotLabel, finding: finding.message })))
+  const [first, ...rest] = details
+  return first
+    ? text('error.filament-blacklist.refused', { details: chainTexts('common.join.bar', [first, ...rest]) })
+    : text('error.filament-blacklist.refused-no-details')
 }

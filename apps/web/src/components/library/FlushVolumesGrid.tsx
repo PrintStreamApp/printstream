@@ -13,6 +13,7 @@
  */
 import { Box, Input, Sheet, Stack, Tooltip, Typography } from '@mui/joy'
 import { FLUSH_MAX_VOLUME } from '@printstream/shared'
+import { useTr } from '../../localization/i18n'
 
 export interface FlushGridFilament {
   /** 1-based slot number, as shown everywhere else in the editor. */
@@ -27,8 +28,9 @@ function FilamentHeader({ filament, orientation }: {
   filament: FlushGridFilament
   orientation: 'row' | 'column'
 }): JSX.Element {
+  const { tr } = useTr()
   return (
-    <Tooltip title={filament.isSupport ? `${filament.label} (support)` : filament.label} variant="soft">
+    <Tooltip title={filament.isSupport ? tr('library.flush.support-filament', { label: filament.label }) : filament.label} variant="soft">
       <Stack
         direction={orientation === 'row' ? 'row' : 'column'}
         spacing={0.5}
@@ -61,6 +63,7 @@ export function FlushVolumesGrid({ filaments, values, onChange, disabled }: {
   onChange: (fromIndex: number, toIndex: number, value: number) => void
   disabled?: boolean
 }): JSX.Element {
+  const { tr } = useTr()
   const cellWidth = 68
   return (
     // The grid is the one thing here that can exceed a phone's width, so it owns the scroll.
@@ -106,7 +109,7 @@ export function FlushVolumesGrid({ filaments, values, onChange, disabled }: {
                       min: 0,
                       max: FLUSH_MAX_VOLUME,
                       step: 1,
-                      'aria-label': `Purge from material ${fromFilament.slot} to material ${toFilament.slot}`
+                      'aria-label': tr('library.flush.cell-label', { from: fromFilament.slot, to: toFilament.slot })
                     }
                   }}
                   onChange={(event) => {

@@ -17,6 +17,7 @@ import { orderNavTabs } from '../../lib/navTabOrder'
 import { useSingleListReorderDrag } from '../../hooks/useListReorderDrag'
 import { listGapToIndex } from '../../lib/listReorder'
 import { ListReorderCaret } from '../ListReorderCaret'
+import { useTr } from '../../localization/i18n'
 
 export type NavTabOption = { value: string; label: string }
 
@@ -34,6 +35,7 @@ export function NavTabOrderEditor({
   onChange: (order: string[]) => void
   disabled?: boolean
 }) {
+  const { tr } = useTr()
   const ordered = useMemo(() => orderNavTabs([...options], order), [options, order])
 
   /** The one mover both entry points go through, so the drag and the buttons cannot disagree. */
@@ -56,7 +58,7 @@ export function NavTabOrderEditor({
   })
 
   if (ordered.length === 0) {
-    return <Typography level="body-sm" textColor="text.tertiary">No nav tabs to order.</Typography>
+    return <Typography level="body-sm" textColor="text.tertiary">{tr('settings.nav-order.empty')}</Typography>
   }
 
   return (
@@ -91,7 +93,7 @@ export function NavTabOrderEditor({
                   size="sm"
                   variant="plain"
                   color="neutral"
-                  aria-label={`Move ${tab.label} up`}
+                  aria-label={tr('settings.nav-order.move-up', { label: tab.label })}
                   disabled={disabled || index === 0}
                   onClick={() => moveTo(index, index - 1)}
                 >
@@ -101,7 +103,7 @@ export function NavTabOrderEditor({
                   size="sm"
                   variant="plain"
                   color="neutral"
-                  aria-label={`Move ${tab.label} down`}
+                  aria-label={tr('settings.nav-order.move-down', { label: tab.label })}
                   disabled={disabled || index === ordered.length - 1}
                   onClick={() => moveTo(index, index + 1)}
                 >

@@ -24,7 +24,7 @@ test('AuthPasswordSignInSection renders nothing when the password provider is ab
     <AuthPasswordSignInSection authProviders={[]} authBootstrapReady />
   )
   await waitFor(() => {
-    assert.equal(view.queryByRole('button', { name: 'Sign In' }), null)
+    assert.equal(view.queryByRole('button', { name: 'Sign in' }), null)
   })
 })
 
@@ -32,7 +32,7 @@ test('AuthPasswordSignInSection renders an email/password form when the provider
   const view = renderWithProviders(
     <AuthPasswordSignInSection authProviders={[buildPasswordProvider()]} authBootstrapReady />
   )
-  await view.findByRole('button', { name: 'Sign In' })
+  await view.findByRole('button', { name: 'Sign in' })
   assert.ok(view.container.querySelector('input[type="email"]'))
   assert.ok(view.container.querySelector('input[type="password"]'))
 })
@@ -42,7 +42,7 @@ test('AuthPasswordSignInSection stays hidden while setup is still required', asy
     <AuthPasswordSignInSection authProviders={[buildPasswordProvider()]} authBootstrapReady authSetupRequired />
   )
   await waitFor(() => {
-    assert.equal(view.queryByRole('button', { name: 'Sign In' }), null)
+    assert.equal(view.queryByRole('button', { name: 'Sign in' }), null)
   })
 })
 

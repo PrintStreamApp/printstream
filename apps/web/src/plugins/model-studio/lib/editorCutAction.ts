@@ -3,6 +3,7 @@
  * half, connector, and carried volume is staged before the single history checkpoint; the plate
  * and added parts then change in one state update so Undo restores the original together.
  */
+import { joinSentences, tr } from '../../../localization/i18n'
 import type { Dispatch, SetStateAction } from 'react'
 import * as THREE from 'three'
 import { toast } from '../../../lib/toast'
@@ -114,12 +115,15 @@ export async function commitEditorCut(options: EditorCutActionOptions): Promise<
     options.closeCutTool()
 
     const pieceCount = replacements.length - dowelPins.length
-    toast.success(`Cut ${instance.name} into ${pieceCount === 2 ? 'two parts' : 'one part'}.`
-      + (options.connectors.length > 0 ? ` Added ${options.connectors.length} connector${options.connectors.length === 1 ? '' : 's'}.` : '')
-      + (dowelPins.length > 0 ? ` Printed ${dowelPins.length} dowel pin${dowelPins.length === 1 ? '' : 's'} alongside.` : '')
-      + (commit.carriedCount > 0 ? ` Kept ${commit.carriedCount} helper volume${commit.carriedCount === 1 ? '' : 's'}.` : ''))
+    // Each sentence is whole; they are joined the way the shown language writes sentences.
+    toast.success(joinSentences([
+      pieceCount === 2 ? tr('editor.cut.done-two', { name: instance.name }) : tr('editor.cut.done-one', { name: instance.name }),
+      options.connectors.length > 0 && tr('editor.cut.done-connectors', { count: options.connectors.length }),
+      dowelPins.length > 0 && tr('editor.cut.done-dowels', { count: dowelPins.length }),
+      commit.carriedCount > 0 && tr('editor.boolean.helpers-kept', { count: commit.carriedCount })
+    ]))
   } catch (error) {
-    toast.error(error instanceof Error ? error.message : 'Unable to cut the model.')
+    toast.error(error instanceof Error ? error.message : tr('editor.cut.failed'))
   } finally {
     options.setCutting(false)
   }

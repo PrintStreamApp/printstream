@@ -7,6 +7,7 @@ import { type RefObject } from 'react'
 import { IconButton, Stack } from '@mui/joy'
 import { OverflowTooltipText } from '../OverflowTooltipText'
 import type { PrinterAttentionSummary } from '../../lib/printerProgressSummary'
+import { useTr } from '../../localization/i18n'
 
 export interface PrinterCardAttentionSummaryProps {
   text: string
@@ -23,6 +24,7 @@ export function PrinterCardAttentionSummary({
   clearing,
   onClear
 }: PrinterCardAttentionSummaryProps) {
+  const { tr } = useTr()
   return (
     <Stack direction="row" spacing={0.5} alignItems="center" sx={{ minWidth: 0 }}>
       <OverflowTooltipText
@@ -43,7 +45,7 @@ export function PrinterCardAttentionSummary({
           size="sm"
           variant="plain"
           color="danger"
-          aria-label="Clear printer error"
+          aria-label={tr('printer.card.clear-error')}
           disabled={clearing}
           onClick={onClear}
           sx={{ minHeight: 0, minWidth: 0, p: 0.25, flexShrink: 0 }}

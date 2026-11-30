@@ -13,7 +13,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import type { Request } from 'express'
-import { classifyLibraryFileKind, type LibraryFile } from '@printstream/shared'
+import { classifyLibraryFileKind, type LibraryFile, type LocalizedText, text } from '@printstream/shared'
 import { annotateRequestAuditLog } from './audit-logs.js'
 import { badRequest, notFound } from './http-error.js'
 import { prisma } from './prisma.js'
@@ -106,7 +106,8 @@ export async function persistLibraryFileFromLocalPath(input: {
   sourceTagSnapshotJson?: string | null
   /** Lifecycle origin override; defaults from `auditAction` ('slice' or 'upload'). */
   origin?: 'upload' | 'slice' | 'scaffold' | 'import'
-  missingBridgeMessage?: string
+  /** The refusal when no bridge is chosen; defaults to the generic library sentence. */
+  missingBridgeMessage?: LocalizedText
   onBridgeProgress?: (transferredBytes: number) => Promise<void> | void
   onBridgeComplete?: () => Promise<void> | void
   /**
@@ -122,7 +123,7 @@ export async function persistLibraryFileFromLocalPath(input: {
   const addressedTarget = input.targetFileId
     ? await findLibraryOverwriteTargetById({ workspaceId: input.workspaceId, fileId: input.targetFileId })
     : null
-  if (input.targetFileId && !addressedTarget) throw notFound('File not found')
+  if (input.targetFileId && !addressedTarget) throw notFound(text('error.library.file-not-found'))
 
   // An addressed row decides its own placement, so its folder is not re-resolved: the caller's
   // folder/bridge describe where a NEW file would have landed, and honouring them here would
@@ -131,14 +132,14 @@ export async function persistLibraryFileFromLocalPath(input: {
     ? await prisma.libraryFolder.findUnique({ where: { id: input.folderId }, select: { ownerBridgeId: true } })
     : null
   if (!addressedTarget && input.folderId && !parentFolder?.ownerBridgeId) {
-    throw notFound('Folder not found')
+    throw notFound(text('error.library.folder-not-found'))
   }
   // An overwrite never rewrites `ownerBridgeId`, so an addressed row's bytes MUST go to the
   // bridge that row already names; storing them anywhere else leaves the row pointing at a
   // path its own bridge does not have.
   const ownerBridgeId = addressedTarget ? addressedTarget.ownerBridgeId : (parentFolder?.ownerBridgeId ?? input.bridgeId)
   if (!ownerBridgeId) {
-    throw badRequest(input.missingBridgeMessage ?? 'Select a bridge before saving to the library')
+    throw badRequest(input.missingBridgeMessage ?? text('error.library.select-bridge-before-saving-library'))
   }
 
   const overwriteTarget = addressedTarget ?? (!input.hidden
@@ -365,16 +366,16 @@ export async function ensureLibraryFolderPath(input: {
   const baseFolder = input.baseFolderId
     ? await prisma.libraryFolder.findUnique({ where: { id: input.baseFolderId }, select: { ownerBridgeId: true } })
     : null
-  if (input.baseFolderId && !baseFolder?.ownerBridgeId) throw notFound('Folder not found')
+  if (input.baseFolderId && !baseFolder?.ownerBridgeId) throw notFound(text('error.library.folder-not-found'))
   const ownerBridgeId = baseFolder?.ownerBridgeId ?? input.bridgeId
-  if (!ownerBridgeId) throw badRequest('Select a bridge before uploading folders to the library')
+  if (!ownerBridgeId) throw badRequest(text('error.library.select-bridge-before-uploading-folders'))
 
   let parentId = input.baseFolderId
   let createdAny = false
   for (const segment of input.segments) {
     const name = segment.trim()
     if (!name || name === '.' || name === '..' || /[/\\]/.test(name)) {
-      throw badRequest('Upload contains an invalid folder name')
+      throw badRequest(text('error.library.upload-contains-invalid-folder-name'))
     }
     const where = { workspaceId: input.workspaceId, ownerBridgeId, parentId, name }
     let folder = await prisma.libraryFolder.findFirst({ where, select: { id: true } })
@@ -528,7 +529,7 @@ export async function unhideSlicedOutput(
   options?: { folderId?: string | null; name?: string }
 ): Promise<{ id: string; name: string; replacedExisting: boolean }> {
   const output = await prisma.libraryFile.findUnique({ where: { id: fileId } })
-  if (!output) throw notFound('File not found')
+  if (!output) throw notFound(text('error.library.file-not-found'))
 
   // folderId is a logical (DB-only) pointer and the bridge stores files flat by
   // storedPath, so moving/renaming the kept output is a pure metadata update.

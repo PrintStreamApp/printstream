@@ -306,7 +306,8 @@ test('reports the model-entry size limit as a user-facing refusal', async () => 
     await writeFile(filePath, zip)
     await assert.rejects(() => extractThreeMfImportMesh(filePath), {
       statusCode: 400,
-      message: 'This 3MF contains a model entry larger than the 256 MiB import limit.'
+      message: 'This 3MF contains a model entry larger than the 256 MiB import limit.',
+      text: { key: 'editor.import.three-mf-entry-too-large' }
     })
   })
 })

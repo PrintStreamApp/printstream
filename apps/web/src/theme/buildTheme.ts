@@ -1,5 +1,5 @@
 import { extendTheme } from '@mui/joy/styles'
-import { modalDialogAutoScrollStyles } from '../lib/modalDialogLayout'
+import { modalDialogAutoScrollStyles, modalDialogCloseClearanceStyles } from '../lib/modalDialogLayout'
 
 export interface PrintStreamThemePalette {
   /**
@@ -551,6 +551,7 @@ export function createAppTheme(palette: PrintStreamThemePalette) {
         styleOverrides: {
           root: {
             ...modalDialogAutoScrollStyles,
+            ...modalDialogCloseClearanceStyles,
             backgroundColor: 'var(--printstream-modal-dialog-background)',
             backdropFilter: 'blur(10px)',
             WebkitBackdropFilter: 'blur(10px)',

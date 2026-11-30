@@ -6,7 +6,10 @@ import {
   commonFilamentColorName,
   deltaE2000,
   filamentBackground,
+  filamentColorDisplayName,
+  filamentColorSwatchesForDisplay,
   hasLoadedFilament,
+  humanizeFilamentColorsInText,
   resolveCompactFilamentTypeLabel,
   resolveFilamentColorName,
   resolveFilamentColorSwatches,
@@ -15,6 +18,7 @@ import {
   resolveFilamentSwatchName,
   type Lab
 } from './filamentColor.js'
+import { applyLocale } from '../localization/i18n.js'
 
 test('resolveFilamentColorName prefers a known Bambu swatch name', () => {
   assert.equal(
@@ -388,4 +392,29 @@ test('resolveCompactFilamentTypeLabel keeps meaningful engineering variants and 
   assert.equal(resolveCompactFilamentTypeLabel('Support for PLA'), 'Sup. PLA')
   assert.equal(resolveCompactFilamentTypeLabel('Bambu Support for PLA/PETG'), 'Sup. PLA')
   assert.equal(resolveCompactFilamentTypeLabel('Bambu Support for ABS'), 'Sup. ABS')
+})
+test('filamentColorDisplayName shows every common colour name in the shown language and passes anything else through', async () => {
+  try {
+    await applyLocale('ja-JP')
+    // Every curated swatch name has its own label, so none falls through as English.
+    for (const swatch of COMMON_FILAMENT_COLOR_SWATCHES) {
+      assert.notEqual(filamentColorDisplayName(swatch.name), swatch.name, swatch.name)
+    }
+    assert.equal(filamentColorDisplayName('Black'), 'ブラック')
+    // Bambu marketing names, user-typed names (exact match only) and hex codes are left alone.
+    assert.equal(filamentColorDisplayName('Jade White'), 'Jade White')
+    assert.equal(filamentColorDisplayName('black'), 'black')
+    assert.equal(filamentColorDisplayName('#1C1C1C'), '#1C1C1C')
+    assert.equal(filamentColorDisplayName('constructor'), 'constructor')
+    assert.equal(filamentColorDisplayName(null), null)
+    assert.equal(humanizeFilamentColorsInText('PLA #FFFFFF'), 'PLA ホワイト')
+    assert.deepEqual(filamentColorSwatchesForDisplay([{ name: 'Red', hex: '#C7372F' }]), [{ name: 'レッド', hex: '#C7372F' }])
+
+    await applyLocale('en-US')
+    for (const swatch of COMMON_FILAMENT_COLOR_SWATCHES) {
+      assert.equal(filamentColorDisplayName(swatch.name), swatch.name)
+    }
+  } finally {
+    await applyLocale('en-US')
+  }
 })

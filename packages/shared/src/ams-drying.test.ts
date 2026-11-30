@@ -15,6 +15,12 @@ import {
   validateAmsDryingStart
 } from './ams-drying.js'
 import type { AmsSlot, AmsUnit } from './printer-contracts.js'
+import { renderText, type LocalizedText } from './messages/catalogs.js'
+
+/** The English a returned message renders to, as the API sends it and English users see it. */
+function english(value: LocalizedText | null): string | null {
+  return value ? renderText('en-US', value) : null
+}
 
 function makeSlot(overrides: Partial<AmsSlot> = {}): AmsSlot {
   return {
@@ -138,27 +144,27 @@ test('assessAmsDryingRisk falls back to the filament type when occupancy is unre
 
 test('formatAmsDryingRiskLabel names the slot the way the AMS grid does', () => {
   assert.equal(
-    formatAmsDryingRiskLabel(1, { slot: 2, filamentType: 'PLA', maxSafeTemperature: 45 }),
-    'B3 PLA: safe up to 45°C'
+    english(formatAmsDryingRiskLabel(1, { slot: 2, filamentType: 'PLA', maxSafeTemperature: 45 })),
+    'B3 PLA: safe up to 45 °C'
   )
   assert.equal(
-    formatAmsDryingRiskLabel(0, { slot: 0, filamentType: null, maxSafeTemperature: 45 }),
-    'A1 Unidentified filament: safe up to 45°C'
+    english(formatAmsDryingRiskLabel(0, { slot: 0, filamentType: null, maxSafeTemperature: 45 })),
+    'A1 Unidentified filament: safe up to 45 °C'
   )
 })
 
 test('validateAmsDryingStart rejects units without drying support', () => {
   const unit = makeUnit({ type: 'ams', supportDrying: false })
-  assert.equal(validateAmsDryingStart(unit, { temperature: 45, acknowledgeRisks: false }), 'This AMS does not support drying')
+  assert.equal(english(validateAmsDryingStart(unit, { temperature: 45, acknowledgeRisks: false })), 'This AMS does not support drying.')
 })
 
 test('validateAmsDryingStart hard-rejects temperatures outside the hardware band', () => {
   const unit = makeUnit({ type: 'ams-2-pro' })
   assert.match(
-    validateAmsDryingStart(unit, { temperature: 80, acknowledgeRisks: true }) ?? '',
+    english(validateAmsDryingStart(unit, { temperature: 80, acknowledgeRisks: true })) ?? '',
     /between 45 and 65/
   )
-  assert.equal(validateAmsDryingStart(unit, { temperature: 65, acknowledgeRisks: false }), null)
+  assert.equal(english(validateAmsDryingStart(unit, { temperature: 65, acknowledgeRisks: false })), null)
 })
 
 test('validateAmsDryingStart rejects a risky temperature unless the caller acknowledges it', () => {
@@ -168,13 +174,13 @@ test('validateAmsDryingStart rejects a risky temperature unless the caller ackno
       makeSlot({ slot: 1, filamentType: 'PLA', occupied: true })
     ]
   })
-  const rejection = validateAmsDryingStart(unit, { temperature: 65, acknowledgeRisks: false })
+  const rejection = english(validateAmsDryingStart(unit, { temperature: 65, acknowledgeRisks: false }))
   assert.match(rejection ?? '', /can deform loaded filament/)
-  assert.match(rejection ?? '', /A2 PLA: safe up to 45°C/)
+  assert.match(rejection ?? '', /A2 PLA: safe up to 45 °C/)
   // The acknowledged retry (what the web modal sends after warning) passes.
-  assert.equal(validateAmsDryingStart(unit, { temperature: 65, acknowledgeRisks: true }), null)
+  assert.equal(english(validateAmsDryingStart(unit, { temperature: 65, acknowledgeRisks: true })), null)
   // A safe temperature never needed the acknowledgement.
-  assert.equal(validateAmsDryingStart(unit, { temperature: 45, acknowledgeRisks: false }), null)
+  assert.equal(english(validateAmsDryingStart(unit, { temperature: 45, acknowledgeRisks: false })), null)
 })
 
 test('defaultAmsDryingProfile picks the loaded material with the lowest drying temperature', () => {

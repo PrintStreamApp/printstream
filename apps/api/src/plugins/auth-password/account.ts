@@ -9,13 +9,15 @@
  */
 import {
   accountPasswordStatusSchema,
-  changeOwnPasswordRequestSchema
+  changeOwnPasswordRequestSchema,
+  text
 } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../../lib/audit-logs.js'
-import { AUTHENTICATION_REQUIRED_MESSAGE } from '../../lib/authorization.js'
-import { badRequest, unauthorized } from '../../lib/http-error.js'
+import { AUTHENTICATION_REQUIRED_TEXT } from '../../lib/authorization.js'
+import { unauthorized } from '../../lib/http-error.js'
 import type { ApiPluginContext } from '../../plugin/types.js'
 import { hashPassword, verifyPassword } from './password-hash.js'
+import { invalidRequest } from '../../lib/validation-error.js'
 
 export function registerAuthPasswordAccountRoutes(context: ApiPluginContext): void {
   context.router.get('/me/password', async (request, response) => {
@@ -38,7 +40,7 @@ export function registerAuthPasswordAccountRoutes(context: ApiPluginContext): vo
   context.router.post('/me/password/change', async (request, response) => {
     const userId = requireCurrentUserId(request)
     const parsed = changeOwnPasswordRequestSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid password change payload.')
+    if (!parsed.success) throw invalidRequest(parsed.error)
 
     const credential = await context.prisma.authPasswordCredential.findUnique({
       where: { userId },
@@ -46,7 +48,7 @@ export function registerAuthPasswordAccountRoutes(context: ApiPluginContext): vo
     })
 
     if (!credential || !(await verifyPassword(credential.passwordHash, parsed.data.currentPassword))) {
-      throw unauthorized('Current password is incorrect.')
+      throw unauthorized(text('error.auth-password.current-password-incorrect'))
     }
 
     const passwordHash = await hashPassword(parsed.data.newPassword)
@@ -74,7 +76,7 @@ export function registerAuthPasswordAccountRoutes(context: ApiPluginContext): vo
 
 function requireCurrentUserId(request: import('express').Request): string {
   if (request.auth.actor.type !== 'user') {
-    throw unauthorized(AUTHENTICATION_REQUIRED_MESSAGE)
+    throw unauthorized(AUTHENTICATION_REQUIRED_TEXT)
   }
   return request.auth.actor.userId
 }

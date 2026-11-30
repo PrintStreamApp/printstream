@@ -12,6 +12,8 @@
  * the same shape without any plugin importing another.
  */
 import { z } from 'zod'
+import { localeSchema } from './locales.js'
+import { validationMessage } from './messages/validation.js'
 
 export const notificationLevelSchema = z.enum(['info', 'success', 'warning', 'error'])
 export type NotificationLevel = z.infer<typeof notificationLevelSchema>
@@ -138,6 +140,12 @@ export const notificationMessageSchema = z.object({
    */
   imageUrl: z.string().optional(),
   /**
+   * The language `title` and `body` are written in: the workspace's message language
+   * (`workspaceMessageLocale`). Channels that add their own words (an email's button) use it
+   * too. Absent means English.
+   */
+  locale: localeSchema.optional(),
+  /**
    * When present, the message is addressed to specific users rather than
    * broadcast to a scope: channels that can address an individual (browser
    * push actor matching, account email, user-bound webhook recipients)
@@ -190,6 +198,6 @@ export const platformNotificationTemplateUpdateSchema = z.object({
   body: z.string().max(4000).optional()
 }).refine(
   (value) => value.enabled !== undefined || value.title !== undefined || value.body !== undefined,
-  'Expected at least one template field to update.'
+  validationMessage('validation.notifications.template-update-empty')
 )
 export type PlatformNotificationTemplateUpdate = z.infer<typeof platformNotificationTemplateUpdateSchema>

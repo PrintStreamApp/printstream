@@ -25,6 +25,7 @@ import { ScrollableDialogBody, ScrollableModalDialog } from '../ScrollableDialog
 import { BuildPlateSettingCard, PanelPositionSettingCard } from '../settings/EditorViewportSettingsCards'
 import { SlicerDeveloperModeCard } from '../settings/SlicerDeveloperModeCard'
 import { useViewportSettingsDeviceOnly } from '../../lib/editorViewportSettings'
+import { useTr } from '../../localization/i18n'
 
 /** Which side of the 3D viewport the editor's settings/objects panel sits on. */
 export type EditorSidebarSide = EditorSidebarSideSetting
@@ -37,11 +38,12 @@ export function EditorSettingsDialog({ open, onClose }: {
   // `/api/settings` entirely, so the developer-mode card, whose shared tier IS that request,
   // has nothing to show there.
   const deviceOnly = useViewportSettingsDeviceOnly()
+  const { tr } = useTr()
   return (
     <BackAwareModal open={open} onClose={onClose}>
       <ScrollableModalDialog sx={{ maxWidth: 640, width: '100%' }}>
         <ModalClose />
-        <Typography level="h4">Editor settings</Typography>
+        <Typography level="h4">{tr('library.slice.editor-settings')}</Typography>
         <ScrollableDialogBody sx={{ mt: 1.5, px: 0 }}>
           <Stack spacing={1.5}>
             <BuildPlateSettingCard />
@@ -50,7 +52,7 @@ export function EditorSettingsDialog({ open, onClose }: {
           </Stack>
         </ScrollableDialogBody>
         <DialogActions>
-          <Button onClick={onClose}>Done</Button>
+          <Button onClick={onClose}>{tr('common.done')}</Button>
         </DialogActions>
       </ScrollableModalDialog>
     </BackAwareModal>

@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { zipSync, strToU8 } from 'fflate'
 import { MAX_CLIENT_THREE_MF_BYTES, ThreeMfArchiveError, openThreeMfArchive } from './threeMfArchive'
+// The page loads i18n before anything else, which installs the renderer that turns these errors'
+// catalog text into the shown language; without it a message reads as its bare key.
+import '../../../localization/i18n'
 
 /**
  * The archive reader's ERROR contract: what `openThreeMfArchive` refuses, and with what.

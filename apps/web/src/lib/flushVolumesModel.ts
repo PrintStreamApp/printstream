@@ -11,6 +11,7 @@
  * from. Both have a wrong answer that misleads rather than merely looks off.
  */
 import type { FlushCalibrationVerdict, FlushVolumeDataset, ProjectFlushContext } from '@printstream/shared'
+import { tr } from '../localization/i18n'
 
 /** Parsed slicer flush tables keyed by `nozzle_flush_dataset` code. */
 export type FlushDatasets = Record<string, FlushVolumeDataset>
@@ -72,9 +73,9 @@ export function resolveFlushProvenance(input: {
 }
 
 /** User-facing wording per provenance. Kept beside the decision so the two cannot drift. */
-export const FLUSH_PROVENANCE_NOTE: Record<FlushProvenance, string> = {
-  'engine-verified': 'Calculated the way Bambu Studio does, and checked against this slicer’s own numbers.',
-  'engine-disagrees': 'Calculated the way Bambu Studio does, but this slicer works these out slightly differently: treat them as a starting point.',
-  'measured-unverified': 'Calculated the way Bambu Studio does, using its measured purge volumes for colours it has data for.',
-  'formula-only': 'Calculated from the material colours. Bambu Studio’s measured purge data isn’t available here, so its numbers may differ slightly.'
+export const FLUSH_PROVENANCE_NOTE: Readonly<Record<FlushProvenance, string>> = {
+  get 'engine-verified'() { return tr('library.flush.provenance.engine-verified') },
+  get 'engine-disagrees'() { return tr('library.flush.provenance.engine-disagrees') },
+  get 'measured-unverified'() { return tr('library.flush.provenance.measured-unverified') },
+  get 'formula-only'() { return tr('library.flush.provenance.formula-only') }
 }

@@ -12,6 +12,7 @@ import {
   type SimplifySettings
 } from './meshSimplify'
 import type { MeshSimplifyWorkerRequest, MeshSimplifyWorkerResponse } from './meshSimplifyWorker'
+import { errorFromWire, text, withText } from '../../../localization/textError'
 
 let nextRequestId = 1
 
@@ -49,10 +50,15 @@ export async function simplifyMesh(
       }
       abort = () => settle(() => reject(new DOMException('The simplification was cancelled.', 'AbortError')))
       startupTimeout = window.setTimeout(() => {
-        settle(() => reject(new Error('The simplification worker did not start.')))
+        settle(() => reject(withText(new Error(), text('editor.simplify.worker-not-started'))))
       }, 10_000)
       signal?.addEventListener('abort', abort, { once: true })
-      worker.onerror = (event) => settle(() => reject(new Error(event.message || 'The simplification worker failed.')))
+      // The browser's own `event.message` is English script-error text: it goes to the console, and
+      // the user reads ours.
+      worker.onerror = (event) => settle(() => {
+        console.warn('[model-studio] the simplification worker failed', event.message)
+        reject(withText(new Error(), text('editor.simplify.worker-failed')))
+      })
       worker.onmessage = (event: MessageEvent<MeshSimplifyWorkerResponse>) => {
         const response = event.data
         if (response.kind === 'ready') {
@@ -64,7 +70,10 @@ export async function simplifyMesh(
           return
         }
         if (!ready || response.id !== id) return
-        if (response.kind === 'error') settle(() => reject(new MeshSimplifyDataError(response.message)))
+        if (response.kind === 'error') {
+          const failure = errorFromWire({ message: response.message, text: response.text }, (message) => new MeshSimplifyDataError(message))
+          settle(() => reject(failure))
+        }
         else settle(() => resolve(response.result))
       }
     })

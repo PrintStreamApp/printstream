@@ -19,6 +19,7 @@
  * `apps/web/src/components/settings/MachineSettingsDialog.tsx`, which renders these columns.
  */
 import { machineSettingsCatalog } from './generated/machine-settings.generated.js'
+import { text, type LocalizedText } from './messages/catalogs.js'
 import { diffProcessConfig, type ProcessConfig, type ProcessConfigValue } from './process-settings.js'
 
 export { machineSettingsCatalog }
@@ -88,8 +89,8 @@ const MOTION_ABILITY_PAGE_ID = 'motion-ability'
 export interface MachineSettingColumn {
   /** Index into the option's vector; 0 for a scalar. */
   index: number
-  /** Column name ("Extruder 2", "Silent"), or undefined when the option has a single column. */
-  label?: string
+  /** Column name ("Extruder 2", "Silent") as catalog text, or undefined when the option has a single column. */
+  label?: LocalizedText
 }
 
 const SINGLE_COLUMN: readonly MachineSettingColumn[] = [{ index: 0 }]
@@ -146,11 +147,11 @@ export function machineColumnsForPage(
   if (pageId === EXTRUDER_PAGE_ID) {
     const count = machineExtruderCount(config)
     if (count <= 1) return SINGLE_COLUMN
-    return Array.from({ length: count }, (_entry, index) => ({ index, label: `Extruder ${index + 1}` }))
+    return Array.from({ length: count }, (_entry, index) => ({ index, label: text('machine.settings.column-extruder', { number: index + 1 }) }))
   }
   if (pageId === MOTION_ABILITY_PAGE_ID) {
     if (!machineSupportsSilentMode(config)) return SINGLE_COLUMN
-    return [{ index: 0, label: 'Normal' }, { index: 1, label: 'Silent' }]
+    return [{ index: 0, label: text('machine.settings.column-normal') }, { index: 1, label: text('machine.settings.column-silent') }]
   }
   return SINGLE_COLUMN
 }

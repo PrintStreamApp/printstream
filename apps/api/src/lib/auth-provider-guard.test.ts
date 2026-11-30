@@ -44,7 +44,7 @@ test('last enabled auth provider cannot be disabled', async () => {
     (error: unknown) => {
       assert.equal(error instanceof HttpError, true)
       assert.equal((error as HttpError).statusCode, 409)
-      assert.equal((error as HttpError).message, 'Enable another auth provider before disabling the last sign-in method in this workspace.')
+      assert.equal((error as HttpError).message, 'Enable another sign-in method before disabling the last sign-in method in this workspace.')
       return true
     }
   )

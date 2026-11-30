@@ -13,6 +13,7 @@ import { apiFetch } from '../lib/apiClient'
 import { invalidateBridgeQueries } from '../lib/bridgeQueryInvalidation'
 import { formatBridgeUpdateStatus } from '../lib/bridgeUpdateStatus'
 import { useRuntimePolicy } from '../lib/runtimePolicy'
+import { trTextOr, useTr } from '../localization/i18n'
 
 /**
  * Cross-page notice for bridges that need updating. Mounted once above workspace page
@@ -46,6 +47,7 @@ export function BridgeUpdateBanner() {
 }
 
 function BridgeUpdateBannerItem({ bridge }: { bridge: BridgeSummary }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   // In managed-bridge mode the operator never thinks about a "bridge"; the
   // bundled printer connection service drifts only when the containers are
@@ -81,8 +83,8 @@ function BridgeUpdateBannerItem({ bridge }: { bridge: BridgeSummary }) {
   const currentBuildName = bridge.update.currentBuildRevision ?? bridge.update.currentReleaseFingerprint?.slice(0, 12) ?? null
   const latestBuildName = bridge.update.latestBuildRevision ?? bridge.update.latestReleaseFingerprint?.slice(0, 12) ?? null
   const versionLabel = latestBuildName && bridge.update.latestReleaseFingerprint !== bridge.update.currentReleaseFingerprint
-    ? `build ${currentBuildName?.slice(0, 12) ?? 'unknown'} → ${latestBuildName.slice(0, 12)}`
-    : currentBuildName ? `build ${currentBuildName.slice(0, 12)}` : null
+    ? tr('bridges.update-banner.build-change', { from: currentBuildName?.slice(0, 12) ?? tr('bridges.update-banner.unknown-build'), to: latestBuildName.slice(0, 12) })
+    : currentBuildName ? tr('bridges.update-banner.build', { build: currentBuildName.slice(0, 12) }) : null
 
   return (
     <Alert color={blocks ? 'danger' : 'warning'} variant="soft">
@@ -91,11 +93,11 @@ function BridgeUpdateBannerItem({ bridge }: { bridge: BridgeSummary }) {
           <Typography level="title-sm">
             {managedBridge
               ? (status === 'imageUpdateRequired'
-                  ? 'PrintStream’s printer connection service image is out of date'
-                  : 'PrintStream’s printer connection service needs updating')
+                  ? tr('bridges.update-banner.managed-image-title')
+                  : tr('bridges.update-banner.managed-title'))
               : (status === 'imageUpdateRequired'
-                  ? `Bridge “${bridge.name}” runner image is out of date`
-                  : `Bridge “${bridge.name}” needs updating`)}
+                  ? tr('bridges.update-banner.image-title', { name: bridge.name })
+                  : tr('bridges.update-banner.title', { name: bridge.name }))}
           </Typography>
           <Chip size="sm" variant="outlined" color={blocks ? 'danger' : 'warning'}>{formatBridgeUpdateStatus(status)}</Chip>
           {versionLabel && <Chip size="sm" variant="plain">{versionLabel}</Chip>}
@@ -104,28 +106,28 @@ function BridgeUpdateBannerItem({ bridge }: { bridge: BridgeSummary }) {
         <Typography level="body-sm">
           {blocks
             ? (managedBridge
-                ? 'Printing is blocked until the printer connection service is updated.'
-                : 'Printing through this bridge is blocked until it is updated.')
+                ? tr('bridges.update-banner.managed-blocked')
+                : tr('bridges.update-banner.blocked'))
             : status === 'imageUpdateRequired'
               ? (managedBridge
-                  ? 'Printing keeps working; the printer connection service image was built from older sources.'
-                  : 'The bridge app is current and printing keeps working; the runner image was built from older sources.')
+                  ? tr('bridges.update-banner.managed-image-stale')
+                  : tr('bridges.update-banner.image-stale'))
               : (managedBridge
-                  ? 'An update is available for the printer connection service.'
-                  : 'An update is available for this bridge.')}
+                  ? tr('bridges.update-banner.managed-available')
+                  : tr('bridges.update-banner.available'))}
         </Typography>
 
         {(status === 'imageUpdateRequired' || status === 'runnerUpdateRequired' || manualUpdateCommand) && (
           <Typography level="body-sm">
             {managedBridge
               ? (manualUpdateCommand
-                  ? 'Rebuild your PrintStream containers when convenient to update the printer connection service:'
-                  : 'Rebuild your PrintStream containers when convenient to update the printer connection service (for example, docker compose up -d --build).')
+                  ? tr('bridges.update-banner.managed-rebuild-command')
+                  : tr('bridges.update-banner.managed-rebuild'))
               : status === 'updateAvailable'
-                ? 'This bridge updates by pulling a new image. Run this on the bridge host when convenient:'
+                ? tr('bridges.update-banner.image-pull-command')
                 : (manualUpdateCommand
-                    ? 'Refresh the image on the bridge host when convenient (it cannot self-update):'
-                    : 'Refresh the image on the bridge host when convenient (it cannot self-update).')}
+                    ? tr('bridges.update-banner.refresh-image-command')
+                    : tr('bridges.update-banner.refresh-image'))}
             {manualUpdateCommand && (
               <Box component="code" sx={{ display: 'block', mt: 0.5, fontFamily: 'code', fontSize: 'sm', whiteSpace: 'pre-wrap' }}>
                 {manualUpdateCommand}
@@ -134,9 +136,9 @@ function BridgeUpdateBannerItem({ bridge }: { bridge: BridgeSummary }) {
           </Typography>
         )}
 
-        {bridge.update.lastError && <Typography level="body-xs" color="danger">Last error: {bridge.update.lastError}</Typography>}
+        {bridge.update.lastError && <Typography level="body-xs" color="danger">{tr('bridges.update-banner.last-error', { error: trTextOr(bridge.update.lastErrorText, bridge.update.lastError) })}</Typography>}
         {actionError && <Typography level="body-xs" color="danger">{actionError}</Typography>}
-        {!actionError && actionResult && <Typography level="body-xs">{actionResult.message}</Typography>}
+        {!actionError && actionResult && <Typography level="body-xs">{trTextOr(actionResult.messageText, actionResult.message)}</Typography>}
 
         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
           {canSelfUpdate && (
@@ -147,7 +149,7 @@ function BridgeUpdateBannerItem({ bridge }: { bridge: BridgeSummary }) {
               disabled={pending}
               onClick={() => startUpdate.mutate()}
             >
-              {managedBridge ? 'Update now' : 'Update bridge'}
+              {managedBridge ? tr('bridges.update-banner.update-now') : tr('bridges.update.action')}
             </Button>
           )}
           <Button
@@ -158,7 +160,7 @@ function BridgeUpdateBannerItem({ bridge }: { bridge: BridgeSummary }) {
             disabled={pending}
             onClick={() => checkUpdate.mutate()}
           >
-            Check again
+            {tr('bridges.update-banner.check-again')}
           </Button>
         </Stack>
       </Stack>

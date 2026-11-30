@@ -21,11 +21,14 @@ import {
   type PrintFromLibrary,
   type QueueDryRunResult,
   type QueuePrintOptions,
-  type QueueRequiredFilament
+  type QueueRequiredFilament,
+  renderText,
+  text,
+  type LocalizedText
 } from '@printstream/shared'
 import { annotateRequestAuditLog, printOverrideAuditMetadata } from '../../lib/audit-logs.js'
 import { requireRequestPermission } from '../../lib/authorization.js'
-import { badRequest, conflict, notFound } from '../../lib/http-error.js'
+import { HttpError, badRequest, conflict, notFound } from '../../lib/http-error.js'
 import { enqueueLibraryPrint, validateLibraryPrint } from '../../lib/library-printing.js'
 import { getPrintSourceKind } from '../../lib/print-dispatcher.js'
 import { InsufficientFilamentError } from '../../lib/print-filament-compatibility.js'
@@ -59,6 +62,7 @@ import {
   withPlateSliceDataFrom,
   type QueueItemRow
 } from './store.js'
+import { invalidRequest } from '../../lib/validation-error.js'
 
 const DISPATCHABLE_STATUSES = new Set(['queued', 'failed'])
 /** Statuses whose details can still be edited (i.e. before the print has started). */
@@ -73,7 +77,7 @@ export function registerQueueRoutes(context: ApiPluginContext): void {
 
   router.post('/items', requireRequestPermission(PRINTS_DISPATCH_PERMISSION), async (request, response) => {
     const parsed = queueItemCreateSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid queue item payload')
+    if (!parsed.success) throw invalidRequest(parsed.error)
     const workspaceId = requireRequestWorkspaceId(request)
 
     // Resolves the file by id, keeping (un-hiding) a slice-to-queue output so it
@@ -82,7 +86,7 @@ export function registerQueueRoutes(context: ApiPluginContext): void {
     await assertTargetPrinter(prisma, parsed.data.target)
 
     const plate = await inspectQueuePlate(file, parsed.data.plate, logger)
-    if (!plate.plateExists) throw badRequest(`Plate ${parsed.data.plate} does not exist in ${file.name}`)
+    if (!plate.plateExists) throw badRequest(text('error.print-queue.plate-not-in-file', { plate: parsed.data.plate, file: file.name }))
 
     const options = queuePrintOptionsSchema.parse(parsed.data.options ?? {})
     // Explicit required-material overrides (general "any printer" mapping) win over what the plate reports
@@ -143,23 +147,23 @@ export function registerQueueRoutes(context: ApiPluginContext): void {
   router.patch('/items/:id', requireRequestPermission(PRINTS_DISPATCH_PERMISSION), async (request, response) => {
     const id = requireRouteParam(request.params.id, 'id')
     const parsed = queueItemUpdateSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid queue item payload')
+    if (!parsed.success) throw invalidRequest(parsed.error)
 
     const existing = await prisma.queueItem.findUnique({ where: { id } })
-    if (!existing) throw notFound('Queue item not found')
+    if (!existing) throw notFound(text('error.print-queue.queue-item-not-found'))
     if (!EDITABLE_STATUSES.has(existing.status)) {
-      throw conflict('This queued item can no longer be edited because it has already started')
+      throw conflict(text('error.print-queue.queued-item-can-no'))
     }
 
     if (parsed.data.status === 'held' && existing.status !== 'queued') {
-      throw conflict('Only a queued item can be held')
+      throw conflict(text('error.print-queue.only-queued-item-can'))
     }
     if (parsed.data.status === 'queued' && existing.status !== 'held') {
-      throw conflict('Only a held item can be resumed')
+      throw conflict(text('error.print-queue.only-held-item-can'))
     }
     if (parsed.data.target) await assertTargetPrinter(prisma, parsed.data.target)
     if (parsed.data.pinned === true && existing.orderPrintId) {
-      throw conflict('Order-linked queue items cannot be pinned')
+      throw conflict(text('error.print-queue.order-linked-queue-items'))
     }
 
     // A plate change re-inspects the 3MF to refresh the plate name and the default
@@ -171,11 +175,11 @@ export function registerQueueRoutes(context: ApiPluginContext): void {
     let inspectedPlateType: string | null | undefined
     let inspectedNozzleDiameters: string[] | undefined
     if (parsed.data.plate !== undefined && parsed.data.plate !== existing.plateIndex) {
-      if (!existing.libraryFileId) throw notFound('The library file for this queued item is no longer available')
+      if (!existing.libraryFileId) throw notFound(text('error.print-queue.library-file-queued-item'))
       const file = await prisma.libraryFile.findUnique({ where: { id: existing.libraryFileId } })
-      if (!file) throw notFound('The library file for this queued item is no longer available')
+      if (!file) throw notFound(text('error.print-queue.library-file-queued-item'))
       const plate = await inspectQueuePlate(file, parsed.data.plate, logger)
-      if (!plate.plateExists) throw badRequest(`Plate ${parsed.data.plate} does not exist in ${file.name}`)
+      if (!plate.plateExists) throw badRequest(text('error.print-queue.plate-not-in-file', { plate: parsed.data.plate, file: file.name }))
       plateIndex = parsed.data.plate
       plateName = plate.plateName
       inspectedRequiredFilaments = plate.requiredFilaments
@@ -241,7 +245,7 @@ export function registerQueueRoutes(context: ApiPluginContext): void {
 
   router.post('/items/reorder', requireRequestPermission(PRINTS_DISPATCH_PERMISSION), async (request, response) => {
     const parsed = queueReorderSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid reorder payload')
+    if (!parsed.success) throw invalidRequest(parsed.error)
 
     // updateMany is workspace-scoped (foreign/unknown ids no-op), so a fractional rank
     // is unnecessary: small backlogs renumber cheaply and unambiguously.
@@ -256,11 +260,11 @@ export function registerQueueRoutes(context: ApiPluginContext): void {
   router.post('/items/:id/dispatch', requireRequestPermission(PRINTS_DISPATCH_PERMISSION), async (request, response) => {
     const id = requireRouteParam(request.params.id, 'id')
     const parsed = queueDispatchSchema.safeParse(request.body ?? {})
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid dispatch payload')
+    if (!parsed.success) throw invalidRequest(parsed.error)
     const workspaceId = requireRequestWorkspaceId(request)
 
     const item = await prisma.queueItem.findUnique({ where: { id }, include: queueItemInclude })
-    if (!item) throw notFound('Queue item not found')
+    if (!item) throw notFound(text('error.print-queue.queue-item-not-found'))
     assertDispatchable(item)
 
     const queueSettings = await loadQueueSettings(settings, workspaceId)
@@ -305,7 +309,7 @@ export function registerQueueRoutes(context: ApiPluginContext): void {
       where: { id: item.id, status: previousStatus },
       data: { status: 'dispatching' }
     })
-    if (claim.count !== 1) throw conflict('This queued item is already in progress')
+    if (claim.count !== 1) throw conflict(text('error.print-queue.queued-item-already-progress'))
 
     // An explicit mapping is the user's per-start material choice and wins outright; the auto path still
     // merges the item's stored slot overrides with the matcher's result.
@@ -439,8 +443,8 @@ export function registerQueueRoutes(context: ApiPluginContext): void {
   router.post('/items/:id/requeue', requireRequestPermission(PRINTS_DISPATCH_PERMISSION), async (request, response) => {
     const id = requireRouteParam(request.params.id, 'id')
     const existing = await prisma.queueItem.findUnique({ where: { id } })
-    if (!existing) throw notFound('Queue item not found')
-    if (existing.status !== 'failed') throw conflict('Only a failed item can be re-queued')
+    if (!existing) throw notFound(text('error.print-queue.queue-item-not-found'))
+    if (existing.status !== 'failed') throw conflict(text('error.print-queue.only-failed-item-can'))
 
     await prisma.queueItem.update({
       where: { id: existing.id },
@@ -453,7 +457,7 @@ export function registerQueueRoutes(context: ApiPluginContext): void {
   router.delete('/items/:id', requireRequestPermission(PRINTS_DISPATCH_PERMISSION), async (request, response) => {
     const id = requireRouteParam(request.params.id, 'id')
     const existing = await prisma.queueItem.findUnique({ where: { id } })
-    if (!existing) throw notFound('Queue item not found')
+    if (!existing) throw notFound(text('error.print-queue.queue-item-not-found'))
 
     await prisma.queueItem.delete({ where: { id: existing.id } })
     annotateRequestAuditLog(request, {
@@ -480,7 +484,7 @@ export function registerQueueRoutes(context: ApiPluginContext): void {
 
   router.put('/settings', requireRequestPermission(PRINTS_DISPATCH_PERMISSION), async (request, response) => {
     const parsed = queueSettingsSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid settings payload')
+    if (!parsed.success) throw invalidRequest(parsed.error)
     const workspaceId = requireRequestWorkspaceId(request)
     await saveQueueSettings(settings, workspaceId, parsed.data)
     broadcastPluginSettingsChanged(context.pluginName, workspaceId)
@@ -498,7 +502,7 @@ async function listQueueItems(prisma: AnyPrismaClient) {
 
 async function readQueueItem(prisma: AnyPrismaClient, id: string) {
   const row = await prisma.queueItem.findUnique({ where: { id }, include: queueItemInclude })
-  if (!row) throw notFound('Queue item not found')
+  if (!row) throw notFound(text('error.print-queue.queue-item-not-found'))
   return toQueueItemDto(row)
 }
 
@@ -509,9 +513,9 @@ async function nextSortKey(prisma: AnyPrismaClient): Promise<number> {
 
 function assertDispatchable(item: QueueItemRow): void {
   if (DISPATCHABLE_STATUSES.has(item.status)) return
-  if (item.status === 'held') throw conflict('Resume this item before dispatching it')
-  if (item.status === 'done') throw conflict('This queued item is already complete')
-  throw conflict('This queued item is already in progress')
+  if (item.status === 'held') throw conflict(text('error.print-queue.resume-item-before-dispatching'))
+  if (item.status === 'done') throw conflict(text('error.print-queue.queued-item-already-complete'))
+  throw conflict(text('error.print-queue.queued-item-already-progress'))
 }
 
 /**
@@ -534,7 +538,7 @@ async function applyDispatch(
   /** Marks the irreversible boundary after the dispatcher accepts the print. */
   onAccepted: () => void
 ) {
-  if (!item.libraryFileId) throw notFound('The library file for this queued item is no longer available')
+  if (!item.libraryFileId) throw notFound(text('error.print-queue.library-file-queued-item'))
 
   // A per-start manual override is used verbatim (the user picked every slot). Otherwise: explicit
   // stored slot choices win per filament; -1 "auto" entries (material-mode filaments pinned to a
@@ -580,10 +584,10 @@ async function buildQueueDryRunResult(
   consents: QueueDispatchConsents
 ): Promise<QueueDryRunResult> {
   if (!item.libraryFileId) {
-    return { ok: false, reason: 'The library file for this queued item is no longer available', warning: null, printerId: null, printerName: null }
+    return dryRunFailure(text('error.print-queue.dispatch.library-file-gone'), null, null)
   }
   if (!target.ok) {
-    return { ok: false, reason: target.reason, warning: null, printerId: null, printerName: null }
+    return dryRunFailure(target.reason, null, null)
   }
   const printerName = contexts.find((ctx) => ctx.printerId === target.printerId)?.name ?? null
   const amsMapping = explicitAmsMapping ?? mergeAmsMapping(parseAmsMapping(item.amsMappingJson), target.amsMapping ?? undefined)
@@ -596,10 +600,22 @@ async function buildQueueDryRunResult(
     // offered a confirmation, so both real paths start the print. The check withholds consent
     // (see `allowsInsufficientFilament`) purely so this guard RUNS and can be reported.
     if (error instanceof InsufficientFilamentError) {
-      return { ok: true, reason: null, warning: error.message, printerId: target.printerId, printerName }
+      return { ok: true, reason: null, warning: error.message, warningText: error.text, printerId: target.printerId, printerName }
     }
-    return { ok: false, reason: error instanceof Error ? error.message : 'A real Start would fail', warning: null, printerId: target.printerId, printerName }
+    if (error instanceof HttpError && error.text) return dryRunFailure(error.text, target.printerId, printerName)
+    if (error instanceof Error) {
+      return { ok: false, reason: error.message, warning: null, printerId: target.printerId, printerName }
+    }
+    return dryRunFailure(text('error.print-queue.dispatch.start-would-fail'), target.printerId, printerName)
   }
+}
+
+/**
+ * A failed dry-run result: the reason in English for older clients, and as catalog text, which the
+ * web shows in the reader's language.
+ */
+function dryRunFailure(reason: LocalizedText, printerId: string | null, printerName: string | null): QueueDryRunResult {
+  return { ok: false, reason: renderText('en-US', reason), reasonText: reason, warning: null, printerId, printerName }
 }
 
 /**
@@ -638,7 +654,7 @@ function buildQueueDispatchInput(
 async function assertTargetPrinter(prisma: AnyPrismaClient, target: { kind: string; printerId?: string | null }): Promise<void> {
   if (target.kind !== 'printer' || !target.printerId) return
   const printer = await prisma.printer.findFirst({ where: { id: target.printerId }, select: { id: true } })
-  if (!printer) throw badRequest('Pinned printer not found')
+  if (!printer) throw badRequest(text('error.print-queue.pinned-printer-not-found'))
 }
 
 function normalizeLabel(value: string | null | undefined): string | null {

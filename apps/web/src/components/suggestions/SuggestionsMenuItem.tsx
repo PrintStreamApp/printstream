@@ -5,8 +5,10 @@ import { ListItemDecorator, MenuItem } from '@mui/joy'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuthBootstrapQuery } from '../../lib/authQuery'
 import { buildWorkspacePath, parseWorkspacePathname } from '../../lib/workspaceRoute'
+import { useTr } from '../../localization/i18n'
 
 export function SuggestionsMenuItem() {
+  const { tr } = useTr()
   const navigate = useNavigate()
   const location = useLocation()
   const authBootstrapQuery = useAuthBootstrapQuery()
@@ -23,7 +25,7 @@ export function SuggestionsMenuItem() {
   return (
     <MenuItem onClick={() => navigate(target)}>
       <ListItemDecorator><EmojiObjectsOutlinedIcon fontSize="small" /></ListItemDecorator>
-      Suggestions
+      {tr('suggestions.menu')}
     </MenuItem>
   )
 }

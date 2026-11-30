@@ -2,6 +2,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { nativeNotificationAccount, type AuthBootstrap, type MobilePushRegistration } from '@printstream/shared'
 import { apiFetch } from '../lib/apiClient'
+import { tr } from '../localization/i18n'
 import { isNativeAndroid } from './bridge'
 import { notificationScopes } from './notificationScopes'
 
@@ -76,7 +77,7 @@ async function registerDevice(bootstrap: AuthBootstrap, bindingId: string, isCur
     timeoutMs: 15_000,
     headers: { 'X-PrintStream-Workspace': bootstrap.workspace?.slug ?? 'platform' }
   })
-  if (!server.configured) throw new Error('Native notifications are not configured on this server.')
+  if (!server.configured) throw new Error(tr('native.notifications.not-configured'))
   if (!isCurrent()) return
   const transport = server.transport ?? 'direct'
   const registration = await native.prepare({ scope, bindingId, transport, requestPermission })

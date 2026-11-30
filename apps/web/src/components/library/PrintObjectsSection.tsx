@@ -18,6 +18,7 @@
 import { useState } from 'react'
 import { Box, Checkbox, Sheet, Stack, Tooltip, Typography } from '@mui/joy'
 import type { PlatePrintUnit } from '@printstream/shared'
+import { useTr } from '../../localization/i18n'
 
 interface PrintObjectsSectionProps {
   /** One entry per placement on the selected plate (see `platePrintUnits`). */
@@ -28,17 +29,18 @@ interface PrintObjectsSectionProps {
 }
 
 export function PrintObjectsSection({ units, deselectedKeys, onToggle }: PrintObjectsSectionProps) {
+  const { tr } = useTr()
   const [expanded, setExpanded] = useState(false)
   const selectedCount = units.reduce((count, unit) => count + (deselectedKeys.has(unit.key) ? 0 : 1), 0)
   const anyDeselected = selectedCount < units.length
   return (
     <>
-      <Typography level="title-sm">Objects</Typography>
+      <Typography level="title-sm">{tr('library.objects.section')}</Typography>
       <Sheet variant="outlined" sx={{ p: 1, borderRadius: 'sm' }}>
         <Stack spacing={1}>
           <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
             <Typography level="body-sm" textColor="text.tertiary">
-              {selectedCount} of {units.length} objects will print
+              {tr('library.objects.selected-will-print', { selected: selectedCount, count: units.length })}
             </Typography>
             <Typography
               level="body-sm"
@@ -46,7 +48,7 @@ export function PrintObjectsSection({ units, deselectedKeys, onToggle }: PrintOb
               sx={{ cursor: 'pointer', flexShrink: 0 }}
               onClick={() => setExpanded((current) => !current)}
             >
-              {expanded ? 'Hide objects' : 'Choose objects'}
+              {expanded ? tr('library.objects.hide') : tr('library.objects.choose')}
             </Typography>
           </Stack>
           {expanded && (
@@ -57,9 +59,9 @@ export function PrintObjectsSection({ units, deselectedKeys, onToggle }: PrintOb
                 // for cannot be skipped at all, so it is shown (the plate does hold it) but locked,
                 // with the reason, rather than allowed into a selection the printer would reject.
                 const lockedReason = !unit.skippable
-                  ? 'This file records no identifier for this object, so the printer cannot skip it.'
+                  ? tr('library.objects.not-skippable')
                   : checked && selectedCount === 1
-                    ? 'At least one object has to print.'
+                    ? tr('library.objects.at-least-one')
                     : null
                 const checkbox = (
                   <Checkbox
@@ -80,7 +82,7 @@ export function PrintObjectsSection({ units, deselectedKeys, onToggle }: PrintOb
           )}
           {(expanded || anyDeselected) && (
             <Typography level="body-xs" textColor="text.tertiary">
-              Deselected objects are skipped automatically when the print starts.
+              {tr('library.objects.deselected-skipped')}
             </Typography>
           )}
         </Stack>

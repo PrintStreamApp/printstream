@@ -4,6 +4,7 @@
  * require an explicit catalog preset; they never silently acquire PLA defaults.
  */
 import { BAMBU_FILAMENT_PRESETS, FILAMENT_PRESETS } from './filament-setup-catalog.js'
+import { text, type LocalizedText } from './messages/catalogs.js'
 
 /** Canonical known material type, or null for a free-entry material we cannot classify. */
 export function knownSlotMaterialType(type: string | null | undefined): string | null {
@@ -27,22 +28,22 @@ export function slotMaterialCompatibilityError(
   physicalType: string | null | undefined,
   hardwareType: string,
   presetId: string
-): string | null {
+): LocalizedText | null {
   const hardware = knownSlotMaterialType(hardwareType)
   const preset = BAMBU_FILAMENT_PRESETS.find((entry) => entry.id === presetId)
   if (preset && preset.type !== hardwareType.trim().toUpperCase()) {
-    return 'The printer material preset does not match the printer material type.'
+    return text('error.slot-material.preset-type-mismatch')
   }
 
   if (physicalType == null) return null
-  if (!hardware) return 'Choose a compatible printer material preset before saving.'
-  if (!physicalType.trim()) return 'Enter a material type before saving.'
+  if (!hardware) return text('error.slot-material.choose-compatible-preset')
+  if (!physicalType.trim()) return text('error.slot-material.enter-material-type')
   const physical = knownSlotMaterialType(physicalType)
   if (physical && physical !== hardware) {
-    return `Choose a ${physical} printer material preset. The compatibility preset must preserve the material type.`
+    return text('error.slot-material.preset-must-preserve-type', { material: physical })
   }
   if (!physical && !preset) {
-    return 'Choose a compatible printer material preset for this custom material type.'
+    return text('error.slot-material.choose-preset-for-custom-type')
   }
   return null
 }

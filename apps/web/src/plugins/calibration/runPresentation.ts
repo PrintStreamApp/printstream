@@ -3,17 +3,18 @@
  * view and the slice/print progress dialog so a run reads the same everywhere.
  */
 import { isAutomaticPressureAdvance, type CalibrationRun, type CalibrationResult } from '@printstream/shared'
+import { tr } from '../../localization/i18n'
 
 /** Human title for a run, e.g. "Pressure advance tower" or "Flow ratio: coarse (pass 1)". */
 export function runTitle(run: CalibrationRun): string {
-  if (isAutomaticPressureAdvance(run.parameters)) return 'Automatic pressure advance (Micro Lidar)'
+  if (isAutomaticPressureAdvance(run.parameters)) return tr('calibration.run.automatic-pressure-advance')
   switch (run.parameters.kind) {
-    case 'pressureAdvance': return 'Pressure advance tower'
-    case 'flowRatio': return `Flow ratio: ${run.parameters.pass === 1 ? 'coarse' : 'fine'} (pass ${run.parameters.pass})`
-    case 'temperature': return 'Temperature tower'
-    case 'maxVolumetricSpeed': return 'Max volumetric speed tower'
-    case 'vfa': return 'VFA tower'
-    case 'retraction': return 'Retraction tower'
+    case 'pressureAdvance': return tr('calibration.test.pressure-advance')
+    case 'flowRatio': return run.parameters.pass === 1 ? tr('calibration.test.flow-pass-1') : tr('calibration.test.flow-pass-2')
+    case 'temperature': return tr('calibration.test.temperature')
+    case 'maxVolumetricSpeed': return tr('calibration.run.max-volumetric-speed-tower')
+    case 'vfa': return tr('calibration.test.vfa')
+    case 'retraction': return tr('calibration.test.retraction')
   }
 }
 
@@ -21,18 +22,18 @@ export function runTitle(run: CalibrationRun): string {
 export function calibrationPrinterTargetLabel(result: CalibrationResult, printerNames: ReadonlyMap<string, string>): string {
   if (!result.printerTarget) return result.printerModel
   if (result.printerTarget.scope === 'models') return result.printerTarget.models.join(', ')
-  return result.printerTarget.printerIds.map((id) => printerNames.get(id) ?? 'Unavailable printer').join(', ')
+  return result.printerTarget.printerIds.map((id) => printerNames.get(id) ?? tr('calibration.run.unavailable-printer')).join(', ')
 }
 
 /** User-facing saved calibration kind label. */
 export function calibrationKindLabel(kind: CalibrationRun['kind']): string {
   switch (kind) {
-    case 'pressureAdvance': return 'Pressure advance (K value)'
-    case 'flowRatio': return 'Flow ratio'
-    case 'temperature': return 'Temperature'
-    case 'maxVolumetricSpeed': return 'Max volumetric speed'
-    case 'vfa': return 'VFA speed'
-    case 'retraction': return 'Retraction'
+    case 'pressureAdvance': return tr('calibration.kind.pressure-advance')
+    case 'flowRatio': return tr('calibration.kind.flow-ratio')
+    case 'temperature': return tr('calibration.kind.temperature')
+    case 'maxVolumetricSpeed': return tr('calibration.kind.max-volumetric-speed')
+    case 'vfa': return tr('calibration.kind.vfa')
+    case 'retraction': return tr('calibration.kind.retraction')
   }
 }
 
@@ -41,8 +42,8 @@ export function calibrationValueLabel(kind: CalibrationRun['kind'], value: numbe
   switch (kind) {
     case 'pressureAdvance': return `K ${value.toFixed(4)}`
     case 'flowRatio': return value.toFixed(3)
-    case 'temperature': return `${Math.round(value)} C`
-    case 'maxVolumetricSpeed': return `${value.toFixed(1)} mm3/s`
+    case 'temperature': return `${Math.round(value)} °C`
+    case 'maxVolumetricSpeed': return `${value.toFixed(1)} mm³/s`
     case 'vfa': return `${Math.round(value)} mm/s`
     case 'retraction': return `${value.toFixed(1)} mm`
   }

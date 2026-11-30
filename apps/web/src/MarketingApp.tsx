@@ -9,7 +9,7 @@
  * open-source build ships no marketing module, so `Root` never mounts this.
  *
  * It DOES resolve auth, despite being the light branch. Marketing CTAs swap on sign-in state
- * ("Login" becomes "Open app"), and this branch used to assert signed-OUT outright -- so a
+ * ("Sign in" becomes "Open app"), and this branch used to assert signed-OUT outright -- so a
  * signed-in reader landing on /pricing was told to log in, and saw it correct itself only if
  * something later mounted the full app. One small JSON call is the price of not lying about it;
  * until it settles, `authPending` keeps the CTAs on a neutral state rather than either answer.

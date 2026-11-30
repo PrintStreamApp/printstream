@@ -8,27 +8,35 @@
 import { useMemo, useState } from 'react'
 import type { QueueItem, QueueItemStatus } from '@printstream/shared'
 import { useLocalStorageState } from '../../hooks/useLocalStorageState'
+import { tr, useTr } from '../../localization/i18n'
 import { queueGroupKey, queuePageSizeKey, queueStatusesKey } from './storageKeys'
 
-export const QUEUE_GROUP_OPTIONS = [
-  { value: 'none', label: 'No grouping' },
-  { value: 'status', label: 'Status' }
-] as const
-export type QueueGroupBy = (typeof QUEUE_GROUP_OPTIONS)[number]['value']
+/** The queue's grouping options, labeled in the current language. */
+export function queueGroupOptions() {
+  return [
+    { value: 'none', label: tr('queue.group.none') },
+    { value: 'status', label: tr('queue.group.status') }
+  ] as const
+}
+export type QueueGroupBy = ReturnType<typeof queueGroupOptions>[number]['value']
 
-export const QUEUE_SORT_OPTIONS = [{ value: 'manual', label: 'Manual order' }] as const
-export type QueueSortBy = (typeof QUEUE_SORT_OPTIONS)[number]['value']
+/** The queue's single sort option, labeled in the current language. */
+export function queueSortOptions() {
+  return [{ value: 'manual', label: tr('queue.sort.manual-order') }] as const
+}
+export type QueueSortBy = ReturnType<typeof queueSortOptions>[number]['value']
 
 export const QUEUE_PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const
 export type QueuePageSize = (typeof QUEUE_PAGE_SIZE_OPTIONS)[number]
 
-export const QUEUE_STATUS_LABELS: Record<QueueItemStatus, string> = {
-  queued: 'Queued',
-  held: 'Held',
-  dispatching: 'Starting',
-  printing: 'Printing',
-  failed: 'Failed',
-  done: 'Done'
+/** Each queue status's label, in the current language. */
+export const QUEUE_STATUS_LABELS: Record<QueueItemStatus, () => string> = {
+  queued: () => tr('queue.status.queued'),
+  held: () => tr('queue.status.held'),
+  dispatching: () => tr('queue.status.dispatching'),
+  printing: () => tr('queue.status.printing'),
+  failed: () => tr('queue.status.failed'),
+  done: () => tr('queue.status.done')
 }
 const STATUS_ORDER: QueueItemStatus[] = ['queued', 'held', 'dispatching', 'printing', 'failed', 'done']
 const STATUS_SET = new Set<QueueItemStatus>(STATUS_ORDER)
@@ -77,6 +85,7 @@ export interface QueueDirectory {
 }
 
 export function useQueueDirectory(items: QueueItem[]): QueueDirectory {
+  const { tr } = useTr()
   const [search, setSearch] = useState('')
   const [group, setGroup] = useLocalStorageState<QueueGroupBy>(queueGroupKey, 'none', parseGroup, String)
   const [pageSize, setPageSize] = useLocalStorageState<QueuePageSize>(queuePageSizeKey, 25, parsePageSize, String)
@@ -99,8 +108,10 @@ export function useQueueDirectory(items: QueueItem[]): QueueDirectory {
     if (!grouped) return []
     return STATUS_ORDER
       .filter((status) => filtered.some((item) => item.status === status))
-      .map((status) => ({ key: status, label: QUEUE_STATUS_LABELS[status], items: filtered.filter((item) => item.status === status) }))
-  }, [grouped, filtered])
+      .map((status) => ({ key: status, label: QUEUE_STATUS_LABELS[status](), items: filtered.filter((item) => item.status === status) }))
+    // `tr` is listed so the group labels follow a language change.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `tr` changes with the language; the labels built here read it.
+  }, [grouped, filtered, tr])
 
   const total = filtered.length
   const safePage = Math.max(1, Math.min(page, Math.max(1, Math.ceil(total / pageSize))))

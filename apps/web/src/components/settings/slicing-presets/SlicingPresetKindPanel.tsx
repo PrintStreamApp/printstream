@@ -61,17 +61,20 @@ import { usePersistentState } from '../../../hooks/usePersistentState'
 import { SlicingPresetRow } from './SlicingPresetRow'
 import { useRefreshSlicingPresets } from '../useRefreshSlicingPresets'
 import { slicingPresetPageSizeKey, slicingPresetSortDirKey, slicingPresetSortKey } from '../../../lib/storageKeys'
+import { tr, useTr } from '../../../localization/i18n'
 
 const SLICING_PRESET_PAGE_SIZE_OPTIONS = [10, 25, 50] as const
 type SlicingPresetPageSize = (typeof SLICING_PRESET_PAGE_SIZE_OPTIONS)[number]
 
 
 // 'kind' is gone from the sort options: every row in a panel is the same kind now.
-const BASE_SLICING_PRESET_SORT_OPTIONS: ReadonlyArray<DirectorySortOption<SlicingPresetSortValue>> = [
-  { value: 'updatedAt', label: 'Updated' },
-  { value: 'name', label: 'Name' },
-  { value: 'source', label: 'Source' }
-]
+function baseSlicingPresetSortOptions(): ReadonlyArray<DirectorySortOption<SlicingPresetSortValue>> {
+  return [
+    { value: 'updatedAt', label: tr('settings.presets.sort-updated') },
+    { value: 'name', label: tr('settings.presets.sort-name') },
+    { value: 'source', label: tr('settings.presets.source') }
+  ]
+}
 
 const FACET_SORT_PREFIX = 'facet:'
 type SlicingPresetPanelSortValue = SlicingPresetSortValue | `${typeof FACET_SORT_PREFIX}${string}`
@@ -80,21 +83,12 @@ function slicingPresetSortOptions(
   kind: SlicingPresetKind
 ): ReadonlyArray<DirectorySortOption<SlicingPresetPanelSortValue>> {
   return [
-    ...BASE_SLICING_PRESET_SORT_OPTIONS,
+    ...baseSlicingPresetSortOptions(),
     ...SLICING_PRESET_FACETS[kind].map((facet) => ({
       value: `${FACET_SORT_PREFIX}${facet.id}` as SlicingPresetPanelSortValue,
       label: facet.label
     }))
   ]
-}
-
-const SLICING_PRESET_SORT_OPTIONS_BY_KIND: Record<
-  SlicingPresetKind,
-  ReadonlyArray<DirectorySortOption<SlicingPresetPanelSortValue>>
-> = {
-  machine: slicingPresetSortOptions('machine'),
-  process: slicingPresetSortOptions('process'),
-  filament: slicingPresetSortOptions('filament')
 }
 
 type SlicingPresetSortPreferences = Record<SlicingPresetKind, SlicingPresetPanelSortValue>
@@ -122,7 +116,7 @@ function sanitizeSlicingPresetSort(value: unknown): SlicingPresetSortPreferences
   return (Object.keys(SLICING_PRESET_FACETS) as SlicingPresetKind[]).reduce<SlicingPresetSortPreferences>(
     (preferences, kind) => {
       const candidate = stored?.[kind] ?? value
-      const validValues = SLICING_PRESET_SORT_OPTIONS_BY_KIND[kind].map((option) => option.value)
+      const validValues = slicingPresetSortOptions(kind).map((option) => option.value)
       preferences[kind] = validValues.includes(candidate as SlicingPresetPanelSortValue)
         ? candidate as SlicingPresetPanelSortValue
         : DEFAULT_SLICING_PRESET_SORT_VALUE
@@ -151,8 +145,9 @@ export function SlicingPresetKindPanel({ kind, profiles, emptyDescription, stick
   stickyTop?: ModalSafeStickyTop
   stickySurface?: string
 }): JSX.Element {
+  const { tr } = useTr()
   const facets = SLICING_PRESET_FACETS[kind]
-  const sortOptions = SLICING_PRESET_SORT_OPTIONS_BY_KIND[kind]
+  const sortOptions = slicingPresetSortOptions(kind)
   const refreshPresets = useRefreshSlicingPresets()
   const { confirm } = usePromptDialog()
   const [search, setSearch] = React.useState('')
@@ -220,7 +215,7 @@ export function SlicingPresetKindPanel({ kind, profiles, emptyDescription, stick
         body: JSON.stringify({ ids: profileIds })
       })
       if (!response.ok) {
-        throw new Error(await readApiErrorMessage(response, `Could not export those presets (${response.status}).`))
+        throw new Error(await readApiErrorMessage(response, tr('settings.presets.export-failed', { status: response.status })))
       }
       const disposition = response.headers.get('Content-Disposition') ?? ''
       const encoded = /filename="([^"]+)"/.exec(disposition)?.[1] ?? 'presets.bbscfg'
@@ -264,7 +259,8 @@ export function SlicingPresetKindPanel({ kind, profiles, emptyDescription, stick
   // groups in half.
   const groups = React.useMemo(
     () => groupFacet ? groupSlicingPresetsByFacet(sortedProfiles, groupFacet) : null,
-    [groupFacet, sortedProfiles]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `tr` changes with the language; the "Unspecified" heading built here reads it.
+    [groupFacet, sortedProfiles, tr]
   )
 
   const pageCount = Math.max(1, Math.ceil(sortedProfiles.length / pageSize))
@@ -308,11 +304,11 @@ export function SlicingPresetKindPanel({ kind, profiles, emptyDescription, stick
    * indistinguishable from having selected nothing at all.
    */
   const exportDisabledReason = selectedProfiles.length === 0
-    ? 'Select presets to export'
+    ? tr('settings.presets.export-select')
     : exportableProfiles.length === 0
-      ? 'Built-in presets belong to the slicer engine and cannot be exported'
+      ? tr('settings.presets.export-builtin')
       : overExportCap
-        ? `Export up to ${MAX_EXPORTABLE_SLICING_PRESETS} presets at a time`
+        ? tr('settings.presets.export-cap', { max: MAX_EXPORTABLE_SLICING_PRESETS })
         : null
   const selectedFilteredCount = filteredProfiles.filter((profile) => selectedProfileIdSet.has(profile.id)).length
   const allFilteredProfilesSelected = filteredProfiles.length > 0 && selectedFilteredCount === filteredProfiles.length
@@ -346,9 +342,9 @@ export function SlicingPresetKindPanel({ kind, profiles, emptyDescription, stick
 
   async function handleDeleteProfile(profile: SlicingPresetSummary) {
     const confirmed = await confirm({
-      title: 'Delete preset?',
-      description: `Delete ${profile.name}?`,
-      confirmLabel: 'Delete preset',
+      title: tr('settings.presets.delete-title'),
+      description: tr('settings.presets.delete-description', { name: profile.name }),
+      confirmLabel: tr('settings.presets.delete-confirm'),
       color: 'danger'
     })
     if (!confirmed) return
@@ -375,11 +371,11 @@ export function SlicingPresetKindPanel({ kind, profiles, emptyDescription, stick
   async function handleDeleteSelectedProfiles() {
     if (deletableProfiles.length === 0) return
     const confirmed = await confirm({
-      title: 'Delete selected presets?',
+      title: tr('settings.presets.delete-selected-title'),
       description: deletableProfiles.length === 1
-        ? `Delete ${deletableProfiles[0]?.name ?? 'this preset'}?`
-        : `Delete ${deletableProfiles.length} selected presets?`,
-      confirmLabel: 'Delete selected',
+        ? tr('settings.presets.delete-description', { name: deletableProfiles[0]?.name ?? tr('settings.presets.this-preset') })
+        : tr('settings.presets.delete-selected-description', { count: deletableProfiles.length }),
+      confirmLabel: tr('printer.storage.delete-selected'),
       color: 'danger'
     })
     if (!confirmed) return
@@ -407,7 +403,7 @@ export function SlicingPresetKindPanel({ kind, profiles, emptyDescription, stick
   }
 
   const editor = openProfile && (
-    <LazyDialogBoundary label="the preset" onClose={() => setOpenProfile(null)}>
+    <LazyDialogBoundary name="preset" pendingLabel={tr('settings.presets.lazy.opening-preset')} failureTitle={tr('settings.presets.lazy.failed-preset')} onClose={() => setOpenProfile(null)}>
       {openProfile.kind === 'filament' ? (
       <FilamentSettingsDialog
         open
@@ -456,8 +452,8 @@ export function SlicingPresetKindPanel({ kind, profiles, emptyDescription, stick
   const selectionActions = selectionMode ? (
     <BulkSelectionActions onCancel={exitSelectionMode} cancelDisabled={deleteProfiles.isPending}>
       <Tooltip title={comparablePair
-        ? 'Compare these two presets side by side'
-        : 'Select exactly two presets to compare'}
+        ? tr('settings.presets.compare-tooltip')
+        : tr('settings.presets.compare-select-two')}
       >
         <span>
           <Button
@@ -467,11 +463,11 @@ export function SlicingPresetKindPanel({ kind, profiles, emptyDescription, stick
             disabled={!comparablePair}
             onClick={() => { if (comparablePair) setComparing([comparablePair[0], comparablePair[1]]) }}
           >
-            Compare
+            {tr('settings.presets.compare')}
           </Button>
         </span>
       </Tooltip>
-      <Tooltip title={exportDisabledReason ?? 'Export the selected custom presets as a BambuStudio bundle'}>
+      <Tooltip title={exportDisabledReason ?? tr('settings.presets.export-tooltip')}>
         <span>
           <Button
             size="sm"
@@ -487,7 +483,7 @@ export function SlicingPresetKindPanel({ kind, profiles, emptyDescription, stick
             loading={exportPresets.isPending}
             onClick={() => void handleExportSelectedProfiles()}
           >
-            Export{exportableProfiles.length > 0 ? ` (${exportableProfiles.length})` : ''}
+            {exportableProfiles.length > 0 ? tr('settings.presets.export-count', { count: exportableProfiles.length }) : tr('settings.presets.export')}
           </Button>
         </span>
       </Tooltip>
@@ -499,14 +495,14 @@ export function SlicingPresetKindPanel({ kind, profiles, emptyDescription, stick
         loading={deleteProfiles.isPending && (deleteProfiles.variables?.length ?? 0) > 1}
         onClick={() => void handleDeleteSelectedProfiles()}
       >
-        Delete{deletableProfiles.length > 0 ? ` (${deletableProfiles.length})` : ''}
+        {deletableProfiles.length > 0 ? tr('settings.presets.delete-count', { count: deletableProfiles.length }) : tr('common.delete')}
       </Button>
     </BulkSelectionActions>
   ) : null
 
   // The kind has no presets at all, not even built-ins, so the slicer has nothing installed.
   if (profiles.length === 0) {
-    return <EmptyState compact icon={<SearchRoundedIcon />} title="No presets yet" description={emptyDescription} />
+    return <EmptyState compact icon={<SearchRoundedIcon />} title={tr('settings.presets.empty')} description={emptyDescription} />
   }
 
   return (
@@ -523,8 +519,8 @@ export function SlicingPresetKindPanel({ kind, profiles, emptyDescription, stick
           setPage(0)
           setSearch(value)
         }}
-        searchPlaceholder="Search preset name"
-        searchAriaLabel="Search slicing presets"
+        searchPlaceholder={tr('settings.presets.search-placeholder')}
+        searchAriaLabel={tr('settings.presets.search-label')}
         selection={filteredProfiles.length > 0 || selectionMode ? {
           active: selectionMode,
           checked: allFilteredProfilesSelected,
@@ -535,8 +531,8 @@ export function SlicingPresetKindPanel({ kind, profiles, emptyDescription, stick
             setAllFilteredSlicingPresetsSelected(current, filteredProfiles, selected)
           )),
           ariaLabel: !selectionMode
-            ? 'Select presets'
-            : allFilteredProfilesSelected ? 'Clear all filtered presets' : 'Select all filtered presets'
+            ? tr('settings.presets.select')
+            : allFilteredProfilesSelected ? tr('settings.presets.clear-filtered') : tr('settings.presets.select-filtered')
         } : undefined}
         filters={{
           activeCount: activeFilterCount,
@@ -544,18 +540,18 @@ export function SlicingPresetKindPanel({ kind, profiles, emptyDescription, stick
           clearDisabled: activeFilterCount === 0,
           children: [
             <FormControl key="__source">
-              <FormLabel>Source</FormLabel>
+              <FormLabel>{tr('settings.presets.source')}</FormLabel>
               <Select
                 multiple
                 size="sm"
                 value={sources}
                 onChange={(_event, value) => { setPage(0); setSourceSelection((value ?? []) as SlicingPresetSource[]) }}
-                placeholder="All sources"
+                placeholder={tr('settings.presets.all-sources')}
                 renderValue={() => sources.length === 0 ? null : sources.map(formatSlicingPresetSource).join(', ')}
                 slotProps={{ listbox: { disablePortal: true } }}
               >
-                <MultiSelectOption value="custom" selected={sources.includes('custom')}>User presets</MultiSelectOption>
-                <MultiSelectOption value="builtin" selected={sources.includes('builtin')}>Built-in presets</MultiSelectOption>
+                <MultiSelectOption value="custom" selected={sources.includes('custom')}>{tr('library.presets.source-user')}</MultiSelectOption>
+                <MultiSelectOption value="builtin" selected={sources.includes('builtin')}>{tr('library.presets.source-builtin')}</MultiSelectOption>
               </Select>
             </FormControl>,
             ...facets.map((facet) => {
@@ -589,7 +585,7 @@ export function SlicingPresetKindPanel({ kind, profiles, emptyDescription, stick
         grouping={{
           value: groupFacetId,
           options: [
-            { value: NO_GROUPING, label: 'No grouping' },
+            { value: NO_GROUPING, label: tr('library.group.none') },
             { value: SLICING_PRESET_SOURCE_FACET.id, label: SLICING_PRESET_SOURCE_FACET.label },
             ...facets.map((facet) => ({ value: facet.id, label: facet.label }))
           ],
@@ -599,13 +595,13 @@ export function SlicingPresetKindPanel({ kind, profiles, emptyDescription, stick
           }
         }}
         pageSizeValue={pageSize}
-        pageSizeOptions={SLICING_PRESET_PAGE_SIZE_OPTIONS.map((value) => ({ value, label: `${value} per page` }))}
+        pageSizeOptions={SLICING_PRESET_PAGE_SIZE_OPTIONS.map((value) => ({ value, label: tr('common.per-page', { count: value }) }))}
         onPageSizeChange={(value) => {
           setPage(0)
           setPageSize(value as SlicingPresetPageSize)
         }}
-        pageSizeAriaLabel="Presets per page"
-        pageSizeRenderValue={(value) => `${value} per page`}
+        pageSizeAriaLabel={tr('settings.presets.per-page-label')}
+        pageSizeRenderValue={(value) => tr('common.per-page', { count: Number(value) })}
         sortValue={sortValue}
         sortOptions={sortOptions}
         onSortValueChange={(value) => {
@@ -620,7 +616,7 @@ export function SlicingPresetKindPanel({ kind, profiles, emptyDescription, stick
           setPage(0)
           setSortDirection(direction)
         }}
-        sortAriaLabel="Sort slicing presets by"
+        sortAriaLabel={tr('settings.presets.sort-label')}
       />
 
       {filteredProfiles.length === 0 ? (
@@ -629,8 +625,8 @@ export function SlicingPresetKindPanel({ kind, profiles, emptyDescription, stick
           <EmptyState
             compact
             icon={<SearchRoundedIcon />}
-            title="No presets match"
-            description="Try another search or filter."
+            title={tr('settings.presets.no-match')}
+            description={tr('settings.presets.no-match-description')}
           />
         </Stack>
       ) : groups ? (
@@ -647,7 +643,7 @@ export function SlicingPresetKindPanel({ kind, profiles, emptyDescription, stick
         <Stack spacing={1.25}>
           {selectionActions}
           <PaginatedSection
-            showingLabel={`Showing ${safePage * pageSize + 1}-${Math.min(sortedProfiles.length, (safePage + 1) * pageSize)} of ${sortedProfiles.length}`}
+            showingLabel={tr('common.showing-range', { start: safePage * pageSize + 1, end: Math.min(sortedProfiles.length, (safePage + 1) * pageSize), total: sortedProfiles.length })}
             previousDisabled={safePage === 0}
             nextDisabled={safePage >= pageCount - 1}
             onPrevious={() => setPage((current) => Math.max(0, current - 1))}
@@ -660,7 +656,7 @@ export function SlicingPresetKindPanel({ kind, profiles, emptyDescription, stick
       )}
       {editor}
       {comparing && (
-        <LazyDialogBoundary label="the comparison" onClose={() => setComparing(null)}>
+        <LazyDialogBoundary name="preset comparison" pendingLabel={tr('settings.presets.lazy.opening-comparison')} failureTitle={tr('settings.presets.lazy.failed-comparison')} onClose={() => setComparing(null)}>
           <ComparePresetsDialog
             kind={kind}
             left={comparing[0]}

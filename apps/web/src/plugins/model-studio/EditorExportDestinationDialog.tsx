@@ -8,6 +8,7 @@ import { LibraryDestinationDialog } from '../../components/LibraryDestinationDia
 import { addedPartHostId, effectiveAddedParts, type EditorPlate, type EditorState } from './lib/editorModel'
 import { exportBaseName, partsExportName } from './lib/objectExport'
 import type { EditorExportRequest } from './useEditorObjectExport'
+import { tr, useTr } from '../../localization/i18n'
 
 interface EditorExportDestinationDialogProps {
   request: EditorExportRequest
@@ -45,33 +46,33 @@ function exportDestinationCopy(request: EditorExportRequest): { title: string; d
   switch (request.kind) {
     case 'project':
       return {
-        title: 'Export object as 3MF',
-        description: "Choose where to save the new project, then confirm the file name. The object keeps its parts, materials, and paint. Saving with an existing file's name replaces it."
+        title: tr('editor.dialogs.export.project-3mf.title'),
+        description: tr('editor.dialogs.export.project-3mf.description')
       }
     case 'generic3mf':
       return {
-        title: 'Export as generic 3MF',
-        description: "Choose where to save the exported 3MF, then confirm the file name. It holds geometry only, for opening in other slicers: materials, painting, and per-object settings are not included. Saving with an existing file's name replaces it."
+        title: tr('editor.dialogs.export.generic-3mf.title'),
+        description: tr('editor.dialogs.export.generic-3mf.description')
       }
     case 'separate':
       return {
-        title: 'Export objects as STLs',
-        description: 'Choose where to save the exported STLs, each selected object becomes its own file, named after the object. Existing files with the same names are replaced.'
+        title: tr('editor.dialogs.export.separate-stl.title'),
+        description: tr('editor.dialogs.export.separate-stl.description')
       }
     case 'merged':
       return {
-        title: 'Export objects as one STL',
-        description: "Choose where to save the exported STL, then confirm the file name. Saving with an existing file's name replaces it."
+        title: tr('editor.dialogs.export.merged-stl.title'),
+        description: tr('editor.dialogs.export.merged-stl.description')
       }
     case 'parts':
       return {
-        title: 'Export parts as STL',
-        description: "Choose where to save the exported STL, then confirm the file name. Saving with an existing file's name replaces it."
+        title: tr('editor.dialogs.export.parts-stl.title'),
+        description: tr('editor.dialogs.export.parts-stl.description')
       }
     case 'object':
       return {
-        title: 'Export object as STL',
-        description: "Choose where to save the exported STL, then confirm the file name. Saving with an existing file's name replaces it."
+        title: tr('editor.dialogs.export.object-stl.title'),
+        description: tr('editor.dialogs.export.object-stl.description')
       }
   }
 }
@@ -82,6 +83,7 @@ export function EditorExportDestinationDialog(props: EditorExportDestinationDial
     request, activePlate, state, initialFolderId, folders, bridgeId,
     onClose, onSubmitProject, onSubmitOther
   } = props
+  const { tr } = useTr()
   const suggestedName = suggestedExportName(request, activePlate, state)
   const extension = request.kind === 'project' || request.kind === 'generic3mf' ? '.3mf' : '.stl'
   const copy = exportDestinationCopy(request)
@@ -92,7 +94,7 @@ export function EditorExportDestinationDialog(props: EditorExportDestinationDial
       description={copy.description}
       showFiles
       fileNameField={suggestedName === null ? undefined : {
-        label: 'File name',
+        label: tr('library.slice.file-name'),
         initialValue: exportBaseName(suggestedName, extension),
         extension
       }}
@@ -104,7 +106,7 @@ export function EditorExportDestinationDialog(props: EditorExportDestinationDial
       dialogWidth={720}
       submitting={false}
       error={null}
-      confirmActionLabel={({ outputFolderId, rootDestinationLabel }) => outputFolderId ? 'Export here' : `Export to ${rootDestinationLabel}`}
+      confirmActionLabel={({ outputFolderId, rootDestinationLabel }) => outputFolderId ? tr('editor.dialogs.export.export-here') : tr('editor.dialogs.export.export-to', { destination: rootDestinationLabel })}
       onClose={onClose}
       onSubmit={({ outputFileName, outputFolderId }) => {
         if (request.kind === 'project') {

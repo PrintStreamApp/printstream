@@ -30,6 +30,7 @@ import { findParentBuiltinPreset } from './localPresetBaseline'
 import { flattenLocalPreset } from './localPresetInheritance'
 import { listLocalSlicingPresets } from './localSlicingPresets'
 import type { ClientThreeMfProject } from './clientThreeMfProject'
+import { tr } from '../../../localization/i18n'
 
 /** Resolve a built-in preset's config via the anonymous endpoint. Injectable for tests. */
 export type BuiltinProcessResolver = (processProfileId: string, targetId: string | null) => Promise<ResolveProcessConfigResponse>
@@ -62,7 +63,7 @@ export function buildLocalProcessConfigResolver(input: {
         parsed = null
       }
       const project = extractProjectProcessConfig(parsed)
-      if (!project) throw new Error('Process profile could not be resolved')
+      if (!project) throw new Error(tr('editor.resolver.process-unresolved'))
       const storedLeaf = listLocalSlicingPresets().find((preset) => preset.kind === 'process' && preset.name === project.presetName)
       if (storedLeaf) {
         const leaf = await buildLocalProcessConfigResolver(input)({ processProfileId: storedLeaf.id, targetId, sourceFileId: null })
@@ -124,6 +125,6 @@ export function buildLocalProcessConfigResolver(input: {
         overriddenKeys: []
       }
     }
-    throw new Error('Process profile could not be resolved')
+    throw new Error(tr('editor.resolver.process-unresolved'))
   }
 }

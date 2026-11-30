@@ -11,7 +11,15 @@
  * standalone installs replace their own binary in place. Each packaging owns a
  * driver; the runtime stays packaging-agnostic.
  */
-import { bridgeReleaseManifestSchema, type BridgeBuild, type BridgeUpdateActionResult } from '@printstream/shared'
+import {
+  bridgeReleaseManifestSchema,
+  renderText,
+  text,
+  type BridgeBuild,
+  type BridgeUpdateActionResult,
+  type BridgeUpdateStatus,
+  type LocalizedText
+} from '@printstream/shared'
 
 export interface BridgeUpdateInstallOptions {
   /**
@@ -38,6 +46,23 @@ export interface BridgeUpdateDriver {
   confirmHealthy(): Promise<void>
 }
 
+/**
+ * Builds an update result from catalog text: `message` is its English, which the bridge's console,
+ * the CLI and older servers and clients read, and `messageText` is the text itself, which the web
+ * shows in the reader's language. Building both from one value keeps the two from drifting.
+ *
+ * @param accepted Whether an install was applied; the runtime schedules a restart when true.
+ * @param status The bridge's update status after the check or install.
+ * @param messageText The result's sentence as catalog text.
+ */
+export function bridgeUpdateResult(
+  accepted: boolean,
+  status: BridgeUpdateStatus,
+  messageText: LocalizedText
+): BridgeUpdateActionResult {
+  return { accepted, status, message: renderText('en-US', messageText), messageText }
+}
+
 /** Fetches the server's announced current bridge build (null until promoted). */
 export async function fetchCurrentBridgeBuild(serverUrl: string): Promise<BridgeBuild | null> {
   const manifestResponse = await fetch(new URL('/api/bridge-runtime/releases', serverUrl))
@@ -55,4 +80,22 @@ export function shortBridgeFingerprint(fingerprint: string): string {
 /** Label shown to humans for a build: git revision when known, else short hash. */
 export function describeBridgeBuild(build: Pick<BridgeBuild, 'sourceFingerprint' | 'buildRevision'>): string {
   return build.buildRevision ?? shortBridgeFingerprint(build.sourceFingerprint)
+}
+
+/**
+ * The driver a pinned bridge (`BRIDGE_UPDATE_MODE=pinned`) gives its runtime: it still reports
+ * whether a newer build exists and still confirms a pending update healthy (an update the
+ * operator applied by hand must be finalized, or the 4th restart rolls a healthy build back),
+ * but it never installs one, so neither the server's lockstep command nor the automatic updater
+ * can move a pinned bridge.
+ */
+export function withInstallsWithheld(driver: BridgeUpdateDriver): BridgeUpdateDriver {
+  return {
+    check: () => driver.check(),
+    async install(): Promise<BridgeUpdateActionResult> {
+      const result = await driver.check()
+      return bridgeUpdateResult(false, result.status, text('bridges.update-result.pinned'))
+    },
+    confirmHealthy: () => driver.confirmHealthy()
+  }
 }

@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ProcessConfigResolver, ProcessConfigRequest } from '../ProcessSettingsDialog'
 import type { SliceSettingsController } from './SliceSettingsPanel'
+import { tr } from '../../localization/i18n'
 
 type MaterialActions = Pick<SliceSettingsController, 'onRemoveFilament' | 'onReorderFilament' | 'onSyncFilaments'>
 
@@ -42,7 +43,7 @@ export function useProcessMaterialTransactions(input: {
       }
       if (isCurrent()) commit()
     } catch (error) {
-      if (isCurrent()) setError(error instanceof Error ? error.message : 'Could not load process settings before changing materials.')
+      if (isCurrent()) setError(error instanceof Error ? error.message : tr('library.process.load-before-materials-failed'))
     }
   }
 

@@ -30,7 +30,8 @@ import {
   bambuCloudRegionSchema,
   extractErrorMessage,
   SETTINGS_MANAGE_PERMISSION,
-  type BambuCloudSyncCheckResponse
+  type BambuCloudSyncCheckResponse,
+  text
 } from '@printstream/shared'
 import type { ApiPlugin, ApiPluginContext, PluginSettingStore } from '../../plugin/types.js'
 import type { RequestAuthActor } from '../../lib/auth-context.js'
@@ -179,7 +180,7 @@ export const bambuCloudSyncPlugin: ApiPlugin = {
     router.post('/connect', requireRequestPermission(SETTINGS_MANAGE_PERMISSION), async (request, response) => {
       const workspaceId = requireRequestWorkspaceId(request)
       const parsed = connectRequestSchema.safeParse(request.body)
-      if (!parsed.success) throw badRequest('A Bambu Cloud account and password are required.')
+      if (!parsed.success) throw badRequest(text('error.bambu-cloud-sync.bambu-cloud-account-password'))
 
       const result = await beginBambuCloudLogin(
         { workspaceId, logger },
@@ -210,7 +211,7 @@ export const bambuCloudSyncPlugin: ApiPlugin = {
     router.post('/connect/verify', requireRequestPermission(SETTINGS_MANAGE_PERMISSION), async (request, response) => {
       const workspaceId = requireRequestWorkspaceId(request)
       const parsed = verifyRequestSchema.safeParse(request.body)
-      if (!parsed.success) throw badRequest('A verification code is required.')
+      if (!parsed.success) throw badRequest(text('error.bambu-cloud-sync.verification-code-required'))
 
       const callContext = { workspaceId, logger }
       const accessToken = parsed.data.tfaKey
@@ -281,7 +282,7 @@ export const bambuCloudSyncPlugin: ApiPlugin = {
     router.post('/check', requireRequestPermission(SETTINGS_MANAGE_PERMISSION), async (request, response) => {
       const workspaceId = requireRequestWorkspaceId(request)
       const parsed = checkRequestSchema.safeParse(request.body ?? {})
-      if (!parsed.success) throw badRequest('Invalid sync check options.')
+      if (!parsed.success) throw badRequest(text('validation.request-invalid'))
 
       const store = context.settings.forWorkspace(workspaceId)
       const connection = await readConnection(store, logger)
@@ -324,10 +325,10 @@ export const bambuCloudSyncPlugin: ApiPlugin = {
       const workspaceId = requireRequestWorkspaceId(request)
       const presetId = requireRouteParam(request.params.presetId, 'presetId')
       const parsed = resolveDeleteRequestSchema.safeParse(request.body ?? {})
-      if (!parsed.success) throw badRequest('Invalid request.')
+      if (!parsed.success) throw badRequest(text('validation.request-invalid'))
 
       const resolved = await resolvePendingDeletion(workspaceId, context.settings.forWorkspace(workspaceId), logger, presetId, parsed.data.action)
-      if (!resolved) throw notFound('No pending Bambu Cloud deletion decision for that preset.')
+      if (!resolved) throw notFound(text('error.bambu-cloud-sync.no-pending-bambu-cloud'))
 
       annotateRequestAuditLog(request, {
         action: 'bambu-cloud.preset.resolve-delete',

@@ -20,7 +20,8 @@ test('unknown engine install requests stop at the catalogue gate', async () => {
 
     assert.equal(response.status, 404)
     assert.deepEqual(await response.json(), {
-      error: 'No installable engine named not-a-target on this platform.'
+      error: 'No installable engine named not-a-target on this platform.',
+      errorText: { key: 'slicer.engine-install.unknown-engine', params: { id: 'not-a-target' } }
     })
   } finally {
     await new Promise<void>((resolve, reject) => {

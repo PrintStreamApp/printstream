@@ -6,6 +6,7 @@ import path from 'node:path'
 import test from 'node:test'
 import yazl from 'yazl'
 import { assertNoSlicerHostScripts, validateSlicerInputArchive } from './input-archive-security.js'
+import { SliceFailure } from './slice-failure.js'
 
 async function writeZip(filePath: string, entries: Array<[string, string]>): Promise<void> {
   const zip = new yazl.ZipFile()
@@ -26,13 +27,17 @@ test('the slicer boundary rejects duplicate names and host scripts independently
     await writeZip(duplicate, [['Metadata/a.txt', 'one'], ['metadata/a.txt', 'two']])
     await assert.rejects(
       validateSlicerInputArchive(duplicate, { maxEntries: 10, maxInflatedBytes: 1024 }),
-      /duplicate entry names/
+      (error: unknown) => error instanceof SliceFailure
+        && error.text.key === 'slicer.error.input-duplicate-entries'
+        && error.message === 'Slice input archive contains duplicate entry names'
     )
 
     const scripts = path.join(dir, 'scripts.3mf')
     await writeZip(scripts, [['Metadata/project_settings.config', '{"post_process":["host-command"]}']])
     await validateSlicerInputArchive(scripts, { maxEntries: 10, maxInflatedBytes: 1024 })
-    await assert.rejects(assertNoSlicerHostScripts(scripts), /Post-processing scripts cannot run/)
+    await assert.rejects(assertNoSlicerHostScripts(scripts), (error: unknown) => error instanceof SliceFailure
+      && error.text.key === 'slicer.error.post-processing-scripts'
+      && error.message === 'Post-processing scripts cannot run on this slicer service')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

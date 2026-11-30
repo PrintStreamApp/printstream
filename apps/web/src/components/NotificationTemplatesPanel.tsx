@@ -36,6 +36,8 @@ import { BackAwareModal as Modal } from './BackAwareModal'
 import { ConfirmActionDialog } from './ConfirmActionDialog'
 import { DialogSection } from './DialogSection'
 import { ListSkeleton } from '../components/ListSkeleton'
+import { useTr } from '../localization/i18n'
+import { RichText } from '../localization/RichText'
 
 /**
  * Structural template shape covering both scopes: the workspace print-event
@@ -83,10 +85,19 @@ export function NotificationTemplatesPanel({ scope = 'workspace' }: { scope?: No
   return (
     <Stack spacing={1.5}>
       <Typography level="body-sm" textColor="text.tertiary">
-        {scope === 'platform'
-          ? 'Customise the title and body sent for each platform event. Templates are shared by every notification channel configured for the platform workspace. Use '
-          : 'Customise the title, body, and media sent for each notification event. Templates are shared by every notification channel (ntfy, Discord, browser push). Use '}
-        <code>{'{{variable}}'}</code> placeholders to insert event details.
+        {scope === 'platform' ? (
+          <RichText
+            i18nKey="settings.notifications.templates-intro-platform"
+            values={{ variable: '{{variable}}' }}
+            tags={{ code: (children) => <code>{children}</code> }}
+          />
+        ) : (
+          <RichText
+            i18nKey="settings.notifications.templates-intro"
+            values={{ variable: '{{variable}}' }}
+            tags={{ code: (children) => <code>{children}</code> }}
+          />
+        )}
       </Typography>
       {query.isLoading && <ListSkeleton rows={3} />}
       {query.error && (
@@ -123,6 +134,7 @@ interface TemplateRowProps {
 }
 
 function TemplateRow({ template, onEdit }: TemplateRowProps) {
+  const { tr } = useTr()
   return (
     <Box
       sx={{
@@ -138,13 +150,13 @@ function TemplateRow({ template, onEdit }: TemplateRowProps) {
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
           <Typography level="title-sm">{template.label}</Typography>
           {template.customized && (
-            <Chip size="sm" variant="soft" color="primary">customised</Chip>
+            <Chip size="sm" variant="soft" color="primary">{tr('settings.notifications.chip-customised')}</Chip>
           )}
           {!template.enabled && (
-            <Chip size="sm" variant="soft" color="neutral">muted</Chip>
+            <Chip size="sm" variant="soft" color="neutral">{tr('settings.notifications.chip-muted')}</Chip>
           )}
           {template.includeSnapshot && (
-            <Chip size="sm" variant="soft" color="success">snapshot</Chip>
+            <Chip size="sm" variant="soft" color="success">{tr('settings.notifications.chip-snapshot')}</Chip>
           )}
         </Stack>
         <Typography level="body-xs" textColor="text.tertiary" noWrap>
@@ -155,7 +167,7 @@ function TemplateRow({ template, onEdit }: TemplateRowProps) {
         </Typography>
       </Stack>
       <Button size="sm" variant="outlined" onClick={onEdit} sx={{ alignSelf: 'start' }}>
-        Edit
+        {tr('common.edit')}
       </Button>
     </Box>
   )
@@ -168,6 +180,7 @@ interface TemplateEditorDialogProps {
 }
 
 function TemplateEditorDialog({ scope, template, onClose }: TemplateEditorDialogProps) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const [enabled, setEnabled] = useState(false)
   const [title, setTitle] = useState('')
@@ -236,16 +249,16 @@ function TemplateEditorDialog({ scope, template, onClose }: TemplateEditorDialog
           sx={{ width: { xs: '95vw', sm: 520 }, maxWidth: '95vw' }}
         >
           <ModalClose disabled={busy} />
-          <DialogTitle>{template?.label ?? 'Edit notification'}</DialogTitle>
+          <DialogTitle>{template?.label ?? tr('settings.notifications.edit-title')}</DialogTitle>
           <DialogContent>
             {template && (
               <Stack spacing={2}>
                 <DialogSection
-                  title="Delivery"
-                  description="Choose whether this event should send a notification when it fires."
+                  title={tr('settings.notifications.delivery')}
+                  description={tr('settings.notifications.delivery-description')}
                 >
                   <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
-                    <Typography level="body-sm">Send this notification</Typography>
+                    <Typography level="body-sm">{tr('settings.notifications.send')}</Typography>
                     <Switch
                       checked={enabled}
                       disabled={busy}
@@ -255,12 +268,12 @@ function TemplateEditorDialog({ scope, template, onClose }: TemplateEditorDialog
                 </DialogSection>
 
                 <DialogSection
-                  title="Message"
-                  description="Customize the title and body shared across every enabled notification channel."
+                  title={tr('settings.notifications.message')}
+                  description={tr('settings.notifications.message-description')}
                 >
                   <Stack spacing={1.25}>
                     <FormControl>
-                      <FormLabel>Title</FormLabel>
+                      <FormLabel>{tr('settings.notifications.title-label')}</FormLabel>
                       <Input
                         value={title}
                         onChange={(event) => setTitle(event.target.value)}
@@ -270,7 +283,7 @@ function TemplateEditorDialog({ scope, template, onClose }: TemplateEditorDialog
                     </FormControl>
 
                     <FormControl>
-                      <FormLabel>Body</FormLabel>
+                      <FormLabel>{tr('settings.notifications.body-label')}</FormLabel>
                       <Textarea
                         value={body}
                         onChange={(event) => setBody(event.target.value)}
@@ -284,8 +297,8 @@ function TemplateEditorDialog({ scope, template, onClose }: TemplateEditorDialog
 
                 {scope === 'workspace' && (
                 <DialogSection
-                  title="Media"
-                  description="Attach a chamber-camera frame when the selected printer supports it and the channel can display media."
+                  title={tr('settings.notifications.media')}
+                  description={tr('settings.notifications.media-description')}
                 >
                   <Stack
                     direction="row"
@@ -293,7 +306,7 @@ function TemplateEditorDialog({ scope, template, onClose }: TemplateEditorDialog
                     alignItems="center"
                     justifyContent="space-between"
                   >
-                    <Typography level="body-sm">Attach camera snapshot</Typography>
+                    <Typography level="body-sm">{tr('settings.notifications.attach-snapshot')}</Typography>
                     <Switch
                       checked={includeSnapshot}
                       disabled={busy || !enabled}
@@ -304,8 +317,8 @@ function TemplateEditorDialog({ scope, template, onClose }: TemplateEditorDialog
                 )}
 
                 <DialogSection
-                  title="Variables"
-                  description="Use these placeholders in the title and body."
+                  title={tr('settings.notifications.variables')}
+                  description={tr('settings.notifications.variables-description')}
                 >
                   <Typography level="body-sm">
                     {template.variables.map((name) => `{{${name}}}`).join(', ')}
@@ -326,7 +339,7 @@ function TemplateEditorDialog({ scope, template, onClose }: TemplateEditorDialog
               loading={reset.isPending}
               onClick={() => setConfirmResetOpen(true)}
             >
-              Reset to default
+              {tr('settings.notifications.reset-to-default')}
             </Button>
             <Box sx={{ flex: 1 }} />
             <Button
@@ -335,7 +348,7 @@ function TemplateEditorDialog({ scope, template, onClose }: TemplateEditorDialog
               onClick={onClose}
               disabled={busy}
             >
-              Cancel
+              {tr('common.cancel')}
             </Button>
             <Button
               variant="solid"
@@ -344,20 +357,20 @@ function TemplateEditorDialog({ scope, template, onClose }: TemplateEditorDialog
               loading={save.isPending}
               onClick={() => save.mutate({ enabled, title, body, ...(scope === 'workspace' ? { includeSnapshot } : {}) })}
             >
-              Save
+              {tr('common.save')}
             </Button>
           </DialogActions>
         </ModalDialog>
 
         <ConfirmActionDialog
           open={confirmResetOpen}
-          title="Reset notification template?"
+          title={tr('settings.notifications.reset-title')}
           description={template
             ? scope === 'workspace'
-              ? `Reset "${template.label}" to its default title, body, enabled state, and snapshot setting? Your custom version will be removed.`
-              : `Reset "${template.label}" to its default title, body, and enabled state? Your custom version will be removed.`
+              ? tr('settings.notifications.reset-description', { label: template.label })
+              : tr('settings.notifications.reset-description-platform', { label: template.label })
             : ''}
-          confirmLabel="Reset to default"
+          confirmLabel={tr('settings.notifications.reset-to-default')}
           pending={reset.isPending}
           error={error}
           onClose={() => setConfirmResetOpen(false)}

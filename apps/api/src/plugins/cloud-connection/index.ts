@@ -4,7 +4,7 @@
  * connection; suggestions use the licence Customer as their shared identity.
  */
 import type { ApiPlugin } from '../../plugin/types.js'
-import { SETTINGS_MANAGE_PERMISSION, canUseSuggestions, hasInAppSupport, inAppSupportUnavailabilityReason } from '@printstream/shared'
+import { SETTINGS_MANAGE_PERMISSION, canUseSuggestions, hasInAppSupport, inAppSupportUnavailabilityReason, renderText } from '@printstream/shared'
 import { requireRequestPermission } from '../../lib/authorization.js'
 import { getInstalledLicenseStatus } from '../../lib/license-state.js'
 import { registerCloudConnectionRelays } from './relay.js'
@@ -16,10 +16,12 @@ export const cloudConnectionPlugin: ApiPlugin = {
   register(context) {
     context.router.get('/status', requireRequestPermission(SETTINGS_MANAGE_PERMISSION), async (_request, response) => {
       const status = await getInstalledLicenseStatus()
-      const reason = inAppSupportUnavailabilityReason(status)
+      const reasonText = inAppSupportUnavailabilityReason(status)
       response.json({
         eligible: hasInAppSupport(status),
-        reason,
+        // English for older clients; the web shows `reasonText` in the reader's language.
+        reason: reasonText ? renderText('en-US', reasonText) : null,
+        reasonText,
         suggestionsEligible: canUseSuggestions(status)
       })
     })

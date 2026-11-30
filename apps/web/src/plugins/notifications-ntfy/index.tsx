@@ -9,14 +9,16 @@
 /* eslint-disable react-refresh/only-export-components -- plugin entry exports a component intentionally */
 import type { WebPlugin } from '../../plugin/types'
 import { WebhookRecipientsPanel } from '../../plugin/WebhookRecipientsPanel'
+import { useTr } from '../../localization/i18n'
 
 function NtfyPanel() {
+  const { tr } = useTr()
   return (
     <WebhookRecipientsPanel
       pluginName="notifications-ntfy"
-      urlLabel="ntfy topic URL"
+      urlLabel={tr('notifications.ntfy.url-label')}
       placeholder="https://ntfy.sh/your-topic"
-      description="Push notifications to ntfy topics. Add a shared topic for the workspace, or a personal one that only receives notifications addressed to you."
+      description={tr('notifications.ntfy.description')}
     />
   )
 }

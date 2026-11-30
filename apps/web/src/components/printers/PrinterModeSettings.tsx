@@ -7,6 +7,7 @@ import { FormControl, FormLabel, Option, Select, Sheet, Stack, Typography } from
 import type { PrinterStatus } from '@printstream/shared'
 import type { ReactNode } from 'react'
 import type { PrinterSettingsDialogCommand } from '../../lib/printerViewTypes'
+import { useTr } from '../../localization/i18n'
 
 interface PrinterModeSettingsProps {
   settings: PrinterStatus['printOptions']
@@ -16,6 +17,7 @@ interface PrinterModeSettingsProps {
 
 /** Render the capability-backed mode and camera-resolution controls. */
 export function PrinterModeSettings({ settings, submitting, onSubmit }: PrinterModeSettingsProps) {
+  const { tr } = useTr()
   const hasProtectionModes = settings.purifyAirAtPrintEnd?.supported === true
     || settings.openDoorDetection?.supported === true
     || settings.smartNozzleBlobDetection?.supported === true
@@ -24,47 +26,47 @@ export function PrinterModeSettings({ settings, submitting, onSubmit }: PrinterM
     <>
       {hasProtectionModes && (
         <Stack spacing={1}>
-          <Typography level="title-sm">Protection modes</Typography>
+          <Typography level="title-sm">{tr('printer.mode.protection-modes')}</Typography>
           <Stack spacing={1}>
             {settings.purifyAirAtPrintEnd?.supported === true && (
-              <ModeSetting label="Purify air at print end" description="Purifies chamber air using the selected circulation path when a print finishes.">
+              <ModeSetting label={tr('printer.mode.purify-air')} description={tr('printer.mode.purify-air-description')}>
                 <Select
                   value={settings.purifyAirAtPrintEnd.current}
-                  placeholder="Choose"
+                  placeholder={tr('printer.mode.choose')}
                   disabled={submitting}
                   onChange={(_event, mode) => mode && onSubmit({ type: 'setPurifyAirAtPrintEnd', mode })}
                 >
-                  <Option value="off">Off</Option>
-                  <Option value="internal">Internal circulation</Option>
-                  <Option value="exhaust">Exhaust</Option>
+                  <Option value="off">{tr('printer.mode.off')}</Option>
+                  <Option value="internal">{tr('printer.mode.purify-internal')}</Option>
+                  <Option value="exhaust">{tr('printer.mode.purify-exhaust')}</Option>
                 </Select>
               </ModeSetting>
             )}
             {settings.openDoorDetection?.supported === true && (
-              <ModeSetting label="Open door detection" description="Choose what the printer does when its door opens during a task.">
+              <ModeSetting label={tr('printer.mode.open-door')} description={tr('printer.mode.open-door-description')}>
                 <Select
                   value={settings.openDoorDetection.current}
-                  placeholder="Choose"
+                  placeholder={tr('printer.mode.choose')}
                   disabled={submitting}
                   onChange={(_event, mode) => mode && onSubmit({ type: 'setOpenDoorDetection', mode })}
                 >
-                  <Option value="off">Off</Option>
-                  <Option value="notify">Notification</Option>
-                  <Option value="pause">Pause printing</Option>
+                  <Option value="off">{tr('printer.mode.off')}</Option>
+                  <Option value="notify">{tr('printer.mode.open-door-notify')}</Option>
+                  <Option value="pause">{tr('printer.mode.open-door-pause')}</Option>
                 </Select>
               </ModeSetting>
             )}
             {settings.smartNozzleBlobDetection?.supported === true && (
-              <ModeSetting label="Smart nozzle blob detection" description="Controls when the printer checks for blobs accumulating around the nozzle.">
+              <ModeSetting label={tr('printer.mode.blob-detection')} description={tr('printer.mode.blob-detection-description')}>
                 <Select
                   value={settings.smartNozzleBlobDetection.current}
-                  placeholder="Choose"
+                  placeholder={tr('printer.mode.choose')}
                   disabled={submitting}
                   onChange={(_event, mode) => mode && onSubmit({ type: 'setSmartNozzleBlobDetection', mode })}
                 >
-                  <Option value="auto">Auto</Option>
-                  <Option value="on">On</Option>
-                  <Option value="off">Off</Option>
+                  <Option value="auto">{tr('printer.mode.auto')}</Option>
+                  <Option value="on">{tr('printer.mode.on')}</Option>
+                  <Option value="off">{tr('printer.mode.off')}</Option>
                 </Select>
               </ModeSetting>
             )}
@@ -74,11 +76,11 @@ export function PrinterModeSettings({ settings, submitting, onSubmit }: PrinterM
 
       {settings.cameraResolution?.supported === true && (
         <Stack spacing={1}>
-          <Typography level="title-sm">Camera quality</Typography>
-          <ModeSetting label="Resolution" description="Changes the resolution used by the printer camera.">
+          <Typography level="title-sm">{tr('printer.mode.camera-quality')}</Typography>
+          <ModeSetting label={tr('printer.mode.resolution')} description={tr('printer.mode.resolution-description')}>
             <Select
               value={settings.cameraResolution.current}
-              placeholder="Choose"
+              placeholder={tr('printer.mode.choose')}
               disabled={submitting}
               onChange={(_event, resolution) => resolution && onSubmit({ type: 'setCameraResolution', resolution })}
             >

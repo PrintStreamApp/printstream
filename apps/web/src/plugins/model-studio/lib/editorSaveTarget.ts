@@ -17,6 +17,7 @@
  * sniffing for a controller: the post-save choreography around a library save is order-sensitive
  * (see `useEditorSave`) and must be skipped wholesale, not partially, when there is no library.
  */
+import { tr } from '../../../localization/i18n'
 import type { ProcessConfigResolver } from '../../../components/ProcessSettingsDialog'
 import type { ExportArrangedThreeMf, LibraryFile, ProfileRecord, SaveArrangedThreeMf, SceneEdit, SlicingPresetSummary, SlicingTarget } from '@printstream/shared'
 import { apiFetch } from '../../../lib/apiClient'
@@ -195,7 +196,7 @@ export function createApiSaveTarget(options: ApiSaveTargetOptions): EditorSaveTa
     // React StrictMode fires effect cleanups spuriously), so this is reachable without a bug
     // upstream. Refuse rather than bake: the save fails loudly and the project stays intact.
     if (!archive && payload.baseFileId != null && !('ignoreBaseContent' in payload && payload.ignoreBaseContent)) {
-      throw new Error('The project this edit was opened from is no longer available; reopen it and save again.')
+      throw new Error(tr('editor.save.origin-unavailable-save'))
     }
     const bakeArgs = [
       archive,
@@ -252,12 +253,12 @@ export function createApiSaveTarget(options: ApiSaveTargetOptions): EditorSaveTa
 
     async stageSnapshot(input, signal) {
       if (!input.sourceFileId || !input.configurationBaseFileId) {
-        throw new Error('The project source is no longer available; reopen it and slice again.')
+        throw new Error(tr('editor.save.source-unavailable'))
       }
       signal?.throwIfAborted()
       const archive = options.archive()
       if (!archive) {
-        throw new Error('The project this edit was opened from is no longer available; reopen it and slice again.')
+        throw new Error(tr('editor.save.origin-unavailable-slice'))
       }
       input.onPhase?.('applying')
       const { bytes } = await bakeCompleteProjectThreeMf(
@@ -301,7 +302,7 @@ export function createApiSaveTarget(options: ApiSaveTargetOptions): EditorSaveTa
         }
       )
       if (!uploaded.preparedSourceId) {
-        throw new Error('The server did not confirm the prepared slicing project.')
+        throw new Error(tr('editor.save.slice-not-confirmed'))
       }
       return uploaded.preparedSourceId
     }

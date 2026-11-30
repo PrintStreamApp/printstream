@@ -203,18 +203,24 @@ test('stats returns quick start when the workspace still needs bridge and printe
           id: 'connect-bridge',
           title: 'Connect a bridge',
           description: 'Connect a bridge so this workspace can discover printers and relay printer activity.',
+          titleText: { key: 'get-started.task.connect-bridge.title' },
+          descriptionText: { key: 'get-started.task.connect-bridge.description' },
           complete: false
         },
         {
           id: 'add-printer',
           title: 'Add a printer',
           description: 'Add your first printer so this workspace can track status, jobs, and dispatch activity.',
+          titleText: { key: 'get-started.task.add-printer.title' },
+          descriptionText: { key: 'get-started.task.add-printer.description' },
           complete: false
         },
         {
           id: 'start-first-print',
           title: 'Start your first print',
           description: 'Send a first print once the workspace has printers online so history and production stats can build up.',
+          titleText: { key: 'get-started.task.start-first-print.title' },
+          descriptionText: { key: 'get-started.task.start-first-print.description' },
           complete: false
         }
       ],
@@ -349,18 +355,24 @@ test('stats returns live stats for a ready workspace', async () => {
           id: 'connect-bridge',
           title: 'Connect a bridge',
           description: 'Connect a bridge so this workspace can discover printers and relay printer activity.',
+          titleText: { key: 'get-started.task.connect-bridge.title' },
+          descriptionText: { key: 'get-started.task.connect-bridge.description' },
           complete: true
         },
         {
           id: 'add-printer',
           title: 'Add a printer',
           description: 'Add your first printer so this workspace can track status, jobs, and dispatch activity.',
+          titleText: { key: 'get-started.task.add-printer.title' },
+          descriptionText: { key: 'get-started.task.add-printer.description' },
           complete: true
         },
         {
           id: 'start-first-print',
           title: 'Start your first print',
           description: 'Send a first print once the workspace has printers online so history and production stats can build up.',
+          titleText: { key: 'get-started.task.start-first-print.title' },
+          descriptionText: { key: 'get-started.task.start-first-print.description' },
           complete: true
         }
       ],
@@ -469,18 +481,24 @@ test('stats falls back to legacy filament totals when breakdown columns are miss
           id: 'connect-bridge',
           title: 'Connect a bridge',
           description: 'Connect a bridge so this workspace can discover printers and relay printer activity.',
+          titleText: { key: 'get-started.task.connect-bridge.title' },
+          descriptionText: { key: 'get-started.task.connect-bridge.description' },
           complete: true
         },
         {
           id: 'add-printer',
           title: 'Add a printer',
           description: 'Add your first printer so this workspace can track status, jobs, and dispatch activity.',
+          titleText: { key: 'get-started.task.add-printer.title' },
+          descriptionText: { key: 'get-started.task.add-printer.description' },
           complete: true
         },
         {
           id: 'start-first-print',
           title: 'Start your first print',
           description: 'Send a first print once the workspace has printers online so history and production stats can build up.',
+          titleText: { key: 'get-started.task.start-first-print.title' },
+          descriptionText: { key: 'get-started.task.start-first-print.description' },
           complete: true
         }
       ],

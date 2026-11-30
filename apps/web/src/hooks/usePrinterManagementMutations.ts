@@ -10,6 +10,7 @@ import type { Printer } from '@printstream/shared'
 import type { PrinterFormValues } from '../components/printers/PrinterFormModal'
 import { apiFetch } from '../lib/apiClient'
 import { toast } from '../lib/toast'
+import { tr } from '../localization/i18n'
 
 type Options = {
   closeAddDialog: () => void
@@ -62,7 +63,7 @@ export function usePrinterManagementMutations({ closeAddDialog, closeEditDialog,
     mutationFn: (orderedIds: string[]) =>
       apiFetch('/api/printers/reorder', { method: 'POST', body: { orderedIds } }),
     onSuccess: () => {
-      toast.success('Printer order saved')
+      toast.success(tr('printer.order.toast-saved'))
       void queryClient.invalidateQueries({ queryKey: ['printers'] })
       closeSortDialog()
     }

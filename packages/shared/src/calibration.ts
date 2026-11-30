@@ -18,7 +18,9 @@
  * offset `o` percent yields `newFlowRatio = currentFlowRatio * (100 + o) / 100`.
  */
 import { z } from 'zod'
+import { localizedTextSchema } from './messages/text-schema.js'
 import { resolveFilamentIdentity, type FilamentColorInput, type FilamentSpoolIdentityInput } from './filament-identity.js'
+import { validationMessage } from './messages/validation.js'
 
 /** Which quantity a calibration measures. */
 export const calibrationKindSchema = z.enum([
@@ -158,7 +160,7 @@ const retractionShape = {
 export const pressureAdvanceParametersSchema = z
   .object(pressureAdvanceShape)
   .refine((value) => value.endK >= value.startK + value.step, {
-    message: 'End K must be at least one step above start K'
+    message: validationMessage('validation.calibration.pa-range')
   })
 export type PressureAdvanceParameters = z.infer<typeof pressureAdvanceParametersSchema>
 
@@ -182,22 +184,22 @@ export const calibrationParametersSchema = z
   ])
   .superRefine((value, ctx) => {
     if (value.kind === 'pressureAdvance' && value.endK < value.startK + value.step) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'End K must be at least one step above start K', path: ['endK'] })
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: validationMessage('validation.calibration.pa-range'), path: ['endK'] })
     }
     if (value.kind === 'temperature' && value.startTemperature < value.endTemperature + value.step) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Start temperature must be at least 5 C above end temperature', path: ['startTemperature'] })
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: validationMessage('validation.calibration.temperature-range'), path: ['startTemperature'] })
     }
     if (value.kind === 'maxVolumetricSpeed' && value.endSpeed < value.startSpeed + value.step) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'End speed must be at least one step above start speed', path: ['endSpeed'] })
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: validationMessage('validation.calibration.speed-range'), path: ['endSpeed'] })
     }
     if (value.kind === 'vfa' && value.endSpeed < value.startSpeed + value.step) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'End speed must be at least one step above start speed', path: ['endSpeed'] })
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: validationMessage('validation.calibration.speed-range'), path: ['endSpeed'] })
     }
     if (value.kind === 'retraction' && value.endLength < value.startLength + value.step) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'End length must be at least one step above start length', path: ['endLength'] })
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: validationMessage('validation.calibration.length-range'), path: ['endLength'] })
     }
     if (value.kind === 'retraction' && (value.endLength - value.startLength) / value.step > 150) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Choose at most 150 retraction steps so the tower fits the printer', path: ['step'] })
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: validationMessage('validation.calibration.retraction-steps'), path: ['step'] })
     }
   })
 export type CalibrationParameters = z.infer<typeof calibrationParametersSchema>
@@ -261,6 +263,8 @@ export const calibrationRunSchema = z.object({
   slicingJobId: z.string().nullable(),
   outputFileId: z.string().nullable(),
   errorMessage: z.string().nullable(),
+  /** The failure as catalog text; null for older rows and reasons from elsewhere (show `errorMessage`). */
+  errorText: localizedTextSchema.nullable().optional(),
   measurement: calibrationMeasurementSchema.nullable(),
   resultValue: z.number().nullable(),
   createdAt: z.string(),
@@ -451,11 +455,11 @@ export const saveCalibrationResultSchema = z
     applyToPrinter: z.literal(false).default(false)
   })
   .refine((value) => value.scope !== 'identity' || value.match != null, {
-    message: 'Identity scope requires match criteria'
+    message: validationMessage('validation.calibration.identity-criteria-required')
   })
   .refine(
     (value) => value.scope !== 'identity' || (value.match != null && Object.values(value.match).some(Boolean)),
-    { message: 'Identity scope must match at least one filament field' }
+    { message: validationMessage('validation.calibration.identity-field-required') }
   )
 export type SaveCalibrationResult = z.infer<typeof saveCalibrationResultSchema>
 
@@ -465,7 +469,7 @@ export const manualCalibrationResultSchema = z.object({
   printerModel: z.string().trim().min(1).max(120),
   nozzleDiameter: z.enum(['0.2', '0.4', '0.6', '0.8']),
   target: saveCalibrationResultSchema
-}).refine((input) => !input.target.applyToPrinter, { message: 'Manual entry only saves to PrintStream' })
+}).refine((input) => !input.target.applyToPrinter, { message: validationMessage('validation.calibration.manual-printstream-only') })
 export type ManualCalibrationResult = z.infer<typeof manualCalibrationResultSchema>
 
 export const calibrationRunListSchema = z.object({ runs: z.array(calibrationRunSchema) })

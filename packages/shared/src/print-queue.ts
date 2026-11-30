@@ -42,6 +42,9 @@ import { isGenuineBambuTray } from './filament-identity.js'
 import { filamentPresetNameFromId } from './bambu-filament-presets.js'
 import { filamentPresetFamilyName } from './filament-rebind.js'
 import { gradeSlotSufficiency, type SlotSufficiency } from './slot-remaining.js'
+import { chainTexts, text, type LocalizedText } from './messages/catalogs.js'
+import { localizedTextSchema } from './messages/text-schema.js'
+import { validationMessage } from './messages/validation.js'
 
 export { normalizeHexColor }
 
@@ -378,14 +381,15 @@ export function mergeAmsMapping(override: number[] | null, computed: number[] | 
 }
 
 /** Human-readable list of missing materials, e.g. `PLA #1A1A1A, PETG`. */
-export function describeMissingFilaments(missing: QueueRequiredFilament[]): string {
-  return missing
-    .map((filament) => {
-      const type = filament.filamentType?.trim() || 'filament'
-      const color = normalizeHexColor(filament.color)
-      return color ? `${type} ${color}` : type
-    })
-    .join(', ')
+export function describeMissingFilaments(missing: QueueRequiredFilament[]): LocalizedText {
+  const parts = missing.map((filament): LocalizedText => {
+    const typeName = filament.filamentType?.trim()
+    const type = typeName || text('queue.missing-filament.unknown-type')
+    const color = normalizeHexColor(filament.color)
+    return color ? text('queue.missing-filament.with-color', { type, color }) : text('queue.missing-filament.type-only', { type })
+  })
+  const [first, ...rest] = parts
+  return first ? chainTexts('queue.missing-filament.join', [first, ...rest]) : text('queue.missing-filament.none')
 }
 
 /** What the matcher needs to know about a candidate printer. */
@@ -410,7 +414,8 @@ export interface QueuePrinterEligibility {
   eligible: boolean
   idle: boolean
   amsMapping: number[] | null
-  reason: string | null
+  /** Why this printer cannot run the item, as catalog text. */
+  reason: LocalizedText | null
   /** Required filaments with no matching loaded slot on this printer (empty unless material-blocked). */
   missing: QueueRequiredFilament[]
 }
@@ -419,7 +424,7 @@ export interface QueuePrinterEligibility {
 export interface QueuePlacementConstraints {
   eligible: boolean
   idle: boolean
-  reason: string | null
+  reason: LocalizedText | null
 }
 
 /**
@@ -434,16 +439,16 @@ export function evaluateQueuePlacementConstraints(
 ): QueuePlacementConstraints {
   const idle = printer.status.online && !isPrinterActiveJobStage(printer.status.stage)
   if (item.targetKind === 'printer' && item.targetPrinterId && printer.printerId !== item.targetPrinterId) {
-    return { eligible: false, idle, reason: 'Pinned to a different printer' }
+    return { eligible: false, idle, reason: text('queue.blocked.pinned-other-printer') }
   }
   if (item.targetKind === 'model' && item.targetModel && printer.model !== item.targetModel) {
-    return { eligible: false, idle, reason: `Pinned to ${item.targetModel}` }
+    return { eligible: false, idle, reason: text('queue.blocked.pinned-model', { model: item.targetModel }) }
   }
   if (item.compatibleModels.length > 0 && !isPrinterModelCompatible(item.compatibleModels as PrinterModel[], printer.model as PrinterModel)) {
-    return { eligible: false, idle, reason: `Sliced for ${item.compatibleModels.join(' / ')}` }
+    return { eligible: false, idle, reason: text('queue.blocked.sliced-for', { models: item.compatibleModels.join(' / ') }) }
   }
   if (!printer.status.online) {
-    return { eligible: false, idle: false, reason: 'Printer offline' }
+    return { eligible: false, idle: false, reason: text('queue.blocked.printer-offline') }
   }
   return { eligible: true, idle, reason: null }
 }
@@ -466,7 +471,7 @@ export function evaluateQueueItemForPrinter(
     autoRefillEnabled: printer.status.amsSettings?.autoRefill === true
   })
   if (!matched) {
-    return { printerId: printer.printerId, eligible: false, idle: base.idle, amsMapping: null, reason: `Needs ${describeMissingFilaments(missing)}`, missing }
+    return { printerId: printer.printerId, eligible: false, idle: base.idle, amsMapping: null, reason: text('queue.blocked.needs-filaments', { filaments: describeMissingFilaments(missing) }), missing }
   }
   return { printerId: printer.printerId, eligible: true, idle: base.idle, amsMapping, reason: null, missing: [] }
 }
@@ -479,7 +484,8 @@ export interface QueueItemEligibilitySummary {
   recommendedAmsMapping: number[] | null
   /** No printer can run this item (material/target/offline). */
   blocked: boolean
-  blockedReason: string | null
+  /** Why no printer can run it, as catalog text. */
+  blockedReason: LocalizedText | null
   /** When blocked on material, the required filaments no connected printer has loaded (for a rich
    *  "Needs ..." label); empty when blocked for a non-material reason (model/nozzle/offline). */
   missingFilaments: QueueRequiredFilament[]
@@ -505,7 +511,7 @@ export function summarizeQueueItemEligibility(
   const blocked = eligible.length === 0
   // The representative material-block (first printer that's only missing filament) drives the rich
   // "Needs ..." chip; a non-material block (model/nozzle/offline) leaves missingFilaments empty.
-  const materialBlock = blocked ? evaluations.find((entry) => entry.reason?.startsWith('Needs ')) ?? null : null
+  const materialBlock = blocked ? evaluations.find((entry) => entry.missing.length > 0) ?? null : null
   return {
     eligiblePrinterIds: eligible.map((entry) => entry.printerId),
     idlePrinterIds: idleEligible.map((entry) => entry.printerId),
@@ -518,10 +524,11 @@ export function summarizeQueueItemEligibility(
   }
 }
 
-function pickBlockedReason(printers: QueuePrinterContext[], evaluations: QueuePrinterEligibility[]): string {
-  if (printers.length === 0) return 'No printers available'
-  const materialMiss = evaluations.find((entry) => entry.reason?.startsWith('Needs '))
-  return materialMiss?.reason ?? evaluations[0]?.reason ?? 'No eligible printer'
+function pickBlockedReason(printers: QueuePrinterContext[], evaluations: QueuePrinterEligibility[]): LocalizedText {
+  if (printers.length === 0) return text('queue.blocked.no-printers')
+  // A material block is the most useful to report: the one thing a person can fix by loading a spool.
+  const materialMiss = evaluations.find((entry) => entry.missing.length > 0)
+  return materialMiss?.reason ?? evaluations[0]?.reason ?? text('queue.blocked.no-eligible-printer')
 }
 
 // ---------------------------------------------------------------------------
@@ -539,8 +546,8 @@ export const queueTargetSchema = z.object({
   printerId: z.string().min(1).nullish(),
   model: z.string().min(1).nullish()
 })
-  .refine((target) => target.kind !== 'printer' || !!target.printerId, { message: 'Pin a printer to target a specific printer' })
-  .refine((target) => target.kind !== 'model' || !!target.model, { message: 'Pin a model to target a printer model' })
+  .refine((target) => target.kind !== 'printer' || !!target.printerId, { message: validationMessage('validation.queue.pin-printer') })
+  .refine((target) => target.kind !== 'model' || !!target.model, { message: validationMessage('validation.queue.pin-model') })
 export type QueueTarget = z.infer<typeof queueTargetSchema>
 
 /**
@@ -654,7 +661,7 @@ export const queueItemUpdateSchema = z.object({
   label: queueLabelSchema,
   /** Hold (`held`) or resume (`queued`) only: lifecycle states are server-managed. */
   status: z.enum(['queued', 'held']).optional()
-}).refine((value) => Object.keys(value).length > 0, { message: 'Provide at least one field to update' })
+}).refine((value) => Object.keys(value).length > 0, { message: validationMessage('validation.update-empty') })
 export type QueueItemUpdateInput = z.infer<typeof queueItemUpdateSchema>
 
 export const queueReorderSchema = z.object({
@@ -694,14 +701,17 @@ export const queueDispatchSchema = z.object({
   /** Consent to start on a model outside the file's declared compatible family. */
   allowPrinterModelMismatch: z.boolean().optional()
 }).refine((value) => !value.amsMapping || !!value.printerId, {
-  message: 'Choose a printer when overriding the AMS slots'
+  message: validationMessage('validation.queue.printer-for-slots')
 })
 export type QueueDispatchInput = z.infer<typeof queueDispatchSchema>
 
 /** Result of a dry-run dispatch ("Check"): whether a real Start would succeed and, if not, why. */
 export const queueDryRunResultSchema = z.object({
   ok: z.boolean(),
+  /** Why a real Start would fail, in English for older clients. */
   reason: z.string().nullable(),
+  /** The same reason as catalog text, which the web shows in the reader's language. */
+  reasonText: localizedTextSchema.nullable().optional(),
   /**
    * Something a real Start would ASK about rather than fail on: a low-filament slot, which
    * a person confirms in the start dialog and the unattended sweep waives outright.
@@ -712,6 +722,8 @@ export const queueDryRunResultSchema = z.object({
    * mention the thing they most wanted checked.
    */
   warning: z.string().nullable(),
+  /** The same warning as catalog text, which the web shows in the reader's language. */
+  warningText: localizedTextSchema.nullable().optional(),
   printerId: z.string().nullable(),
   printerName: z.string().nullable()
 })

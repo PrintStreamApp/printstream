@@ -9,11 +9,13 @@ import { StaticPluginSlot } from '../plugin/StaticPluginSlot'
 import { isNativeApp } from '../native/bridge'
 import { NativeWelcomeButton } from '../native/NativeWelcomeButton'
 import { flagNativeAppPromotionAfterSignIn } from '../lib/nativeAppPromotion'
+import { useTr } from '../localization/i18n'
 
 /**
  * Core auth shell. Providers contribute their sign-in methods via plugin slots.
  */
 export function AuthView({ redirectPath }: { redirectPath?: string } = {}) {
+  const { tr } = useTr()
   const native = isNativeApp()
   const location = useLocation()
   const authBootstrapQuery = useAuthBootstrapQuery({ suppressGlobalErrorToast: true })
@@ -30,8 +32,8 @@ export function AuthView({ redirectPath }: { redirectPath?: string } = {}) {
   const showsInlineSetup = authSetupRequired && !hasWorkspaceContext
   const showsProviderControls = !hasWorkspaceContext && !authEnabled && canManageAuthProviders && authProviders.length > 0
   const authTitle = showsInlineSetup || showsProviderControls
-    ? 'Set up sign in'
-    : 'Sign In'
+    ? tr('auth.title.set-up')
+    : tr('auth.title.sign-in')
   const enabledSignInProviderCount = authProviders.filter((provider) => provider.enabled && provider.capabilities.signIn).length
   const showsInlineSignInTitle = !showsInlineSetup && !showsProviderControls && enabledSignInProviderCount === 1
   const { authWorkspaceId, authScopeKey } = resolveAuthScope(authBootstrapQuery.data)
@@ -63,8 +65,8 @@ export function AuthView({ redirectPath }: { redirectPath?: string } = {}) {
             carries no brand mark at all. */}
         <BrandMark />
         {authBootstrapQuery.isError && <Alert color="danger">
-          Could not load sign-in options.
-          <Button size="sm" variant="plain" onClick={() => { void authBootstrapQuery.refetch() }}>Try again</Button>
+          {tr('auth.bootstrap-failed')}
+          <Button size="sm" variant="plain" onClick={() => { void authBootstrapQuery.refetch() }}>{tr('auth.try-again')}</Button>
         </Alert>}
         {!showsInlineSignInTitle && <Typography level="h2">{authTitle}</Typography>}
         {authError && (

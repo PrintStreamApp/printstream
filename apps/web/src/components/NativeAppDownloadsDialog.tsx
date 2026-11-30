@@ -12,6 +12,7 @@ import { BackAwareModal } from './BackAwareModal'
 import { ScrollableDialogBody, ScrollableModalDialog } from './ScrollableDialog'
 import { detectClientPlatformKey, isRecommendedPlatform } from '../lib/bridgePlatform'
 import { StoreBadgeLink, type NativeAppStore } from './StoreBadgeLink'
+import { tr, useTr } from '../localization/i18n'
 
 const HOSTED_CATALOGUE_URL = 'https://printstream.app/api/native-app/downloads'
 const OS_LABELS: Record<string, string> = {
@@ -35,6 +36,7 @@ export function NativeAppDownloadsDialog({
   onClose,
   useHostedCatalogue
 }: NativeAppDownloadsDialogProps) {
+  const { tr } = useTr()
   const [detectedPlatform, setDetectedPlatform] = React.useState<string | null>(null)
   const catalogueUrl = useHostedCatalogue ? HOSTED_CATALOGUE_URL : '/api/native-app/downloads'
   const query = useQuery({
@@ -58,16 +60,16 @@ export function NativeAppDownloadsDialog({
     <BackAwareModal open onClose={onClose}>
       <ScrollableModalDialog sx={{ width: { xs: '100%', sm: 620 } }}>
         <ModalClose />
-        <DialogTitle>Download the PrintStream app</DialogTitle>
+        <DialogTitle>{tr('native-app.downloads.title')}</DialogTitle>
         <ScrollableDialogBody sx={{ mt: 1, p: 0 }}>
           <Stack spacing={2}>
             <Typography level="body-sm" textColor="text.tertiary">
-              Keep PrintStream close at hand with an experience designed for your device and native print notifications. The app also browses MakerWorld and Printables, handles security checks, and captures models directly into your library.
+              {tr('native-app.downloads.description')}
             </Typography>
             {query.isError ? (
-              <Alert color="danger" variant="soft">Could not load the app downloads. Try again shortly.</Alert>
+              <Alert color="danger" variant="soft">{tr('native-app.downloads.load-failed')}</Alert>
             ) : null}
-            {query.isPending ? <Typography level="body-sm">Loading downloads…</Typography> : null}
+            {query.isPending ? <Typography level="body-sm">{tr('native-app.downloads.loading')}</Typography> : null}
             {groups.map((group, groupIndex) => (
               <Stack key={group.os} spacing={1}>
                 {groupIndex > 0 ? <Divider /> : null}
@@ -87,9 +89,9 @@ export function NativeAppDownloadsDialog({
                       <Stack spacing={0.25} sx={{ minWidth: 0 }}>
                         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                           <Typography level="body-sm">
-                            {download.label} · {download.format}{download.sizeBytes == null ? '' : ` · ${formatSize(download.sizeBytes)}`}
+                            {download.label} · {downloadFormatLabel(download.format)}{download.sizeBytes == null ? '' : ` · ${formatSize(download.sizeBytes)}`}
                           </Typography>
-                          {recommended ? <Chip size="sm" color="primary" variant="soft">Recommended</Chip> : null}
+                          {recommended ? <Chip size="sm" color="primary" variant="soft">{tr('native-app.downloads.recommended')}</Chip> : null}
                         </Stack>
                         {helpText ? (
                           <Typography level="body-xs" textColor="text.tertiary">{helpText}</Typography>
@@ -110,7 +112,7 @@ export function NativeAppDownloadsDialog({
                           startDecorator={<DownloadRoundedIcon />}
                           sx={{ flexShrink: 0 }}
                         >
-                          Download
+                          {tr('native-app.downloads.download')}
                         </Button>
                       )}
                     </Stack>
@@ -121,20 +123,20 @@ export function NativeAppDownloadsDialog({
             {query.data?.downloads.some((download) => download.fileName != null) ? (
               <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
                 <Typography level="body-xs" textColor="text.tertiary">
-                  Direct download links expire after a few minutes.
+                  {tr('native-app.downloads.links-expire')}
                 </Typography>
                 <Button size="sm" variant="plain" color="neutral" loading={query.isFetching} onClick={() => { void query.refetch() }}>
-                  Refresh links
+                  {tr('native-app.downloads.refresh-links')}
                 </Button>
               </Stack>
             ) : null}
             {!query.isPending && !query.isError && groups.length === 0 ? (
-              <Typography level="body-sm" textColor="text.tertiary">No app downloads are published yet.</Typography>
+              <Typography level="body-sm" textColor="text.tertiary">{tr('native-app.downloads.empty')}</Typography>
             ) : null}
           </Stack>
         </ScrollableDialogBody>
         <Stack direction="row" justifyContent="flex-end" sx={{ pt: 1.5 }}>
-          <Button variant="plain" color="neutral" onClick={onClose}>Close</Button>
+          <Button variant="plain" color="neutral" onClick={onClose}>{tr('common.close')}</Button>
         </Stack>
       </ScrollableModalDialog>
     </BackAwareModal>
@@ -150,12 +152,23 @@ function isPreferredDownload(download: NativeAppDownload, detectedPlatform: stri
 
 function downloadHelpText(download: NativeAppDownload): string | null {
   if (download.format === 'AppImage') {
-    return 'Works on most desktop Linux distributions. In file Properties, allow executing as a program, then double-click it.'
+    return tr('native-app.downloads.appimage-help')
   }
   if (download.format === 'Debian package') {
-    return 'Best for Ubuntu, Debian, and Linux Mint. Double-click it to open your graphical software installer.'
+    return tr('native-app.downloads.deb-help')
   }
   return null
+}
+
+/**
+ * The catalogue's format as shown. The catalogue sends a fixed English value that this file also
+ * matches on (`downloadHelpText`, the store badges), so the raw value stays the identity and only
+ * the one descriptive format is shown in the current language; AppImage and the store names are
+ * product names.
+ */
+function downloadFormatLabel(format: string): string {
+  if (format === 'Debian package') return tr('native-app.downloads.format-debian-package')
+  return format
 }
 
 /** Map catalogue format labels to the matching official store badge. */

@@ -18,6 +18,8 @@ import {
 } from '@printstream/shared'
 import { calibrationKeys, fetchCalibrationResults } from './api'
 import { calibrationKindLabel } from './runPresentation'
+import { tr, useTr } from '../../localization/i18n'
+import { filamentColorDisplayName } from '../../lib/filamentColor'
 
 const SOURCE = 'calibration'
 
@@ -38,12 +40,13 @@ const LABELS: Record<CalibrationResult['kind'], (value: number) => string> = {
   flowRatio: (value) => value.toFixed(3),
   temperature: (value) => `${Math.round(value)} C`,
   maxVolumetricSpeed: (value) => `${value.toFixed(1)} mm3/s`,
-  vfa: (value) => `VFA ${Math.round(value)} mm/s`,
-  retraction: (value) => `retraction ${value.toFixed(1)} mm`
+  vfa: (value) => tr('calibration.chip.vfa', { value: Math.round(value) }),
+  retraction: (value) => tr('calibration.chip.retraction', { value: value.toFixed(1) })
 }
 
 /** Render and apply saved calibrations matching one selected slice material. */
 export function CalibratedFlowChip(props: Record<string, unknown>) {
+  const { tr } = useTr()
   // This is an operation-local choice, never a change to the saved calibration.
   const [disabledKinds, setDisabledKinds] = useState<CalibrationResult['kind'][]>([])
   const [selectedIds, setSelectedIds] = useState<Partial<Record<CalibrationResult['kind'], string>>>({})
@@ -112,16 +115,18 @@ export function CalibratedFlowChip(props: Record<string, unknown>) {
   {
     return (
       <Dropdown>
-        <Tooltip title={`${enabledCount} of ${results.length} saved calibrations on. Choose which to use.${explicitlyOverridden ? ' Your manual settings take priority.' : ''}`}>
+        <Tooltip title={explicitlyOverridden
+          ? tr('calibration.chip.tooltip-overridden', { enabled: enabledCount, count: results.length })
+          : tr('calibration.chip.tooltip', { enabled: enabledCount, count: results.length })}>
           <MenuButton
             slots={{ root: IconButton }}
             slotProps={{ root: { size: 'sm', variant: useSavedCalibration ? 'soft' : 'plain', color: useSavedCalibration ? 'success' : 'neutral' } }}
-            aria-label={`Saved calibrations for material ${projectFilamentId}: ${enabledCount} of ${results.length} on`}
+            aria-label={tr('calibration.chip.button-label', { material: String(projectFilamentId), enabled: enabledCount, total: results.length })}
           >
             <ScienceRoundedIcon fontSize="small" />
           </MenuButton>
         </Tooltip>
-        <Menu size="sm" aria-label="Use saved calibrations" sx={{
+        <Menu size="sm" aria-label={tr('calibration.chip.menu-label')} sx={{
           maxHeight: 'min(420px, 70dvh)',
           maxWidth: 'min(400px, 90vw)',
           overflowY: 'auto',
@@ -133,7 +138,7 @@ export function CalibratedFlowChip(props: Record<string, unknown>) {
             const selected = selectedResults.find((result) => result.kind === kind)
             return <div key={kind} role="group" aria-label={calibrationKindLabel(kind)}>
               <ListSubheader>{calibrationKindLabel(kind)}</ListSubheader>
-              {!supported ? <MenuItem disabled>Reference speed: set this in Process settings.</MenuItem> : null}
+              {!supported ? <MenuItem disabled>{tr('calibration.chip.reference-speed')}</MenuItem> : null}
               <MenuItem
                 role="menuitemradio"
                 aria-checked={!supported || disabledKinds.includes(kind)}
@@ -143,7 +148,7 @@ export function CalibratedFlowChip(props: Record<string, unknown>) {
                 <ListItemDecorator>
                   {!supported || disabledKinds.includes(kind) ? <CheckRoundedIcon fontSize="small" /> : null}
                 </ListItemDecorator>
-                Do not override
+                {tr('calibration.chip.do-not-override')}
               </MenuItem>
               {candidates.filter((result) => result.kind === kind).map((result) => (
                 <MenuItem key={result.id} disabled={!supported} role="menuitemradio" aria-checked={supported && !disabledKinds.includes(kind) && selected?.id === result.id} onClick={() => {
@@ -151,8 +156,8 @@ export function CalibratedFlowChip(props: Record<string, unknown>) {
                   setDisabledKinds((current) => current.filter((value) => value !== kind))
                 }}>
                   <ListItemDecorator>{supported && !disabledKinds.includes(kind) && selected?.id === result.id ? <CheckRoundedIcon fontSize="small" /> : null}</ListItemDecorator>
-                  {LABELS[kind](result.value)}{kind === 'pressureAdvance' ? ` (${result.pressureAdvanceMode === 'linear' ? 'Linear' : 'Native'})` : ''} · {result.scope === 'spool' ? 'This spool' : [result.brand, result.filamentType, result.materialSubtype, result.colorName].filter(Boolean).join(' · ')}
-                  {' · '}{result.printerTarget?.scope === 'printers' ? 'Printer-specific' : result.printerTarget?.models.join(', ') ?? result.printerModel}
+                  {LABELS[kind](result.value)}{kind === 'pressureAdvance' ? ` (${result.pressureAdvanceMode === 'linear' ? tr('calibration.chip.mode-linear') : tr('calibration.chip.mode-native')})` : ''} · {result.scope === 'spool' ? tr('calibration.chip.this-spool') : [result.brand, result.filamentType, result.materialSubtype, filamentColorDisplayName(result.colorName)].filter(Boolean).join(' · ')}
+                  {' · '}{result.printerTarget?.scope === 'printers' ? tr('calibration.chip.printer-specific') : result.printerTarget?.models.join(', ') ?? result.printerModel}
                 </MenuItem>
               ))}
             </div>

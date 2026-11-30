@@ -15,6 +15,7 @@ import { refreshSlicingJobs, seedSlicingJob } from '../../lib/slicingJobsCache'
 import { SliceFileModal } from '../../components/library/SliceFileModal'
 import { buildCreateSlicingJobBody } from '../../lib/libraryViewHelpers'
 import { SliceThenPrintModal } from '../../components/library/SliceThenPrintModal'
+import { useTr } from '../../localization/i18n'
 import { QueueItemDialog } from './QueueItemDialog'
 
 type SliceFlowSubmitInput = Parameters<ComponentProps<typeof SliceFileModal>['onSubmit']>[0]
@@ -33,6 +34,7 @@ export function SliceToQueueFlow({
   /** Preselect this plate in the slice + queue dialogs. */
   defaultPlate?: number
 }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const [jobId, setJobId] = useState<string | null>(null)
 
@@ -109,9 +111,9 @@ export function SliceToQueueFlow({
         flow="print"
         defaultPlateNumber={defaultPlate ?? 1}
         flowCopy={{
-          title: 'Slice for the queue',
-          description: 'Review slicing settings, then continue to add the sliced result to the print queue.',
-          continueLabel: 'Continue'
+          title: tr('queue.slice.title'),
+          description: tr('queue.slice.description'),
+          continueLabel: tr('queue.slice.continue')
         }}
         onClose={handleClose}
         onSubmit={(input, action) => startSlicingJob.mutate({ action, ...input })}
@@ -122,9 +124,9 @@ export function SliceToQueueFlow({
           jobId={jobId}
           printers={printersQuery.data.printers}
           trackingCopy={{
-            title: 'Add to queue',
-            pendingText: 'Queue setup will appear once slicing is ready.',
-            readyText: 'Slicing finished. Opening the queue setup…'
+            title: tr('queue.add-to-queue'),
+            pendingText: tr('queue.slice.pending'),
+            readyText: tr('queue.slice.ready')
           }}
           renderReady={(outputFile) => (
             <QueueItemDialog

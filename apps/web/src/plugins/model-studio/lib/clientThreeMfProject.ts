@@ -17,6 +17,7 @@ import { threeMfIndexFromArchive } from './threeMfArchiveIndex'
 import type { BridgeLibraryThreeMfIndex, LibraryThreeMfScene, PrinterModel } from '@printstream/shared'
 import { openThreeMfArchive, openThreeMfArchiveBytes, type ThreeMfArchive } from './threeMfArchive'
 import type { ThreeMfEntryBytesLoader } from './threeMfSceneStream'
+import { text, withText } from '../../../localization/textError'
 
 export interface ClientThreeMfProject {
   fileName: string
@@ -101,7 +102,7 @@ function createProject(file: { name: string; size: number }, archive: ThreeMfArc
 
     loadEntryBytes: async (entryPath) => {
       const bytes = archive.entryBytes(entryPath)
-      if (!bytes) throw new Error(`This project is missing one of its mesh entries (${entryPath}).`)
+      if (!bytes) throw withText(new Error(), text('editor.project.missing-mesh-entry', { path: entryPath }))
       return bytes
     },
 

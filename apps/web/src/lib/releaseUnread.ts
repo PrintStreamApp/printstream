@@ -1,7 +1,6 @@
 /** Shared read boundary for newest-first product and companion release catalogs. */
-interface ReleaseWithChanges {
+interface VersionedRelease {
   version: string
-  changes: readonly string[]
 }
 
 /**
@@ -9,7 +8,7 @@ interface ReleaseWithChanges {
  * First use or a missing old marker counts only the current release, preserving the existing
  * onboarding behavior. A downgrade does not re-mark older notes as unread. Catalogs are newest first.
  */
-export function getUnreadReleaseEntries<T extends ReleaseWithChanges>(
+export function getUnreadReleaseEntries<T extends VersionedRelease>(
   currentVersion: string,
   lastReadVersion: string | null,
   releases: readonly T[]

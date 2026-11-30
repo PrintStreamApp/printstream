@@ -6,6 +6,9 @@
  * sort, grouping, filters, and page-size. When the row can't fit its controls
  * side by side (narrow viewport, phone, or `compactControls`),
  * sort/grouping/filters collapse into a single combined "options" dropdown.
+ * The combined control's label gives way to its icon when it would truncate, and
+ * a search end decorator can offer a compact form for when the placeholder would
+ * (both measured with `useCompactFit`, so English keeps its labels where they fit).
  * The individual menus (`DirectoryFiltersMenu`,
  * `DirectoryGroupingMenu`, `DirectorySortMenu`, `DirectoryPageSizeMenu`) are also
  * exported for surfaces that compose their own layout.
@@ -49,7 +52,9 @@ import {
 import { ViewModeToggle } from './ViewModeToggle'
 import { useMobileViewport } from './useMobileViewport'
 import { useLocalStorageState } from '../hooks/useLocalStorageState'
+import { hasNoTruncatedProbe, truncationProbeProps, useCompactFit } from '../hooks/useCompactFit'
 import { directoryToolbarPinnedKeys } from '../lib/storageKeys'
+import { useTr } from '../localization/i18n'
 
 /**
  * Pin state persists per toolbar surface (like sort/grouping/page size), keyed by
@@ -74,16 +79,62 @@ const TOOLBAR_CONTROL_SX = { minWidth: 130, maxWidth: 220 } as const
 /** Content-width sizing for compact containers (modals) where the fixed min-width would wrap the row. */
 const TOOLBAR_CONTROL_COMPACT_SX = { minWidth: 0, maxWidth: 200 } as const
 
-/** Truncating value label inside a toolbar dropdown button (value left, chevron right). */
-function ToolbarButtonLabel({ children }: { children: ReactNode }) {
+/**
+ * Truncating value label inside a toolbar dropdown button (value left, chevron right).
+ *
+ * `hiddenWhen` is a `useCompactFit` selector: given one, the label is that fit's truncation probe
+ * and disappears while the compact form is shown, leaving the button's icon and chevron (its
+ * aria-label still names it). Labels without it truncate as before.
+ */
+function ToolbarButtonLabel({ children, hiddenWhen }: { children: ReactNode, hiddenWhen?: string }) {
   return (
     <Box
       component="span"
-      sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'left' }}
+      {...(hiddenWhen ? truncationProbeProps : null)}
+      sx={{
+        flex: 1,
+        minWidth: 0,
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+        textAlign: 'left',
+        ...(hiddenWhen ? { [hiddenWhen]: { display: 'none' } } : null)
+      }}
     >
       {children}
     </Box>
   )
+}
+
+/**
+ * Whether `text`, set in `element`'s font, fits within `element`'s width. Measures with an
+ * off-screen span because an input reports no overflow for its placeholder. Without layout (a
+ * test DOM) the span measures 0 and the text counts as fitting.
+ */
+function textFitsElement(text: string, element: HTMLElement): boolean {
+  const style = getComputedStyle(element)
+  const probe = document.createElement('span')
+  probe.textContent = text
+  probe.style.position = 'absolute'
+  probe.style.visibility = 'hidden'
+  probe.style.whiteSpace = 'pre'
+  probe.style.font = style.font
+  probe.style.fontFamily = style.fontFamily
+  probe.style.fontSize = style.fontSize
+  probe.style.fontWeight = style.fontWeight
+  probe.style.letterSpacing = style.letterSpacing
+  document.body.appendChild(probe)
+  const textWidth = probe.getBoundingClientRect().width
+  probe.remove()
+  return textWidth <= element.clientWidth + 1
+}
+
+/** Selectors a search end decorator uses to render its full and compact forms (see `searchEndDecorator`). */
+export type SearchEndDecoratorFit = {
+  /** Selector for styles applied while the placeholder would not fit beside the full decorator. */
+  whenCompact: string
+  /** Selector for styles applied while it does. */
+  whenFull: string
 }
 
 /**
@@ -240,11 +291,12 @@ export function DirectorySelectionButton({
   selection: DirectorySelectionConfig
   iconOnly: boolean
 }) {
-  let label = 'Select'
+  const { tr } = useTr()
+  let label = tr('directory.toolbar.select')
   let icon = <CheckBoxOutlineBlankRoundedIcon />
 
   if (selection.active) {
-    label = selection.checked ? 'Clear all' : 'Select all'
+    label = selection.checked ? tr('directory.toolbar.clear-all') : tr('directory.toolbar.select-all')
     if (selection.indeterminate) {
       icon = <IndeterminateCheckBoxRoundedIcon />
     } else if (selection.checked) {
@@ -286,7 +338,7 @@ export function DirectorySelectionButton({
       color="neutral"
       startDecorator={icon}
       disabled={selection.disabled}
-      aria-label={selection.ariaLabel ?? (selection.active ? 'Select all results' : 'Select results')}
+      aria-label={selection.ariaLabel ?? (selection.active ? tr('directory.toolbar.select-all-results') : tr('directory.toolbar.select-results'))}
       onClick={handleClick}
       sx={{ flexShrink: 0 }}
     >
@@ -345,8 +397,13 @@ export function DirectoryPrimaryToolbar<TSort extends string, TPageSize extends 
    * dialog the blur is too weak and the scrolling rows show through the controls.
    */
   stickySurface?: string
-  /** Optional control rendered at the right end of the search field (e.g. a scope toggle). */
-  searchEndDecorator?: ReactNode
+  /**
+   * Optional control rendered at the right end of the search field (e.g. a scope toggle). Pass a
+   * function to get a compact form as well: it receives `useCompactFit` selectors, and the toolbar
+   * switches to the compact form only while the placeholder would be truncated beside the full one
+   * (a long translation, a phone). The function renders BOTH forms and hides one with the selectors.
+   */
+  searchEndDecorator?: ReactNode | ((fit: SearchEndDecoratorFit) => ReactNode)
   /** Opt-in selection button for directories whose result rows support selection. */
   selection?: DirectorySelectionConfig
   filters?: DirectoryFiltersConfig
@@ -391,13 +448,14 @@ export function DirectoryPrimaryToolbar<TSort extends string, TPageSize extends 
   /** Namespaces the persisted pin state so each view remembers its own pin (e.g. "library", "jobs.history"). */
   pinStorageKey?: string
 }) {
+  const { tr } = useTr()
   const filters: DirectoryFiltersConfig | undefined = tagFilter ? {
     ...baseFilters,
     activeCount: (baseFilters?.activeCount ?? 0) + Number(tagFilter.value.length > 0),
     disabled: false,
     clearDisabled: !tagFilter.value.length && (baseFilters?.clearDisabled ?? true),
     onClear: () => { baseFilters?.onClear?.(); tagFilter.clear() },
-    children: <><TagPicker tags={tagFilter.tags} value={tagFilter.value} onChange={tagFilter.onChange} disabled={tagFilter.isPending} />{tagFilter.isError && <Typography color="danger" level="body-sm">Could not load tags.</Typography>}{baseFilters?.children}</>
+    children: <><TagPicker tags={tagFilter.tags} value={tagFilter.value} onChange={tagFilter.onChange} disabled={tagFilter.isPending} />{tagFilter.isError && <Typography color="danger" level="body-sm">{tr('directory.toolbar.tags-load-failed')}</Typography>}{baseFilters?.children}</>
   } : baseFilters
   const isMobile = useMobileViewport()
   const [pinned, setPinned] = useLocalStorageState<boolean>(
@@ -417,7 +475,7 @@ export function DirectoryPrimaryToolbar<TSort extends string, TPageSize extends 
         onChange: onSortValueChange,
         direction: sortDirection,
         onDirectionChange: onSortDirectionChange,
-        ariaLabel: sortAriaLabel ?? 'Sort'
+        ariaLabel: sortAriaLabel ?? tr('directory.toolbar.sort')
       }
     : null
 
@@ -426,18 +484,25 @@ export function DirectoryPrimaryToolbar<TSort extends string, TPageSize extends 
   // is room they break back out. We measure the row's available width and compare it
   // against the width the separate controls need. Before the first measurement we
   // fall back to the caller's hint (mobile / compactControls) to avoid a flash.
-  const rowRef = useRef<HTMLDivElement>(null)
+  // This stays an estimate rather than a `useFittedLevel` ladder: combined and separate are
+  // different components, not two styles of one, so the separate form cannot be measured while
+  // the combined one is on screen. The row element comes from `controlsFit` below.
   const [rowWidth, setRowWidth] = useState<number | null>(null)
-  useLayoutEffect(() => {
-    const element = rowRef.current
-    if (!element) return
-    const measure = () => setRowWidth(element.getBoundingClientRect().width)
-    measure()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
+
+  // The search field's end decorator gets the same treatment against the placeholder: it switches
+  // to its compact form only while the placeholder would truncate beside the full one. Only a
+  // decorator that offers a compact form (a function) is measured at all.
+  const searchDecoratorHasCompactForm = typeof searchEndDecorator === 'function'
+  const searchFit = useCompactFit<HTMLDivElement>(searchPlaceholder, {
+    enabled: searchDecoratorHasCompactForm,
+    fits: (root) => {
+      const input = root.querySelector('input')
+      return input == null || textFitsElement(searchPlaceholder, input)
+    }
+  })
+  const resolvedSearchEndDecorator = typeof searchEndDecorator === 'function'
+    ? searchEndDecorator({ whenCompact: searchFit.whenCompact, whenFull: searchFit.whenFull })
+    : searchEndDecorator
 
   const dropdownControlCount = (sortConfig != null ? 1 : 0) + (grouping != null ? 1 : 0) + (filters != null ? 1 : 0) + 1 /* page size */
   const controlCount = dropdownControlCount + (showViewModeToggle ? 1 : 0) + (selection ? 1 : 0)
@@ -450,6 +515,27 @@ export function DirectoryPrimaryToolbar<TSort extends string, TPageSize extends 
   // When combined the row is intentionally compact: stay on one line and shorten the
   // page-size label to just the number.
   const compact = combineControls
+
+  // The combined control's label ("Sort & filter") gives way to its icon when it would truncate:
+  // a half-word label reads worse than an icon whose aria-label names it. Measured, not keyed to a
+  // breakpoint, so a label that fits (English on most phones) keeps showing.
+  // The signature includes whether the controls are combined: that switch changes what has to fit
+  // without changing the row's width, so the resize observer alone would miss it.
+  const controlsFit = useCompactFit<HTMLDivElement>(
+    `${tr('directory.toolbar.sort-and-filter')}|${combineControls}`,
+    { fits: hasNoTruncatedProbe }
+  )
+
+  const rowElement = controlsFit.element
+  useLayoutEffect(() => {
+    if (!rowElement) return
+    const measure = () => setRowWidth(rowElement.getBoundingClientRect().width)
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(rowElement)
+    return () => observer.disconnect()
+  }, [rowElement])
 
   return (
     <Stack
@@ -473,12 +559,13 @@ export function DirectoryPrimaryToolbar<TSort extends string, TPageSize extends 
     >
       {/* Row 1: search, full width. */}
       <Input
+        {...(searchDecoratorHasCompactForm ? { ref: searchFit.ref, ...searchFit.fitProps } : null)}
         size="sm"
         value={searchValue}
         onChange={(event) => onSearchChange(event.target.value)}
         placeholder={searchPlaceholder}
         startDecorator={<SearchRoundedIcon />}
-        endDecorator={searchEndDecorator}
+        endDecorator={resolvedSearchEndDecorator}
         slotProps={{ input: { 'aria-label': searchAriaLabel } }}
         sx={{ minWidth: 0 }}
       />
@@ -488,7 +575,7 @@ export function DirectoryPrimaryToolbar<TSort extends string, TPageSize extends 
           collapse into one combined dropdown. In compact mode the row stays on one
           line (nowrap) so a fit-content container (e.g. the print dialog) grows to
           fit it instead of wrapping the controls. */}
-      <Box ref={rowRef} sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: compact ? 'nowrap' : 'wrap', minWidth: 0 }}>
+      <Box ref={controlsFit.ref} {...controlsFit.fitProps} sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: compact ? 'nowrap' : 'wrap', minWidth: 0 }}>
         {selection && (
           <DirectorySelectionButton selection={selection} iconOnly={isMobile} />
         )}
@@ -498,6 +585,8 @@ export function DirectoryPrimaryToolbar<TSort extends string, TPageSize extends 
             grouping={grouping}
             filters={filters}
             pinning={pinnable && isMobile ? { pinned, onChange: setPinned } : undefined}
+            labelHiddenWhen={controlsFit.whenCompact}
+            iconOnly={controlsFit.compact}
           />
         ) : (
           <>
@@ -525,12 +614,12 @@ export function DirectoryPrimaryToolbar<TSort extends string, TPageSize extends 
             <ViewModeToggle viewMode={viewMode} onViewModeChange={onViewModeChange} />
           )}
           {pinnable && !(combineControls && isMobile) && (
-            <Tooltip title={pinned ? 'Unpin toolbar' : 'Pin toolbar so it stays while scrolling'}>
+            <Tooltip title={pinned ? tr('directory.toolbar.unpin') : tr('directory.toolbar.pin-tooltip')}>
               <IconButton
                 size="sm"
                 variant={pinned ? 'soft' : 'plain'}
                 color={pinned ? 'primary' : 'neutral'}
-                aria-label={pinned ? 'Unpin toolbar' : 'Pin toolbar'}
+                aria-label={pinned ? tr('directory.toolbar.unpin') : tr('directory.toolbar.pin')}
                 aria-pressed={pinned}
                 onClick={() => setPinned(!pinned)}
                 sx={{ flexShrink: 0 }}
@@ -564,14 +653,21 @@ function DirectoryControlsMenu<TSort extends string, TGroup extends string>({
   sort,
   grouping,
   filters,
-  pinning
+  pinning,
+  labelHiddenWhen,
+  iconOnly = false
 }: {
   /** Absent when the directory has nothing to order by. */
   sort?: DirectorySortConfig<TSort> | null
   grouping?: DirectoryGroupingConfig<TGroup>
   filters?: DirectoryFiltersConfig
   pinning?: { pinned: boolean, onChange: (pinned: boolean) => void }
+  /** The toolbar's `useCompactFit` selector: the label hides (icon and chevron stay) while it holds. */
+  labelHiddenWhen?: string
+  /** True while the label is hidden: the button then names itself in a tooltip. */
+  iconOnly?: boolean
 }) {
+  const { tr } = useTr()
   const [open, setOpen] = useState(false)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -579,21 +675,30 @@ function DirectoryControlsMenu<TSort extends string, TGroup extends string>({
 
   return (
     <Dropdown open={open} onOpenChange={(_event, isOpen) => setOpen(isOpen)}>
-      <MenuButton
-        ref={buttonRef}
-        slots={{ root: Button }}
-        slotProps={{ root: {
-          size: 'sm',
-          variant: 'outlined',
-          color: 'neutral',
-          'aria-label': 'Sort, group, and filter',
-          startDecorator: <TuneRoundedIcon />,
-          endDecorator: <ArrowDropDownIcon />,
-          sx: TOOLBAR_CONTROL_SX
-        } }}
-      >
-        <ToolbarButtonLabel>Sort &amp; filter</ToolbarButtonLabel>
-      </MenuButton>
+      {/* Always wrapped so the button is not remounted when the label hides; Joy shows nothing for
+          an empty title, and the button's own aria-label wins over the one a title adds. */}
+      <Tooltip title={iconOnly && !open ? tr('directory.toolbar.sort-and-filter') : ''} variant="soft">
+        <MenuButton
+          ref={buttonRef}
+          // A direct prop, not a root slot prop, so it outranks the label the Tooltip would add.
+          aria-label={tr('directory.toolbar.sort-group-filter-label')}
+          slots={{ root: Button }}
+          slotProps={{ root: {
+            size: 'sm',
+            variant: 'outlined',
+            color: 'neutral',
+            startDecorator: <TuneRoundedIcon />,
+            endDecorator: <ArrowDropDownIcon />,
+            // Icon-only, the control drops the shared minimum width so the space it frees goes to
+            // the row instead of an empty button.
+            sx: labelHiddenWhen
+              ? { ...TOOLBAR_CONTROL_SX, [labelHiddenWhen]: { minWidth: 0, '--Button-gap': '0px' } }
+              : TOOLBAR_CONTROL_SX
+          } }}
+        >
+          <ToolbarButtonLabel hiddenWhen={labelHiddenWhen}>{tr('directory.toolbar.sort-and-filter')}</ToolbarButtonLabel>
+        </MenuButton>
+      </Tooltip>
       <Menu
         ref={menuRef}
         placement="bottom-start"
@@ -602,7 +707,7 @@ function DirectoryControlsMenu<TSort extends string, TGroup extends string>({
         <Stack spacing={1.25} sx={{ minWidth: 0 }}>
           {sort && (
             <Stack spacing={0.5}>
-              <Typography level="title-sm">Sort</Typography>
+              <Typography level="title-sm">{tr('directory.toolbar.sort')}</Typography>
               <Stack direction="row" spacing={1}>
                 <Select<TSort>
                   size="sm"
@@ -613,12 +718,12 @@ function DirectoryControlsMenu<TSort extends string, TGroup extends string>({
                 >
                   {sort.options.map((option) => <Option key={option.value} value={option.value}>{option.label}</Option>)}
                 </Select>
-                <Tooltip title={sort.direction === 'asc' ? 'Ascending' : 'Descending'}>
+                <Tooltip title={sort.direction === 'asc' ? tr('directory.toolbar.ascending') : tr('directory.toolbar.descending')}>
                   <IconButton
                     size="sm"
                     variant="outlined"
                     color="neutral"
-                    aria-label={`Sort ${sort.direction === 'asc' ? 'ascending' : 'descending'}`}
+                    aria-label={sort.direction === 'asc' ? tr('directory.toolbar.sort-ascending-label') : tr('directory.toolbar.sort-descending-label')}
                     onClick={() => sort.onDirectionChange(sort.direction === 'asc' ? 'desc' : 'asc')}
                   >
                     <SortRoundedIcon style={{ transform: sort.direction === 'asc' ? 'scaleY(-1)' : undefined }} />
@@ -631,7 +736,7 @@ function DirectoryControlsMenu<TSort extends string, TGroup extends string>({
             <>
               <ListDivider sx={{ my: 0.25 }} />
               <Stack spacing={0.5}>
-                <Typography level="title-sm">Group</Typography>
+                <Typography level="title-sm">{tr('directory.toolbar.group')}</Typography>
                 <Select<TGroup>
                   size="sm"
                   value={grouping.value}
@@ -647,11 +752,11 @@ function DirectoryControlsMenu<TSort extends string, TGroup extends string>({
             <>
               <ListDivider sx={{ my: 0.25 }} />
               <Stack spacing={1}>
-                <Typography level="title-sm">Filters</Typography>
+                <Typography level="title-sm">{tr('directory.toolbar.filters')}</Typography>
                 {filters.children}
                 {filters.onClear && (
                   <Button size="sm" variant="plain" color="neutral" onClick={filters.onClear} disabled={filters.clearDisabled} sx={{ alignSelf: 'flex-end' }}>
-                    Clear filters
+                    {tr('directory.toolbar.clear-filters')}
                   </Button>
                 )}
               </Stack>
@@ -671,7 +776,7 @@ function DirectoryControlsMenu<TSort extends string, TGroup extends string>({
                 }}
                 sx={{ justifyContent: 'flex-start' }}
               >
-                {pinning.pinned ? 'Unpin toolbar' : 'Pin toolbar'}
+                {pinning.pinned ? tr('directory.toolbar.unpin') : tr('directory.toolbar.pin')}
               </Button>
             </>
           )}
@@ -704,11 +809,12 @@ export function DirectoryFiltersMenu({
   clearDisabled?: boolean
   children: ReactNode
 }) {
+  const { tr } = useTr()
   return (
     <ToolbarMenuButton
       icon={<TuneRoundedIcon />}
-      label={activeCount > 0 ? `Filters (${activeCount})` : 'Filters'}
-      ariaLabel="Filters"
+      label={activeCount > 0 ? tr('directory.toolbar.filters-count', { count: activeCount }) : tr('directory.toolbar.filters')}
+      ariaLabel={tr('directory.toolbar.filters')}
       disabled={disabled}
       variant="panel"
     >
@@ -726,7 +832,7 @@ export function DirectoryFiltersMenu({
                 disabled={clearDisabled}
                 sx={{ alignSelf: 'flex-end' }}
               >
-                Clear filters
+                {tr('directory.toolbar.clear-filters')}
               </Button>
             </>
           )}
@@ -754,9 +860,10 @@ export function DirectoryGroupingMenu<T extends string>({
   options: ReadonlyArray<DirectoryGroupOption<T>>
   onChange: (value: T) => void
 }) {
+  const { tr } = useTr()
   const current = options.find((option) => option.value === value)
   return (
-    <ToolbarMenuButton icon={<CategoryRoundedIcon />} label={current?.label ?? 'Group'} ariaLabel="Grouping">
+    <ToolbarMenuButton icon={<CategoryRoundedIcon />} label={current?.label ?? tr('directory.toolbar.group')} ariaLabel={tr('directory.toolbar.grouping-label')}>
       {(close) => options.map((option) => (
         <ToolbarOptionItem
           key={option.value}
@@ -791,11 +898,12 @@ export function DirectorySortMenu<T extends string>({
   onDirectionChange: (direction: DirectorySortDirection) => void
   ariaLabel: string
 }) {
+  const { tr } = useTr()
   const current = options.find((option) => option.value === value)
   return (
     <ToolbarMenuButton
       icon={<SortRoundedIcon style={{ transform: direction === 'asc' ? 'scaleY(-1)' : undefined }} />}
-      label={current?.label ?? 'Sort'}
+      label={current?.label ?? tr('directory.toolbar.sort')}
       ariaLabel={ariaLabel}
     >
       {(close) => (
@@ -811,10 +919,10 @@ export function DirectorySortMenu<T extends string>({
           ))}
           <ListDivider />
           <ToolbarOptionItem selected={direction === 'asc'} onClick={() => onDirectionChange('asc')}>
-            Ascending
+            {tr('directory.toolbar.ascending')}
           </ToolbarOptionItem>
           <ToolbarOptionItem selected={direction === 'desc'} onClick={() => onDirectionChange('desc')}>
-            Descending
+            {tr('directory.toolbar.descending')}
           </ToolbarOptionItem>
         </>
       )}

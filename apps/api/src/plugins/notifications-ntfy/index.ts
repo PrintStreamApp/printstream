@@ -26,6 +26,7 @@ import { isManagedBridgeMode } from '../../lib/managed-bridge.js'
 import { registerChannelRecipientRoutes } from '../../lib/notification-recipient-routes.js'
 import { resolveChannelDeliveryUrls } from '../../lib/notification-recipients.js'
 import { subscribePrinterNotifications } from '../../lib/notification-format.js'
+import { text } from '@printstream/shared'
 
 /** Bound outbound webhook POSTs so a slow/unreachable host can't wedge delivery. */
 const OUTBOUND_TIMEOUT_MS = 10_000
@@ -59,7 +60,7 @@ const RECIPIENT_OPTIONS = {
     try {
       assertSafeOutboundUrl(url, { allowHttp: true })
     } catch (error) {
-      throw badRequest(error instanceof Error ? error.message : 'Invalid ntfy topic URL.')
+      throw badRequest(error instanceof Error ? error.message : text('error.notifications-ntfy.invalid-topic-url'))
     }
   }
 }

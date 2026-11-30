@@ -34,6 +34,7 @@ import GroupsRoundedIcon from '@mui/icons-material/GroupsRounded'
 import PersonRoundedIcon from '@mui/icons-material/PersonRounded'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '../lib/apiClient'
+import { useTr } from '../localization/i18n'
 
 interface RecipientView {
   id: string
@@ -59,6 +60,7 @@ interface WebhookRecipientsPanelProps {
 
 export function WebhookRecipientsPanel(props: WebhookRecipientsPanelProps) {
   const { pluginName, urlLabel, placeholder, description } = props
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const [url, setUrl] = useState('')
   const [label, setLabel] = useState('')
@@ -115,7 +117,7 @@ export function WebhookRecipientsPanel(props: WebhookRecipientsPanelProps) {
                   size="sm"
                   variant="plain"
                   color="danger"
-                  aria-label={`Remove ${recipient.label}`}
+                  aria-label={tr('plugin-host.webhook.remove-named', { name: recipient.label })}
                   disabled={remove.isPending}
                   onClick={() => remove.mutate(recipient.id)}
                 >
@@ -133,8 +135,8 @@ export function WebhookRecipientsPanel(props: WebhookRecipientsPanelProps) {
                     startDecorator={recipient.audience === 'personal' ? <PersonRoundedIcon /> : <GroupsRoundedIcon />}
                   >
                     {recipient.audience === 'personal'
-                      ? `Personal${recipient.userName ? ` · ${recipient.userName}` : ''}`
-                      : 'Everyone'}
+                      ? (recipient.userName ? tr('plugin-host.webhook.audience-personal-named', { name: recipient.userName }) : tr('plugin-host.webhook.audience-personal'))
+                      : tr('plugin-host.webhook.audience-everyone')}
                   </Chip>
                 </Stack>
               </ListItemContent>
@@ -154,24 +156,24 @@ export function WebhookRecipientsPanel(props: WebhookRecipientsPanelProps) {
       </FormControl>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap>
         <FormControl sx={{ flex: 1, minWidth: 160 }}>
-          <FormLabel>Label</FormLabel>
+          <FormLabel>{tr('plugin-host.webhook.label')}</FormLabel>
           <Input
             value={label}
             onChange={(event) => setLabel(event.target.value)}
-            placeholder="e.g. Team channel"
+            placeholder={tr('plugin-host.webhook.label-placeholder')}
             disabled={add.isPending}
           />
         </FormControl>
         <FormControl sx={{ flex: 1, minWidth: 200 }}>
-          <FormLabel>Delivers</FormLabel>
+          <FormLabel>{tr('plugin-host.webhook.delivers')}</FormLabel>
           <Select value={audience} onChange={(_event, next) => { if (next) setAudience(next) }} disabled={add.isPending}>
-            <Option value="everyone">Workspace notifications</Option>
-            <Option value="mine">Only my personal notifications</Option>
+            <Option value="everyone">{tr('plugin-host.webhook.delivers-workspace')}</Option>
+            <Option value="mine">{tr('plugin-host.webhook.delivers-personal')}</Option>
           </Select>
           <FormHelperText>
             {audience === 'mine'
-              ? 'Support replies and suggestion activity addressed to you.'
-              : 'Print events and other notifications for this workspace.'}
+              ? tr('plugin-host.webhook.delivers-personal-help')
+              : tr('plugin-host.webhook.delivers-workspace-help')}
           </FormHelperText>
         </FormControl>
       </Stack>
@@ -184,7 +186,7 @@ export function WebhookRecipientsPanel(props: WebhookRecipientsPanelProps) {
           disabled={url.trim().length === 0}
           onClick={() => add.mutate()}
         >
-          Add destination
+          {tr('plugin-host.webhook.add')}
         </Button>
       </Stack>
     </Stack>

@@ -15,7 +15,8 @@ import { summarizeFilamentTrackSwitch, type PrinterCardContentSettings, type Pri
 import { DualTempReadout, HeaterThermometerIcon, MetricChip, TempReadout } from './PrinterMetricChips'
 import { formatDuctMode, printerNozzles, speedLabel } from '../../lib/printersViewHelpers'
 import { formatNozzleSlotHardware, summarizeNozzleRack } from '../../lib/nozzleRackHelpers'
-import { formatFilamentTrackSwitchState } from '../../lib/filamentTrackSwitchHelpers'
+import { filamentTrackSwitchState, formatFilamentTrackSwitchState, type FilamentTrackSwitchState } from '../../lib/filamentTrackSwitchHelpers'
+import { tr, useTr } from '../../localization/i18n'
 
 export interface PrinterCardMetricsProps {
   status: PrinterStatus
@@ -52,6 +53,7 @@ export function PrinterCardMetrics({
   showDoorStateChip,
   showDuctStateChip
 }: PrinterCardMetricsProps) {
+  const { tr } = useTr()
   return (
     <Stack
       direction="row"
@@ -61,7 +63,7 @@ export function PrinterCardMetrics({
       {contentSettings.nozzleTemperatures && nozzleReadouts.length > 1 ? (
         <DualTempReadout
           icon={<HeaterThermometerIcon color="warning" />}
-          ariaLabel="Nozzle temperatures"
+          ariaLabel={tr('printer.metric.nozzle-temperatures')}
           values={nozzleReadouts}
           showTargets={!compact}
           onClick={canOpenControls ? onOpenTemperatureControls : undefined}
@@ -69,7 +71,7 @@ export function PrinterCardMetrics({
       ) : contentSettings.nozzleTemperatures ? (
         <TempReadout
           icon={<HeaterThermometerIcon color="warning" />}
-          ariaLabel="Nozzle temperature"
+          ariaLabel={tr('printer.metric.nozzle-temperature')}
           current={status.nozzleTemp}
           target={compact ? null : status.nozzleTarget}
           tooltipTarget={status.nozzleTarget}
@@ -79,7 +81,7 @@ export function PrinterCardMetrics({
       {contentSettings.bedTemperature && (
         <TempReadout
           icon={<HeaterThermometerIcon color="primary" />}
-          ariaLabel="Bed temperature"
+          ariaLabel={tr('printer.metric.bed-temperature')}
           current={status.bedTemp}
           target={compact ? null : status.bedTarget}
           tooltipTarget={status.bedTarget}
@@ -89,7 +91,7 @@ export function PrinterCardMetrics({
       {contentSettings.chamberTemperature && showChamberTemperature && (
         <TempReadout
           icon={<HeaterThermometerIcon color="success" />}
-          ariaLabel="Chamber temperature"
+          ariaLabel={tr('printer.metric.chamber-temperature')}
           current={chamberTemperature}
           target={compact ? null : chamberTarget}
           tooltipTarget={chamberTarget}
@@ -99,7 +101,7 @@ export function PrinterCardMetrics({
       {contentSettings.printSpeed && status.speedLevel != null && (
         <MetricChip
           icon={<SpeedRoundedIcon fontSize="inherit" />}
-          ariaLabel="Print speed"
+          ariaLabel={tr('printer.metric.print-speed')}
           value={speedLabel(status.speedLevel)}
           onClick={canOpenControls ? onOpenSpeedControls : undefined}
         />
@@ -107,29 +109,26 @@ export function PrinterCardMetrics({
       {showDoorStateChip && (
         <MetricChip
           icon={<MeetingRoomRoundedIcon fontSize="inherit" />}
-          ariaLabel="Door state"
-          value={status.doorOpen ? 'Door open' : 'Door closed'}
+          ariaLabel={tr('printer.metric.door-state')}
+          value={status.doorOpen ? tr('printer.metric.door-open') : tr('printer.metric.door-closed')}
         />
       )}
       {showDuctStateChip && status.ductMode && (
         <MetricChip
           icon={<AirRoundedIcon fontSize="inherit" />}
-          ariaLabel="Duct mode"
-          value={`Duct ${formatDuctMode(status.ductMode)}`}
+          ariaLabel={tr('printer.metric.duct-mode')}
+          value={ductChipLabel(status.ductMode)}
         />
       )}
       {status.nozzleRack ? (() => {
         const summary = summarizeNozzleRack(status.nozzleRack)
         const mountedLabel = summary.mounted.map(formatNozzleSlotHardware).join(', ')
         const rackLabel = summary.spares.map(formatNozzleSlotHardware).join(', ')
-        const tooltip = [
-          mountedLabel ? `Loaded: ${mountedLabel}` : null,
-          rackLabel ? `Rack: ${rackLabel}` : null
-        ].filter(Boolean).join('. ') || 'Nozzle changer'
+        const tooltip = nozzleChangerTooltip(mountedLabel, rackLabel)
         return (
           <MetricChip
             icon={<SwapVertRoundedIcon fontSize="inherit" />}
-            ariaLabel={`Nozzle changer: ${summary.chipLabel}`}
+            ariaLabel={tr('printer.metric.label-value', { label: tr('printer.metric.nozzle-changer'), value: summary.chipLabel })}
             value={summary.chipLabel}
             tooltipTitle={tooltip}
             onClick={canOpenControls ? onOpenNozzleControls : undefined}
@@ -142,17 +141,52 @@ export function PrinterCardMetrics({
       {status.filamentTrackSwitch?.installed === true ? (() => {
         const summary = summarizeFilamentTrackSwitch(status)
         if (!summary) return null
-        const state = formatFilamentTrackSwitchState(summary)
+        const state = filamentTrackSwitchState(summary)
         return (
           <MetricChip
             icon={<AltRouteRoundedIcon fontSize="inherit" />}
-            ariaLabel={`Filament Track Switch: ${state}`}
-            value={`Track switch ${state.toLowerCase()}`}
-            tooltipTitle="Filament Track Switch: an AMS behind it can feed either nozzle."
+            ariaLabel={tr('printer.metric.label-value', { label: tr('printer.metric.track-switch'), value: formatFilamentTrackSwitchState(summary) })}
+            value={TRACK_SWITCH_CHIP_LABELS[state]()}
+            tooltipTitle={tr('printer.metric.track-switch-tooltip')}
             onClick={canOpenControls ? onOpenTrackSwitchControls : undefined}
           />
         )
       })() : null}
     </Stack>
   )
+}
+
+/** The chip text per state: one phrase each, so a language can order "track switch" and the state. */
+const TRACK_SWITCH_CHIP_LABELS: Record<FilamentTrackSwitchState, () => string> = {
+  calibrating: () => tr('printer.metric.track-switch-calibrating'),
+  'not-fitted': () => tr('printer.metric.track-switch-not-fitted'),
+  'not-set-up': () => tr('printer.metric.track-switch-not-set-up'),
+  ready: () => tr('printer.metric.track-switch-ready')
+}
+
+/** The duct chip text per air duct mode, one phrase each rather than "Duct" plus the mode. */
+const DUCT_CHIP_LABELS: Record<NonNullable<PrinterStatus['ductMode']>, () => string> = {
+  cooling: () => tr('printer.metric.duct-cooling'),
+  heating: () => tr('printer.metric.duct-heating'),
+  laser: () => tr('printer.metric.duct-laser')
+}
+
+/**
+ * The duct chip text for `mode`. A mode newer firmware reports that this build does not know falls
+ * back to the duct-mode label and the mode's own name rather than failing the card.
+ */
+function ductChipLabel(mode: NonNullable<PrinterStatus['ductMode']>): string {
+  const label = DUCT_CHIP_LABELS[mode]
+  return label ? label() : tr('printer.metric.label-value', { label: tr('printer.metric.duct-mode'), value: formatDuctMode(mode) })
+}
+
+/**
+ * The nozzle-changer chip's tooltip: the mounted and parked hotends, either or both, falling back
+ * to the module's name when the rack reports neither.
+ */
+function nozzleChangerTooltip(mountedLabel: string, rackLabel: string): string {
+  if (mountedLabel && rackLabel) return tr('printer.metric.nozzle-changer-loaded-and-rack', { loaded: mountedLabel, rack: rackLabel })
+  if (mountedLabel) return tr('printer.metric.nozzle-changer-loaded', { loaded: mountedLabel })
+  if (rackLabel) return tr('printer.metric.nozzle-changer-rack', { rack: rackLabel })
+  return tr('printer.metric.nozzle-changer')
 }

@@ -9,6 +9,7 @@ const { CssVarsProvider } = await import('@mui/joy/styles')
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
 const { render, screen, fireEvent, cleanup, waitFor, within } = await import('@testing-library/react')
 const { PrinterFaultDetails } = await import('./PrinterFaultDetails')
+const { formatObservedDateTime } = await import('../lib/time')
 const clients: InstanceType<typeof QueryClient>[] = []
 afterEach(() => { cleanup(); for (const client of clients.splice(0)) client.clear(); mock.restoreAll() })
 after(() => dom.window.close())
@@ -23,14 +24,16 @@ function draw(faults: PrinterFault[], canDelete = false) {
   return render(<CssVarsProvider><QueryClientProvider client={client}><PrinterFaultDetails faults={faults} canDelete={canDelete} /></QueryClientProvider></CssVarsProvider>)
 }
 
-test('live count expands source, code, carryover and Toronto observation detail', () => {
+test('live count expands source, code, carryover and observation detail in the viewer\'s time zone', () => {
   draw([fault])
   const toggle = screen.getByRole('button', { name: '1 fault' })
   assert.equal(toggle.getAttribute('aria-expanded'), 'false')
   fireEvent.click(toggle)
   assert.equal(toggle.getAttribute('aria-expanded'), 'true')
   assert.match(screen.getByText(/Device print error:/).textContent ?? '', /07008011/)
-  assert.match(screen.getByText(/First observed/).textContent ?? '', /Already present.*12:00 p.m./)
+  const firstObserved = screen.getByText(/First observed/).textContent ?? ''
+  assert.match(firstObserved, /Already present/)
+  assert.ok(firstObserved.includes(formatObservedDateTime(fault.firstObservedAt)))
   assert.ok(screen.getByText(/Ongoing at last observation/))
   assert.equal(screen.queryByRole('button', { name: 'Delete fault history' }), null)
 })

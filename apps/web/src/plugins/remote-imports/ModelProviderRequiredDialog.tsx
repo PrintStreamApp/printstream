@@ -6,11 +6,13 @@ import { NativeAppDownloadsDialog } from '../../components/NativeAppDownloadsDia
 import { isNativeApp, type NativeModelProvider } from '../../native/bridge'
 import { useRuntimePolicy } from '../../lib/runtimePolicy'
 import { detectNativeModelBrowserApp } from './nativeModelBrowserApp'
+import { useTr } from '../../localization/i18n'
 
 export function ModelProviderRequiredDialog({ provider, onClose }: {
   provider: NativeModelProvider
   onClose: () => void
 }) {
+  const { tr } = useTr()
   const [downloadsOpen, setDownloadsOpen] = useState(false)
   const nativeApp = isNativeApp()
   const recommendation = detectNativeModelBrowserApp()
@@ -21,10 +23,10 @@ export function ModelProviderRequiredDialog({ provider, onClose }: {
     <NativeAppDownloadsDialog open onClose={onClose} useHostedCatalogue={selfHosted} />
   ) : (
     <FormDialog
-      title={`Import from ${label} with a PrintStream app`}
+      title={tr('remote-imports.app-required.title', { provider: label })}
       description={null}
-      submitLabel={nativeApp ? recommendation.storeLabel : 'Download the app'}
-      cancelLabel="Close"
+      submitLabel={nativeApp ? recommendation.storeLabel : tr('app.menu.download-app')}
+      cancelLabel={tr('common.close')}
       onClose={onClose}
       onSubmit={() => {
         if (!nativeApp) {
@@ -38,11 +40,11 @@ export function ModelProviderRequiredDialog({ provider, onClose }: {
     >
       <Typography level="body-sm">
         {nativeApp
-          ? `Update the PrintStream app for ${recommendation.platformLabel} to browse ${label}, sign in or complete a security check, and choose where each model is saved.`
-          : `PrintStream has desktop and mobile apps that can browse ${label}, handle sign-in or security checks, and import the download directly.`}
+          ? tr('remote-imports.app-required.update-app', { platform: recommendation.platformLabel, provider: label })
+          : tr('remote-imports.app-required.has-apps', { provider: label })}
       </Typography>
       <Typography level="body-sm" textColor="text.tertiary">
-        You can also close this message and choose From URL in the Upload menu. Provider security checks may still block the download.
+        {tr('remote-imports.app-required.alternative')}
       </Typography>
     </FormDialog>
   )

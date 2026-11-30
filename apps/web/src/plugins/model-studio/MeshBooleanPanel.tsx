@@ -15,13 +15,16 @@ import JoinInnerRoundedIcon from '@mui/icons-material/JoinInnerRounded'
 import { TOOL_PANEL_ANCHOR } from './editorPanels'
 import { TOOL_PANEL_Z_INDEX } from './editorLayers'
 import type { MeshBooleanLists, MeshBooleanOperation, MeshBooleanTargetMode } from './lib/meshBoolean'
+import { tr, useTr } from '../../localization/i18n'
 
 /** Studio's three, in its own order (`MeshBooleanOperation`). */
-const OPERATIONS: ReadonlyArray<{ value: MeshBooleanOperation; label: string; hint: string }> = [
-  { value: 'union', label: 'Union', hint: 'Everything the shapes cover, merged into one solid' },
-  { value: 'difference', label: 'Difference', hint: 'A minus B: the only operation where order matters' },
-  { value: 'intersection', label: 'Intersection', hint: 'Only the volume every shape shares' }
-]
+function booleanOperations(): ReadonlyArray<{ value: MeshBooleanOperation; label: string; hint: string }> {
+  return [
+    { value: 'union', label: tr('editor.boolean.union'), hint: tr('editor.boolean.union-hint') },
+    { value: 'difference', label: tr('editor.boolean.difference'), hint: tr('editor.boolean.difference-hint') },
+    { value: 'intersection', label: tr('editor.boolean.intersection'), hint: tr('editor.boolean.intersection-hint') }
+  ]
+}
 
 export interface MeshBooleanPanelProps {
   operation: MeshBooleanOperation
@@ -54,8 +57,8 @@ export function MeshBooleanPanel({
   keepOriginals, onKeepOriginalsChange, helperVolumeCount, solidPartsOnly, onSolidPartsOnlyChange,
   warning, busy, onApply, onClose
 }: MeshBooleanPanelProps) {
+  const { tr } = useTr()
   const isDifference = operation === 'difference'
-  const helperVolumeLabel = `${helperVolumeCount} helper volume${helperVolumeCount === 1 ? '' : 's'}`
   // Part mode words the lists for volumes, as Studio words its own warnings per mode: the same
   // shortfall reads differently depending on whether the user thinks they are combining models or
   // the volumes inside one.
@@ -73,21 +76,21 @@ export function MeshBooleanPanel({
         width: 'min(280px, calc(100% - 16px))', maxHeight: 'calc(100% - 16px)', overflowY: 'auto'
       }}
     >
-      <Typography level="title-sm" startDecorator={<JoinInnerRoundedIcon />}>Boolean</Typography>
+      <Typography level="title-sm" startDecorator={<JoinInnerRoundedIcon />}>{tr('editor.tools.boolean')}</Typography>
 
       <ToggleButtonGroup
         size="sm"
         value={operation}
         onChange={(_event, next) => { if (next) onOperationChange(next) }}
       >
-        {OPERATIONS.map((entry) => (
+        {booleanOperations().map((entry) => (
           <Button key={entry.value} value={entry.value} title={entry.hint} sx={{ flex: 1 }}>
             {entry.label}
           </Button>
         ))}
       </ToggleButtonGroup>
       <Typography level="body-xs" textColor="text.tertiary">
-        {OPERATIONS.find((entry) => entry.value === operation)?.hint}
+        {booleanOperations().find((entry) => entry.value === operation)?.hint}
       </Typography>
 
       {isDifference ? (
@@ -97,26 +100,26 @@ export function MeshBooleanPanel({
         // session reads as the same gesture doing two things.
         <Stack spacing={0.75}>
           <OperandList
-            title="Keep (A)"
-            hint="The solid being cut into."
+            title={tr('editor.boolean.keep-a')}
+            hint={tr('editor.boolean.keep-a-hint')}
             operands={lists.a}
             nameFor={nameFor}
-            moveLabel="Move to B"
+            moveLabel={tr('editor.boolean.move-to-b')}
             onMove={(operand) => onAssign(operand, 'b')}
           />
           <OperandList
-            title="Subtract (B)"
-            hint="Removed from A."
+            title={tr('editor.boolean.subtract-b')}
+            hint={tr('editor.boolean.subtract-b-hint')}
             operands={lists.b}
             nameFor={nameFor}
-            moveLabel="Move to A"
+            moveLabel={tr('editor.boolean.move-to-a')}
             onMove={(operand) => onAssign(operand, 'a')}
           />
         </Stack>
       ) : (
         <OperandList
-          title={isPartMode ? 'Parts' : 'Objects'}
-          hint={operation === 'union' ? 'All merged into one.' : 'Only what they all share is kept.'}
+          title={isPartMode ? tr('editor.boolean.parts') : tr('editor.boolean.objects')}
+          hint={operation === 'union' ? tr('editor.boolean.union-list-hint') : tr('editor.boolean.intersection-list-hint')}
           operands={lists.working}
           nameFor={nameFor}
         />
@@ -124,7 +127,7 @@ export function MeshBooleanPanel({
 
       <Checkbox
         size="sm"
-        label="Keep the originals"
+        label={tr('editor.boolean.keep-originals')}
         checked={keepOriginals}
         onChange={(event) => onKeepOriginalsChange(event.target.checked)}
         slotProps={{ label: { sx: { fontSize: 'sm' } } }}
@@ -133,7 +136,7 @@ export function MeshBooleanPanel({
         // Difference consumes A whatever this says, so the checkbox alone would read as a promise
         // it does not keep. Studio has the same rule and says nothing about it.
         <Typography level="body-xs" textColor="text.tertiary">
-          {lists.a.length > 0 ? `${nameFor(lists.a[0]!)} still becomes the result; this keeps what it is cut with.` : 'This keeps what A is cut with; A itself becomes the result.'}
+          {lists.a.length > 0 ? tr('editor.boolean.keep-originals-named', { name: nameFor(lists.a[0]!) }) : tr('editor.boolean.keep-originals-a')}
         </Typography>
       )}
 
@@ -141,7 +144,7 @@ export function MeshBooleanPanel({
         <Stack spacing={0.25}>
           <Checkbox
             size="sm"
-            label="Solid parts only"
+            label={tr('editor.boolean.solid-parts-only')}
             checked={solidPartsOnly}
             onChange={(event) => onSolidPartsOnlyChange(event.target.checked)}
             slotProps={{ label: { sx: { fontSize: 'sm' } } }}
@@ -153,13 +156,13 @@ export function MeshBooleanPanel({
               they stay on the object beside the new part, exactly as Studio leaves them.
             */}
             {!solidPartsOnly
-              ? `${helperVolumeLabel} ${helperVolumeCount === 1 ? 'is' : 'are'} treated as solid and merged into the result.`
+              ? tr('editor.boolean.helpers-merged', { count: helperVolumeCount })
               // Where they END UP is not decided by this toggle alone: nothing is re-homed when the
               // sources survive (they keep their own volumes), and a difference carries only A's.
               // Saying "move to the result" in those cases described something that never happens.
               : isPartMode || keepOriginals
-                ? `${helperVolumeLabel} ${helperVolumeCount === 1 ? 'is' : 'are'} left where ${helperVolumeCount === 1 ? 'it is' : 'they are'} rather than combined.`
-                : `${helperVolumeLabel} ${helperVolumeCount === 1 ? 'moves' : 'move'} to the result instead of being merged into it.`}
+                ? tr('editor.boolean.helpers-left', { count: helperVolumeCount })
+                : tr('editor.boolean.helpers-moved', { count: helperVolumeCount })}
           </Typography>
         </Stack>
       )}
@@ -169,8 +172,8 @@ export function MeshBooleanPanel({
       )}
 
       <Stack direction="row" spacing={1} justifyContent="flex-end">
-        <Button size="sm" variant="plain" color="neutral" onClick={onClose}>Cancel</Button>
-        <Button size="sm" onClick={onApply} disabled={warning != null} loading={busy}>Apply</Button>
+        <Button size="sm" variant="plain" color="neutral" onClick={onClose}>{tr('common.cancel')}</Button>
+        <Button size="sm" onClick={onApply} disabled={warning != null} loading={busy}>{tr('common.apply')}</Button>
       </Stack>
     </Stack>
   )
@@ -191,6 +194,7 @@ function OperandList({ title, hint, operands, nameFor, moveLabel, onMove }: {
   moveLabel?: string
   onMove?: (operand: string) => void
 }) {
+  const { tr } = useTr()
   return (
     <Stack spacing={0.25}>
       <Typography level="body-xs" fontWeight="lg">{title}</Typography>
@@ -205,7 +209,7 @@ function OperandList({ title, hint, operands, nameFor, moveLabel, onMove }: {
       <Sheet variant="soft" sx={{ borderRadius: 'sm', p: 0.5, maxHeight: { xs: 58, sm: 116 }, overflowY: 'auto' }}>
         {operands.length === 0 ? (
           <Typography level="body-xs" textColor="text.tertiary" sx={{ px: 0.5, py: 0.25 }}>
-            Nothing here yet.
+            {tr('editor.boolean.empty-list')}
           </Typography>
         ) : operands.map((operand) => (
           <Stack

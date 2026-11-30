@@ -8,6 +8,7 @@ import React, { useEffect, useState } from 'react'
 import { AuthProviderToggleCard } from '../../components/AuthProviderToggleCard'
 import { apiFetch } from '../../lib/apiClient'
 import { authQueryKeys, invalidateAuthQueries, platformAuthScopeKey } from '../../lib/authQuery'
+import { useTr } from '../../localization/i18n'
 
 function AuthOAuthSettingsForm({
   title,
@@ -20,6 +21,7 @@ function AuthOAuthSettingsForm({
   cardVariant: 'outlined' | 'soft'
   authScopeKey?: string
 }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const configQuery = useQuery({
     queryKey: authQueryKeys.oauthConfig(authScopeKey),
@@ -80,16 +82,16 @@ function AuthOAuthSettingsForm({
             <Alert color="danger" variant="soft" startDecorator={<ErrorOutlineRoundedIcon />}>{extractErrorMessage(saveMutation.error)}</Alert>
           )}
           {saveMutation.isSuccess && (
-            <Alert color="success" variant="soft" startDecorator={<CheckCircleOutlineRoundedIcon />}>Single Sign-On settings saved.</Alert>
+            <Alert color="success" variant="soft" startDecorator={<CheckCircleOutlineRoundedIcon />}>{tr('auth-oauth.settings.saved')}</Alert>
           )}
 
           <FormControl required>
-            <FormLabel>Provider label</FormLabel>
+            <FormLabel>{tr('auth-oauth.settings.provider-label')}</FormLabel>
             <Input value={displayName} onChange={(event) => setDisplayName(event.target.value)} disabled={configQuery.isLoading || saveMutation.isPending} />
           </FormControl>
 
           <FormControl required>
-            <FormLabel>Issuer URL</FormLabel>
+            <FormLabel>{tr('auth-oauth.settings.issuer-url')}</FormLabel>
             <Input
               type="url"
               placeholder="https://accounts.example.com/realms/main"
@@ -100,32 +102,32 @@ function AuthOAuthSettingsForm({
           </FormControl>
 
           <FormControl required>
-            <FormLabel>Client ID</FormLabel>
+            <FormLabel>{tr('auth-oauth.settings.client-id')}</FormLabel>
             <Input value={clientId} onChange={(event) => setClientId(event.target.value)} disabled={configQuery.isLoading || saveMutation.isPending} />
           </FormControl>
 
           <FormControl required={requiresSecret}>
-            <FormLabel>{configQuery.data?.clientSecretConfigured ? 'Client secret (leave blank to keep current value)' : 'Client secret'}</FormLabel>
+            <FormLabel>{configQuery.data?.clientSecretConfigured ? tr('auth-oauth.settings.client-secret-keep') : tr('auth-oauth.settings.client-secret')}</FormLabel>
             <Input
               type="password"
               value={clientSecret}
               onChange={(event) => setClientSecret(event.target.value)}
               disabled={configQuery.isLoading || saveMutation.isPending}
-              placeholder={configQuery.data?.clientSecretConfigured ? 'Stored securely on the server' : undefined}
+              placeholder={configQuery.data?.clientSecretConfigured ? tr('auth-oauth.settings.client-secret-stored') : undefined}
             />
           </FormControl>
 
           <FormControl required>
-            <FormLabel>Scopes</FormLabel>
+            <FormLabel>{tr('auth-oauth.settings.scopes')}</FormLabel>
             <Textarea
               minRows={3}
               value={scopesText}
               onChange={(event) => setScopesText(event.target.value)}
               disabled={configQuery.isLoading || saveMutation.isPending}
-              placeholder="openid\nprofile\nemail"
+              placeholder={'openid\nprofile\nemail'}
             />
             <Typography level="body-xs" textColor="text.tertiary">
-              Enter one scope per line. The provider must return a verified email address.
+              {tr('auth-oauth.settings.scopes-help')}
             </Typography>
           </FormControl>
 
@@ -136,8 +138,8 @@ function AuthOAuthSettingsForm({
               startDecorator={configQuery.data.configured ? <CheckCircleOutlineRoundedIcon /> : <WarningAmberRoundedIcon />}
             >
               {configQuery.data.configured
-                ? 'Single Sign-On is configured and available on the sign-in screen when the plugin is enabled.'
-                : 'Finish the issuer and client settings to make Single Sign-On available.'}
+                ? tr('auth-oauth.settings.configured')
+                : tr('auth-oauth.settings.not-configured')}
             </Alert>
           )}
 
@@ -153,7 +155,7 @@ function AuthOAuthSettingsForm({
                 scopes
               })}
             >
-              Save Single Sign-On settings
+              {tr('auth-oauth.settings.save')}
             </Button>
           </Stack>
         </Stack>
@@ -163,10 +165,11 @@ function AuthOAuthSettingsForm({
 }
 
 export function AuthOAuthSettingsPanel() {
+  const { tr } = useTr()
   return (
     <AuthOAuthSettingsForm
-      title="Single Sign-On"
-      description="Configure a generic OpenID Connect provider. Users authenticate by verified email address and are matched against existing auth users."
+      title={tr('auth-oauth.title')}
+      description={tr('auth-oauth.settings-panel.description')}
       cardVariant="outlined"
     />
   )
@@ -183,6 +186,7 @@ export function AuthOAuthProviderSettingsSection({
   authScopeKey?: string
   canManageAuthProviders?: boolean
 }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const provider = authProviders.find((entry) => entry.id === 'auth-oauth')
   const toggleMutation = useMutation({
@@ -200,11 +204,11 @@ export function AuthOAuthProviderSettingsSection({
   return (
     <Stack spacing={1.5}>
       <AuthProviderToggleCard
-        title="Single Sign-On"
-        description="Enable or disable external identity provider sign-in."
+        title={tr('auth-oauth.title')}
+        description={tr('auth-oauth.provider.description')}
         helperText={provider.enabled
-          ? 'Single Sign-On is enabled and uses the configuration shown below.'
-          : 'Enable Single Sign-On to configure an OpenID Connect provider.'}
+          ? tr('auth-oauth.provider.enabled-helper')
+          : tr('auth-oauth.provider.disabled-helper')}
         checked={provider.enabled}
         disabled={toggleMutation.isPending}
         errorMessage={toggleMutation.error ? extractErrorMessage(toggleMutation.error) : null}
@@ -214,7 +218,7 @@ export function AuthOAuthProviderSettingsSection({
       {provider.enabled && (
         <AuthOAuthSettingsForm
           title={provider.label}
-          description="Configure the OpenID Connect provider used for sign-in."
+          description={tr('auth-oauth.provider.form-description')}
           cardVariant="soft"
           authScopeKey={authScopeKey}
         />
@@ -236,6 +240,7 @@ export function AuthOAuthSetupSection({
   authHost?: string
   canManageAuthProviders?: boolean
 }) {
+  const { tr } = useTr()
   const provider = authProviders.find((entry) => entry.id === 'auth-oauth' && entry.enabled)
   if (!authBootstrapReady || !provider?.capabilities.setup || authHost !== 'auth' || canManageAuthProviders) {
     return null
@@ -243,8 +248,8 @@ export function AuthOAuthSetupSection({
 
   return (
     <AuthOAuthSettingsForm
-      title={provider.setupRequired ? `${provider.label} setup` : `${provider.label} configuration`}
-      description="This provider uses the standard authorization-code + PKCE flow. Configure it here to make SSO available on the sign-in screen."
+      title={provider.setupRequired ? tr('auth-oauth.setup.title-setup', { provider: provider.label }) : tr('auth-oauth.setup.title-configuration', { provider: provider.label })}
+      description={tr('auth-oauth.setup.description')}
       cardVariant="soft"
       authScopeKey={authScopeKey}
     />

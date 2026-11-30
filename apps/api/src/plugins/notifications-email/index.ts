@@ -9,7 +9,7 @@
  * goes through the core email-transport registry (Cloudflare in cloud, SMTP in
  * OSS) so this channel never depends on a specific transport.
  */
-import { AUTHENTICATION_REQUIRED_MESSAGE, requireAuthenticatedCurrentUser } from '../../lib/authorization.js'
+import { requireAuthenticatedCurrentUser, AUTHENTICATION_REQUIRED_TEXT } from '../../lib/authorization.js'
 import { annotateRequestAuditLog } from '../../lib/audit-logs.js'
 import { isEmailDeliveryConfigured } from '../../lib/email-delivery.js'
 import { unauthorized } from '../../lib/http-error.js'
@@ -26,7 +26,7 @@ export const notificationsEmailPlugin: ApiPlugin = {
   description: 'Email workspace members about printer notifications.',
   async register(context) {
     function currentUserId(request: import('express').Request): string {
-      if (request.auth.actor.type !== 'user') throw unauthorized(AUTHENTICATION_REQUIRED_MESSAGE)
+      if (request.auth.actor.type !== 'user') throw unauthorized(AUTHENTICATION_REQUIRED_TEXT)
       return request.auth.actor.userId
     }
 

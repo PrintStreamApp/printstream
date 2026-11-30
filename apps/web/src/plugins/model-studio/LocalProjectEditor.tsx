@@ -19,6 +19,7 @@ import { LocalEditorSurface } from './LocalEditorSurface'
 import { createLocalImportStore, type LocalImportStore } from './lib/localImportStore'
 import { openClientThreeMfProject, type ClientThreeMfProject } from './lib/clientThreeMfProject'
 import { ThreeMfArchiveError } from './lib/threeMfArchive'
+import { useTr } from '../../localization/i18n'
 import {
   openLocalProjectFile,
   pickLocalProjectFileViaInput,
@@ -32,6 +33,7 @@ export interface LocalProjectEditorProps {
 }
 
 export function LocalProjectEditor({ intro }: LocalProjectEditorProps) {
+  const { tr } = useTr()
   const [project, setProject] = useState<ClientThreeMfProject | null>(null)
   const [projectFile, setProjectFile] = useState<LocalProjectFile | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -59,11 +61,11 @@ export function LocalProjectEditor({ intro }: LocalProjectEditorProps) {
     } catch (caught) {
       setError(caught instanceof ThreeMfArchiveError || caught instanceof Error
         ? caught.message
-        : 'That file could not be opened.')
+        : tr('editor.dialogs.local-project.open-failed'))
     } finally {
       setOpening(false)
     }
-  }, [])
+  }, [tr])
 
   const pick = useCallback(async () => {
     setError(null)
@@ -80,9 +82,9 @@ export function LocalProjectEditor({ intro }: LocalProjectEditorProps) {
     } catch (caught) {
       // Anything thrown here used to reject an un-awaited promise, so a picker that failed for any
       // reason looked exactly like a click that did nothing.
-      setError(caught instanceof Error ? caught.message : 'That file could not be opened.')
+      setError(caught instanceof Error ? caught.message : tr('editor.dialogs.local-project.open-failed'))
     }
-  }, [open])
+  }, [open, tr])
 
   // Read through a ref so the save target (built in the editor surface) reads the current archive
   // without rebuilding when the project changes.
@@ -110,12 +112,12 @@ export function LocalProjectEditor({ intro }: LocalProjectEditorProps) {
       >
         <Card variant="outlined" sx={{ borderStyle: 'dashed' }}>
           <CardContent sx={{ alignItems: 'center', gap: 1.5, py: 6 }}>
-            <Typography level="title-md">Edit and slice a 3MF project</Typography>
+            <Typography level="title-md">{tr('editor.dialogs.local-project.title')}</Typography>
             <Typography level="body-sm" textColor="text.tertiary" sx={{ textAlign: 'center' }}>
-              Editing stays in your browser. Slicing is done one our server. If you choose to slice, the file is uploaded to our server temporarily, kept private, and deleted within one hour.
+              {tr('editor.dialogs.local-project.description')}
             </Typography>
             <Button size="sm" startDecorator={<FolderOpenRoundedIcon />} loading={opening} onClick={() => void pick()}>
-              Choose a file
+              {tr('editor.dialogs.local-project.choose-file')}
             </Button>
             {error && <Typography level="body-sm" color="danger">{error}</Typography>}
           </CardContent>

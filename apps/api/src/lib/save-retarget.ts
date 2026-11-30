@@ -32,7 +32,8 @@ import {
   type SceneEditFilament,
   applyMachineSettingOverrides,
   type SlicingManualProfileTarget,
-  type SlicingPresetSummary
+  type SlicingPresetSummary,
+  text
 } from '@printstream/shared'
 import { THREE_MF_SLICE_INFO_ENTRY as SLICE_INFO_ENTRY } from '@printstream/shared/three-mf'
 import { conflict } from './http-error.js'
@@ -383,7 +384,7 @@ export async function retargetSavedProjectMachine(input: RetargetSavedProjectInp
     { id: input.retarget.printerProfileId, kind: 'machine' }
   ])
   if (!machineFile) {
-    throw conflict('Choose an installed printer profile before saving for a different printer.')
+    throw conflict(text('error.editor.choose-installed-printer-profile-before'))
   }
 
   const machineConfig = await slicerClient.resolveMachineConfig(input.slicerTargetId, {
@@ -392,7 +393,7 @@ export async function retargetSavedProjectMachine(input: RetargetSavedProjectInp
     content: machineFile.content
   })
   if (!machineConfig) {
-    throw conflict(`Could not load the ${formatModel(input.retarget.printerModel)} machine profile to retarget this project.`)
+    throw conflict(text('error.editor.could-not-load-machine-profile', { model: formatModel(input.retarget.printerModel) }))
   }
 
   // A project with no embedded settings (a new-project scaffold whose save carried no
@@ -405,7 +406,7 @@ export async function retargetSavedProjectMachine(input: RetargetSavedProjectInp
     try {
       projectSettings = JSON.parse(projectSettingsRaw.toString('utf8')) as Record<string, unknown>
     } catch {
-      throw conflict('This project’s embedded printer settings could not be read.')
+      throw conflict(text('error.editor.project-s-embedded-printer-settings'))
     }
   }
 

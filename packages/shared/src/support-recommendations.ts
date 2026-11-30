@@ -36,6 +36,7 @@
  */
 import { serializeProcessBool, type ProcessConfig, type ProcessConfigValue } from './process-settings.js'
 import { normalizeMaterialNameKey, querySupportRecommendedCombination, stripPresetPrinterSuffix } from './support-recommended-combinations.js'
+import { text, type LocalizedText } from './messages/catalogs.js'
 
 /** One project material, as much of it as the classification needs. */
 export interface SupportRecommendationFilament {
@@ -75,8 +76,8 @@ export type SupportRecommendationCase = 'combination' | 'supportTpu' | 'solubleI
 
 export interface SupportRecommendation {
   case: SupportRecommendationCase
-  /** One sentence naming the material situation, for the prompt copy. */
-  reason: string
+  /** One sentence naming the material situation, for the prompt copy, as catalog text. */
+  reason: LocalizedText
   /** Recommended values, already narrowed to the keys that would actually change. */
   changes: Record<string, string>
 }
@@ -175,20 +176,20 @@ export function recommendSupportSettingsForInterfaceFilament(
   if (normalizeType(interfaceFilament.filamentType) === 'PLA' && plateHasTpu) {
     matched = {
       case: 'supportTpu',
-      reason: 'PLA is being used to support a TPU print.',
+      reason: text('support.recommendation.pla-supporting-tpu'),
       changes: { ...SHARED_RECOMMENDED_CHANGES, support_object_xy_distance: '0' }
     }
   } else if (isSolubleFilament(interfaceFilament) && !(baseFilament && isSolubleFilament(baseFilament))) {
     matched = {
       case: 'solubleInterface',
-      reason: 'The support interface uses a soluble material over a non-soluble support base.',
+      reason: text('support.recommendation.soluble-interface'),
       changes: { ...SHARED_RECOMMENDED_CHANGES, support_object_xy_distance: '0' }
     }
   } else if (isSupportMaterialFilament(interfaceFilament)) {
     matched = {
       case: 'supportMaterial',
       // Case 3 omits support_object_xy_distance on purpose: see the doc comment above.
-      reason: 'The support interface uses a dedicated support material.',
+      reason: text('support.recommendation.support-material'),
       changes: { ...SHARED_RECOMMENDED_CHANGES }
     }
   }
@@ -218,7 +219,7 @@ function matchCombinationRecommendation(
   interfaceFilament: SupportRecommendationFilament,
   modelFilamentIds: readonly number[] | undefined,
   filaments: readonly SupportRecommendationFilament[]
-): { changes: Readonly<Record<string, string>>; reason: string } | null {
+): { changes: Readonly<Record<string, string>>; reason: LocalizedText } | null {
   if (!modelFilamentIds || modelFilamentIds.length === 0) return null
   const modelFilaments = modelFilamentIds
     .map((id) => filaments.find((filament) => filament.id === id))
@@ -239,11 +240,11 @@ function matchCombinationRecommendation(
 
   const interfaceLabel = interfaceFilament.filamentName
     ? stripPresetPrinterSuffix(interfaceFilament.filamentName)
-    : interfaceFilament.filamentType ?? 'This material'
+    : interfaceFilament.filamentType ?? text('support.recommendation.this-material')
   const modelLabel = match.matchedModel === 'name' && modelName
     ? stripPresetPrinterSuffix(modelName)
-    : modelType ?? modelName ?? 'the model material'
-  return { changes: match.changes, reason: `${interfaceLabel} is being used to support ${modelLabel}.` }
+    : modelType ?? modelName ?? text('support.recommendation.the-model-material')
+  return { changes: match.changes, reason: text('support.recommendation.combination', { material: interfaceLabel, model: modelLabel }) }
 }
 
 /**

@@ -114,6 +114,7 @@ import { SlicingPresetsDialog } from './SlicingPresetsDialog'
 import { resolveWorkspaceFilamentConfig } from './workspaceFilamentResolver'
 import { resolveWorkspaceProcessConfig } from '../workspaceProcessResolver'
 import type { FilamentOption } from './PlateGcodeSections'
+import { useTr } from '../../localization/i18n'
 import {
   applyPluginFilamentSettings,
   updatePluginFilamentSettings,
@@ -202,20 +203,21 @@ export function SliceFileModal({
     options?: { keepDialogOpen?: boolean; sourceFile?: LibraryFile }
   ) => void | Promise<void>
 }) {
+  const { tr } = useTr()
   const navigate = useNavigate()
   const { workspaceSlug } = useParams<{ workspaceSlug: string }>()
   const resourceBasePath = buildLibraryResourceBasePath(file.id, versionId)
   const requiresSinglePlate = flow === 'print'
   const saveActionVisible = flow === 'library'
   const dialogTitle = flowCopy?.title ?? (flow === 'print'
-    ? `Prepare ${formatLibraryFileName(file.name)} for print`
-    : `Slice ${formatLibraryFileName(file.name)}`)
+    ? tr('library.slice.prepare-title', { name: formatLibraryFileName(file.name) })
+    : tr('library.slice.slice-title', { name: formatLibraryFileName(file.name) }))
   const dialogDescription = flowCopy?.description !== undefined
     ? flowCopy.description
-    : (flow === 'print' ? 'Review slicing settings before continuing to printer selection.' : null)
+    : (flow === 'print' ? tr('library.slice.prepare-description') : null)
   const isMobileViewport = useMobileViewport()
-  const printActionLabel = flowCopy?.continueLabel ?? (flow === 'print' ? 'Continue to print' : (isMobileViewport ? 'Print' : 'Print Now'))
-  const saveActionLabel = isMobileViewport ? 'Save' : 'Save to Library'
+  const printActionLabel = flowCopy?.continueLabel ?? (flow === 'print' ? tr('library.slice.continue-to-print') : (isMobileViewport ? tr('library.slice.print') : tr('library.slice.print-now-action')))
+  const saveActionLabel = isMobileViewport ? tr('common.save') : tr('library.slice.save-to-library-action')
   const lockedPreferredPrinter = useMemo(
     () => flow === 'print' && preferredPrinterId
       ? printers.find((printer) => printer.id === preferredPrinterId) ?? null
@@ -1059,7 +1061,7 @@ export function SliceFileModal({
       slicerRestarting: Boolean(capabilities?.configured && !capabilities.healthy),
       slicerDataReady,
       profilesError: slicingPresetsQuery.isError
-        ? (slicingPresetsQuery.error instanceof Error ? slicingPresetsQuery.error.message : 'Failed to load slicing presets for this version.')
+        ? (slicingPresetsQuery.error instanceof Error ? slicingPresetsQuery.error.message : tr('library.slice.presets-load-failed-version'))
         : null
     },
     // The editor's carve-outs from its snapshot: a preset the user edits in the manager, and a
@@ -1146,7 +1148,7 @@ export function SliceFileModal({
     configured: Boolean(configured),
     selectedSlicerTargetId,
     profilesError: slicingPresetsQuery.isError
-      ? (slicingPresetsQuery.error instanceof Error ? slicingPresetsQuery.error.message : 'Slicing presets failed to load.')
+      ? (slicingPresetsQuery.error instanceof Error ? slicingPresetsQuery.error.message : tr('library.slice.presets-load-failed'))
       : null,
     slicerDataReady,
     printerProfileId,
@@ -1215,7 +1217,7 @@ export function SliceFileModal({
       opts.signal
     )
     if (typeof stagedFileId !== 'string') {
-      throw new Error('The server did not confirm the prepared slicing project.')
+      throw new Error(tr('library.slice.prepared-not-confirmed'))
     }
     opts.signal.throwIfAborted()
     const input: SliceFileSubmitInput = {
@@ -1313,11 +1315,11 @@ export function SliceFileModal({
                 onClick={onBack}
                 disabled={submitting}
               >
-                Back
+                {tr('common.back')}
               </Button>
             )}
             <Stack direction="row" spacing={1}>
-              <Button type="button" variant="plain" onClick={onClose}>{flow === 'print' ? 'Cancel' : 'Close'}</Button>
+              <Button type="button" variant="plain" onClick={onClose}>{flow === 'print' ? tr('common.cancel') : tr('common.close')}</Button>
               {saveActionVisible && (
                 <Button
                   type="button"
@@ -1357,7 +1359,7 @@ export function SliceFileModal({
         // panel's gear). Baselined on the global effective config (profile + global
         // overrides) so per-object edits read and reset relative to what the object would
         // otherwise inherit: matching Bambu Studio.
-        <LazyDialogBoundary label="object settings" onClose={() => setEditingSliceObject(null)}>
+        <LazyDialogBoundary name="object settings" pendingLabel={tr('library.slice.lazy.opening-object-settings')} failureTitle={tr('library.slice.lazy.failed-object-settings')} onClose={() => setEditingSliceObject(null)}>
           <ProcessSettingsDialog
             open
             onClose={() => setEditingSliceObject(null)}
@@ -1369,7 +1371,7 @@ export function SliceFileModal({
             visibilityContext={{ printerModel: targetMode === 'manualProfile' ? manualPrinterModel : (selectedPrinter?.model ?? ''), isGlobalConfig: false }}
             allowedKeys={PER_OBJECT_PROCESS_KEYS}
             baseOverlay={processSettingOverrides}
-            titlePrefix="Object settings"
+            titlePrefix={tr('editor.dialogs.process-settings.object-title')}
             applyScope={editorOnly ? 'project' : 'slice'}
             onApply={(overrides) => {
               // A cleared object keeps an EXPLICIT empty entry rather than being deleted, matching
@@ -1384,7 +1386,7 @@ export function SliceFileModal({
         </LazyDialogBoundary>
       )}
       {processSettingsDialogOpen && selectedProcessProfile && (
-        <LazyDialogBoundary label="settings" onClose={() => { setProcessSettingsDialogOpen(false); setSettingsSearchKey(null) }}>
+        <LazyDialogBoundary name="settings" pendingLabel={tr('library.slice.lazy.opening-settings')} failureTitle={tr('library.slice.lazy.failed-settings')} onClose={() => { setProcessSettingsDialogOpen(false); setSettingsSearchKey(null) }}>
           <ProcessSettingsDialog
             open={processSettingsDialogOpen}
             initialQuery={settingsSearchKey ?? undefined}
@@ -1426,14 +1428,14 @@ export function SliceFileModal({
         // Bambu system presets are read-only; only a workspace custom preset can be updated in place.
         const canEditOriginal = !profileId.startsWith('builtin:') && !profileId.startsWith('project:')
         return (
-          <LazyDialogBoundary label="settings" onClose={() => { setFilamentSettingsFilamentId(null); setSettingsSearchKey(null) }}>
+          <LazyDialogBoundary name="settings" pendingLabel={tr('library.slice.lazy.opening-settings')} failureTitle={tr('library.slice.lazy.failed-settings')} onClose={() => { setFilamentSettingsFilamentId(null); setSettingsSearchKey(null) }}>
             <FilamentSettingsDialog
               open
               initialQuery={settingsSearchKey ?? undefined}
               onClose={() => { setFilamentSettingsFilamentId(null); setSettingsSearchKey(null) }}
               slicerTargetId={selectedSlicerTargetId}
               filamentProfileId={profileId}
-              filamentProfileName={option?.presetLabel ?? option?.material ?? option?.label ?? `Material ${filamentSettingsFilamentId}`}
+              filamentProfileName={option?.presetLabel ?? option?.material ?? option?.label ?? tr('library.materials.material-numbered', { number: filamentSettingsFilamentId })}
               filamentPresetFullName={option?.profileId ? option.material : null}
               sourceFileId={file.id}
               projectFilamentId={filamentSettingsFilamentId}
@@ -1456,11 +1458,11 @@ export function SliceFileModal({
       })()}
       {saveActionVisible && saveDestinationOpen && (
         <LibraryDestinationDialog
-          title="Save sliced file"
-          description="Choose where to save the sliced file, then confirm the file name. Saving with an existing file's name replaces it."
+          title={tr('library.slice.save-sliced-file')}
+          description={tr('library.slice.save-sliced-file-description')}
           showFiles
           fileNameField={{
-            label: 'File name',
+            label: tr('library.slice.file-name'),
             initialValue: suggestedOutputFileName,
             extension: '.gcode.3mf'
           }}
@@ -1473,7 +1475,7 @@ export function SliceFileModal({
           submitting={submitting && submitAction === 'save'}
           error={submitAction === 'save' ? submitError : null}
           confirmStartDecorator={<ContentCutRoundedIcon />}
-          confirmActionLabel={({ outputFolderId, rootDestinationLabel }) => outputFolderId ? 'Save here' : `Save to ${rootDestinationLabel}`}
+          confirmActionLabel={({ outputFolderId, rootDestinationLabel }) => outputFolderId ? tr('library.slice.save-here') : tr('library.slice.save-to-root', { destination: rootDestinationLabel })}
           onClose={() => setSaveDestinationOpen(false)}
           onSubmit={({ outputFileName, outputFolderId }) => submit('save', { outputFileName: outputFileName ?? suggestedOutputFileName, outputFolderId })}
         />

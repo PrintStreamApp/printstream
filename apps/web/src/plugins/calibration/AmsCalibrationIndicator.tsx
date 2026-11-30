@@ -15,9 +15,11 @@ import {
 import { useSlotFilamentIdentityLookup } from '../../lib/slotFilamentIdentity'
 import { calibrationKeys, fetchCalibrationResults } from './api'
 import { calibrationKindLabel, calibrationValueLabel } from './runPresentation'
+import { useTr } from '../../localization/i18n'
 
 /** Show a small flask on an AMS slot when at least one saved value resolves for its filament. */
 export function AmsCalibrationIndicator(props: Record<string, unknown>) {
+  const { tr } = useTr()
   const printerId = typeof props.printerId === 'string' ? props.printerId : null
   const printerModel = typeof props.printerModel === 'string' ? props.printerModel : null
   const amsId = typeof props.amsId === 'number' ? props.amsId : null
@@ -60,13 +62,13 @@ export function AmsCalibrationIndicator(props: Record<string, unknown>) {
 
   if (matches.length === 0) return null
   const details = matches
-    .map((result) => `${calibrationKindLabel(result.kind)} ${calibrationValueLabel(result.kind, result.value)} (${result.nozzleDiameter} mm)`)
+    .map((result) => tr('calibration.indicator.detail', { kind: calibrationKindLabel(result.kind), value: calibrationValueLabel(result.kind, result.value), diameter: result.nozzleDiameter }))
     .join(', ')
   return (
-    <Tooltip title={`Saved calibration: ${details}`}>
+    <Tooltip title={tr('calibration.indicator.tooltip', { details })}>
       <Box
         component="span"
-        aria-label={`${matches.length} saved ${matches.length === 1 ? 'calibration' : 'calibrations'}`}
+        aria-label={tr('calibration.indicator.count', { count: matches.length })}
         sx={{
           display: 'inline-flex',
           alignItems: 'center',

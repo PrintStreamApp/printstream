@@ -25,6 +25,10 @@ import { sampleMixedFilamentGradientCurve, type MixedFilamentConfig } from '@pri
 import { BackAwareModal } from '../BackAwareModal'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../ScrollableDialog'
 import type { MixedMaterialChoice } from './useMaterialSlots'
+import { useTr } from '../../localization/i18n'
+
+/** A translator, as `useTr` returns. */
+type Translate = ReturnType<typeof useTr>['tr']
 
 export interface MixedFilamentComponentOption {
   id: number
@@ -53,6 +57,7 @@ export function MixedFilamentDialog({
   onClose,
   onApply
 }: MixedFilamentDialogProps): JSX.Element {
+  const { tr } = useTr()
   const initialIds = editing?.mixedFilament.componentIds
     ?? components.slice(0, Math.min(2, components.length)).map((component) => component.id)
   const [componentIds, setComponentIds] = useState<number[]>(initialIds)
@@ -80,7 +85,7 @@ export function MixedFilamentDialog({
     ratioValid
   })
   const mixedColor = useMemo(() => blendColors(selected, ratios), [selected, ratios])
-  const validationMessage = mixedFilamentValidationMessage({
+  const validationMessage = mixedFilamentValidationMessage(tr, {
     duplicate,
     typeMismatch,
     ratioValid
@@ -134,15 +139,15 @@ export function MixedFilamentDialog({
     <BackAwareModal open={open} onClose={onClose}>
       <ScrollableModalDialog sx={{ width: '100%', maxWidth: 560 }}>
         <ModalClose />
-        <Typography level="h4">{editing ? 'Edit mixed material' : 'Add mixed material'}</Typography>
+        <Typography level="h4">{editing ? tr('library.materials.edit-mixed') : tr('library.materials.add-mixed')}</Typography>
         <ScrollableDialogBody sx={{ mt: 1.5, px: 0 }}>
           <Stack spacing={1.5}>
             <Typography level="body-sm" textColor="text.tertiary">
-              Each layer alternates between the selected physical materials so the printed layer reads as their blend.
+              {tr('library.materials.mixed-description')}
             </Typography>
 
             <FormControl>
-              <FormLabel>Components</FormLabel>
+              <FormLabel>{tr('library.materials.mixed-components')}</FormLabel>
               <Stack direction="row" spacing={1}>
                 {[2, 3].map((count) => (
                   <Button
@@ -153,7 +158,7 @@ export function MixedFilamentDialog({
                     disabled={count === 3 && components.length < 3}
                     onClick={() => setComponentCount(count)}
                   >
-                    {count} materials
+                    {tr('library.materials.mixed-component-count', { count })}
                   </Button>
                 ))}
               </Stack>
@@ -162,7 +167,7 @@ export function MixedFilamentDialog({
             {componentIds.map((componentId, index) => (
               <Stack key={index} direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'flex-end' }}>
                 <FormControl sx={{ flex: 1 }}>
-                  <FormLabel>Material {index + 1}</FormLabel>
+                  <FormLabel>{tr('library.materials.material-numbered', { number: index + 1 })}</FormLabel>
                   <Select<number>
                     value={componentId}
                     onChange={(_event, next) => {
@@ -201,7 +206,7 @@ export function MixedFilamentDialog({
                   </Select>
                 </FormControl>
                 <FormControl sx={{ width: { sm: 110 } }}>
-                  <FormLabel>Ratio</FormLabel>
+                  <FormLabel>{tr('library.materials.mixed-ratio')}</FormLabel>
                   <Input
                     type="number"
                     value={ratios[index] ?? 0}
@@ -234,16 +239,16 @@ export function MixedFilamentDialog({
                 <Checkbox
                   checked={gradient}
                   onChange={(event) => setGradient(event.target.checked)}
-                  label="Gradient effect"
+                  label={tr('library.materials.mixed-gradient')}
                 />
                 {gradient && (
                   <>
                     <Typography level="body-xs" textColor="text.tertiary">
-                      Component 1 share from the bottom, through the middle, to the top. The slicer keeps both materials flowing between 10% and 90%.
+                      {tr('library.materials.mixed-gradient-help')}
                     </Typography>
                     <Stack direction="row" spacing={1}>
-                      {['Bottom', 'Middle', 'Top'].map((label, index) => (
-                        <FormControl key={label} sx={{ flex: 1 }}>
+                      {[tr('library.materials.mixed-gradient-bottom'), tr('library.materials.mixed-gradient-middle'), tr('library.materials.mixed-gradient-top')].map((label, index) => (
+                        <FormControl key={index} sx={{ flex: 1 }}>
                           <FormLabel>{label}</FormLabel>
                           <Input
                             type="number"
@@ -269,7 +274,7 @@ export function MixedFilamentDialog({
                     <Checkbox
                       checked={gradientPerPart}
                       onChange={(event) => setGradientPerPart(event.target.checked)}
-                      label="Restart the gradient for each part"
+                      label={tr('library.materials.mixed-gradient-per-part')}
                     />
                   </>
                 )}
@@ -287,18 +292,18 @@ export function MixedFilamentDialog({
                   borderColor: 'divider'
                 }}
               />
-              <Typography level="body-sm">Mixed {selectedType || 'material'}</Typography>
+              <Typography level="body-sm">{selectedType ? tr('library.materials.mixed-label', { label: selectedType }) : tr('library.materials.mixed-material')}</Typography>
             </Stack>
           </Stack>
         </ScrollableDialogBody>
         <DialogActions>
-          <Button type="button" variant="plain" color="neutral" onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="plain" color="neutral" onClick={onClose}>{tr('common.cancel')}</Button>
           <Button
             type="button"
             disabled={!valid}
             onClick={applyDraft}
           >
-            {editing ? 'Save' : 'Add'}
+            {editing ? tr('common.save') : tr('common.add')}
           </Button>
         </DialogActions>
       </ScrollableModalDialog>
@@ -327,21 +332,21 @@ function mixedFilamentDraftIsValid(draft: MixedFilamentDraftValidity): boolean {
 }
 
 /** Returns the most actionable validation message, or null for a valid draft. */
-function mixedFilamentValidationMessage(input: {
+function mixedFilamentValidationMessage(tr: Translate, input: {
   duplicate: boolean
   typeMismatch: boolean
   ratioValid: boolean
 }): string | null {
   if (input.duplicate) {
-    return 'Choose each material only once.'
+    return tr('library.materials.mixed-duplicate')
   }
 
   if (input.typeMismatch) {
-    return 'Mixed components must use the same filament type.'
+    return tr('library.materials.mixed-type-mismatch')
   }
 
   if (!input.ratioValid) {
-    return 'Ratios must be whole percentages greater than zero and add up to 100%.'
+    return tr('library.materials.mixed-ratio-invalid')
   }
 
   return null

@@ -37,6 +37,7 @@ import {
 } from '@printstream/shared/three-mf'
 import { customMachineParentName, type RetargetResolvers } from './browserMachineRetarget'
 import { reapplyFlushVolumesAfterRetarget } from './flushVolumesAfterRetarget'
+import { tr } from '../../../localization/i18n'
 
 export interface ClientSliceSettingsPass {
   target: SlicingTarget
@@ -62,7 +63,7 @@ export async function applyClientSliceSettings(
 
   const machineProfileId = pass.target.printerProfileId
   if (!machineProfileId || !pass.resolvers.canResolve(machineProfileId)) {
-    throw new Error('The selected printer preset could not be prepared for slicing.')
+    throw new Error(tr('editor.slice.printer-preset-unprepared'))
   }
   const machine = await pass.resolvers.machine(machineProfileId, pass.slicerTargetId, { signal: pass.signal })
   pass.signal?.throwIfAborted()

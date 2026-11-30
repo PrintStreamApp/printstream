@@ -13,7 +13,8 @@
  * crashes on it. `assertSupportedEmbeddedMachineSwitch` hard-fails only when
  * that heal is impossible (no machine preset in the request to author from).
  */
-import { canonicalBambuModelKey, H2_DUAL_NOZZLE_MODEL_KEYS, hasDualNozzleMachineShape, type CreateSlicingJob, type SlicingPresetKind } from '@printstream/shared'
+import { canonicalBambuModelKey, H2_DUAL_NOZZLE_MODEL_KEYS, hasDualNozzleMachineShape, text, type CreateSlicingJob, type SlicingPresetKind } from '@printstream/shared'
+import { SliceFailure } from './slice-failure.js'
 
 type SlicingPresetFile = {
   kind: SlicingPresetKind
@@ -73,10 +74,7 @@ export function assertSupportedEmbeddedMachineSwitch(input: EmbeddedMachineSwitc
   // the CLI segfaults resolving extruder variants.
   if (hasDualNozzleMachineShape(projectSettings)) return
 
-  throw new Error(
-    `This 3MF targets ${formatPrinterModel(targetModel)} but is missing its dual-nozzle machine data, so it cannot be sliced as-is. `
-    + `Open it in Bambu Studio, re-select the ${formatPrinterModel(targetModel)} printer, save the .3mf, then slice that saved project.`
-  )
+  throw new SliceFailure(text('slicer.error.dual-nozzle-data-missing', { printer: formatPrinterModel(targetModel) }))
 }
 
 function resolveTargetPrinterModel(request: CreateSlicingJob, profileFiles: readonly SlicingPresetFile[]): string | null {

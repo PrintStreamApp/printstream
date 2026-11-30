@@ -15,6 +15,7 @@ import {
   readProjectAuxiliaryMetadata
 } from '@printstream/shared/three-mf'
 import type { ThreeMfArchive } from './threeMfArchive'
+import { tr } from '../../../localization/i18n'
 
 const ROOT_MODEL_ENTRY = '3D/3dmodel.model'
 
@@ -59,16 +60,25 @@ export function readProjectAuxiliariesFromArchive(archive: ThreeMfArchive): Proj
   }
 }
 
+/** The refusal for a file a category does not accept: one sentence per category, so each language names it its own way. */
+const UNSUPPORTED_FILE_MESSAGES: Record<ProjectAuxiliaryCategory, (name: string) => string> = {
+  'Model Pictures': (name) => tr('editor.dialogs.project-files.unsupported.model-pictures', { name }),
+  'Bill of Materials': (name) => tr('editor.dialogs.project-files.unsupported.bill-of-materials', { name }),
+  'Assembly Guide': (name) => tr('editor.dialogs.project-files.unsupported.assembly-guide', { name }),
+  Others: (name) => tr('editor.dialogs.project-files.unsupported.others', { name }),
+  'Profile Pictures': (name) => tr('editor.dialogs.project-files.unsupported.profile-pictures', { name })
+}
+
 /** Turn a picked file into one complete-state attachment after checking its category contract. */
 export async function projectAuxiliaryFileFromFile(
   category: ProjectAuxiliaryCategory,
   file: File
 ): Promise<ProjectAuxiliaryFile> {
   if (!projectAuxiliaryFileNameAllowed(category, file.name)) {
-    throw new Error(`${file.name} is not a supported ${category.toLowerCase()} file.`)
+    throw new Error(UNSUPPORTED_FILE_MESSAGES[category](file.name))
   }
   if (file.size > MAX_PROJECT_AUXILIARY_FILE_BYTES) {
-    throw new Error(`${file.name} is larger than the 16 MB attachment limit.`)
+    throw new Error(tr('editor.dialogs.project-files.too-large', { name: file.name, megabytes: MAX_PROJECT_AUXILIARY_FILE_BYTES / (1024 * 1024) }))
   }
   return {
     category,
@@ -86,13 +96,13 @@ export async function generateProjectCoverThumbnails(file: File): Promise<NonNul
       canvas.width = width
       canvas.height = height
       const context = canvas.getContext('2d')
-      if (!context) throw new Error('This browser cannot prepare project cover images.')
+      if (!context) throw new Error(tr('editor.dialogs.project-files.cover-unsupported'))
       const scale = Math.min(width / bitmap.width, height / bitmap.height)
       const drawWidth = bitmap.width * scale
       const drawHeight = bitmap.height * scale
       context.drawImage(bitmap, (width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight)
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
-      if (!blob) throw new Error('The project cover could not be encoded as PNG.')
+      if (!blob) throw new Error(tr('editor.dialogs.project-files.cover-encode-failed'))
       return encodeProjectAuxiliaryBase64(new Uint8Array(await blob.arrayBuffer()))
     }
     const [threeMf, small, middle] = await Promise.all([

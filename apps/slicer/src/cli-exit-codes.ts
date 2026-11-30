@@ -13,7 +13,7 @@
  * arithmetic is only a fallback, and is deliberately NOT applied to 134-139, which are signal
  * deaths (128 + signal) that would otherwise collide with the -117..-122 range.
  *
- * The wording here is OURS, not BambuStudio's. Its own strings are written for MakerWorld's upload
+ * The wording here is OURS, not BambuStudio's, and lives in the catalogs (`slicer.cli-exit.*`). Its own strings are written for MakerWorld's upload
  * pipeline ("...before uploading", "Please wait until MakerWorld supports them"), which is wrong
  * and confusing in PrintStream, and copying them verbatim would lift AGPL text into this file.
  *
@@ -28,63 +28,64 @@
  * against the `cli_errors` message map in `src/BambuStudio.cpp`. New codes in a future engine simply
  * fall through to the bare prefix, so an unmapped code is never worse than the old behaviour.
  */
+import { text, type LocalizedText } from '@printstream/shared'
 
 /** BambuStudio `CLI_*` return code -> our explanation of it. */
-const CLI_RETURN_CODE_MESSAGES: Record<number, string> = {
-  [-1]: 'The slicer could not set up its environment.',
-  [-2]: 'The slicer was called with invalid parameters.',
-  [-3]: 'The slicer could not find its input files.',
-  [-4]: 'The slicer received its input files in the wrong order.',
-  [-5]: 'A preset handed to the slicer is invalid and could not be read.',
-  [-6]: 'The model file could not be read. It may be corrupt or use an unsupported format.',
-  [-7]: 'This project is not for an FDM printer, which is the only kind PrintStream slices.',
-  [-8]: 'The slicer was asked to do something it does not support.',
-  [-9]: 'The slicer failed while copying objects.',
-  [-10]: 'The slicer could not scale an object to fit the plate.',
-  [-11]: 'The slicer failed to export STL files.',
-  [-12]: 'The slicer failed to export OBJ files.',
-  [-13]: 'The slicer could not write its output file. This is usually a disk or permissions problem on the slicer host.',
-  [-14]: 'The slicer ran out of memory. Try a lower-resolution model, a coarser layer height, or fewer objects per plate.',
-  [-15]: 'This project cannot be switched to the selected printer.',
-  [-16]: 'The selected printer is not compatible with this project.',
-  [-17]: 'The selected print-settings preset is not compatible with the selected printer. Choose a process preset made for this printer.',
-  [-18]: 'The project contains a setting value the slicer rejects.',
-  [-19]: 'This project uses post-processing scripts, which the slicer cannot run.',
-  [-20]: "The selected printer's bed is smaller than the bed the print profile expects.",
-  [-21]: 'Auto-arranging the objects failed.',
-  [-22]: 'Auto-orienting the objects failed.',
-  [-23]: 'The project overrides the printable area, height, or exclude area, which the printer settings do not allow.',
+const CLI_RETURN_CODE_MESSAGES: Record<number, LocalizedText> = {
+  [-1]: text('slicer.cli-exit.code-1'),
+  [-2]: text('slicer.cli-exit.code-2'),
+  [-3]: text('slicer.cli-exit.code-3'),
+  [-4]: text('slicer.cli-exit.code-4'),
+  [-5]: text('slicer.cli-exit.code-5'),
+  [-6]: text('slicer.cli-exit.code-6'),
+  [-7]: text('slicer.cli-exit.code-7'),
+  [-8]: text('slicer.cli-exit.code-8'),
+  [-9]: text('slicer.cli-exit.code-9'),
+  [-10]: text('slicer.cli-exit.code-10'),
+  [-11]: text('slicer.cli-exit.code-11'),
+  [-12]: text('slicer.cli-exit.code-12'),
+  [-13]: text('slicer.cli-exit.code-13'),
+  [-14]: text('slicer.cli-exit.code-14'),
+  [-15]: text('slicer.cli-exit.code-15'),
+  [-16]: text('slicer.cli-exit.code-16'),
+  [-17]: text('slicer.cli-exit.code-17'),
+  [-18]: text('slicer.cli-exit.code-18'),
+  [-19]: text('slicer.cli-exit.code-19'),
+  [-20]: text('slicer.cli-exit.code-20'),
+  [-21]: text('slicer.cli-exit.code-21'),
+  [-22]: text('slicer.cli-exit.code-22'),
+  [-23]: text('slicer.cli-exit.code-23'),
   // -24 normally never reaches here: `formatSliceFileVersionError` produces a better message that
   // names both versions. This is the fallback if the CLI ever changes that log line.
-  [-24]: 'This project was saved by a newer Bambu Studio than the slicer engine, so it cannot be opened. Re-save it from an older Bambu Studio, or slice it with a newer slicer version.',
-  [-25]: 'This project uses experimental Bambu Studio features the slicer does not support.',
-  [-50]: 'A plate is empty, or no object sits fully inside it. Check the plate has objects and they are within the bed.',
-  [-51]: 'The project has slicing parameters the slicer rejects. Open it in Bambu Studio and confirm every plate slices.',
-  [-52]: 'Some objects hang over the edge of the heated bed. Move them fully onto the plate.',
-  [-53]: 'The slicer could not create its cache directory.',
-  [-54]: 'The slicer could not write its cache data.',
-  [-55]: 'The slicer could not find the cache data it expected.',
-  [-56]: 'The slicer could not read its cache data.',
-  [-57]: 'The slicer failed to load its cache data.',
-  [-58]: 'A plate took too long to slice. Simplify the model or use a larger layer height.',
-  [-59]: 'A plate has too many triangles. Simplify or decimate the model and try again.',
-  [-60]: 'Nothing printable is left after skipping objects. Select at least one object to print.',
-  [-61]: 'A chosen filament is not compatible with the plate type. Pick a different plate or filament.',
-  [-62]: 'The chosen filaments need temperatures too far apart to print together.',
-  [-63]: 'Objects collide in print-by-object mode. Space them further apart.',
-  [-64]: 'Objects collide on the plate. Space them further apart.',
-  [-65]: 'Some settings cannot be used with Spiral Vase mode.',
-  [-66]: 'A filament could not be mapped to an extruder on this multi-extruder printer.',
-  [-67]: 'Only one TPU filament can be printed at a time.',
-  [-68]: 'A filament cannot be printed by the extruder it was mapped to. Check the per-material nozzle assignment.',
-  [-100]: 'The slicing engine failed on this model. Open the project in Bambu Studio and confirm every plate slices.',
+  [-24]: text('slicer.cli-exit.code-24'),
+  [-25]: text('slicer.cli-exit.code-25'),
+  [-50]: text('slicer.cli-exit.code-50'),
+  [-51]: text('slicer.cli-exit.code-51'),
+  [-52]: text('slicer.cli-exit.code-52'),
+  [-53]: text('slicer.cli-exit.code-53'),
+  [-54]: text('slicer.cli-exit.code-54'),
+  [-55]: text('slicer.cli-exit.code-55'),
+  [-56]: text('slicer.cli-exit.code-56'),
+  [-57]: text('slicer.cli-exit.code-57'),
+  [-58]: text('slicer.cli-exit.code-58'),
+  [-59]: text('slicer.cli-exit.code-59'),
+  [-60]: text('slicer.cli-exit.code-60'),
+  [-61]: text('slicer.cli-exit.code-61'),
+  [-62]: text('slicer.cli-exit.code-62'),
+  [-63]: text('slicer.cli-exit.code-63'),
+  [-64]: text('slicer.cli-exit.code-64'),
+  [-65]: text('slicer.cli-exit.code-65'),
+  [-66]: text('slicer.cli-exit.code-66'),
+  [-67]: text('slicer.cli-exit.code-67'),
+  [-68]: text('slicer.cli-exit.code-68'),
+  [-100]: text('slicer.cli-exit.code-100'),
   // Only the fallback: `formatSliceToolpathConflictError` normally lifts the two names the engine
   // reports. Deliberately does NOT single out the prime tower, which is the rarer of the causes.
-  [-101]: 'Toolpaths on the plate collide. Supports, brim, or the purge tower is likely reaching into another model. Check supports first, since they do not show in the plate preview.',
-  [-102]: 'Toolpaths ended up in an area this multi-extruder printer cannot reach.',
-  [-103]: 'A filament cannot be printed on the first layer of this plate type.',
-  [-104]: 'Toolpaths ended up outside the printable area. Support, the prime tower, brim, or skirt is likely reaching past the bed.',
-  [-105]: 'Toolpaths ended up inside the printer’s wrapping-detection area.'
+  [-101]: text('slicer.cli-exit.code-101'),
+  [-102]: text('slicer.cli-exit.code-102'),
+  [-103]: text('slicer.cli-exit.code-103'),
+  [-104]: text('slicer.cli-exit.code-104'),
+  [-105]: text('slicer.cli-exit.code-105')
 }
 
 /**
@@ -108,17 +109,29 @@ export function resolveCliReturnCode(output: string, exitCode: number | null): n
 
 /**
  * The final fallback message for a non-zero CLI exit: the `Slicer CLI exited with code <N>` shape
- * the API classifies on, plus an explanation when we recognise the code.
+ * the API classifies on, plus an explanation when we recognise the code, as catalog text. Each shape
+ * is one whole sentence key so its English keeps the prefix exactly; the engine's last error line
+ * and the rejected setting keys are the engine's own words and are inserted as written.
  */
-export function formatSliceCliExitError(output: string, exitCode: number | null): string {
-  const prefix = `Slicer CLI exited with code ${exitCode ?? 'unknown'}`
+export function formatSliceCliExitError(output: string, exitCode: number | null): LocalizedText {
   const returnCode = resolveCliReturnCode(output, exitCode)
-  const detail = returnCode === null ? null : CLI_RETURN_CODE_MESSAGES[returnCode]
+  const detail = returnCode === null ? null : CLI_RETURN_CODE_MESSAGES[returnCode] ?? null
   const engine = extractEngineErrorLine(output)
   const rejected = returnCode === CLI_INVALID_VALUES ? extractRejectedSettingKeys(output) : []
-  const named = rejected.length > 0 ? `${detail ?? ''} Rejected: ${rejected.join(', ')}.`.trim() : detail
-  const explained = named ? `${prefix}: ${named}` : prefix
-  return engine ? `${explained} (engine: ${engine})` : explained
+  // -18 always has an explanation, so the rejected list is only ever appended to one.
+  const named = detail && rejected.length > 0
+    ? text('slicer.cli-exit.rejected-settings', { detail, settings: rejected.join(', ') })
+    : detail
+  const explained = describeExit(exitCode, named)
+  return engine ? text('slicer.cli-exit.with-engine-line', { message: explained, engine }) : explained
+}
+
+/** The `Slicer CLI exited with code <N>` sentence, with its explanation when there is one. */
+function describeExit(exitCode: number | null, detail: LocalizedText | null): LocalizedText {
+  if (exitCode === null) {
+    return detail ? text('slicer.cli-exit.exited-unknown-explained', { detail }) : text('slicer.cli-exit.exited-unknown')
+  }
+  return detail ? text('slicer.cli-exit.exited-explained', { code: exitCode, detail }) : text('slicer.cli-exit.exited', { code: exitCode })
 }
 
 /** `CLI_INVALID_VALUES_IN_3MF`: the engine refused one or more setting VALUES before slicing. */

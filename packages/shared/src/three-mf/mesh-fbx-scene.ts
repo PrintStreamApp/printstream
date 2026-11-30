@@ -11,6 +11,7 @@
  * centimetre per unit.
  */
 import { ModelImportError, type ImportedMesh, type ImportedMeshPart } from './imported-mesh.js'
+import { text } from '../messages/localized-text.js'
 import {
   assertImportTriangleBudget,
   computeMeshBounds,
@@ -110,7 +111,7 @@ export function importedMeshFromFbxScene(
   options: FbxSceneImportOptions = {}
 ): ImportedMesh {
   if (!Number.isFinite(unitScaleFactor) || unitScaleFactor <= 0) {
-    throw new ModelImportError('FBX declares an invalid unit scale')
+    throw new ModelImportError(text('editor.import.fbx-unit-scale-invalid'))
   }
   const millimetresPerUnit = unitScaleFactor * 10
   const parts: ImportedMeshPart[] = []
@@ -120,7 +121,7 @@ export function importedMeshFromFbxScene(
   visit(root, (node) => {
     if (!node.isMesh) return
     if (node.isSkinnedMesh) {
-      throw new ModelImportError('Skinned FBX meshes are not supported; apply the model pose before exporting')
+      throw new ModelImportError(text('editor.import.fbx-skinned'))
     }
     const mesh = meshFromNode(node, millimetresPerUnit, options.decodedTextures, {
       targetTriangles: textureTarget,
@@ -132,7 +133,7 @@ export function importedMeshFromFbxScene(
     parts.push({ name: node.name?.trim() || `Part ${parts.length + 1}`, mesh })
   })
 
-  if (parts.length === 0) throw new ModelImportError('FBX contained no triangles')
+  if (parts.length === 0) throw new ModelImportError(text('editor.import.fbx-no-triangles'))
   const merged = mergeImportedMeshes(parts.map((part) => part.mesh))
   assertImportTriangleBudget(merged.indices.length / 3)
   return parts.length > 1 ? { ...merged, parts } : merged
@@ -180,7 +181,7 @@ function meshFromNode(
     return { positions: [], indices: [], bounds: computeMeshBounds([]) }
   }
   const matrix = node.matrixWorld?.elements
-  if (!matrix || matrix.length < 16) throw new ModelImportError('FBX mesh has no world transform')
+  if (!matrix || matrix.length < 16) throw new ModelImportError(text('editor.import.fbx-transform-missing'))
 
   const positions: number[] = []
   for (let vertex = 0; vertex < attribute.count; vertex += 1) {
@@ -188,7 +189,7 @@ function meshFromNode(
     const x = Number(attribute.array[offset])
     const y = Number(attribute.array[offset + 1])
     const z = Number(attribute.array[offset + 2])
-    if (![x, y, z].every(Number.isFinite)) throw new ModelImportError('FBX contains an invalid vertex')
+    if (![x, y, z].every(Number.isFinite)) throw new ModelImportError(text('editor.import.fbx-vertex-invalid'))
     const w = (matrix[3] ?? 0) * x + (matrix[7] ?? 0) * y + (matrix[11] ?? 0) * z + (matrix[15] ?? 1)
     const divisor = w === 0 ? 1 : w
     positions.push(
@@ -202,10 +203,10 @@ function meshFromNode(
   const indices = sourceIndices
     ? Array.from({ length: sourceIndices.count }, (_, index) => Number(sourceIndices.array[index]))
     : Array.from({ length: attribute.count }, (_, index) => index)
-  if (indices.length % 3 !== 0) throw new ModelImportError('FBX mesh is not triangulated')
+  if (indices.length % 3 !== 0) throw new ModelImportError(text('editor.import.fbx-not-triangulated'))
   for (const index of indices) {
     if (!Number.isInteger(index) || index < 0 || index >= attribute.count) {
-      throw new ModelImportError('FBX contains an invalid triangle index')
+      throw new ModelImportError(text('editor.import.fbx-triangle-index-invalid'))
     }
   }
   assertImportTriangleBudget(indices.length / 3)
@@ -241,7 +242,7 @@ function meshAppearance(
     uv.count !== positions.length / 3 ||
     (uv.count - 1) * uv.itemSize + 2 > uv.array.length
   )) {
-    throw new ModelImportError('FBX textured mesh is missing texture coordinates')
+    throw new ModelImportError(text('editor.import.fbx-texture-coordinates-missing'))
   }
 
   const triangles: TexturedTriangle[] = []
@@ -302,7 +303,7 @@ function materialAt(
 function materialColor(material: FbxSceneMaterial | undefined): [number, number, number, number] {
   const color = material?.color
   if (color && ![color.r, color.g, color.b].every(Number.isFinite)) {
-    throw new ModelImportError('FBX contains an invalid diffuse material colour')
+    throw new ModelImportError(text('editor.import.fbx-diffuse-color-invalid'))
   }
   return color
     ? [linearToSrgb(color.r), linearToSrgb(color.g), linearToSrgb(color.b), 1]
@@ -328,7 +329,7 @@ function texturePoint(
   const offset = texture.offset ?? { x: 0, y: 0 }
   const u = (Number(uv!.array[at]) * repeat.x) + offset.x
   const v = (Number(uv!.array[at + 1]) * repeat.y) + offset.y
-  if (![u, v].every(Number.isFinite)) throw new ModelImportError('FBX contains invalid texture coordinates')
+  if (![u, v].every(Number.isFinite)) throw new ModelImportError(text('editor.import.fbx-texture-coordinates-invalid'))
   return [u, v]
 }
 
@@ -336,7 +337,7 @@ function fbxWrapMode(value: number | undefined): TextureWrapMode {
   if (value == null || value === 1000) return 'repeat'
   if (value === 1001) return 'clamp'
   if (value === 1002) return 'mirrored-repeat'
-  throw new ModelImportError('FBX texture uses an invalid wrapping mode')
+  throw new ModelImportError(text('editor.import.fbx-texture-wrap-invalid'))
 }
 
 function countTexturedMeshes(
@@ -375,8 +376,8 @@ function reverseTriangleWinding(indices: number[]): void {
 }
 
 function readAsciiUnitScaleFactor(bytes: Uint8Array): number | null {
-  const text = new TextDecoder().decode(bytes)
-  const match = /P:\s*"UnitScaleFactor"\s*,\s*"double"\s*,\s*"Number"\s*,\s*""\s*,\s*([-+\d.eE]+)/.exec(text)
+  const fbxText = new TextDecoder().decode(bytes)
+  const match = /P:\s*"UnitScaleFactor"\s*,\s*"double"\s*,\s*"Number"\s*,\s*""\s*,\s*([-+\d.eE]+)/.exec(fbxText)
   if (!match) return null
   const value = Number(match[1])
   return Number.isFinite(value) ? value : null

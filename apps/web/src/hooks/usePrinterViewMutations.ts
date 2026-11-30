@@ -11,6 +11,7 @@ import { type PrinterView, type PrinterViewInput, extractErrorMessage } from '@p
 import { apiFetch } from '../lib/apiClient'
 import { printerViewInputWithContent, type PrinterViewContent } from '../lib/printerViewDraft'
 import { toast } from '../lib/toast'
+import { tr } from '../localization/i18n'
 
 type Options = {
   queryKey: QueryKey
@@ -32,7 +33,7 @@ export function usePrinterViewMutations({ queryKey, closeDialog, onCreated, onDe
     mutationFn: (input: PrinterViewInput) =>
       apiFetch<ViewResponse>('/api/printer-views', { method: 'POST', body: input }),
     onSuccess: ({ view }) => {
-      toast.success('View saved')
+      toast.success(tr('printer.views.toast-saved'))
       queryClient.setQueryData<ViewList>(queryKey, (current) => ({
         views: [...(current?.views ?? []), view]
       }))
@@ -48,7 +49,7 @@ export function usePrinterViewMutations({ queryKey, closeDialog, onCreated, onDe
     mutationFn: ({ id, input }: UpdateInput) =>
       apiFetch<ViewResponse>(`/api/printer-views/${id}`, { method: 'PATCH', body: input }),
     onSuccess: ({ view }) => {
-      toast.success('View updated')
+      toast.success(tr('printer.views.toast-updated'))
       queryClient.setQueryData<ViewList>(queryKey, (current) => ({
         views: (current?.views ?? []).map((entry) => (entry.id === view.id ? view : entry))
       }))
@@ -60,7 +61,7 @@ export function usePrinterViewMutations({ queryKey, closeDialog, onCreated, onDe
   const remove = useMutation({
     mutationFn: (id: string) => apiFetch(`/api/printer-views/${id}`, { method: 'DELETE' }),
     onSuccess: (_data, id) => {
-      toast.success('View deleted')
+      toast.success(tr('printer.views.toast-deleted'))
       queryClient.setQueryData<ViewList>(queryKey, (current) => ({
         views: (current?.views ?? []).filter((entry) => entry.id !== id)
       }))
@@ -99,7 +100,7 @@ export function usePrinterViewMutations({ queryKey, closeDialog, onCreated, onDe
     }))
     mutateQuietly({ id: view.id, input })
     clearDraft()
-    toast.success('View updated')
+    toast.success(tr('printer.views.toast-updated'))
   }, [clearDraft, mutateQuietly, queryClient, queryKey])
 
   return { create, update, remove, saveToolbarContent }

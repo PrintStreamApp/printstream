@@ -10,6 +10,8 @@ import React from 'react'
 import { BackAwareModal } from './BackAwareModal'
 import { CopyableCodeBlock } from './CopyableCodeBlock'
 import { ScrollableDialogBody, ScrollableModalDialog } from './ScrollableDialog'
+import { useTr } from '../localization/i18n'
+import { RichText } from '../localization/RichText'
 
 const BRIDGE_IMAGE = 'ghcr.io/printstreamapp/printstream-bridge:latest'
 
@@ -34,37 +36,33 @@ function bridgeComposeSnippet(serverUrl: string): string {
 }
 
 export function BridgeDockerDialog({ serverUrl, onClose }: { serverUrl: string; onClose: () => void }) {
+  const { tr } = useTr()
+  const code = (children: React.ReactNode) => <Typography component="code" level="body-sm">{children}</Typography>
   return (
     <BackAwareModal open onClose={onClose}>
       <ScrollableModalDialog sx={{ width: { xs: '100%', sm: 640 } }}>
         <ModalClose />
-        <DialogTitle>Run the bridge with Docker</DialogTitle>
+        <DialogTitle>{tr('bridges.docker.title')}</DialogTitle>
         <ScrollableDialogBody sx={{ mt: 1, p: 0 }}>
           <Stack spacing={1.25}>
             <Typography level="body-sm" textColor="text.tertiary">
-              Run the published image with Docker Compose. Save this as
-              {' '}<Typography component="code" level="body-sm">compose.yml</Typography> on a machine near your printers:
+              <RichText i18nKey="bridges.docker.save-compose" tags={{ code }} />
             </Typography>
-            <CopyableCodeBlock text={bridgeComposeSnippet(serverUrl)} copyAriaLabel="Copy compose file" />
+            <CopyableCodeBlock text={bridgeComposeSnippet(serverUrl)} copyAriaLabel={tr('bridges.docker.copy-compose')} />
             <Typography level="body-sm" textColor="text.tertiary">
-              <Typography component="code" level="body-sm">network_mode: host</Typography> is optional. It lets the
-              bridge auto-discover printers on your LAN (SSDP) without extra Docker multicast setup: the bridge is
-              outbound-only and publishes no ports of its own. Without it the bridge still works; you just add
-              printers by IP address instead.
+              <RichText i18nKey="bridges.docker.host-network" tags={{ code }} />
             </Typography>
-            <Typography level="body-sm">Then start it from that folder:</Typography>
-            <CopyableCodeBlock text="docker compose up -d" copyAriaLabel="Copy command" />
+            <Typography level="body-sm">{tr('bridges.docker.start')}</Typography>
+            <CopyableCodeBlock text="docker compose up -d" copyAriaLabel={tr('bridges.docker.copy-command')} />
             <Typography level="body-sm" textColor="text.tertiary">
-              On first start the bridge prints a connect code in its logs
-              {' '}(<Typography component="code" level="body-sm">docker compose logs bridge</Typography>). Use
-              {' '}&ldquo;Connect a bridge&rdquo; to pair it.
+              <RichText i18nKey="bridges.docker.connect-code" tags={{ code }} />
             </Typography>
-            <Typography level="body-sm">To update the bridge later, pull the latest image and restart:</Typography>
-            <CopyableCodeBlock text="docker compose pull && docker compose up -d" copyAriaLabel="Copy command" />
+            <Typography level="body-sm">{tr('bridges.docker.update')}</Typography>
+            <CopyableCodeBlock text="docker compose pull && docker compose up -d" copyAriaLabel={tr('bridges.docker.copy-command')} />
           </Stack>
         </ScrollableDialogBody>
         <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1.5 }}>
-          <Button variant="plain" color="neutral" onClick={onClose}>Close</Button>
+          <Button variant="plain" color="neutral" onClick={onClose}>{tr('common.close')}</Button>
         </Stack>
       </ScrollableModalDialog>
     </BackAwareModal>

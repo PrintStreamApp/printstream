@@ -7,9 +7,9 @@
  * plugin management API.
  */
 import { Router } from 'express'
-import { SETTINGS_MANAGE_PERMISSION } from '@printstream/shared'
+import { SETTINGS_MANAGE_PERMISSION, text } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
-import { AUTHENTICATION_REQUIRED_MESSAGE } from '../lib/authorization.js'
+import { AUTHENTICATION_REQUIRED_TEXT } from '../lib/authorization.js'
 import { assertRequestPermission } from '../lib/authorization.js'
 import { blockedPluginsForWorkspace } from '../lib/plugin-plan-gate.js'
 import { pluginRegistry } from '../plugin/registry.js'
@@ -19,7 +19,7 @@ export const pluginCatalogRouter = Router()
 
 pluginCatalogRouter.get('/', async (request, response) => {
   if (request.auth.authEnabled && request.auth.actor.type === 'anonymous') {
-    throw unauthorized(AUTHENTICATION_REQUIRED_MESSAGE)
+    throw unauthorized(AUTHENTICATION_REQUIRED_TEXT)
   }
 
   // Plan-gated plugins (e.g. Pro plugins on a Free workspace) surface as
@@ -36,19 +36,19 @@ pluginCatalogRouter.get('/', async (request, response) => {
 
 pluginCatalogRouter.post('/:name/enabled', async (request, response) => {
   if (!request.workspace) {
-    throw forbidden('Switch to a workspace to manage plugins for this workspace.')
+    throw forbidden(text('error.plugins.switch-workspace-manage-plugins-workspace'))
   }
 
   assertRequestPermission(request, SETTINGS_MANAGE_PERMISSION)
 
   if (typeof request.body?.enabled !== 'boolean') {
-    throw badRequest('Expected { enabled: boolean }')
+    throw badRequest(text('error.plugins.expected-enabled-boolean'))
   }
 
   if (request.body.enabled) {
     const blocked = await blockedPluginsForWorkspace(request.workspace.id)
     if (blocked.has(request.params.name)) {
-      throw forbidden('This plugin requires the Pro plan.')
+      throw forbidden(text('error.plugins.plugin-requires-pro-plan'))
     }
   }
 

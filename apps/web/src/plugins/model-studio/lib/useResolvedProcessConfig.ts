@@ -18,6 +18,7 @@
  * it (an overridden cell resolves from the override alone), so a preset that will not resolve
  * degrades the table rather than replacing it with an error.
  */
+import { tr } from '../../../localization/i18n'
 import { useEffect, useState } from 'react'
 import { applyProcessConfigDefaults, type ProcessConfig } from '@printstream/shared'
 import { resolveWorkspaceProcessConfig } from '../../../components/workspaceProcessResolver'
@@ -84,7 +85,7 @@ export function useResolvedProcessConfig(input: ResolvedProcessConfigInput): Res
       .catch((err: unknown) => {
         if (cancelled) return
         setConfig(null)
-        setError(err instanceof Error ? err.message : 'Failed to load process settings')
+        setError(err instanceof Error ? err.message : tr('slicing.process-settings.load-failed'))
         // Also logged, not only surfaced: the caller renders this as "inherited values are
         // unavailable", which tells the user what they lost but not why, and the preset id and
         // target are what any diagnosis starts from. Safe identifiers only.

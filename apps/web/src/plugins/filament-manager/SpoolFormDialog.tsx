@@ -33,12 +33,13 @@ import { ScrollableDialogBody, ScrollableModalDialog } from '../../components/Sc
 import { ColorSwatchPicker } from '../../components/ColorSwatchPicker'
 import { DeferredKeyboardAutocomplete } from '../../components/DeferredKeyboardAutocomplete'
 import { apiFetch } from '../../lib/apiClient'
-import { COMMON_FILAMENT_COLOR_SWATCHES, commonFilamentColorName, resolveFilamentColorSwatches } from '../../lib/filamentColor'
+import { COMMON_FILAMENT_COLOR_SWATCHES, commonFilamentColorName, filamentColorDisplayName, filamentColorSwatchesForDisplay, resolveFilamentColorSwatches } from '../../lib/filamentColor'
 import { slicingPresetsQueryOptions } from '../../lib/slicingPresetsQuery'
 import { formatSlicingPresetDisplayName } from '../../lib/slicingPresetSelection'
 import { bambuColorName, bambuMaterialFromPresetName, bambuMaterialFromType } from '../../data/bambuColors'
 import { useSpoolMutations, useSpoolsQuery } from './api'
 import { FILAMENT_BRAND_SUGGESTIONS, FILAMENT_MATERIAL_SUGGESTIONS, FILAMENT_PRODUCT_LINE_SUGGESTIONS } from './constants'
+import { tr, useTr } from '../../localization/i18n'
 
 type FormState = {
   brand: string
@@ -99,8 +100,8 @@ function buildOptions(used: string[], suggestions: readonly string[]): FieldOpti
   const usedKeys = new Set(usedValues.map((value) => value.toLowerCase()))
   const suggestionValues = distinct([...suggestions]).filter((value) => !usedKeys.has(value.toLowerCase()))
   return [
-    ...usedValues.map((label) => ({ label, group: 'Used before' })),
-    ...suggestionValues.map((label) => ({ label, group: 'Suggestions' }))
+    ...usedValues.map((label) => ({ label, group: tr('spools.form.group-used-before') })),
+    ...suggestionValues.map((label) => ({ label, group: tr('spools.form.group-suggestions') }))
   ]
 }
 
@@ -153,6 +154,7 @@ export function SpoolFormDialog({
   onSaved?: (spool: FilamentSpool) => void | Promise<void>
   onClose: () => void
 }) {
+  const { tr } = useTr()
   const { create, update } = useSpoolMutations()
   const spoolsQuery = useSpoolsQuery()
   const [form, setForm] = useState<FormState>(() => initialState(spool, initialValues))
@@ -201,8 +203,8 @@ export function SpoolFormDialog({
     }
     return [...names.values()]
       .sort((left, right) => left.localeCompare(right, undefined, { sensitivity: 'base' }))
-      .map((label) => ({ label, group: family ? `${form.filamentType.trim().toUpperCase()} presets` : 'Presets' }))
-  }, [form.filamentType, profilesQuery.data?.profiles])
+      .map((label) => ({ label, group: family ? tr('spools.form.group-type-presets', { type: form.filamentType.trim().toUpperCase() }) : tr('spools.form.group-presets') }))
+  }, [form.filamentType, profilesQuery.data?.profiles, tr])
 
   const validColorHex = /^#[0-9A-Fa-f]{6}$/.test(form.colorHex) ? form.colorHex : '#888888'
   const normalizedColorHex = validColorHex.toUpperCase()
@@ -218,8 +220,8 @@ export function SpoolFormDialog({
     ? resolveFilamentColorSwatches(bambuMaterialKey, { presetBrand: 'Bambu' })
     : { swatches: COMMON_FILAMENT_COLOR_SWATCHES, usesCommonFallback: true }
   const colorSwatchTitle = usesCommonFallback || !bambuMaterialKey
-    ? 'Common filament colours'
-    : `Bambu ${bambuMaterialKey} colours`
+    ? tr('spools.form.common-colours')
+    : tr('spools.form.bambu-colours', { material: bambuMaterialKey })
   const knownColorName = (bambuMaterialKey ? bambuColorName(normalizedColorHex, bambuMaterialKey) : null)
     ?? commonFilamentColorName(normalizedColorHex)
   const displayedColorName = form.colorName || knownColorName
@@ -229,7 +231,7 @@ export function SpoolFormDialog({
     setError(null)
     const filamentType = form.filamentType.trim()
     if (!filamentType) {
-      setError('Material type is required (e.g. PLA).')
+      setError(tr('spools.form.error-material-required'))
       return
     }
     const net = Number(form.netWeightGrams) || 1000
@@ -260,7 +262,7 @@ export function SpoolFormDialog({
       await onSaved?.(saved)
       onClose()
     } catch (caught) {
-      setError(extractErrorMessage(caught, 'Could not save the spool.'))
+      setError(extractErrorMessage(caught, tr('spools.form.error-save-failed')))
     }
   }
 
@@ -270,27 +272,27 @@ export function SpoolFormDialog({
     <Modal open={open} onClose={() => { if (!saving) onClose() }}>
       <ScrollableModalDialog variant="outlined" sx={{ width: { xs: '100%', sm: 520 }, maxWidth: '100%' }}>
         <ModalClose disabled={saving} />
-        <DialogTitle>{spool ? 'Edit spool' : 'Add spool'}</DialogTitle>
+        <DialogTitle>{spool ? tr('spools.form.title-edit') : tr('spools.form.title-add')}</DialogTitle>
         <ScrollableDialogBody>
           <Stack spacing={1.25}>
             {error && <Alert color="danger" variant="soft">{error}</Alert>}
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25}>
               <FormControl sx={{ flex: 1, minWidth: 0 }}>
-                <FormLabel>Brand</FormLabel>
+                <FormLabel>{tr('spools.field.brand')}</FormLabel>
                 <FieldAutocomplete options={brandOptions} value={form.brand} onChange={set('brand')} placeholder="Bambu, Polymaker…" />
               </FormControl>
               <FormControl sx={{ flex: 1, minWidth: 0 }} required>
-                <FormLabel>Material type</FormLabel>
+                <FormLabel>{tr('spools.field.material-type')}</FormLabel>
                 <FieldAutocomplete options={materialOptions} value={form.filamentType} onChange={set('filamentType')} placeholder="PLA" />
               </FormControl>
             </Stack>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25}>
               <FormControl sx={{ flex: 1, minWidth: 0 }}>
-                <FormLabel>Product line</FormLabel>
+                <FormLabel>{tr('spools.form.product-line')}</FormLabel>
                 <FieldAutocomplete options={productLineOptions} value={form.materialSubtype} onChange={set('materialSubtype')} placeholder="PolyLite PETG, PLA Metal" />
               </FormControl>
               <FormControl>
-                <FormLabel>Colour</FormLabel>
+                <FormLabel>{tr('spools.field.colour')}</FormLabel>
                 <Input
                   type="color"
                   value={validColorHex}
@@ -302,84 +304,82 @@ export function SpoolFormDialog({
             <Stack spacing={0.5}>
               <ColorSwatchPicker
                 title={colorSwatchTitle}
-                swatches={colorSwatches}
+                swatches={filamentColorSwatchesForDisplay(colorSwatches)}
                 selectedHex={normalizedColorHex}
                 onPick={setColor}
               />
               {displayedColorName && (
-                <Typography level="body-xs" textColor="text.tertiary">Known colour: {displayedColorName}</Typography>
+                <Typography level="body-xs" textColor="text.tertiary">{tr('spools.form.known-colour', { name: filamentColorDisplayName(displayedColorName) })}</Typography>
               )}
             </Stack>
             <FormControl>
-              <FormLabel>Slicing preset</FormLabel>
+              <FormLabel>{tr('spools.form.slicing-preset')}</FormLabel>
               <FieldAutocomplete
                 options={presetOptions}
                 value={form.slicingPresetName}
                 onChange={set('slicingPresetName')}
-                placeholder="Automatic (match at slice time)"
+                placeholder={tr('spools.form.slicing-preset-placeholder')}
               />
               <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
-                The existing filament profile this spool slices with: like picking a preset for
-                third-party filament in Bambu Studio, but remembered on the spool. Leave empty to
-                auto-match by material type.
+                {tr('spools.form.slicing-preset-help')}
               </Typography>
             </FormControl>
             {(spool?.productCode != null || initialValues?.productCode != null) && (
               <FormControl>
-                <FormLabel>Product code</FormLabel>
+                <FormLabel>{tr('spools.form.product-code')}</FormLabel>
                 <Input value={form.productCode} onChange={(event) => set('productCode')(event.target.value)} />
               </FormControl>
             )}
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25}>
               <FormControl sx={{ flex: 1, minWidth: 0 }}>
-                <FormLabel>Net weight (g)</FormLabel>
+                <FormLabel>{tr('spools.form.net-weight')}</FormLabel>
                 <Input type="number" value={form.netWeightGrams} onChange={(e) => set('netWeightGrams')(e.target.value)} />
               </FormControl>
               <FormControl sx={{ flex: 1, minWidth: 0 }}>
-                <FormLabel>Remaining (g)</FormLabel>
+                <FormLabel>{tr('spools.form.remaining')}</FormLabel>
                 <Input type="number" value={form.remainingGrams} onChange={(e) => set('remainingGrams')(e.target.value)} />
               </FormControl>
             </Stack>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25}>
               <FormControl sx={{ flex: 1, minWidth: 0 }}>
-                <FormLabel>Diameter (mm)</FormLabel>
+                <FormLabel>{tr('spools.form.diameter')}</FormLabel>
                 <Input type="number" value={form.diameterMm} onChange={(event) => set('diameterMm')(event.target.value)} />
               </FormControl>
               <FormControl sx={{ flex: 1, minWidth: 0 }}>
-                <FormLabel>Empty spool/core (g)</FormLabel>
+                <FormLabel>{tr('spools.form.core-weight')}</FormLabel>
                 <Input type="number" value={form.spoolCoreGrams} onChange={(event) => set('spoolCoreGrams')(event.target.value)} />
               </FormControl>
             </Stack>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25}>
               <FormControl sx={{ flex: 1, minWidth: 0 }}>
-                <FormLabel>Minimum nozzle temp (°C)</FormLabel>
+                <FormLabel>{tr('spools.form.nozzle-temp-min')}</FormLabel>
                 <Input type="number" value={form.nozzleTempMin} onChange={(event) => set('nozzleTempMin')(event.target.value)} />
               </FormControl>
               <FormControl sx={{ flex: 1, minWidth: 0 }}>
-                <FormLabel>Maximum nozzle temp (°C)</FormLabel>
+                <FormLabel>{tr('spools.form.nozzle-temp-max')}</FormLabel>
                 <Input type="number" value={form.nozzleTempMax} onChange={(event) => set('nozzleTempMax')(event.target.value)} />
               </FormControl>
             </Stack>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.25}>
               <FormControl sx={{ flex: 1, minWidth: 0 }}>
-                <FormLabel>Vendor</FormLabel>
-                <FieldAutocomplete options={vendorOptions} value={form.vendor} onChange={set('vendor')} placeholder="Where you bought it" />
+                <FormLabel>{tr('spools.form.vendor')}</FormLabel>
+                <FieldAutocomplete options={vendorOptions} value={form.vendor} onChange={set('vendor')} placeholder={tr('spools.form.vendor-placeholder')} />
               </FormControl>
               <FormControl sx={{ flex: 1, minWidth: 0 }}>
-                <FormLabel>Cost</FormLabel>
+                <FormLabel>{tr('spools.form.cost')}</FormLabel>
                 <Input type="number" startDecorator="$" value={form.costDollars} onChange={(e) => set('costDollars')(e.target.value)} />
               </FormControl>
             </Stack>
             <FormControl>
-              <FormLabel>Notes</FormLabel>
+              <FormLabel>{tr('spools.form.notes')}</FormLabel>
               <Textarea minRows={2} value={form.notes} onChange={(e) => set('notes')(e.target.value)} />
             </FormControl>
           </Stack>
         </ScrollableDialogBody>
         <DialogActions>
           <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end', width: '100%' }}>
-            <Button variant="plain" color="neutral" onClick={onClose} disabled={saving}>Cancel</Button>
-            <Button color="primary" loading={saving} onClick={() => void submit()}>{spool ? 'Save' : 'Add spool'}</Button>
+            <Button variant="plain" color="neutral" onClick={onClose} disabled={saving}>{tr('common.cancel')}</Button>
+            <Button color="primary" loading={saving} onClick={() => void submit()}>{spool ? tr('common.save') : tr('spools.form.title-add')}</Button>
           </Box>
         </DialogActions>
       </ScrollableModalDialog>

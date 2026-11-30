@@ -29,6 +29,25 @@ export interface WindowsInstallOperation {
 }
 const operations = new AsyncLocalStorage<WindowsInstallOperation>()
 
+/**
+ * Claims this process took but could not release (a slow or failed release at boot). The claim
+ * is still this process's own, so it is released by its token before this process asks for the
+ * lock again; otherwise every later lock call would wait on, and be refused by, its own claim
+ * (the bridge confirms its update on every registration).
+ */
+const unreleasedClaims: Array<Pick<WindowsInstallOperation, 'installDir' | 'serviceId' | 'dataDir' | 'token'>> = []
+
+/** Releases this process's own leftover claims; those that still fail are kept for the next try. */
+function releaseOwnLeftoverClaims(timeoutMs?: number): void {
+  for (const claim of unreleasedClaims.splice(0)) {
+    try {
+      invoke('release', claim, timeoutMs)
+    } catch {
+      unreleasedClaims.push(claim)
+    }
+  }
+}
+
 type AdmissionAction = 'acquire' | 'release' | 'clear'
 
 /**
@@ -125,12 +144,19 @@ export function withWindowsInstallOperation<T>(exePath: string, callback: () => 
     }
     return result
   }
+  releaseOwnLeftoverClaims(options.timeoutMs)
   const request = { installDir, serviceId, dataDir, token: randomUUID() }
   const observed = invoke('acquire', request, options.timeoutMs)
   const operation: WindowsInstallOperation = { ...request, ...observed, active: true, transferred: false, pending: new Set() }
   const releaseClaim = (): void => {
     operation.active = false
-    if (!operation.transferred) invoke('release', operation, options.timeoutMs)
+    if (operation.transferred) return
+    try {
+      invoke('release', operation, options.timeoutMs)
+    } catch (error) {
+      unreleasedClaims.push({ installDir: operation.installDir, serviceId: operation.serviceId, dataDir: operation.dataDir, token: operation.token })
+      throw error
+    }
   }
   const release = (): void | Promise<void> => {
     if (operation.pending.size === 0) return releaseClaim()

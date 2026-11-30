@@ -9,7 +9,8 @@
 import { Router } from 'express'
 import {
   JOBS_VIEW_PERMISSION,
-  PRINTS_DISPATCH_PERMISSION
+  PRINTS_DISPATCH_PERMISSION,
+  text
 } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
 import { notFound } from '../lib/http-error.js'
@@ -27,7 +28,7 @@ printDispatchRouter.get('/', requireRequestPermission(JOBS_VIEW_PERMISSION), (re
 printDispatchRouter.post('/:id/cancel', requireRequestPermission(PRINTS_DISPATCH_PERMISSION), async (request, response) => {
   const workspaceId = requireRequestWorkspaceId(request)
   const job = await printDispatcher.cancel(workspaceId, requireRouteParam(request.params.id, 'Dispatch job'))
-  if (!job) throw notFound('Dispatch job not found')
+  if (!job) throw notFound(text('error.print-dispatch.job-not-found'))
   annotateRequestAuditLog(request, {
     action: 'cancel-dispatch',
     resource: 'print dispatch',
@@ -47,7 +48,7 @@ printDispatchRouter.post('/:id/cancel', requireRequestPermission(PRINTS_DISPATCH
 printDispatchRouter.post('/:id/retry', requireRequestPermission(PRINTS_DISPATCH_PERMISSION), (request, response) => {
   const workspaceId = requireRequestWorkspaceId(request)
   const job = printDispatcher.retry(workspaceId, requireRouteParam(request.params.id, 'Dispatch job'))
-  if (!job) throw notFound('Dispatch job not found')
+  if (!job) throw notFound(text('error.print-dispatch.job-not-found'))
   annotateRequestAuditLog(request, {
     action: 'retry-dispatch',
     resource: 'print dispatch',

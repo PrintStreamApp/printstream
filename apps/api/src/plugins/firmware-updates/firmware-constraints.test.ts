@@ -39,7 +39,8 @@ test('evaluatePrerequisite requires the P1 Bridge Firmware before jumping past i
   // Below the bridge, targeting a version above it -> must install the bridge first.
   assert.deepEqual(evaluatePrerequisite('p1', '01.08.02.00', '01.10.00.00'), {
     requiredVersion: '01.09.01.00',
-    label: 'Bridge Firmware'
+    label: 'Bridge Firmware',
+    labelText: { key: 'firmware.prerequisite.bridge-firmware' }
   })
   // Installing the bridge itself is allowed (it is the intermediate).
   assert.equal(evaluatePrerequisite('p1', '01.08.02.00', '01.09.01.00'), null)
@@ -52,7 +53,8 @@ test('evaluatePrerequisite requires the P1 Bridge Firmware before jumping past i
 test('evaluatePrerequisite requires the X1E helper build for 01.01.02.00-and-earlier', () => {
   assert.deepEqual(evaluatePrerequisite('x1e', '01.01.02.00', '01.02.00.00'), {
     requiredVersion: '01.01.50.02',
-    label: 'helper firmware'
+    label: 'helper firmware',
+    labelText: { key: 'firmware.prerequisite.helper-firmware' }
   })
   // A printer already past the gated range jumps directly even though it is below the helper build.
   assert.equal(evaluatePrerequisite('x1e', '01.01.50.02', '01.02.02.00'), null)

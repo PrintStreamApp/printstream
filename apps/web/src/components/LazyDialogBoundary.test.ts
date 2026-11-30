@@ -71,5 +71,17 @@ test('the pending dialog can be dismissed without backdrop dismissal', async () 
   ])
   assert.match(owner, /<LazyDialogFallback[\s\S]*onClose=\{onClose\}/)
   assert.match(shell, /<BackAwareModal open onClose=\{onClose\}>/)
-  assert.match(shell, />Close<\/Button>/)
+  assert.match(shell, />\{tr\('common\.close'\)\}<\/Button>/)
+})
+
+/**
+ * Each caller passes whole sentences. The boundary used to read one noun into "Opening {{label}}…"
+ * and "Couldn't open {{label}}", which no translation can get right: articles, case and word order
+ * change with the noun.
+ */
+test('the boundary shows the sentences its caller passes, never a noun read into a template', async () => {
+  // Callers must pass both sentences: `pendingLabel` and `failureTitle` are required props, so the
+  // type checker enforces that part.
+  const { source: owner } = await readSourceFile(OWNER)
+  assert.doesNotMatch(owner, /\{\{label\}\}|dialogs\.lazy\.opening|dialogs\.lazy\.failed-title/)
 })

@@ -11,6 +11,7 @@ import type { WebPlugin } from '../../plugin/types'
 import { LibraryImportMenuAction, PrinterImportMenuAction } from './ImportMenuActions'
 import { LibraryImportOverlayHost } from './LibraryImportOverlayHost'
 import { RemoteImportsSettingsPanel } from './RemoteImportsSettingsPanel'
+import { useTr } from '../../localization/i18n'
 
 const RemoteImportsView = lazy(async () => {
   const module = await import('./RemoteImportsView')
@@ -18,8 +19,9 @@ const RemoteImportsView = lazy(async () => {
 })
 
 function RemoteImportsRoute() {
+  const { tr } = useTr()
   return (
-    <Suspense fallback={<Typography level="body-sm">Loading remote import tools…</Typography>}>
+    <Suspense fallback={<Typography level="body-sm">{tr('remote-imports.loading-tools')}</Typography>}>
       <RemoteImportsView />
     </Suspense>
   )

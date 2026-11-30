@@ -19,6 +19,7 @@
  * the organisation has never seen.
  */
 import { forbidden } from './http-error.js'
+import { text } from '@printstream/shared'
 
 export type WorkspaceInvitePolicyResolver = (workspaceId: string) => Promise<boolean>
 
@@ -135,6 +136,6 @@ export async function assertWorkspaceMayAddPerson(
   // is not "they are".
   if (await memberCheck(workspaceId, email)) return
   throw forbidden(
-    'Only the account owner can add someone new. You can add people who are already in this organisation.'
+    text('error.invites.only-account-owner-can-add')
   )
 }

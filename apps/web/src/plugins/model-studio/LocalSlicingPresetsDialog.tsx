@@ -36,6 +36,7 @@ import { BackAwareModal } from '../../components/BackAwareModal'
 import { EmptyState } from '../../components/EmptyState'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../../components/ScrollableDialog'
 import { usePromptDialog } from '../../components/PromptDialogProvider'
+import { useTr } from '../../localization/i18n'
 import { formatSlicingPresetKind, type SlicingPresetKind } from '../../lib/slicingPresetDirectory'
 import {
   addLocalSlicingPresets,
@@ -55,6 +56,7 @@ export function LocalSlicingPresetsDialog({ open, onClose }: {
    */
   onClose: () => void
 }): JSX.Element {
+  const { tr } = useTr()
   const { confirm } = usePromptDialog()
   const inputRef = useRef<HTMLInputElement | null>(null)
   // Read once per change rather than on every render: localStorage is synchronous, and re-parsing
@@ -79,17 +81,17 @@ export function LocalSlicingPresetsDialog({ open, onClose }: {
       await addLocalSlicingPresets(file)
       setPresets(listLocalSlicingPresets())
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'That preset file could not be read.')
+      setError(caught instanceof Error ? caught.message : tr('editor.dialogs.local-presets.read-failed'))
     } finally {
       setUploading(false)
     }
-  }, [])
+  }, [tr])
 
   const handleRemove = useCallback(async (preset: LocalSlicingPreset) => {
     const confirmed = await confirm({
-      title: 'Remove this preset?',
-      description: `“${preset.name}” will be removed from this browser. Uploading the file again restores it.`,
-      confirmLabel: 'Remove',
+      title: tr('editor.dialogs.local-presets.remove-title'),
+      description: tr('editor.dialogs.local-presets.remove-description', { name: preset.name }),
+      confirmLabel: tr('common.remove'),
       color: 'danger'
     })
     if (!confirmed) return
@@ -98,20 +100,19 @@ export function LocalSlicingPresetsDialog({ open, onClose }: {
       removeLocalSlicingPreset(preset.id)
       setPresets(listLocalSlicingPresets())
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'That preset could not be removed.')
+      setError(caught instanceof Error ? caught.message : tr('editor.dialogs.local-presets.remove-failed'))
     }
-  }, [confirm])
+  }, [confirm, tr])
 
   return (
     <BackAwareModal open={open} onClose={onClose}>
       <ScrollableModalDialog sx={{ maxWidth: 640, width: '100%' }}>
         <ModalClose />
-        <Typography level="h4">Slicing presets</Typography>
+        <Typography level="h4">{tr('editor.dialogs.local-presets.title')}</Typography>
         <ScrollableDialogBody sx={{ mt: 1.5, px: 0 }}>
           <Stack spacing={1.5}>
             <Typography level="body-sm" textColor="text.tertiary">
-              Upload BambuStudio presets for printer settings, material settings, and process settings.
-              They are stored in this browser only and never leave your machine.
+              {tr('editor.dialogs.local-presets.description')}
             </Typography>
 
             <Card variant="outlined">
@@ -124,10 +125,9 @@ export function LocalSlicingPresetsDialog({ open, onClose }: {
                     alignItems={{ xs: 'stretch', sm: 'flex-end' }}
                   >
                     <Stack spacing={0.5}>
-                      <Typography level="title-sm">Upload BambuStudio presets</Typography>
+                      <Typography level="title-sm">{tr('editor.dialogs.local-presets.upload-title')}</Typography>
                       <Typography level="body-sm" textColor="text.tertiary">
-                        Upload `.json`, `.bbscfg`, `.bbsflmt`, or preset `.zip` exports. Preset kinds are
-                        auto-detected from the file using BambuStudio&apos;s own preset rules.
+                        {tr('editor.dialogs.local-presets.upload-description')}
                       </Typography>
                     </Stack>
                     {/* Never wraps: the description beside it already takes the slack. */}
@@ -136,7 +136,7 @@ export function LocalSlicingPresetsDialog({ open, onClose }: {
                       onClick={() => inputRef.current?.click()}
                       sx={{ flexShrink: 0, whiteSpace: 'nowrap' }}
                     >
-                      Upload presets
+                      {tr('editor.dialogs.local-presets.upload')}
                     </Button>
                   </Stack>
                   <Box
@@ -163,8 +163,8 @@ export function LocalSlicingPresetsDialog({ open, onClose }: {
               <EmptyState
                 compact
                 icon={<InventoryRoundedIcon />}
-                title="No presets stored yet"
-                description="Upload a BambuStudio preset to use custom slicing settings."
+                title={tr('editor.dialogs.local-presets.empty-title')}
+                description={tr('editor.dialogs.local-presets.empty-description')}
               />
             ) : (
               KIND_ORDER.map((kind) => {
@@ -186,7 +186,7 @@ export function LocalSlicingPresetsDialog({ open, onClose }: {
                                 size="sm"
                                 variant="plain"
                                 color="danger"
-                                aria-label={`Remove preset ${preset.name}`}
+                                aria-label={tr('editor.dialogs.local-presets.remove-label', { name: preset.name })}
                                 onClick={() => void handleRemove(preset)}
                               >
                                 <DeleteRoundedIcon fontSize="small" />
@@ -207,7 +207,7 @@ export function LocalSlicingPresetsDialog({ open, onClose }: {
           </Stack>
         </ScrollableDialogBody>
         <DialogActions>
-          <Button onClick={onClose}>Done</Button>
+          <Button onClick={onClose}>{tr('common.done')}</Button>
         </DialogActions>
       </ScrollableModalDialog>
     </BackAwareModal>

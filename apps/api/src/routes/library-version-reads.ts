@@ -13,7 +13,8 @@ import {
   LIBRARY_DOWNLOAD_PERMISSION,
   LIBRARY_VIEW_PERMISSION,
   libraryFileVersionsResponseSchema,
-  type LibraryFileVersion as LibraryFileVersionDto
+  type LibraryFileVersion as LibraryFileVersionDto,
+  text
 } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
 import { requireRequestPermission } from '../lib/authorization.js'
@@ -37,7 +38,7 @@ type VersionMedia = {
 async function versionForRequest(request: Request): Promise<LibraryFileVersionModel> {
   const versionId = requireRouteParam(request.params.versionId, 'Version id')
   const row = await prisma.libraryFileVersion.findUnique({ where: { id: versionId } })
-  if (!row) throw notFound('Version not found')
+  if (!row) throw notFound(text('error.library.version-not-found'))
   return row
 }
 
@@ -49,7 +50,7 @@ export function registerLibraryVersionListRoute(
   router.get('/:id/versions', requireRequestPermission(LIBRARY_VIEW_PERMISSION), async (request, response) => {
     const fileId = requireRouteParam(request.params.id, 'File id')
     const row = await prisma.libraryFile.findUnique({ where: { id: fileId } })
-    if (!row) throw notFound('File not found')
+    if (!row) throw notFound(text('error.library.file-not-found'))
     const historyRows = await prisma.libraryFileVersion.findMany({
       where: { libraryFileId: row.id },
       orderBy: { versionNumber: 'desc' }
@@ -114,7 +115,7 @@ export function registerLibraryVersionMediaRoutes(router: Router, media: Version
     try {
       onDisk = await media.resolveLocalPath(row)
     } catch {
-      throw notFound('File missing on disk')
+      throw notFound(text('error.library.file-missing-on-disk'))
     }
 
     const signal = requestAbortSignal(request, response)
@@ -124,7 +125,7 @@ export function registerLibraryVersionMediaRoutes(router: Router, media: Version
       await sendModelBuffer(request, response, buffer, 'application/xml; charset=utf-8')
     } catch (error) {
       if ((error as Error).name === 'AbortError') return
-      throw notFound('Scene model entry missing')
+      throw notFound(text('error.library.scene-entry-missing'))
     }
   })
 }

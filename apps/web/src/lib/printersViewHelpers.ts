@@ -14,7 +14,9 @@
  * concerns; keep new pure helpers here rather than re-growing the view.
  */
 import { type Dispatch, type SetStateAction } from 'react'
+import { currentDisplayLocale, tr, trText } from '../localization/i18n'
 import {
+  externalSpoolLabelText,
   classifyLibraryFileKind,
   defaultPrinterCardContentSettings,
   defaultPrinterViewGroup,
@@ -51,7 +53,7 @@ import {
   type PrinterViewSort,
   type PrinterViewStateFilter
 } from '@printstream/shared'
-import { formatEtaFromNow, formatMinutesDuration } from './time'
+import { formatElapsedMinutes, formatEtaFromNow } from './time'
 import { hasBambuRfidTag, isRawTrayCode, resolveCompactFilamentTypeLabel } from './filamentColor'
 import { BAMBU_FILAMENT_PRESETS, filamentTypeDefaults } from '../data/filamentSetupCatalog'
 import { BAMBU_FILAMENT_PRESET_NAMES } from '../data/bambuFilamentPresets'
@@ -61,6 +63,19 @@ import { type ChunkedLibraryUploadPhase } from './chunkedLibraryUpload'
 
 export const HISTORY_RESULTS: PrintJob['result'][] = ['success', 'failed', 'cancelled', 'unknown']
 
+/** The history Result filter's label for each stored result; the stored value stays the filter's id. */
+const HISTORY_RESULT_LABELS: Record<PrintJob['result'], () => string> = {
+  success: () => tr('printer.history.result.success'),
+  failed: () => tr('printer.history.result.failed'),
+  cancelled: () => tr('printer.history.result.cancelled'),
+  unknown: () => tr('printer.history.result.unknown')
+}
+
+/** Shown label for one stored print result in the history Result filter. */
+export function historyResultLabel(result: PrintJob['result']): string {
+  return HISTORY_RESULT_LABELS[result]()
+}
+
 export const CARDS_PER_ROW_OPTIONS = [1, 2, 3, 4, 5, 6] as const
 
 export const PRINTER_STATE_FILTER_OPTIONS = ['all', 'idle', 'printing', 'paused', 'error', 'offline'] as const
@@ -69,19 +84,25 @@ export const NOZZLE_DIAMETER_OPTIONS = ['0.2', '0.4', '0.6', '0.8', '1.0']
 
 export const COMMON_PLATE_TYPES = ['Cool Plate', 'Engineering Plate', 'High Temp Plate', 'Smooth PEI Plate', 'Supertack Plate', 'Textured PEI Plate']
 
-export const OVERVIEW_VIEW_LABEL = 'Overview'
+/** The overview's name in the current language. */
+export function overviewViewLabel(): string {
+  return tr('printer.view.overview')
+}
 
 export const DEFAULT_PRINTER_CARD_CONTENT_SETTINGS: PrinterCardContentSettings = defaultPrinterCardContentSettings
 
-export const PRINTER_VIEW_SORT_OPTIONS: Array<{ value: PrinterViewSort; label: string }> = [
-  { value: { key: 'manual', direction: 'asc' }, label: 'Manual order' },
-  { value: defaultPrinterViewSort, label: 'Name A-Z' },
-  { value: { key: 'name', direction: 'desc' }, label: 'Name Z-A' },
-  { value: { key: 'model', direction: 'asc' }, label: 'Model A-Z' },
-  { value: { key: 'model', direction: 'desc' }, label: 'Model Z-A' },
-  { value: { key: 'state', direction: 'asc' }, label: 'State' },
-  { value: { key: 'state', direction: 'desc' }, label: 'State (reverse)' }
-]
+/** The saved-view sort orders, labelled in the current language. */
+export function printerViewSortOptions(): Array<{ value: PrinterViewSort; label: string }> {
+  return [
+    { value: { key: 'manual', direction: 'asc' }, label: tr('printer.sort.manual-order') },
+    { value: defaultPrinterViewSort, label: tr('printer.sort.name-asc') },
+    { value: { key: 'name', direction: 'desc' }, label: tr('printer.sort.name-desc') },
+    { value: { key: 'model', direction: 'asc' }, label: tr('printer.sort.model-asc') },
+    { value: { key: 'model', direction: 'desc' }, label: tr('printer.sort.model-desc') },
+    { value: { key: 'state', direction: 'asc' }, label: tr('printer.sort.state') },
+    { value: { key: 'state', direction: 'desc' }, label: tr('printer.sort.state-reverse') }
+  ]
+}
 
 export const AI_MONITORING_SENSITIVITY_OPTIONS: PrinterPrintOptionSensitivity[] = ['never_halt', 'low', 'medium', 'high']
 
@@ -121,10 +142,12 @@ export function parseHistoryViewMode(raw: string): DirectoryViewMode | null {
 }
 
 export function formatHistoryResultsSummary(results: ReadonlyArray<PrintJob['result']>): string {
-  if (results.length === 0) return 'No results'
-  if (results.length === HISTORY_RESULTS.length) return 'All results'
-  if (results.length === 1) return results[0] ?? '1 result'
-  return `${results.length} results`
+  if (results.length === 0) return tr('printer.history.results-none')
+  if (results.length === HISTORY_RESULTS.length) return tr('printer.history.results-all')
+  const [only] = results
+  if (results.length === 1 && only) return historyResultLabel(only)
+  if (results.length === 1) return tr('printer.history.results-count', { count: 1 })
+  return tr('printer.history.results-count', { count: results.length })
 }
 
 export function formatPrinterViewSelectValue(
@@ -134,12 +157,12 @@ export function formatPrinterViewSelectValue(
   isOverviewDefaultView: boolean
 ): string {
   if (!activePrinterViewId) {
-    return isOverviewDefaultView ? `${OVERVIEW_VIEW_LABEL} (Default)` : OVERVIEW_VIEW_LABEL
+    return isOverviewDefaultView ? tr('printer.view.default-suffix', { name: overviewViewLabel() }) : overviewViewLabel()
   }
 
   const view = printerViews.find((entry) => entry.id === activePrinterViewId)
-  if (!view) return OVERVIEW_VIEW_LABEL
-  return defaultPrinterViewId === view.id ? `${view.name} (Default)` : view.name
+  if (!view) return overviewViewLabel()
+  return defaultPrinterViewId === view.id ? tr('printer.view.default-suffix', { name: view.name }) : view.name
 }
 
 export function parseCardsPerRow(raw: string): number | null {
@@ -270,7 +293,7 @@ export function encodePrinterViewSort(sort: PrinterViewSort): string {
 
 export function decodePrinterViewSort(value: string): PrinterViewSort {
   const [key, direction] = value.split(':')
-  const option = PRINTER_VIEW_SORT_OPTIONS.find((entry) => entry.value.key === key && entry.value.direction === direction)
+  const option = printerViewSortOptions().find((entry) => entry.value.key === key && entry.value.direction === direction)
   return option?.value ?? defaultPrinterViewSort
 }
 
@@ -340,13 +363,13 @@ export function defaultPrintOptionSensitivity(_option: PrinterPrintOptionKey): P
 export function printOptionSensitivityLabel(value: PrinterPrintOptionSensitivity): string {
   switch (value) {
     case 'never_halt':
-      return 'Never halt'
+      return tr('printer.options.sensitivity-never-halt')
     case 'low':
-      return 'Low'
+      return tr('printer.options.sensitivity-low')
     case 'medium':
-      return 'Medium'
+      return tr('printer.options.sensitivity-medium')
     case 'high':
-      return 'High'
+      return tr('printer.options.sensitivity-high')
   }
 }
 
@@ -369,25 +392,34 @@ export function dispatchStatusColor(status: PrintDispatchJob['status']): 'neutra
 export function dispatchStatusLabel(status: PrintDispatchJob['status']): string {
   switch (status) {
     case 'queued':
-      return 'Queued'
+      return tr('printer.dispatch.status-queued')
     case 'uploading':
-      return 'Sending'
+      return tr('printer.dispatch.status-sending')
     case 'starting':
-      return 'Starting'
+      return tr('printer.dispatch.status-starting')
     case 'sent':
-      return 'Sent'
+      return tr('printer.dispatch.status-sent')
     case 'cancelled':
-      return 'Cancelled'
+      return tr('printer.dispatch.status-cancelled')
     case 'failed':
-      return 'Failed'
+      return tr('printer.dispatch.status-failed')
   }
 }
 
 export function formatDispatchProgress(job: PrintDispatchJob): string {
   if (job.status === 'uploading' && job.uploadTotalBytes) {
-    const percent = job.uploadPercent != null ? ` (${Math.round(job.uploadPercent)}%)` : ''
-    const attempt = job.uploadAttempt > 1 && job.uploadMaxAttempts > 1 ? ` - attempt ${job.uploadAttempt} of ${job.uploadMaxAttempts}` : ''
-    return `${formatBytes(job.uploadBytesSent)} of ${formatBytes(job.uploadTotalBytes)}${percent}${attempt}`
+    const values = {
+      sent: formatBytes(job.uploadBytesSent),
+      total: formatBytes(job.uploadTotalBytes),
+      percent: job.uploadPercent != null ? Math.round(job.uploadPercent) : 0,
+      attempt: job.uploadAttempt,
+      attempts: job.uploadMaxAttempts
+    }
+    const retrying = job.uploadAttempt > 1 && job.uploadMaxAttempts > 1
+    if (job.uploadPercent != null) {
+      return retrying ? tr('printer.dispatch.progress-percent-attempt', values) : tr('printer.dispatch.progress-percent', values)
+    }
+    return retrying ? tr('printer.dispatch.progress-attempt', values) : tr('printer.dispatch.progress', values)
   }
   return `${job.progressMessage} - ${formatBytes(job.fileSizeBytes)}`
 }
@@ -425,12 +457,12 @@ export function filamentPresetLabel(
  */
 export function humidityLevelLabel(level: number): string {
   switch (level) {
-    case 1: return 'Very dry'
-    case 2: return 'Dry'
-    case 3: return 'Fair'
-    case 4: return 'Damp'
-    case 5: return 'Wet'
-    default: return 'Unknown'
+    case 1: return tr('printer.ams.humidity-very-dry')
+    case 2: return tr('printer.ams.humidity-dry')
+    case 3: return tr('printer.ams.humidity-fair')
+    case 4: return tr('printer.ams.humidity-damp')
+    case 5: return tr('printer.ams.humidity-wet')
+    default: return tr('printer.ams.humidity-unknown')
   }
 }
 
@@ -518,19 +550,19 @@ export function hmsSupportSearchUrl(
 
 export function hmsFallbackMessage(code: string): string {
   if (/^[0-9A-F]{8}$/i.test(code)) {
-    return 'No Bambu description is available for this device error yet.'
+    return tr('printer.hms.no-description-device-error')
   }
   if (/^[0-9A-F]{16}$/i.test(code)) {
-    return 'No Bambu description is available for this HMS code yet.'
+    return tr('printer.hms.no-description-hms-code')
   }
-  return 'No Bambu description is available for this printer error yet.'
+  return tr('printer.hms.no-description-printer-error')
 }
 
 export function formatPrinterAttentionSummaryText(summary: { code: string; message: string | null; count: number }): string {
   const codeLabel = formatHmsDisplayCode(summary.code)
   const message = summary.message ?? hmsFallbackMessage(summary.code)
   if (summary.count > 1) {
-    return `${message} (${codeLabel}, +${summary.count - 1} more)`
+    return tr('printer.hms.summary-with-more', { message, code: codeLabel, more: summary.count - 1 })
   }
   return `${message} (${codeLabel})`
 }
@@ -542,9 +574,9 @@ export function formatFilamentRecoverySourceDetail(source: Pick<AmsSlot | Extern
   if (filamentType !== '') {
     parts.push(resolveCompactFilamentTypeLabel(filamentType) ?? filamentType)
   } else if (source.trayInfoIdx && source.trayInfoIdx.trim() !== '') {
-    parts.push('Configured filament')
+    parts.push(tr('printer.filament.configured-filament'))
   } else {
-    parts.push('Configured source')
+    parts.push(tr('printer.filament.configured-source'))
   }
 
   if (
@@ -559,8 +591,9 @@ export function formatFilamentRecoverySourceDetail(source: Pick<AmsSlot | Extern
   return parts.join(' · ')
 }
 
+/** A print's or drying cycle's remaining time in the shown language's units ("31m" in en-US). */
 export function formatRemaining(minutes: number): string {
-  return formatMinutesDuration(minutes)
+  return formatElapsedMinutes(minutes, currentDisplayLocale())
 }
 
 /**
@@ -573,7 +606,7 @@ export function formatFinishedAgo(finishedAt: string | null | undefined): string
   const finishedAtMs = Date.parse(finishedAt)
   if (Number.isNaN(finishedAtMs)) return null
   const minutes = Math.max(0, Math.round((Date.now() - finishedAtMs) / 60_000))
-  return minutes < 1 ? 'just now' : `${formatMinutesDuration(minutes)} ago`
+  return minutes < 1 ? tr('printer.history.finished-just-now') : tr('printer.history.finished-ago', { duration: formatElapsedMinutes(minutes, currentDisplayLocale()) })
 }
 
 export function formatLayerSummary(status: Pick<PrinterStatus, 'currentLayer' | 'totalLayers'>): string {
@@ -585,22 +618,29 @@ export function formatEstimatedCompletionTime(minutes: number): string {
 }
 
 export function formatWifiSignal(signalDbm: number | null | undefined): string {
-  if (signalDbm == null) return 'unavailable'
+  if (signalDbm == null) return tr('printer.wifi.unavailable')
   return `${Math.round(signalDbm)} dBm`
 }
 
+/** The label for each air duct mode. */
+const DUCT_MODE_LABELS: Record<NonNullable<PrinterStatus['ductMode']>, () => string> = {
+  cooling: () => tr('printer.duct.cooling'),
+  heating: () => tr('printer.duct.heating'),
+  laser: () => tr('printer.duct.laser')
+}
+
 export function formatDuctMode(mode: NonNullable<PrinterStatus['ductMode']>): string {
-  return mode.charAt(0).toUpperCase() + mode.slice(1)
+  return DUCT_MODE_LABELS[mode]?.() ?? mode.charAt(0).toUpperCase() + mode.slice(1)
 }
 
 export function lightNodeLabel(node: 'work' | PrinterControllableLightNode): string {
   switch (node) {
     case 'chamber':
-      return 'Chamber light'
+      return tr('printer.light.chamber')
     case 'heatbed':
-      return 'Heatbed light'
+      return tr('printer.light.heatbed')
     case 'work':
-      return 'Work light'
+      return tr('printer.light.work')
   }
 }
 
@@ -611,15 +651,15 @@ export function isActiveLightMode(mode: PrinterLightMode | null | undefined): bo
 export function formatLightMode(mode: PrinterLightMode | null | undefined): string {
   switch (mode) {
     case 'on':
-      return 'Currently on'
+      return tr('printer.light.mode-on')
     case 'off':
-      return 'Currently off'
+      return tr('printer.light.mode-off')
     case 'flashing':
-      return 'Currently flashing'
+      return tr('printer.light.mode-flashing')
     case 'unknown':
-      return 'State unavailable'
+      return tr('printer.light.mode-unknown')
     default:
-      return 'Not reported'
+      return tr('printer.light.mode-not-reported')
   }
 }
 
@@ -636,31 +676,41 @@ export function lightModeForControl(status: PrinterStatus, node: PrinterControll
  * to the stage when the printer is reachable but the MQTT bridge marks
  * it offline, and otherwise returns the capitalized stage name.
  */
+/** The label for each printer stage, as shown on a connected printer. `finished` reads as idle. */
+const STAGE_LABELS: Record<PrinterStatus['stage'], () => string> = {
+  idle: () => tr('printer.stage.idle'),
+  preparing: () => tr('printer.stage.preparing'),
+  heating: () => tr('printer.stage.heating'),
+  printing: () => tr('printer.stage.printing'),
+  paused: () => tr('printer.stage.paused'),
+  finished: () => tr('printer.stage.idle'),
+  failed: () => tr('printer.stage.failed'),
+  unknown: () => tr('printer.stage.unknown')
+}
+
+/**
+ * The stage chip's label: the live stage, a calibration run named as such, and an offline printer
+ * prefixed with its last known stage.
+ */
 export function formatStageLabel(status: PrinterStatus | undefined): string {
-  if (!status) return 'Offline'
-  if ((status.stage === 'preparing' || status.stage === 'heating') && status.jobName === 'Calibration') {
-    return status.online ? 'Calibrating' : 'Offline · Calibrating'
-  }
-  const stage = status.stage === 'finished' ? 'Idle' : capitalize(status.stage)
-  return status.online ? stage : `Offline · ${stage}`
+  if (!status) return tr('printer.stage.offline')
+  const isCalibrating = (status.stage === 'preparing' || status.stage === 'heating') && status.jobName === 'Calibration'
+  const stage = isCalibrating ? tr('printer.stage.calibrating') : STAGE_LABELS[status.stage]()
+  return status.online ? stage : tr('printer.stage.offline-with-stage', { stage })
+}
+
+/** The label for each printer state filter in the overview toolbar. */
+const STATE_FILTER_LABELS: Record<PrinterStateFilter, () => string> = {
+  all: () => tr('printer.state-filter.all'),
+  idle: () => tr('printer.stage.idle'),
+  printing: () => tr('printer.stage.printing'),
+  paused: () => tr('printer.stage.paused'),
+  error: () => tr('printer.state-filter.error'),
+  offline: () => tr('printer.stage.offline')
 }
 
 export function printerStateFilterLabel(filter: PrinterStateFilter): string {
-  switch (filter) {
-    case 'idle':
-      return 'Idle'
-    case 'printing':
-      return 'Printing'
-    case 'paused':
-      return 'Paused'
-    case 'error':
-      return 'Error'
-    case 'offline':
-      return 'Offline'
-    case 'all':
-    default:
-      return 'All states'
-  }
+  return (STATE_FILTER_LABELS[filter] ?? STATE_FILTER_LABELS.all)()
 }
 
 export function matchesPrinterStateFilter(
@@ -788,12 +838,14 @@ export function shouldShowPrinterOverviewDirectoryControls(printersCount: number
 }
 
 /** Sort fields offered in the overview toolbar; direction is a separate toggle. */
-export const PRINTER_OVERVIEW_SORT_FIELD_OPTIONS: ReadonlyArray<{ value: PrinterViewSort['key']; label: string }> = [
-  { value: 'name', label: 'Name' },
-  { value: 'model', label: 'Model' },
-  { value: 'state', label: 'State' },
-  { value: 'manual', label: 'Manual order' }
-]
+export function printerOverviewSortFieldOptions(): ReadonlyArray<{ value: PrinterViewSort['key']; label: string }> {
+  return [
+    { value: 'name', label: tr('printer.sort.name') },
+    { value: 'model', label: tr('printer.sort.model') },
+    { value: 'state', label: tr('printer.sort.state') },
+    { value: 'manual', label: tr('printer.sort.manual-order') }
+  ]
+}
 
 export const PRINTER_OVERVIEW_PAGE_SIZE_OPTIONS = [12, 24, 48, 96] as const
 const PRINTER_OVERVIEW_PAGE_SIZES = new Set<number>(PRINTER_OVERVIEW_PAGE_SIZE_OPTIONS)
@@ -804,14 +856,16 @@ export function parsePrinterOverviewPageSize(raw: string): number | null {
 
 /** What the overview's "Group by" control can partition printers on. */
 export type PrinterGroupBy = PrinterViewGroup
-export const PRINTER_GROUP_OPTIONS: ReadonlyArray<{ value: PrinterGroupBy; label: string }> = [
-  { value: 'none', label: 'No grouping' },
-  { value: 'status', label: 'Status' },
-  { value: 'model', label: 'Model' },
-  { value: 'bridge', label: 'Bridge' },
-  { value: 'nozzle', label: 'Nozzle diameter' }
-]
-const PRINTER_GROUP_VALUES = new Set<string>(PRINTER_GROUP_OPTIONS.map((option) => option.value))
+export function printerGroupOptions(): ReadonlyArray<{ value: PrinterGroupBy; label: string }> {
+  return [
+    { value: 'none', label: tr('printer.group.none') },
+    { value: 'status', label: tr('printer.group.status') },
+    { value: 'model', label: tr('printer.group.model') },
+    { value: 'bridge', label: tr('printer.group.bridge') },
+    { value: 'nozzle', label: tr('printer.group.nozzle') }
+  ]
+}
+const PRINTER_GROUP_VALUES = new Set<string>(['none', 'status', 'model', 'bridge', 'nozzle'] satisfies PrinterGroupBy[])
 export function parsePrinterGroupBy(raw: string): PrinterGroupBy | null {
   return PRINTER_GROUP_VALUES.has(raw) ? (raw as PrinterGroupBy) : null
 }
@@ -844,13 +898,16 @@ export function derivePrinterStateBucket(status: PrinterStatus | undefined): Exc
 /** Status groups read most usefully in run-state order, not alphabetically. */
 const PRINTER_STATUS_GROUP_ORDER: ReadonlyArray<Exclude<PrinterStateFilter, 'all'>> = ['printing', 'paused', 'error', 'idle', 'offline']
 
-function printerNozzleGroupLabel(printer: Printer, status: PrinterStatus | undefined): string {
+/** A printer's nozzle group: its diameters, or the `unknown` group (sorted last) when none is known. */
+function printerNozzleGroup(printer: Printer, status: PrinterStatus | undefined): { key: string; label: string } {
   const diameters = Array.from(new Set(
     resolvePrinterNozzleDiameters(status, printer.currentNozzleDiameters)
       .map((entry) => entry.diameter)
       .filter((value): value is string => value != null)
   )).sort((left, right) => Number.parseFloat(left) - Number.parseFloat(right))
-  return diameters.length === 0 ? 'Unknown nozzle' : `${diameters.join(', ')} mm`
+  if (diameters.length === 0) return { key: 'unknown', label: tr('printer.group.unknown-nozzle') }
+  const label = `${diameters.join(', ')} mm`
+  return { key: label, label }
 }
 
 export type PrinterGroup = { key: string; label: string; printers: Printer[] }
@@ -861,17 +918,20 @@ export type PrinterGroup = { key: string; label: string; printers: Printer[] }
  * within each group is preserved from the input, so the active sort still holds.
  * Status groups follow run-state order; the rest sort alphabetically with the
  * unknown/none bucket pinned last. `resolveBridgeName` maps a printer's bridge id
- * (or null) to a display label so this stays pure.
+ * to its name, or null when it has none or the bridge is not known, so this stays pure; the
+ * unknown buckets are recognized by key, never by their translated labels.
  */
 export function groupPrintersForOverview(
   printers: Printer[],
   statuses: Record<string, PrinterStatus>,
   group: PrinterGroupBy,
-  resolveBridgeName: (bridgeId: string | null) => string
+  resolveBridgeName: (bridgeId: string | null) => string | null
 ): PrinterGroup[] {
   if (group === 'none') return [{ key: 'all', label: '', printers }]
 
   const groups = new Map<string, PrinterGroup>()
+  // Keys of the buckets pinned last: no bridge, an unnamed bridge, an unknown model or nozzle.
+  const unknownKeys = new Set<string>(['__none__', 'unknown'])
   for (const printer of printers) {
     const status = statuses[printer.id]
     let key: string
@@ -882,13 +942,22 @@ export function groupPrintersForOverview(
       label = printerStateFilterLabel(bucket)
     } else if (group === 'model') {
       key = printer.model
-      label = printer.model === 'unknown' ? 'Unknown model' : printer.model
+      label = printer.model === 'unknown' ? tr('printer.group.unknown-model') : printer.model
     } else if (group === 'bridge') {
       key = printer.bridgeId ?? '__none__'
-      label = resolveBridgeName(printer.bridgeId ?? null)
+      const name = printer.bridgeId ? resolveBridgeName(printer.bridgeId) : null
+      if (name !== null) {
+        label = name
+      } else if (printer.bridgeId) {
+        unknownKeys.add(key)
+        label = tr('printer.overview.unknown-bridge')
+      } else {
+        label = tr('printer.overview.no-bridge')
+      }
     } else {
-      label = printerNozzleGroupLabel(printer, status)
-      key = label
+      const nozzleGroup = printerNozzleGroup(printer, status)
+      key = nozzleGroup.key
+      label = nozzleGroup.label
     }
     const existing = groups.get(key)
     if (existing) existing.printers.push(printer)
@@ -902,8 +971,8 @@ export function groupPrintersForOverview(
       - PRINTER_STATUS_GROUP_ORDER.indexOf(right.key as Exclude<PrinterStateFilter, 'all'>))
     return ordered
   }
-  const isUnknownGroup = (entry: PrinterGroup) =>
-    entry.key === '__none__' || entry.key === 'unknown' || entry.label.startsWith('Unknown')
+  // By key, since labels are in the user's language.
+  const isUnknownGroup = (entry: PrinterGroup) => unknownKeys.has(entry.key)
   ordered.sort((left, right) =>
     (isUnknownGroup(left) ? 1 : 0) - (isUnknownGroup(right) ? 1 : 0)
     || left.label.localeCompare(right.label, undefined, { sensitivity: 'base' }))
@@ -917,10 +986,10 @@ export function capitalize(value: string): string {
 
 export function speedLabel(level: number): string {
   switch (level) {
-    case 1: return 'Silent'
-    case 2: return 'Standard'
-    case 3: return 'Sport'
-    case 4: return 'Ludicrous'
+    case 1: return tr('printer.speed.silent')
+    case 2: return tr('printer.speed.standard')
+    case 3: return tr('printer.speed.sport')
+    case 4: return tr('printer.speed.ludicrous')
     default: return String(level)
   }
 }
@@ -941,30 +1010,44 @@ export function isPrinterControlCommand(command: PrinterCommand): command is Pri
   )
 }
 
+/** "<light> turned on/off", one sentence per light so each language words it its own way. */
+const LIGHT_SWITCHED_MESSAGES: Record<'work' | PrinterControllableLightNode, Record<'on' | 'off', () => string>> = {
+  work: { on: () => tr('printer.control.work-light-on'), off: () => tr('printer.control.work-light-off') },
+  chamber: { on: () => tr('printer.control.chamber-light-on'), off: () => tr('printer.control.chamber-light-off') },
+  heatbed: { on: () => tr('printer.control.heatbed-light-on'), off: () => tr('printer.control.heatbed-light-off') }
+}
+
+/** "<fan> updated", one sentence per fan. */
+const FAN_UPDATED_MESSAGES: Record<PrinterFanId, () => string> = {
+  part: () => tr('printer.control.part-fan-updated'),
+  aux: () => tr('printer.control.aux-fan-updated'),
+  chamber: () => tr('printer.control.chamber-fan-updated')
+}
+
 export function printerControlSuccessMessage(command: PrinterControlCommand): string {
   switch (command.type) {
     case 'light':
-      return `${lightNodeLabel(command.node)} ${command.on ? 'turned on' : 'turned off'}`
+      return LIGHT_SWITCHED_MESSAGES[command.node][command.on ? 'on' : 'off']()
     case 'setAirductMode':
-      return `Air management set to ${formatDuctMode(command.mode)}`
+      return tr('printer.control.duct-mode-set', { mode: formatDuctMode(command.mode) })
     case 'setNozzleTemperature':
-      return command.target > 0 ? `Nozzle target set to ${command.target}°C` : 'Nozzle heater turned off'
+      return command.target > 0 ? tr('printer.control.nozzle-target-set', { target: command.target }) : tr('printer.control.nozzle-heater-off')
     case 'setBedTemperature':
-      return 'Bed temperature updated'
+      return tr('printer.control.bed-temperature-updated')
     case 'setChamberTemperature':
-      return 'Chamber temperature updated'
+      return tr('printer.control.chamber-temperature-updated')
     case 'setFanSpeed':
-      return `${fanControlLabel(command.fan)} updated`
+      return FAN_UPDATED_MESSAGES[command.fan]()
     case 'setPrintSpeed':
-      return 'Print speed updated'
+      return tr('printer.control.print-speed-updated')
     case 'moveAxis':
-      return `${command.axis}-axis move requested`
+      return tr('printer.control.axis-move-requested', { axis: command.axis })
     case 'homeAxes':
-      return 'Homing requested'
+      return tr('printer.control.homing-requested')
     case 'extrudeFilament':
-      return command.distanceMm > 0 ? 'Extrusion requested' : 'Retraction requested'
+      return command.distanceMm > 0 ? tr('printer.control.extrusion-requested') : tr('printer.control.retraction-requested')
     case 'controlNozzleRack':
-      return command.action === 'refreshAll' ? 'Hotend re-read requested' : 'Nozzle rack movement requested'
+      return command.action === 'refreshAll' ? tr('printer.control.hotend-reread-requested') : tr('printer.control.nozzle-rack-move-requested')
   }
 }
 
@@ -997,11 +1080,11 @@ export function formatPercentValue(value: number | null): string {
 export function fanControlLabel(fan: PrinterFanId): string {
   switch (fan) {
     case 'part':
-      return 'Part fan'
+      return tr('printer.fan.part')
     case 'aux':
-      return 'Aux fan'
+      return tr('printer.fan.aux')
     case 'chamber':
-      return 'Chamber fan'
+      return tr('printer.fan.chamber')
   }
 }
 
@@ -1015,14 +1098,14 @@ export function normalizeHex(value: string): string {
 export function formatLocalUploadPhase(phase: ChunkedLibraryUploadPhase): string {
   switch (phase) {
     case 'sending-to-bridge':
-      return 'Sending to bridge'
+      return tr('printer.upload.sending-to-bridge')
     case 'finalizing':
-      return 'Finalizing'
+      return tr('printer.upload.finalizing')
     case 'waiting-for-server':
-      return 'Waiting for server (rate limited)'
+      return tr('printer.upload.waiting-for-server')
     case 'uploading-to-server':
     default:
-      return 'Uploading to server'
+      return tr('printer.upload.uploading-to-server')
   }
 }
 
@@ -1037,11 +1120,9 @@ export function shouldPreferTrackedActiveJobName(liveJobName: string | null, tra
   return normalizeFallbackPlateLabel(livePlateLabel) !== livePlateLabel
 }
 
+/** The short name of an external spool holder in the shown language ("Ext", "Ext-L", "Ext-R"). */
 export function externalSpoolLabel(amsId: ExternalSpool['amsId'], spoolCount: number): string {
-  if (spoolCount > 1) {
-    return amsId === 255 ? 'Ext-R' : 'Ext-L'
-  }
-  return 'Ext'
+  return trText(externalSpoolLabelText(amsId, spoolCount))
 }
 
 export function printerCardAmsGridColumns(cardsPerRow: number): number {
@@ -1106,11 +1187,11 @@ export function printerNozzles(status: PrinterStatus | undefined): PrinterStatus
 export function formatNozzleMaterial(material: PrinterStatus['nozzles'][number]['material']): string | null {
   switch (material) {
     case 'stainless-steel':
-      return 'Stainless steel'
+      return tr('printer.nozzle.material-stainless-steel')
     case 'hardened-steel':
-      return 'Hardened steel'
+      return tr('printer.nozzle.material-hardened-steel')
     case 'tungsten-carbide':
-      return 'Tungsten carbide'
+      return tr('printer.nozzle.material-tungsten-carbide')
     default:
       return null
   }
@@ -1119,11 +1200,11 @@ export function formatNozzleMaterial(material: PrinterStatus['nozzles'][number][
 export function formatNozzleFlow(flow: PrinterStatus['nozzles'][number]['flow']): string | null {
   switch (flow) {
     case 'standard':
-      return 'Standard flow'
+      return tr('printer.nozzle.flow-standard')
     case 'high':
-      return 'High flow'
+      return tr('printer.nozzle.flow-high')
     case 'tpu-high':
-      return 'TPU high flow'
+      return tr('printer.nozzle.flow-tpu-high')
     default:
       return null
   }

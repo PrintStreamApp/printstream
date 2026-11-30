@@ -7,7 +7,7 @@
  * memory (or, downstream, the API's persisted output) without limit. Kept out of
  * index.ts (which boots the HTTP server on import) so they stay unit-testable.
  */
-import type { SlicingOutputLine } from '@printstream/shared'
+import { renderText, type LocalizedText, type SlicingOutputLine } from '@printstream/shared'
 
 /** Hard cap on retained structured output lines, with a low-water mark to trim to. */
 const MAX_OUTPUT_LINES_HEADER_BYTES = 8 * 1024
@@ -30,10 +30,16 @@ export function appendOutput(outputLines: SlicingOutputLine[], stream: 'stdout' 
  * A `'system'` line is NOT a log line: the web renders the newest one verbatim as the job's
  * status (`formatSlicingProgress` in `apps/web/src/lib/slicingJobPresentation.ts`). Write those
  * as user-facing copy, no internal nouns, no pipeline mechanics. `stdout`/`stderr` lines are the
- * engine's own and are only mined for its JSON progress frames.
+ * engine log: the engine's own output, mined only for its JSON progress frames, plus the service's
+ * own diagnostics (`appendDiagnosticLine`).
  */
-export function appendStructuredOutput(outputLines: SlicingOutputLine[], stream: SlicingOutputLine['stream'], text: string): void {
-  outputLines.push({ stream, text, createdAt: new Date().toISOString() })
+export function appendStructuredOutput(
+  outputLines: SlicingOutputLine[],
+  stream: SlicingOutputLine['stream'],
+  text: string,
+  messageText?: LocalizedText
+): void {
+  outputLines.push(messageText ? { stream, text, messageText, createdAt: new Date().toISOString() } : { stream, text, createdAt: new Date().toISOString() })
   // Drop the oldest lines in batches once the cap is exceeded (amortized O(1));
   // the consumers only ever read the tail (latest system lines / last N).
   if (outputLines.length > MAX_OUTPUT_LINES) {
@@ -52,9 +58,12 @@ export function buildOutputLinesHeader(outputLines: SlicingOutputLine[]): string
   const latestSystemLines = outputLines.filter((line) => line.stream === 'system').slice(-20)
   const fallbackLines = outputLines.slice(-8)
   const candidateLines = latestSystemLines.length > 0 ? latestSystemLines : fallbackLines
+  // `messageText` travels too, so a status line the API's poll missed still renders in the shown
+  // language; the halving below keeps the header under its byte cap either way.
   const compactLines = candidateLines.map((line) => ({
     stream: line.stream,
     text: line.text.slice(0, 240),
+    ...(line.messageText ? { messageText: line.messageText } : {}),
     createdAt: line.createdAt
   }))
 
@@ -68,6 +77,24 @@ export function buildOutputLinesHeader(outputLines: SlicingOutputLine[]): string
   return encoded
 }
 
-function encodeOutputLines(lines: Array<Pick<SlicingOutputLine, 'stream' | 'text' | 'createdAt'>>): string {
+function encodeOutputLines(lines: Array<Pick<SlicingOutputLine, 'stream' | 'text' | 'createdAt' | 'messageText'>>): string {
   return Buffer.from(JSON.stringify(lines), 'utf8').toString('base64url')
+}
+
+/**
+ * Appends a user-facing status line as catalog text: the web renders `messageText` in the shown
+ * language and older clients read the English `text`, rendered from the same key.
+ */
+export function appendStatusLine(outputLines: SlicingOutputLine[], message: LocalizedText): void {
+  appendStructuredOutput(outputLines, 'system', renderText('en-US', message), message)
+}
+
+/**
+ * Appends one of the slicer service's own diagnostics (a dropped stale record, a fallback taken, a
+ * progress-pipe failure) to the engine log, the `stdout` stream the CLI's output goes to. Never a
+ * `system` line: the web shows the newest of those as the job's status, and a diagnostic must not
+ * replace what the user reads. It stays English, as logs do (LOC-13).
+ */
+export function appendDiagnosticLine(outputLines: SlicingOutputLine[], diagnostic: string): void {
+  appendStructuredOutput(outputLines, 'stdout', diagnostic)
 }

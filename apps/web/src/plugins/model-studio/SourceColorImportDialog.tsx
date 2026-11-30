@@ -37,6 +37,8 @@ import {
   type SourceColorMapping
 } from './lib/sourceColorImport'
 import { objImportGammaCorrectionKey } from './storageKeys'
+import { useTr } from '../../localization/i18n'
+import { filamentColorDisplayName } from '../../lib/filamentColor'
 
 interface SourceColorImportDialogProps {
   name: string
@@ -63,6 +65,7 @@ export function SourceColorImportDialog({
   onSkip,
   onApply
 }: SourceColorImportDialogProps) {
+  const { tr } = useTr()
   const recommended = useMemo(() => recommendedSourceColorCount(sourceColors), [sourceColors])
   const [count, setCount] = useState(recommended)
   const [draftCount, setDraftCount] = useState(recommended)
@@ -98,13 +101,13 @@ export function SourceColorImportDialog({
 
   return (
     <FormDialog
-      title={`Import colours from ${name}`}
-      description="Turn the model's source colours into filament painting. Choose how many colours to retain, then map each result to a project filament."
-      submitLabel="Apply colours"
+      title={tr('editor.dialogs.source-colors.title', { name })}
+      description={tr('editor.dialogs.source-colors.description')}
+      submitLabel={tr('editor.dialogs.source-colors.apply')}
       submitDisabled={filaments.length === 0 || quantized.clusters.length === 0 || mappings.length !== quantized.clusters.length}
       onClose={onCancel}
       onSubmit={() => onApply({ quantized, mappings })}
-      secondaryActions={<Button variant="plain" color="neutral" onClick={onSkip}>Skip matching</Button>}
+      secondaryActions={<Button variant="plain" color="neutral" onClick={onSkip}>{tr('editor.dialogs.source-colors.skip')}</Button>}
       width="min(900px, 100%)"
     >
       {sourceColorMode === 'texture' ? (
@@ -112,7 +115,7 @@ export function SourceColorImportDialog({
       ) : null}
 
       <FormControl>
-        <FormLabel>Number of colours: {draftCount} ({recommended} recommended)</FormLabel>
+        <FormLabel>{tr('editor.dialogs.source-colors.count', { count: draftCount, recommended })}</FormLabel>
         {sourceColorMode === 'texture' ? (
           <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
             {[4, 8, 16].map((preset) => (
@@ -140,7 +143,7 @@ export function SourceColorImportDialog({
                 setDraftCount(recommended)
               }}
             >
-              Recommended
+              {tr('editor.dialogs.source-colors.recommended')}
             </Button>
           </Stack>
         ) : null}
@@ -160,7 +163,7 @@ export function SourceColorImportDialog({
 
       {sourceColorMode === 'texture' ? (
         <FormControl>
-          <FormLabel>Smooth level: {draftSmoothLevel}</FormLabel>
+          <FormLabel>{tr('editor.dialogs.source-colors.smooth-level', { level: draftSmoothLevel })}</FormLabel>
           <Slider
             min={0}
             max={10}
@@ -171,14 +174,14 @@ export function SourceColorImportDialog({
             onChangeCommitted={(_event, value) => setSmoothLevel(Array.isArray(value) ? value[0]! : value)}
           />
           <Typography level="body-xs" textColor="text.tertiary">
-            Higher values remove more isolated colour facets while preserving the model geometry.
+            {tr('editor.dialogs.source-colors.smooth-level-description')}
           </Typography>
         </FormControl>
       ) : null}
 
       {gammaCorrectable ? (
         <Checkbox
-          label="Gamma-correct source colours"
+          label={tr('editor.dialogs.source-colors.gamma-correct')}
           checked={gammaCorrect}
           onChange={(event) => setGammaCorrect(event.target.checked)}
         />
@@ -186,7 +189,7 @@ export function SourceColorImportDialog({
 
       <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
         <Button size="sm" variant="outlined" color="neutral" onClick={() => setMappings(matched)}>
-          Color match
+          {tr('editor.dialogs.source-colors.color-match')}
         </Button>
         {canAppend ? (
           <Button
@@ -195,11 +198,11 @@ export function SourceColorImportDialog({
             color="neutral"
             onClick={() => setMappings(quantized.clusters.map(() => APPEND_SOURCE_COLOR))}
           >
-            Append as new filaments
+            {tr('editor.dialogs.source-colors.append-all')}
           </Button>
         ) : null}
         <Button size="sm" variant="plain" color="neutral" onClick={() => setMappings(matched)}>
-          Reset
+          {tr('common.reset')}
         </Button>
       </Stack>
 
@@ -213,10 +216,10 @@ export function SourceColorImportDialog({
           >
             <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 180 }}>
               <Box
-                aria-label={`Source colour ${index + 1}`}
+                aria-label={tr('editor.dialogs.source-colors.source-color', { number: index + 1 })}
                 sx={{ width: 24, height: 24, borderRadius: 'sm', border: '1px solid', borderColor: 'divider', bgcolor: sourceColorHex(cluster.color) }}
               />
-              <Typography level="body-sm">Source colour {index + 1}</Typography>
+              <Typography level="body-sm">{tr('editor.dialogs.source-colors.source-color', { number: index + 1 })}</Typography>
               <Typography level="body-xs" textColor="text.tertiary">{Math.round(cluster.count / Math.max(1, sourceColors.length / 4) * 100)}%</Typography>
             </Stack>
             <Select<SourceColorMapping>
@@ -228,10 +231,10 @@ export function SourceColorImportDialog({
               {filaments.map((filament) => (
                 <Option key={filament.id} value={filament.id}>
                   <Box component="span" sx={{ width: 16, height: 16, borderRadius: '50%', bgcolor: filament.color ?? '#808080', mr: 1, flex: '0 0 auto' }} />
-                  {filament.number}. {filament.label}{filament.colorName ? `, ${filament.colorName}` : ''}
+                  {filament.number}. {filament.label}{filament.colorName ? `, ${filamentColorDisplayName(filament.colorName)}` : ''}
                 </Option>
               ))}
-              {canAppend ? <Option value={APPEND_SOURCE_COLOR}>Append a matching filament</Option> : null}
+              {canAppend ? <Option value={APPEND_SOURCE_COLOR}>{tr('editor.dialogs.source-colors.append-one')}</Option> : null}
             </Select>
           </Stack>
         ))}

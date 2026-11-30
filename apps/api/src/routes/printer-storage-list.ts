@@ -6,7 +6,7 @@
  * recursive and direct directory reads.
  */
 import type { Router } from 'express'
-import { PRINTER_STORAGE_VIEW_PERMISSION } from '@printstream/shared'
+import { PRINTER_STORAGE_VIEW_PERMISSION, text } from '@printstream/shared'
 import { badRequest, notFound } from '../lib/http-error.js'
 import { requireWorkspaceOwnedConnectedPrinter } from '../lib/printer-access.js'
 import { listPrinterDirectory, listPrinterDirectoryRecursive } from '../lib/printer-ftp.js'
@@ -19,7 +19,7 @@ export function registerPrinterStorageListRoute(router: Router): void {
   /** GET /api/printers/:id/storage?path=/&recursive=1: list files+folders. */
   router.get('/:id/storage', requireRequestPermission(PRINTER_STORAGE_VIEW_PERMISSION), async (request, response) => {
     const printer = await requireWorkspaceOwnedConnectedPrinter(requireRouteParam(request.params.id, 'Printer id'))
-    if (!printer) throw notFound('Printer not found or not connected')
+    if (!printer) throw notFound(text('error.printers.not-found-or-offline'))
     const dirPath = normalizePrinterPath(request.query.path)
     const recursive = request.query.recursive === '1' || request.query.recursive === 'true'
     const signal = requestAbortSignal(request, response)
@@ -30,7 +30,7 @@ export function registerPrinterStorageListRoute(router: Router): void {
       response.json({ path: dirPath, entries })
     } catch (error) {
       if ((error as Error).name === 'AbortError') return
-      throw badRequest((error as Error).message || 'Failed to list directory')
+      throw badRequest((error as Error).message || text('error.printer-storage.could-not-list'))
     }
   })
 }

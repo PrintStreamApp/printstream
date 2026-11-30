@@ -329,6 +329,6 @@ test('browser notification dismissals validate their payload', async () => {
     })
 
     assert.equal(response.status, 400)
-    assert.deepEqual(await response.json(), { error: 'Invalid dismissal payload' })
+    assert.deepEqual(await response.json(), { error: 'The request was not valid.' })
   })
 })

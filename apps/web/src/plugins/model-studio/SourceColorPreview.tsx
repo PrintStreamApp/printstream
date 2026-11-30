@@ -10,6 +10,7 @@ import {
 } from './lib/sourceColorPreview'
 import { acquireOverlayViewerHold } from './lib/overlayViewerHold'
 import { createWebglRenderer } from './lib/webglRenderer'
+import { useTr } from '../../localization/i18n'
 
 interface SourceColorPreviewProps {
   mesh: Pick<ImportedMesh, 'positions' | 'indices'>
@@ -21,6 +22,7 @@ type PreviewMode = 'original' | 'quantized'
 
 /** Render source pixels or their current filament-colour reduction without changing the model. */
 export function SourceColorPreview({ mesh, sourceColors, quantized }: SourceColorPreviewProps) {
+  const { tr } = useTr()
   const [container, setContainer] = useState<HTMLDivElement | null>(null)
   const [mode, setMode] = useState<PreviewMode>('quantized')
   const [unavailable, setUnavailable] = useState(false)
@@ -149,14 +151,14 @@ export function SourceColorPreview({ mesh, sourceColors, quantized }: SourceColo
     <Box>
       <Tabs value={mode} onChange={(_event, value) => setMode(value as PreviewMode)}>
         <TabList size="sm">
-          <Tab value="original">Original</Tab>
-          <Tab value="quantized">Multi-Color</Tab>
+          <Tab value="original">{tr('editor.dialogs.source-colors.preview-original')}</Tab>
+          <Tab value="quantized">{tr('editor.dialogs.source-colors.preview-multi-color')}</Tab>
         </TabList>
       </Tabs>
       <Box
         ref={setContainer}
         role="img"
-        aria-label={`${mode === 'original' ? 'Original source colour' : 'Reduced multi-color'} model preview. Drag to rotate.`}
+        aria-label={mode === 'original' ? tr('editor.dialogs.source-colors.preview-original-label') : tr('editor.dialogs.source-colors.preview-reduced-label')}
         sx={{
           position: 'relative',
           mt: 1,
@@ -175,12 +177,12 @@ export function SourceColorPreview({ mesh, sourceColors, quantized }: SourceColo
             textColor="text.tertiary"
             sx={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', p: 2 }}
           >
-            3D comparison preview is unavailable. Colour mapping still works below.
+            {tr('editor.dialogs.source-colors.preview-unavailable')}
           </Typography>
         ) : null}
       </Box>
       <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
-        Drag to rotate. Scroll or pinch to zoom.
+        {tr('editor.dialogs.source-colors.preview-hint')}
       </Typography>
     </Box>
   )

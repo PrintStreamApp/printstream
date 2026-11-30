@@ -9,6 +9,7 @@ import { usePrinterManagementMutations } from '../../hooks/usePrinterManagementM
 import { showDemoPrinterMutationNotice } from '../../lib/printerViewConstants'
 import { PrinterFormModal } from './PrinterFormModal'
 import { PrinterSortModal } from './PrinterViewModals'
+import { tr } from '../../localization/i18n'
 
 type Props = {
   addOpen: boolean
@@ -101,9 +102,9 @@ export function PrinterManagementDialogs({
           }}
           onDelete={async () => {
             const confirmed = await confirm({
-              title: `Remove ${editing.name}?`,
-              description: `Remove ${editing.name}? This will disconnect the printer.`,
-              confirmLabel: 'Remove printer',
+              title: tr('printer.remove.title', { name: editing.name }),
+              description: tr('printer.remove.description', { name: editing.name }),
+              confirmLabel: tr('printer.remove.confirm'),
               color: 'danger'
             })
             if (!confirmed) return

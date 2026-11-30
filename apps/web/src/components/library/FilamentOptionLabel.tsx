@@ -17,9 +17,10 @@
 import { Box, Stack, Tooltip, Typography } from '@mui/joy'
 import type { ReactNode } from 'react'
 import { PresetNameWithBrandMark } from '../BambuBrandMark'
-import { filamentBackground, filamentTextColor, resolveProjectFilamentColorName } from '../../lib/filamentColor'
+import { filamentBackground, filamentColorDisplayName, filamentTextColor, resolveProjectFilamentColorName } from '../../lib/filamentColor'
 import { filamentRemainingStatus } from '../../lib/filamentSufficiency'
 import { normalizeHexColor } from '@printstream/shared'
+import { useTr } from '../../localization/i18n'
 
 export function FilamentOptionLabel({
   color,
@@ -60,7 +61,8 @@ export function FilamentOptionLabel({
   swatchLabel?: string | null
   swatchSize?: number
 }) {
-  const resolvedColorName = colorName ?? resolveProjectFilamentColorName({ color, filamentName, filamentType }) ?? normalizeHexColor(color)
+  const { tr } = useTr()
+  const resolvedColorName = filamentColorDisplayName(colorName ?? resolveProjectFilamentColorName({ color, filamentName, filamentType }) ?? normalizeHexColor(color))
   // One identity line, like the slot option's "Bambu ABS · Jade White": brand + type, then colour.
   // The type is only appended when the brand/preset name doesn't already carry it, so a sliced
   // default whose name is "Bambu ABS" doesn't read "Bambu ABS ABS".
@@ -69,7 +71,7 @@ export function FilamentOptionLabel({
   const brandType = brand
     ? (brandIncludesType(brand, type) ? brand : [brand, type].filter(Boolean).join(' '))
     : type
-  const title = [brandType || null, resolvedColorName].filter(Boolean).join(' · ') || 'Material'
+  const title = [brandType || null, resolvedColorName].filter(Boolean).join(' · ') || tr('library.filament-option.fallback-title')
   const status = filamentRemainingStatus(remainingGrams, requiredGrams, remainPercent, aggregated)
   // Whether a second (meta) line renders. The warning glyph only spans two grid rows when it does,
   // otherwise it forces a phantom second row that pushes the single title line above centre.

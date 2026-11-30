@@ -24,13 +24,14 @@ import type {
   ThreeMfPlate
 } from '@printstream/shared'
 import { declaredPrintersAcceptMachine } from '@printstream/shared'
+import { tr, trText } from '../localization/i18n'
 import {
+  externalSpoolLabelText,
   amsTrayIndex,
   brandFromPresetName,
   filamentProductLineFromPresetName,
   buildProjectSlicingPresetId,
   effectiveAmsNozzleId,
-  formatNozzleLabel,
   getPrinterControlCapabilities,
   isProjectSlicingPresetId,
   normalizeFilamentVendorLabel,
@@ -85,12 +86,13 @@ export {
   selectedPrinterCompatibilityTargets,
   tokenBoundaryIncludes
 }
-import { resolveFilamentIdentity } from './filamentColor'
+import { filamentColorDisplayName, resolveFilamentIdentity } from './filamentColor'
 import type { SettingFilamentChoice } from '../components/settings/SettingValueField'
 import type { SlotFilamentIdentityLookup } from './slotFilamentIdentity'
 import { resolveFilamentPreset, resolveProjectFilamentPreset } from './filamentPresetResolver'
 import { formatSlicingPresetBrandedName, formatSlicingPresetDisplayName, slicingPresetAlias } from './slicingPresetSelection'
 import { amsUnitLetter } from './printerTrayMapping'
+import { localizedNozzleLabel } from './nozzleLabel'
 
 /**
  * Whether a `/api/slicing/profiles` response is complete enough to drive the
@@ -692,7 +694,7 @@ export function buildSliceDialogToolheads(nozzleDiameter: string, nozzleFlow: Pr
   if (status?.nozzles.length) {
     return [...status.nozzles].map((nozzle) => ({
       id: buildSliceToolheadId(nozzle.extruderId),
-      label: formatNozzleLabel(nozzle.extruderId, 'long', status.nozzles.length) ?? `Nozzle ${nozzle.extruderId + 1}`,
+      label: localizedNozzleLabel(nozzle.extruderId, 'long', status.nozzles.length) ?? tr('slicing.toolhead.nozzle-number', { number: nozzle.extruderId + 1 }),
       nozzleDiameter: nozzle.diameter ? Number.parseFloat(nozzle.diameter) : Number.isFinite(diameter) && diameter > 0 ? diameter : null,
       nozzleFlow: nozzle.flow ?? nozzleFlow,
       position: nozzle.extruderId === 1 ? 'left' as const : status.nozzles.length > 1 ? 'right' as const : 'single' as const
@@ -702,7 +704,7 @@ export function buildSliceDialogToolheads(nozzleDiameter: string, nozzleFlow: Pr
   if (parsedModel.success && getPrinterControlCapabilities(parsedModel.data).dualNozzles) {
     return [1, 0].map((nozzleId) => ({
       id: buildSliceToolheadId(nozzleId),
-      label: formatNozzleLabel(nozzleId, 'long', 2) ?? `Nozzle ${nozzleId + 1}`,
+      label: localizedNozzleLabel(nozzleId, 'long', 2) ?? tr('slicing.toolhead.nozzle-number', { number: nozzleId + 1 }),
       nozzleDiameter: Number.isFinite(diameter) && diameter > 0 ? diameter : null,
       nozzleFlow,
       position: nozzleId === 1 ? 'left' as const : 'right' as const
@@ -710,7 +712,7 @@ export function buildSliceDialogToolheads(nozzleDiameter: string, nozzleFlow: Pr
   }
   return [{
     id: 'primary',
-    label: 'Primary nozzle',
+    label: tr('slicing.toolhead.primary-nozzle'),
     nozzleDiameter: Number.isFinite(diameter) && diameter > 0 ? diameter : null,
     nozzleFlow,
     position: 'single' as const
@@ -1106,7 +1108,7 @@ export function buildSliceMaterialOptions(profiles: SlicingPresetSummary[], mate
     // and this dialog is the picker, so match it here rather than inventing a third vocabulary.
     // The 3MF group has no BambuStudio counterpart: it loads a project's presets as the named
     // preset (dirty when values differ) rather than listing them separately.
-    group: isProjectSlicingPreset(profile) ? '3MF project presets' : profile.source === 'custom' ? 'User presets' : 'System presets',
+    group: slicingPresetSourceGroupLabel(isProjectSlicingPreset(profile) ? 'project' : profile.source === 'custom' ? 'user' : 'system'),
     materialType: resolveProfileMaterialType(profile),
     brand: resolveProfileMaterialBrand(profile),
     spoolId: null,
@@ -1164,7 +1166,7 @@ export function buildInventoryMaterialOptions(
       return {
         id: `inventory:${spool.id}`,
         label: label || spool.filamentType,
-        group: 'Filament library',
+        group: tr('spools.slot.library'),
         materialType: spool.filamentType,
         brand: normalizeFilamentVendorLabel(spool.brand ?? ''),
         spoolId: spool.id,
@@ -1178,8 +1180,8 @@ export function buildInventoryMaterialOptions(
         nozzleId: null,
         toolheadId: null,
         metadata: [
-          spool.colorName,
-          `${Math.round(spool.remainingGrams)} g left`,
+          filamentColorDisplayName(spool.colorName),
+          tr('library.materials.spool-grams-left', { grams: Math.round(spool.remainingGrams) }),
           profile ? formatSlicingPresetDisplayName(profile) : null
         ].filter(Boolean).join(' - '),
         slotLabel: null,
@@ -1230,7 +1232,11 @@ export function buildLoadedPrinterMaterialOptions(
     const group = formatPrinterMaterialSourceGroup(`AMS ${amsUnitLetter(unit.unitId)}`, unitNozzleId, nozzleCount)
     for (const slot of unit.slots) {
       if (slot.occupied === false || !hasLoadedMaterialDetails(slot.trayName, slot.filamentType, slot.color)) continue
-      const fallbackLabel = slot.trayName?.trim() || slot.filamentType?.trim() || `AMS ${unit.unitId + 1} slot ${slot.slot + 1}`
+      const loadedName = slot.trayName?.trim() || slot.filamentType?.trim() || null
+      const fallbackLabel = loadedName || tr('library.materials.ams-slot-number', { unit: unit.unitId + 1, slot: slot.slot + 1 })
+      // The option id must not change with the shown language, so it keeps the loaded name or the
+      // fixed English token it has always had, never the translated label.
+      const fallbackId = loadedName ?? `AMS ${unit.unitId + 1} slot ${slot.slot + 1}`
       // The FILAMENT's own resolved identity, tracked spool first, then the
       // tray, is authoritative for who the filament is (label, brand, colour
       // naming); a matched profile only decides which slicing preset to use.
@@ -1257,7 +1263,7 @@ export function buildLoadedPrinterMaterialOptions(
       const color = normalizeSliceFilamentColor(identity.colorHex ?? slot.color ?? slot.colors[0] ?? null)
       const trayId = amsTrayIndex(unit.type, unit.unitId, slot.slot)
       options.push({
-        id: `loaded:ams:${unit.unitId}:${slot.slot}:${preset.profile?.id ?? fallbackLabel}:${color}`,
+        id: `loaded:ams:${unit.unitId}:${slot.slot}:${preset.profile?.id ?? fallbackId}:${color}`,
         label,
         group,
         materialType: resolveLoadedMaterialType(identity.type, preset.profile, preset.profile?.name ?? label),
@@ -1273,8 +1279,8 @@ export function buildLoadedPrinterMaterialOptions(
         nozzleId: unitNozzleId,
         toolheadId: unitNozzleId != null ? buildSliceToolheadId(unitNozzleId) : null,
         metadata: [
-          `Slot ${slot.slot + 1}`,
-          identity.colorName,
+          tr('library.print.slot-numbered', { number: slot.slot + 1 }),
+          filamentColorDisplayName(identity.colorName),
           spool && preset.profile ? formatSlicingPresetDisplayName(preset.profile) : null
         ].filter(Boolean).join(' - '),
         slotLabel: `${amsUnitLetter(unit.unitId)}${slot.slot + 1}`,
@@ -1287,7 +1293,9 @@ export function buildLoadedPrinterMaterialOptions(
   }
   for (const spool of source.externalSpools) {
     if (!hasLoadedMaterialDetails(spool.trayName, spool.filamentType, spool.color)) continue
-    const fallbackLabel = spool.trayName?.trim() || spool.filamentType?.trim() || 'External spool'
+    const loadedName = spool.trayName?.trim() || spool.filamentType?.trim() || null
+    const fallbackLabel = loadedName || tr('spools.location.external')
+    const fallbackId = loadedName ?? 'External spool'
     // Same rule as AMS slots: the filament's identity (tracked spool first,
     // then the tray) names the row; the matched profile only supplies the
     // slicing preset. External spools track with a null slot id.
@@ -1311,10 +1319,10 @@ export function buildLoadedPrinterMaterialOptions(
     // Same rule as slotLabel below: only a machine with two external spools
     // (dual-nozzle) distinguishes sides; a lone external spool gets no side.
     const sourceLabel = source.externalSpools.length > 1
-      ? (spool.amsId === 254 ? 'Left external spool' : spool.amsId === 255 ? 'Right external spool' : 'External spool')
-      : 'External spool'
+      ? (spool.amsId === 254 ? tr('slicing.material-source.external-left') : spool.amsId === 255 ? tr('slicing.material-source.external-right') : tr('spools.location.external'))
+      : tr('spools.location.external')
     options.push({
-      id: `loaded:external:${spool.amsId}:${preset.profile?.id ?? fallbackLabel}:${color}`,
+      id: `loaded:external:${spool.amsId}:${preset.profile?.id ?? fallbackId}:${color}`,
       label,
       group: formatPrinterMaterialSourceGroup(sourceLabel, spool.nozzleId, nozzleCount),
       materialType: resolveLoadedMaterialType(identity.type, preset.profile, preset.profile?.name ?? label),
@@ -1331,10 +1339,10 @@ export function buildLoadedPrinterMaterialOptions(
       toolheadId: spool.nozzleId != null ? buildSliceToolheadId(spool.nozzleId) : null,
       metadata: [
         sourceLabel,
-        identity.colorName,
+        filamentColorDisplayName(identity.colorName),
         trackedSpool && preset.profile ? formatSlicingPresetDisplayName(preset.profile) : null
       ].filter(Boolean).join(' - '),
-      slotLabel: source.externalSpools.length > 1 ? (spool.amsId === 255 ? 'Ext-R' : 'Ext-L') : 'Ext',
+      slotLabel: trText(externalSpoolLabelText(spool.amsId, source.externalSpools.length)),
       presetLabel: preset.profile ? formatSlicingPresetBrandedName(preset.profile) : null,
       colorName: identity.colorName,
       remainingGrams: trackedSpool?.remainingGrams ?? null,
@@ -1351,13 +1359,13 @@ export function formatPrinterMaterialSourceGroup(label: string, nozzleId: number
 
 export function formatPrinterMaterialNozzleLabel(nozzleId: number | null, variant: 'short' | 'long', nozzleCount: number | null): string | null {
   if (nozzleCount == null || nozzleCount <= 1) return null
-  return formatNozzleLabel(nozzleId, variant, nozzleCount)
+  return localizedNozzleLabel(nozzleId, variant, nozzleCount)
 }
 
 export function groupSliceMaterialOptionsByGroup(options: SliceMaterialOption[]): Array<{ label: string; options: SliceMaterialOption[] }> {
   const groups: Array<{ label: string; options: SliceMaterialOption[] }> = []
   for (const option of options) {
-    const label = option.group || 'Loaded in selected printer'
+    const label = option.group || tr('slicing.material-source.loaded-in-printer')
     let group = groups.find((entry) => entry.label === label)
     if (!group) {
       group = { label, options: [] }
@@ -1508,7 +1516,7 @@ export function filterSliceMaterialOptions(
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean)
   if (terms.length === 0) return options
   return options.filter((option) => {
-    const haystack = [option.label, option.presetLabel, option.material, option.brand, option.metadata, option.slotLabel, option.colorName]
+    const haystack = [option.label, option.presetLabel, option.material, option.brand, option.metadata, option.slotLabel, option.colorName, filamentColorDisplayName(option.colorName)]
       .filter(Boolean).join(' ').toLowerCase()
     return terms.every((term) => haystack.includes(term))
   })
@@ -1691,7 +1699,23 @@ export function printerModelSortRank(value: string): number {
  * metadata of its own: text naming the preset's SOURCE. Named here so the predicate below and the
  * formatter cannot drift apart.
  */
-const SOURCE_ONLY_PRESET_METADATA = ['System preset', 'User preset', '3MF project preset'] as const
+const SOURCE_ONLY_PRESET_METADATA: Record<'system' | 'user' | 'project', () => string> = {
+  system: () => tr('slicing.preset-source.system'),
+  user: () => tr('slicing.preset-source.user'),
+  project: () => tr('slicing.preset-source.project')
+}
+
+/** A slicing preset source's group heading in the pickers (BambuStudio's own grouping). */
+const SOURCE_GROUP_LABELS: Record<'system' | 'user' | 'project', () => string> = {
+  system: () => tr('slicing.preset-source.system-group'),
+  user: () => tr('library.presets.source-user'),
+  project: () => tr('slicing.preset-source.project-group')
+}
+
+/** The picker group heading for a preset from this source, in the shown language. */
+export function slicingPresetSourceGroupLabel(source: 'system' | 'user' | 'project'): string {
+  return SOURCE_GROUP_LABELS[source]()
+}
 
 /**
  * Whether a preset's metadata says only where the preset came from.
@@ -1700,17 +1724,18 @@ const SOURCE_ONLY_PRESET_METADATA = ['System preset', 'User preset', '3MF projec
  * every row is noise. Callers that do not group should keep showing it.
  */
 export function isSourceOnlyPresetMetadata(metadata: string): boolean {
-  return (SOURCE_ONLY_PRESET_METADATA as readonly string[]).includes(metadata)
+  return Object.values(SOURCE_ONLY_PRESET_METADATA).some((label) => label() === metadata)
 }
 
 export function formatSlicingPresetMetadata(profile: SlicingPresetSummary): string {
   const parts = [
-    profile.nozzleDiameters?.length ? `Nozzle ${profile.nozzleDiameters.map((entry) => `${entry} mm`).join(', ')}` : null,
-    profile.plateTypes?.length ? profile.plateTypes.map(formatPlateTypeLabel).join(', ') : null,
-    profile.compatiblePrintersCondition ? 'Conditional printer compatibility' : null,
-    profile.compatiblePrintsCondition ? 'Conditional quality compatibility' : null
+    profile.nozzleDiameters?.length ? tr('slicing.preset-metadata.nozzles', { count: profile.nozzleDiameters.length, diameters: profile.nozzleDiameters.map((entry) => `${entry} mm`).join(', ') }) : null,
+    profile.plateTypes?.length ? profile.plateTypes.map(plateTypeDisplayLabel).join(', ') : null,
+    profile.compatiblePrintersCondition ? tr('slicing.preset-metadata.conditional-printer') : null,
+    profile.compatiblePrintsCondition ? tr('slicing.preset-metadata.conditional-quality') : null
   ].filter((entry): entry is string => Boolean(entry))
-  return parts.length > 0 ? parts.join(' · ') : isProjectSlicingPreset(profile) ? '3MF project preset' : profile.source === 'custom' ? 'User preset' : 'System preset'
+  if (parts.length > 0) return parts.join(' · ')
+  return SOURCE_ONLY_PRESET_METADATA[isProjectSlicingPreset(profile) ? 'project' : profile.source === 'custom' ? 'user' : 'system']()
 }
 
 export function dedupeVisibleProcessProfiles(
@@ -1779,6 +1804,12 @@ export function matchesSelectedProcessMachineProfile(
   return (profile.compatiblePrinters ?? []).some((entry) => entry.trim() === selectedMachineProfile.name || profileTargetMatchesSelectedPrinter(entry, selectedTargets))
 }
 
+/**
+ * A plate type in its canonical English label form ("textured_pei_plate" and "Textured PEI Plate"
+ * both read "Textured PEI Plate"). This is the plate type's identity for matching and de-duplicating
+ * the slicer's and printer's spellings, so it never changes with the shown language; display text
+ * goes through {@link plateTypeDisplayLabel}.
+ */
 export function formatPlateTypeLabel(value: string): string {
   return value
     .split(/[_\s-]+/)
@@ -1787,6 +1818,48 @@ export function formatPlateTypeLabel(value: string): string {
     .join(' ')
 }
 
+/** The catalog label of each Bambu plate type, keyed by its lower-cased {@link formatPlateTypeLabel} form. */
+const PLATE_TYPE_DISPLAY_LABELS: Record<string, () => string> = {
+  'cool plate': () => tr('slicing.plate-type.cool-plate'),
+  'engineering plate': () => tr('slicing.plate-type.engineering-plate'),
+  'high temp plate': () => tr('slicing.plate-type.high-temp-plate'),
+  'smooth pei plate': () => tr('slicing.plate-type.smooth-pei-plate'),
+  'supertack plate': () => tr('slicing.plate-type.supertack-plate'),
+  'textured pei plate': () => tr('slicing.plate-type.textured-pei-plate')
+}
+
+/**
+ * A plate type as shown: the shown language's name for a known Bambu plate, else the canonical
+ * English label of an unrecognized value. For display only; match plates with
+ * {@link formatPlateTypeLabel}.
+ */
+export function plateTypeDisplayLabel(value: string): string {
+  const label = formatPlateTypeLabel(value)
+  const key = label.toLowerCase()
+  return Object.hasOwn(PLATE_TYPE_DISPLAY_LABELS, key) ? PLATE_TYPE_DISPLAY_LABELS[key]!() : label
+}
+
+/** The compact chip name of each Bambu plate type, without "Plate", keyed like {@link PLATE_TYPE_DISPLAY_LABELS}. */
+const PLATE_TYPE_SHORT_DISPLAY_LABELS: Record<string, () => string> = {
+  'cool plate': () => tr('slicing.plate-type.short.cool-plate'),
+  'engineering plate': () => tr('slicing.plate-type.short.engineering-plate'),
+  'high temp plate': () => tr('slicing.plate-type.short.high-temp-plate'),
+  'smooth pei plate': () => tr('slicing.plate-type.short.smooth-pei-plate'),
+  'supertack plate': () => tr('slicing.plate-type.short.supertack-plate'),
+  'textured pei plate': () => tr('slicing.plate-type.short.textured-pei-plate')
+}
+
+/**
+ * A plate type for a compact chip ("High Temp" rather than "High Temp Plate"): the shown language's
+ * short name for a known Bambu plate, else the value with a trailing "Plate" dropped.
+ */
+export function plateTypeShortDisplayLabel(value: string): string {
+  const label = formatPlateTypeLabel(value)
+  const key = label.toLowerCase()
+  if (Object.hasOwn(PLATE_TYPE_SHORT_DISPLAY_LABELS, key)) return PLATE_TYPE_SHORT_DISPLAY_LABELS[key]!()
+  return value.replace(/\s*plate\s*$/i, '').trim() || value
+}
+
 export function formatPrinterModelLabel(value: string): string {
-  return value === 'unknown' ? 'Unknown' : value
+  return value === 'unknown' ? tr('printer.model.unknown') : value
 }

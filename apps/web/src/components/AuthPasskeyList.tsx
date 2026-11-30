@@ -8,6 +8,7 @@ import React from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AuthUserPasskey } from '@printstream/shared'
 import { describePasskey, type PasskeyProviderKind, type PasskeyVisualKind } from '../lib/passkeyMetadata'
+import { useTr } from '../localization/i18n'
 
 /**
  * Reusable passkey list with inline nickname editing and revoke actions.
@@ -33,6 +34,7 @@ export function AuthPasskeyList({
   revokeActionsDisabled?: boolean
   cardVariant?: 'soft' | 'outlined'
 }) {
+  const { tr } = useTr()
   const [editingPasskeyId, setEditingPasskeyId] = useState<string | null>(null)
   const [draftNickname, setDraftNickname] = useState('')
   const previousRenamingPasskeyIdRef = useRef<string | null>(null)
@@ -114,9 +116,9 @@ export function AuthPasskeyList({
                             placement="top"
                             variant="soft"
                             size="sm"
-                            title="The authenticator reports this passkey is backed up and can usually be recovered from its synced passkey provider."
+                            title={tr('passkeys.backed-up-tooltip')}
                           >
-                            <Chip size="sm" variant="soft" color="success">Backed up</Chip>
+                            <Chip size="sm" variant="soft" color="success">{tr('passkeys.backed-up')}</Chip>
                           </Tooltip>
                         )}
                       </Stack>
@@ -126,12 +128,12 @@ export function AuthPasskeyList({
                           : passkeyDetails.authenticatorLabel}
                       </Typography>
                       <Typography level="body-xs" textColor="text.tertiary">
-                        Added {formatAuthDateTime(passkey.createdAt)}
+                        {tr('passkeys.added', { date: formatAuthDateTime(passkey.createdAt) })}
                       </Typography>
                       <Typography level="body-xs" textColor="text.tertiary">
                         {passkey.lastUsedAt
-                          ? `Last used ${formatAuthDateTime(passkey.lastUsedAt)}`
-                          : 'Last used never on this site'}
+                          ? tr('passkeys.last-used', { date: formatAuthDateTime(passkey.lastUsedAt) })
+                          : tr('passkeys.never-used')}
                       </Typography>
                     </Box>
                   </Stack>
@@ -148,7 +150,7 @@ export function AuthPasskeyList({
                           setDraftNickname(passkey.nickname ?? '')
                         }}
                       >
-                        Rename
+                        {tr('passkeys.rename')}
                       </Button>
                       <Button
                         size="sm"
@@ -158,7 +160,7 @@ export function AuthPasskeyList({
                         disabled={actionsDisabled || revokeActionsDisabled || isRenaming}
                         onClick={() => onRevoke(passkey.id)}
                       >
-                        Revoke
+                        {tr('passkeys.revoke')}
                       </Button>
                     </Stack>
                   )}
@@ -171,10 +173,10 @@ export function AuthPasskeyList({
                     alignItems="stretch"
                   >
                     <FormControl size="sm" sx={{ flex: 1, minWidth: 0 }}>
-                      <FormLabel>Passkey nickname</FormLabel>
+                      <FormLabel>{tr('passkeys.nickname')}</FormLabel>
                       <Input
                         value={draftNickname}
-                        placeholder="Desk laptop"
+                        placeholder={tr('passkeys.nickname-placeholder')}
                         disabled={actionsDisabled || isRevoking || isRenaming}
                         onChange={(event) => setDraftNickname(event.target.value)}
                       />
@@ -190,7 +192,7 @@ export function AuthPasskeyList({
                           setDraftNickname('')
                         }}
                       >
-                        Cancel
+                        {tr('common.cancel')}
                       </Button>
                       <Button
                         size="sm"
@@ -198,7 +200,7 @@ export function AuthPasskeyList({
                         disabled={renameDisabled}
                         onClick={() => onRename(passkey.id, normalizedDraftNickname)}
                       >
-                        Save name
+                        {tr('passkeys.save-name')}
                       </Button>
                     </Stack>
                   </Stack>

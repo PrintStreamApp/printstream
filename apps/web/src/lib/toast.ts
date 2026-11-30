@@ -13,6 +13,7 @@
  * Batches of DIFFERENT but like items (print sends, slices, deletes) are a
  * different problem, solved by `components/StatusToastGroup`.
  */
+import { tr } from '../localization/i18n'
 
 export type ToastTone = 'danger' | 'warning' | 'success' | 'neutral' | 'primary'
 export type ToastDismissReason = 'dismiss' | 'timeout' | 'action'
@@ -63,8 +64,8 @@ let nextId = 1
 const listeners = new Set<Listener>()
 let entries: ToastEntry[] = []
 
-function normalizeToastMessage(message: string, fallback = 'Something went wrong'): string {
-  return message.trim() || fallback
+function normalizeToastMessage(message: string, fallback?: string): string {
+  return message.trim() || (fallback ?? tr('common.something-went-wrong'))
 }
 
 function emit(): void {
@@ -80,7 +81,7 @@ function buildEntry(id: number, input: ToastInput, previous?: ToastEntry): Toast
   const tone = input.tone ?? previous?.tone ?? 'danger'
   return {
     id,
-    message: normalizeToastMessage(input.message, tone === 'danger' ? 'Something went wrong' : ''),
+    message: normalizeToastMessage(input.message, tone === 'danger' ? tr('common.something-went-wrong') : ''),
     tone,
     durationMs: input.durationMs ?? previous?.durationMs ?? 6000,
     loading: input.loading ?? previous?.loading ?? false,
@@ -123,7 +124,7 @@ export const toast = {
   show(input: ToastInput | string): number {
     const normalized = normalizeToastInput(input)
     const tone = normalized.tone ?? 'danger'
-    const message = normalizeToastMessage(normalized.message, tone === 'danger' ? 'Something went wrong' : '')
+    const message = normalizeToastMessage(normalized.message, tone === 'danger' ? tr('common.something-went-wrong') : '')
     // A repeat re-raises the toast that is already there: its count goes up and
     // the Toaster restarts its timer, so the last occurrence is what the dwell
     // time is measured from.

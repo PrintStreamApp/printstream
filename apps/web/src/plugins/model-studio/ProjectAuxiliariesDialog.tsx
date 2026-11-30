@@ -13,7 +13,8 @@ import {
   projectAuxiliariesSchema,
   type ProjectAuxiliaries,
   type ProjectAuxiliaryCategory,
-  type ProjectAuxiliaryFile
+  type ProjectAuxiliaryFile,
+  zodIssueText
 } from '@printstream/shared'
 import { FormDialog } from '../../components/FormDialog'
 import { ImageLightbox } from '../../components/ImageLightbox'
@@ -24,6 +25,7 @@ import {
   generateProjectCoverThumbnails,
   projectAuxiliaryFileFromFile
 } from './lib/projectAuxiliaries'
+import { tr, trText, useTr } from '../../localization/i18n'
 
 const EMPTY_AUXILIARIES: ProjectAuxiliaries = {
   files: [],
@@ -36,6 +38,27 @@ const EMPTY_AUXILIARIES: ProjectAuxiliaries = {
     profileAuthor: '',
     profileDescription: ''
   }
+}
+
+/**
+ * Each attachment folder's displayed name. The category itself is the folder name inside the 3MF
+ * and stays as it is; only what the tab shows is translated.
+ */
+const CATEGORY_LABELS: Record<ProjectAuxiliaryCategory, () => string> = {
+  'Model Pictures': () => tr('editor.dialogs.project-files.category.model-pictures'),
+  'Bill of Materials': () => tr('editor.dialogs.project-files.category.bill-of-materials'),
+  'Assembly Guide': () => tr('editor.dialogs.project-files.category.assembly-guide'),
+  'Others': () => tr('editor.dialogs.project-files.category.others'),
+  'Profile Pictures': () => tr('editor.dialogs.project-files.category.profile-pictures')
+}
+
+/** The rename error naming the folder whose extensions a renamed file must keep. */
+const RENAME_EXTENSION_ERRORS: Record<ProjectAuxiliaryCategory, () => string> = {
+  'Model Pictures': () => tr('editor.dialogs.project-files.rename-extension.model-pictures'),
+  'Bill of Materials': () => tr('editor.dialogs.project-files.rename-extension.bill-of-materials'),
+  'Assembly Guide': () => tr('editor.dialogs.project-files.rename-extension.assembly-guide'),
+  'Others': () => tr('editor.dialogs.project-files.rename-extension.others'),
+  'Profile Pictures': () => tr('editor.dialogs.project-files.rename-extension.profile-pictures')
 }
 
 /** Build a browser-displayable URL for an image attachment stored inline in the project. */
@@ -66,6 +89,7 @@ export function ProjectAuxiliariesDialog({
   onClose: () => void
   onApply: (auxiliaries: ProjectAuxiliaries) => void
 }): JSX.Element {
+  const { tr } = useTr()
   const [draft, setDraft] = useState(() => cloneProjectAuxiliaries(auxiliaries ?? EMPTY_AUXILIARIES))
   const [activeTab, setActiveTab] = useState<string>('Details')
   const [error, setError] = useState<string | null>(null)
@@ -89,7 +113,7 @@ export function ProjectAuxiliariesDialog({
       const duplicate = [...picked].find((pickedFile) => draft.files.some((file) => (
         file.category === category && file.name.toLowerCase() === pickedFile.name.toLowerCase()
       )))
-      if (duplicate) throw new Error(`${duplicate.name} already exists in this folder. Rename or remove it first.`)
+      if (duplicate) throw new Error(tr('editor.dialogs.project-files.duplicate', { name: duplicate.name }))
       const additions = await Promise.all([...picked].map((file) => projectAuxiliaryFileFromFile(category, file)))
       setDraft((current) => {
         return {
@@ -98,7 +122,7 @@ export function ProjectAuxiliariesDialog({
         }
       })
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'The attachment could not be added.')
+      setError(caught instanceof Error ? caught.message : tr('editor.dialogs.project-files.add-failed'))
     } finally {
       setBusy(false)
     }
@@ -124,7 +148,7 @@ export function ProjectAuxiliariesDialog({
         ...(coverThumbnails ? { coverThumbnails } : {})
       }))
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'The cover image could not be prepared.')
+      setError(caught instanceof Error ? caught.message : tr('editor.dialogs.project-files.cover-failed'))
     } finally {
       setBusy(false)
     }
@@ -132,23 +156,23 @@ export function ProjectAuxiliariesDialog({
 
   const rename = async (category: ProjectAuxiliaryCategory, name: string): Promise<void> => {
     const nextName = await promptText({
-      title: 'Rename attachment',
-      label: 'File name',
+      title: tr('editor.dialogs.project-files.rename-title'),
+      label: tr('editor.dialogs.project-files.file-name'),
       initialValue: name,
-      confirmLabel: 'Rename'
+      confirmLabel: tr('common.rename')
     })
     if (!nextName?.trim() || nextName.trim() === name) return
     const trimmed = nextName.trim()
     if (trimmed.includes('/') || trimmed.includes('\\')) {
-      setError('Attachment names cannot contain path separators.')
+      setError(tr('editor.dialogs.project-files.path-separators'))
       return
     }
     if (!projectAuxiliaryFileNameAllowed(category, trimmed)) {
-      setError(`The renamed file must keep a supported ${category.toLowerCase()} extension.`)
+      setError(RENAME_EXTENSION_ERRORS[category]())
       return
     }
     if (draft.files.some((file) => file.category === category && file.name.toLowerCase() === trimmed.toLowerCase())) {
-      setError('An attachment with that name already exists in this folder.')
+      setError(tr('editor.dialogs.project-files.name-taken'))
       return
     }
     setDraft((current) => ({
@@ -174,7 +198,7 @@ export function ProjectAuxiliariesDialog({
   const submit = (): void => {
     const parsed = projectAuxiliariesSchema.safeParse(draft)
     if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message ?? 'Project attachments are invalid.')
+      setError(parsed.error.issues[0] ? trText(zodIssueText(parsed.error.issues[0])) : tr('editor.dialogs.project-files.invalid'))
       return
     }
     onApply(parsed.data)
@@ -188,10 +212,10 @@ export function ProjectAuxiliariesDialog({
   return (<>
     <FormDialog
       onClose={onClose}
-      title="Project files and details"
-      description="Store reference images, bills of materials, assembly guides and notes inside the 3MF. These files travel with the project."
+      title={tr('editor.dialogs.project-files.title')}
+      description={tr('editor.dialogs.project-files.description')}
       error={error ?? loadError}
-      submitLabel="Apply"
+      submitLabel={tr('common.apply')}
       busy={busy}
       submitDisabled={loading || Boolean(loadError && !auxiliaries)}
       onSubmit={submit}
@@ -200,12 +224,12 @@ export function ProjectAuxiliariesDialog({
       {loading ? (
         <Stack alignItems="center" spacing={1} sx={{ py: 6 }}>
           <CircularProgress />
-          <Typography level="body-sm">Loading project files…</Typography>
+          <Typography level="body-sm">{tr('editor.dialogs.project-files.loading')}</Typography>
         </Stack>
       ) : loadError && !auxiliaries ? (
         <Stack alignItems="flex-start" spacing={1} sx={{ py: 2 }}>
-          <Typography level="body-sm">The project files could not be loaded.</Typography>
-          {onRetry && <Button size="sm" variant="soft" onClick={onRetry}>Retry</Button>}
+          <Typography level="body-sm">{tr('editor.dialogs.project-files.load-failed')}</Typography>
+          {onRetry && <Button size="sm" variant="soft" onClick={onRetry}>{tr('common.retry')}</Button>}
         </Stack>
       ) : (<>
         {activeCategory && (
@@ -224,32 +248,32 @@ export function ProjectAuxiliariesDialog({
         <Tabs value={activeTab} onChange={(_event, value) => setActiveTab(String(value))}>
         <Box sx={{ overflowX: 'auto' }}>
           <TabList sx={{ minWidth: 'max-content' }}>
-            <Tab value="Details">Details</Tab>
+            <Tab value="Details">{tr('editor.dialogs.project-files.details')}</Tab>
             {PROJECT_AUXILIARY_CATEGORIES.map((category) => (
-              <Tab key={category} value={category}>{category}</Tab>
+              <Tab key={category} value={category}>{CATEGORY_LABELS[category]()}</Tab>
             ))}
           </TabList>
         </Box>
 
         <TabPanel value="Details" sx={{ px: 0, pb: 0 }}>
           <Stack spacing={2}>
-            <Typography level="title-sm">Model</Typography>
+            <Typography level="title-sm">{tr('editor.dialogs.project-files.model')}</Typography>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-              <MetadataInput label="Name" value={draft.metadata.modelName} onChange={(value) => metadataField('modelName', value)} />
-              <MetadataInput label="Author" value={draft.metadata.modelAuthor} onChange={(value) => metadataField('modelAuthor', value)} />
-              <MetadataInput label="Model ID" value={draft.metadata.modelId} onChange={(value) => metadataField('modelId', value)} />
+              <MetadataInput label={tr('editor.dialogs.project-files.name')} value={draft.metadata.modelName} onChange={(value) => metadataField('modelName', value)} />
+              <MetadataInput label={tr('editor.dialogs.project-files.author')} value={draft.metadata.modelAuthor} onChange={(value) => metadataField('modelAuthor', value)} />
+              <MetadataInput label={tr('editor.dialogs.project-files.model-id')} value={draft.metadata.modelId} onChange={(value) => metadataField('modelId', value)} />
             </Stack>
             <FormControl>
-              <FormLabel>Description</FormLabel>
+              <FormLabel>{tr('editor.dialogs.project-files.description-field')}</FormLabel>
               <Textarea minRows={3} value={draft.metadata.modelDescription} onChange={(event) => metadataField('modelDescription', event.target.value)} />
             </FormControl>
-            <Typography level="title-sm">Print profile</Typography>
+            <Typography level="title-sm">{tr('editor.dialogs.project-files.print-profile')}</Typography>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-              <MetadataInput label="Title" value={draft.metadata.profileName} onChange={(value) => metadataField('profileName', value)} />
-              <MetadataInput label="Author" value={draft.metadata.profileAuthor} onChange={(value) => metadataField('profileAuthor', value)} />
+              <MetadataInput label={tr('editor.dialogs.project-files.profile-title')} value={draft.metadata.profileName} onChange={(value) => metadataField('profileName', value)} />
+              <MetadataInput label={tr('editor.dialogs.project-files.author')} value={draft.metadata.profileAuthor} onChange={(value) => metadataField('profileAuthor', value)} />
             </Stack>
             <FormControl>
-              <FormLabel>Description</FormLabel>
+              <FormLabel>{tr('editor.dialogs.project-files.description-field')}</FormLabel>
               <Textarea minRows={3} value={draft.metadata.profileDescription} onChange={(event) => metadataField('profileDescription', event.target.value)} />
             </FormControl>
           </Stack>
@@ -260,15 +284,15 @@ export function ProjectAuxiliariesDialog({
             <Stack spacing={1.5}>
               <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} alignItems={{ sm: 'center' }} justifyContent="space-between">
                 <Typography level="body-sm" textColor="text.tertiary">
-                  Accepted: {PROJECT_AUXILIARY_ACCEPT[category].join(', ')}
+                  {tr('editor.dialogs.project-files.accepted', { types: PROJECT_AUXILIARY_ACCEPT[category].join(', ') })}
                 </Typography>
                 <Button size="sm" startDecorator={<AddRoundedIcon />} onClick={() => inputRef.current?.click()} loading={busy}>
-                  Add files
+                  {tr('editor.dialogs.project-files.add-files')}
                 </Button>
               </Stack>
               {activeFiles.length === 0 ? (
                 <Box sx={{ py: 4, textAlign: 'center' }}>
-                  <Typography level="body-sm" textColor="text.tertiary">No files in this folder.</Typography>
+                  <Typography level="body-sm" textColor="text.tertiary">{tr('editor.dialogs.project-files.empty')}</Typography>
                 </Box>
               ) : activeFiles.map((file) => {
                 const isImage = category === 'Model Pictures' || category === 'Profile Pictures'
@@ -280,7 +304,7 @@ export function ProjectAuxiliariesDialog({
                       <Box
                         component="button"
                         type="button"
-                        aria-label={`Preview ${file.name}`}
+                        aria-label={tr('editor.dialogs.project-files.preview-file', { name: file.name })}
                         onClick={() => setPreviewImage({ src: imageUrl, name: file.name })}
                         sx={{
                           width: 64,
@@ -309,19 +333,19 @@ export function ProjectAuxiliariesDialog({
                     )}
                     <Stack spacing={0.5} sx={{ flex: 1, minWidth: 0 }}>
                       <Typography level="body-sm" noWrap>{file.name}</Typography>
-                      {file.cover && <Chip size="sm" color="primary" variant="soft" sx={{ alignSelf: 'flex-start' }}>Cover</Chip>}
+                      {file.cover && <Chip size="sm" color="primary" variant="soft" sx={{ alignSelf: 'flex-start' }}>{tr('editor.dialogs.project-files.cover')}</Chip>}
                     </Stack>
                     <Stack direction="row" spacing={0.25} alignItems="center" sx={{ flexShrink: 0 }}>
                       {isImage && !file.cover && (
-                        <Button size="sm" variant="plain" onClick={() => void setCover(category, file.name)} disabled={busy}>Set cover</Button>
+                        <Button size="sm" variant="plain" onClick={() => void setCover(category, file.name)} disabled={busy}>{tr('editor.dialogs.project-files.set-cover')}</Button>
                       )}
-                      <Tooltip title="Rename">
-                        <IconButton size="sm" variant="plain" onClick={() => void rename(category, file.name)} aria-label={`Rename ${file.name}`}>
+                      <Tooltip title={tr('common.rename')}>
+                        <IconButton size="sm" variant="plain" onClick={() => void rename(category, file.name)} aria-label={tr('editor.dialogs.project-files.rename-file', { name: file.name })}>
                           <DriveFileRenameOutlineRoundedIcon />
                         </IconButton>
                       </Tooltip>
-                      <Tooltip title="Remove">
-                        <IconButton size="sm" variant="plain" color="danger" onClick={() => remove(category, file.name)} aria-label={`Remove ${file.name}`}>
+                      <Tooltip title={tr('common.remove')}>
+                        <IconButton size="sm" variant="plain" color="danger" onClick={() => remove(category, file.name)} aria-label={tr('editor.dialogs.project-files.remove-file', { name: file.name })}>
                           <DeleteOutlineRoundedIcon />
                         </IconButton>
                       </Tooltip>

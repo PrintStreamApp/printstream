@@ -9,6 +9,7 @@ import type { ReactNode } from 'react'
 import type { FilamentSpool } from '@printstream/shared'
 import { PaginatedSection } from '../../components/PaginationFooter'
 import type { SpoolDirectory } from './useSpoolDirectory'
+import { useTr } from '../../localization/i18n'
 
 export function SpoolResults({
   directory,
@@ -31,6 +32,7 @@ export function SpoolResults({
   /** Shown when spools exist but none match the search/filters. */
   noMatchState: ReactNode
 }) {
+  const { tr } = useTr()
   const { grouped, groups, total, pageItems, start, pageSize, page, setPage } = directory
 
   if (loading) {
@@ -57,7 +59,7 @@ export function SpoolResults({
     <Stack spacing={1}>
       {beforeItems}
       <PaginatedSection
-        showingLabel={`Showing ${start + 1}–${Math.min(start + pageSize, total)} of ${total}`}
+        showingLabel={tr('spools.results.showing-range', { start: start + 1, end: Math.min(start + pageSize, total), total })}
         previousDisabled={page <= 1}
         nextDisabled={start + pageSize >= total}
         onPrevious={() => setPage((current) => Math.max(1, current - 1))}

@@ -11,6 +11,7 @@ import { apiFetch } from '../../lib/apiClient'
 import { splitLibraryFileNameForRename } from '../../lib/libraryDisplay'
 import { BackAwareModal as Modal } from '../BackAwareModal'
 import { useNameInputProps } from '../../hooks/useNameInputProps'
+import { useTr } from '../../localization/i18n'
 
 export function RenameFileModal({
   file,
@@ -21,6 +22,7 @@ export function RenameFileModal({
   onClose: () => void
   onSaved: () => void
 }) {
+  const { tr } = useTr()
   // The extension is fixed: renaming must never change a file's type (and the
   // sliced/printable classification that hangs off it), so only the base name is
   // editable: the extension renders read-only after the input, like the save dialogs.
@@ -54,9 +56,9 @@ export function RenameFileModal({
       <ModalDialog sx={{ maxWidth: 480, width: '100%' }}>
         <ModalClose />
         <Box component="form" onSubmit={handleSubmit} sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-          <Typography level="h4">Rename file</Typography>
+          <Typography level="h4">{tr('library.rename-file')}</Typography>
           <FormControl>
-            <FormLabel>Name</FormLabel>
+            <FormLabel>{tr('library.name')}</FormLabel>
             <Input
               {...nameInputProps}
               value={baseName}
@@ -70,13 +72,13 @@ export function RenameFileModal({
           </FormControl>
           {error && <Typography color="danger" level="body-sm">{error}</Typography>}
           <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
-            <Button type="button" variant="plain" onClick={onClose}>Cancel</Button>
+            <Button type="button" variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
             <Button
               type="submit"
               loading={submitting}
               disabled={!canSubmit}
             >
-              Save
+              {tr('common.save')}
             </Button>
           </Stack>
         </Box>

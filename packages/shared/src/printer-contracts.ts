@@ -19,6 +19,7 @@ import { AMS_TRAY_UNMAPPED, AMS_UNIT_TYPES, isPhysicalAmsTrayIndex, type AmsUnit
 import { printPauseScheduleSchema } from './print-pause-schedule.js'
 import { mixedFilamentConfigSchema } from './mixed-filament.js'
 import { plateLayerFilamentSequenceSchema } from './plate-filament-sequence.js'
+import { validationMessage } from './messages/validation.js'
 
 /**
  * AMS generation for a unit. Derived by the status parser from the MQTT
@@ -494,7 +495,7 @@ export type PrinterPressureAdvanceProfilesResponse = z.infer<typeof printerPress
  * `max(15)` cap silently rejected every H2/H2D print that touched an AMS HT slot.
  */
 export const printerTrayMappingSchema = z.union([
-  z.number().int().refine(isPhysicalAmsTrayIndex, { message: 'Invalid AMS tray index' }),
+  z.number().int().refine(isPhysicalAmsTrayIndex, { message: validationMessage('validation.printers.tray-index') }),
   virtualTrayAmsIdSchema
 ])
 export type PrinterTrayMapping = z.infer<typeof printerTrayMappingSchema>
@@ -996,7 +997,7 @@ export const printerCommandSchema = z.discriminatedUnion('type', [
     /** Tray color as 8-character hex with alpha (`RRGGBBAA`), no leading `#`. */
     trayColor: z
       .string()
-      .regex(/^[0-9A-Fa-f]{6,8}$/, 'Color must be a 6-8 char hex string'),
+      .regex(/^[0-9A-Fa-f]{6,8}$/, validationMessage('validation.printers.color-hex')),
     /** Filament type label, e.g. `PLA`, `PETG`. */
     trayType: z.string().min(1).max(32),
     nozzleTempMin: z.number().int().min(0).max(500),
@@ -1035,7 +1036,7 @@ export const printerCommandSchema = z.discriminatedUnion('type', [
     /** Tray color as 8-character hex with alpha (`RRGGBBAA`), no leading `#`. */
     trayColor: z
       .string()
-      .regex(/^[0-9A-Fa-f]{6,8}$/, 'Color must be a 6-8 char hex string'),
+      .regex(/^[0-9A-Fa-f]{6,8}$/, validationMessage('validation.printers.color-hex')),
     /** Filament type label, e.g. `PLA`, `PETG`. */
     trayType: z.string().min(1).max(32),
     nozzleTempMin: z.number().int().min(0).max(500),

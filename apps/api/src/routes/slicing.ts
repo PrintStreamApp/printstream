@@ -38,7 +38,8 @@ import {
   type ProjectProcessConfig,
   type ResolveFilamentConfigResponse,
   type ResolveProcessConfigResponse,
-  type SlicingCapabilities
+  type SlicingCapabilities,
+  text
 } from '@printstream/shared'
 import { annotateRequestAuditLog, skipRequestAuditLog } from '../lib/audit-logs.js'
 import { clientSessions } from '../lib/client-sessions.js'
@@ -64,6 +65,7 @@ import { discardHiddenSlicedOutput, unhideSlicedOutput } from '../lib/library-fi
 import { broadcastLibraryChanged, broadcastPrintDispatchChanged, broadcastSlicingPresetsChanged } from '../lib/ws-resource-events.js'
 import { createCustomSlicingPresets, deleteCustomSlicingPreset, listCustomSlicingPresetRecords, listCustomSlicingPresets, resolveSlicingPresetFiles, zipPresetBundle } from '../lib/slicing-presets.js'
 import { resolveWorkspaceSlicingTier } from '../lib/slicing-priority.js'
+import { invalidRequest } from '../lib/validation-error.js'
 
 export const slicingRouter = Router()
 
@@ -119,7 +121,7 @@ slicingRouter.get('/capabilities', requireRequestPermission(LIBRARY_VIEW_PERMISS
  */
 function assertEngineManagementAvailable(): void {
   if (!isSelfHostedDeployment()) {
-    throw notFound('Slicer engines are managed by whoever runs this server.')
+    throw notFound(text('error.slicing.slicer-engines-managed-by-whoever'))
   }
 }
 
@@ -147,7 +149,7 @@ slicingRouter.get('/engine-visibility', requireRequestPermission(SETTINGS_MANAGE
 slicingRouter.put('/engine-visibility', requireRequestPermission(SETTINGS_MANAGE_PERMISSION), async (request, response) => {
   const parsed = slicerEngineVisibilityUpdateSchema.safeParse(request.body)
   if (!parsed.success) {
-    throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid engine visibility payload.')
+    throw invalidRequest(parsed.error)
   }
   const workspaceId = requireRequestWorkspaceId(request)
   annotateRequestAuditLog(request, {
@@ -234,11 +236,11 @@ slicingRouter.get('/jobs/:id/thumbnail', requireRequestPermission(JOBS_VIEW_PERM
     preferredFileIds: [thumbnail.outputFileId, thumbnail.sourceFileId],
     plate: thumbnail.plate
   })
-  if (!storedPath) throw notFound('Thumbnail missing')
+  if (!storedPath) throw notFound(text('error.slicing.thumbnail-missing'))
 
   slicingJobs.setThumbnailPath(workspaceId, jobId, storedPath)
   const png = await readPrintJobThumbnail(storedPath)
-  if (!png) throw notFound('Thumbnail missing')
+  if (!png) throw notFound(text('error.slicing.thumbnail-missing'))
   response.setHeader('Content-Type', 'image/png')
   response.setHeader('Cache-Control', 'private, max-age=300')
   response.send(png)
@@ -264,7 +266,7 @@ slicingRouter.get('/profiles', requireRequestPermission(LIBRARY_VIEW_PERMISSION)
  */
 slicingRouter.get('/bed-model', requireRequestPermission(LIBRARY_VIEW_PERMISSION), async (request, response) => {
   const printerModel = typeof request.query.printerModel === 'string' ? request.query.printerModel.trim() : ''
-  if (!printerModel) throw badRequest('printerModel is required')
+  if (!printerModel) throw badRequest(text('validation.request-invalid'))
   const targetId = typeof request.query.targetId === 'string' ? request.query.targetId : null
   const machineProfileId = typeof request.query.machineProfileId === 'string' ? request.query.machineProfileId.trim() : ''
   const customAsset = machineProfileId
@@ -277,7 +279,7 @@ slicingRouter.get('/bed-model', requireRequestPermission(LIBRARY_VIEW_PERMISSION
     return
   }
   const bytes = await slicerClient.bedModel(targetId, printerModel)
-  if (!bytes) throw notFound('No bed model for this printer')
+  if (!bytes) throw notFound(text('error.slicing.no-bed-model-printer'))
   // A custom preset can gain an asset while retaining its id; only the pure bundled lookup is
   // immutable for the slicer image.
   response.setHeader('Cache-Control', machineProfileId ? 'private, no-store' : 'private, max-age=86400')
@@ -287,13 +289,13 @@ slicingRouter.get('/bed-model', requireRequestPermission(LIBRARY_VIEW_PERMISSION
 /** The selected custom machine preset's portable bed texture, when it carries one. */
 slicingRouter.get('/bed-texture', requireRequestPermission(LIBRARY_VIEW_PERMISSION), async (request, response) => {
   const machineProfileId = typeof request.query.machineProfileId === 'string' ? request.query.machineProfileId.trim() : ''
-  if (!machineProfileId) throw badRequest('machineProfileId is required')
+  if (!machineProfileId) throw badRequest(text('validation.request-invalid'))
   const asset = await resolvePortableBedAsset(
     requireRequestWorkspaceId(request),
     machineProfileId,
     'texture'
   )
-  if (!asset) throw notFound('No custom bed texture for this printer preset')
+  if (!asset) throw notFound(text('error.slicing.no-custom-bed-texture-printer'))
   response.setHeader('Cache-Control', 'private, no-store')
   await sendModelBuffer(
     request,
@@ -353,7 +355,7 @@ slicingRouter.get('/flush-calibration', requireRequestPermission(LIBRARY_VIEW_PE
 
 slicingRouter.post('/profiles/resolve-process', requireRequestPermission(LIBRARY_VIEW_PERMISSION), async (request, response) => {
   const parsed = resolveProcessConfigRequestSchema.safeParse(request.body)
-  if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid resolve request')
+  if (!parsed.success) throw invalidRequest(parsed.error)
   const workspaceId = requireRequestWorkspaceId(request)
   if (isProjectSlicingPresetId(parsed.data.processProfileId)) {
     const project = await resolveProjectProcessConfig(parsed.data.sourceFileId ?? null)
@@ -392,13 +394,13 @@ slicingRouter.post('/profiles/resolve-process', requireRequestPermission(LIBRARY
     return
   }
   const [profileFile] = await resolveSlicingPresetFiles(workspaceId, [{ id: parsed.data.processProfileId, kind: 'process' }])
-  if (!profileFile) throw notFound('Process profile not found')
+  if (!profileFile) throw notFound(text('error.slicing.process-profile-not-found'))
   const config = await slicerClient.resolveProcessConfig(parsed.data.targetId ?? null, {
     source: profileFile.source,
     name: profileFile.name,
     content: profileFile.content
   })
-  if (!config) throw notFound('Process profile could not be resolved')
+  if (!config) throw notFound(text('error.slicing.process-profile-could-not-resolved'))
   // An installed preset is what the caller's values are measured AGAINST, so it is the baseConfig,
   // nothing is "changed" until something changes it. Its own deviations from its parent ride in
   // `parentConfig` and are emphasis only. Baselining against the parent here is what made a custom
@@ -419,7 +421,7 @@ slicingRouter.post('/profiles/resolve-process', requireRequestPermission(LIBRARY
 
 slicingRouter.post('/profiles/resolve-filament', requireRequestPermission(LIBRARY_VIEW_PERMISSION), async (request, response) => {
   const parsed = resolveFilamentConfigRequestSchema.safeParse(request.body)
-  if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid resolve request')
+  if (!parsed.success) throw invalidRequest(parsed.error)
   const workspaceId = requireRequestWorkspaceId(request)
   if (isProjectSlicingPresetId(parsed.data.filamentProfileId)) {
     // A project-embedded filament: its config lives in the source 3MF's project_settings.config at
@@ -465,13 +467,13 @@ slicingRouter.post('/profiles/resolve-filament', requireRequestPermission(LIBRAR
     return
   }
   const [profileFile] = await resolveSlicingPresetFiles(workspaceId, [{ id: parsed.data.filamentProfileId, kind: 'filament' }])
-  if (!profileFile) throw notFound('Filament profile not found')
+  if (!profileFile) throw notFound(text('error.slicing.filament-profile-not-found'))
   const config = await slicerClient.resolveFilamentConfig(parsed.data.targetId ?? null, {
     source: profileFile.source,
     name: profileFile.name,
     content: profileFile.content
   })
-  if (!config) throw notFound('Filament profile could not be resolved')
+  if (!config) throw notFound(text('error.slicing.filament-profile-could-not-resolved'))
   // An installed preset is what the caller's values are measured AGAINST, so it is the baseConfig,
   // nothing is "changed" until something changes it. Its own deviations from its parent ride in
   // `parentConfig` and are emphasis only. Baselining against the parent here is what made a user
@@ -531,20 +533,20 @@ slicingRouter.post('/profiles/resolve-filament', requireRequestPermission(LIBRAR
 
 slicingRouter.post('/profiles/resolve-machine', requireRequestPermission(LIBRARY_VIEW_PERMISSION), async (request, response) => {
   const parsed = resolveMachineConfigRequestSchema.safeParse(request.body)
-  if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid resolve request')
+  if (!parsed.success) throw invalidRequest(parsed.error)
   const workspaceId = requireRequestWorkspaceId(request)
   // No project branch, unlike resolve-filament/-process: a machine preset is always an INSTALLED
   // one, because a 3MF names its printer preset rather than embedding a preset of its own. (It does
   // embed the machine's VALUES in project_settings.config -- that is what a project-local machine
   // override diffs against -- but there is no project-scoped preset here to resolve.)
   const [profileFile] = await resolveSlicingPresetFiles(workspaceId, [{ id: parsed.data.machineProfileId, kind: 'machine' }])
-  if (!profileFile) throw notFound('Printer profile not found')
+  if (!profileFile) throw notFound(text('error.slicing.printer-profile-not-found'))
   const config = await slicerClient.resolveMachineConfig(parsed.data.targetId ?? null, {
     source: profileFile.source,
     name: profileFile.name,
     content: profileFile.content
   })
-  if (!config) throw notFound('Printer profile could not be resolved')
+  if (!config) throw notFound(text('error.slicing.printer-profile-could-not-resolved'))
   const parentName = parentPresetNameOf(profileFile)
   const parentConfig = parentName ? await slicerClient.resolveMachineConfig(parsed.data.targetId ?? null, { source: 'builtin', name: parentName }) : null
   // What THIS project changed relative to the preset, so the dialog opens on the values the file
@@ -569,7 +571,7 @@ slicingRouter.post('/profiles/resolve-machine', requireRequestPermission(LIBRARY
 
 slicingRouter.post('/profiles', requireRequestPermission(SETTINGS_MANAGE_PERMISSION), async (request, response) => {
   const parsed = uploadSlicingPresetSchema.safeParse(request.body)
-  if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid slicing profile payload')
+  if (!parsed.success) throw invalidRequest(parsed.error)
   const workspaceId = requireRequestWorkspaceId(request)
   const { profiles, replaced, conflicts } = await createCustomSlicingPresets(workspaceId, parsed.data)
   if (conflicts.length > 0) {
@@ -578,7 +580,7 @@ slicingRouter.post('/profiles', requireRequestPermission(SETTINGS_MANAGE_PERMISS
     return
   }
   const profile = profiles[0]
-  if (!profile) throw badRequest('Uploaded profile file did not contain any slicing presets')
+  if (!profile) throw badRequest(text('error.slicing.uploaded-profile-file-did-not'))
   annotateRequestAuditLog(request, {
     action: 'create-slicing-profile',
     resource: 'slicing profile',
@@ -603,13 +605,13 @@ slicingRouter.post('/profiles', requireRequestPermission(SETTINGS_MANAGE_PERMISS
  */
 slicingRouter.post('/profiles/export', requireRequestPermission(SETTINGS_MANAGE_PERMISSION), async (request, response) => {
   const parsed = exportSlicingPresetsSchema.safeParse(request.body)
-  if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid preset export payload')
+  if (!parsed.success) throw invalidRequest(parsed.error)
   const workspaceId = requireRequestWorkspaceId(request)
   const records = await listCustomSlicingPresetRecords(workspaceId)
   const byId = new Map(records.map((record) => [record.id, record]))
 
   const missing = parsed.data.ids.filter((id) => !byId.has(id))
-  if (missing.length > 0) throw badRequest(`No custom preset with id ${missing.join(', ')}`)
+  if (missing.length > 0) throw badRequest(text('error.slicing.no-custom-preset-id', { missing: missing.join(', ') }))
 
   // Deduped: a repeated id would otherwise pack the same preset twice, and the bundle's own
   // name-collision handling would dutifully store the second as "<name> (2)".
@@ -654,14 +656,14 @@ slicingRouter.get('/jobs/:id', requireRequestPermission(JOBS_VIEW_PERMISSION), (
 
 slicingRouter.post('/jobs', requireRequestPermission(LIBRARY_UPLOAD_PERMISSION), async (request, response) => {
   const parsed = createSlicingJobSchema.safeParse(request.body)
-  if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid slicing payload')
+  if (!parsed.success) throw invalidRequest(parsed.error)
 
   const workspaceId = requireRequestWorkspaceId(request)
   const sourceFile = await prisma.libraryFile.findUnique({
     where: { id: parsed.data.sourceFileId },
     select: { id: true, name: true, kind: true, ownerBridgeId: true, storedPath: true }
   })
-  if (!sourceFile) throw notFound('Source file not found')
+  if (!sourceFile) throw notFound(text('error.slicing.source-file-not-found'))
 
   // Slicing an archived version reads that version's bytes while the job
   // stays attributed to the parent file (outputs land beside it as usual).
@@ -671,11 +673,11 @@ slicingRouter.post('/jobs', requireRequestPermission(LIBRARY_UPLOAD_PERMISSION),
       where: { id: parsed.data.sourceVersionId },
       select: { libraryFileId: true, name: true, ownerBridgeId: true, storedPath: true }
     })
-    if (!version || version.libraryFileId !== sourceFile.id) throw notFound('Source version not found')
+    if (!version || version.libraryFileId !== sourceFile.id) throw notFound(text('error.slicing.source-version-not-found'))
     sourceEntry = version
   }
   if (isDirectPrintableFileName(sourceEntry.name) || !sourceEntry.name.toLowerCase().endsWith('.3mf')) {
-    throw badRequest('Only unsliced .3mf files can be sliced')
+    throw badRequest(text('error.slicing.only-unsliced-3mf-files-can'))
   }
   const configurationBaseEntry = parsed.data.contentBase
     ? await resolvePinnedContentBase(workspaceId, parsed.data.contentBase)
@@ -693,7 +695,7 @@ slicingRouter.post('/jobs', requireRequestPermission(LIBRARY_UPLOAD_PERMISSION),
     request: parsed.data
   })
   if (preparedEntry && (isDirectPrintableFileName(preparedEntry.name) || !preparedEntry.name.toLowerCase().endsWith('.3mf'))) {
-    throw badRequest('Prepared slicing source must be an unsliced .3mf file')
+    throw badRequest(text('error.slicing.prepared-slicing-source-must-unsliced'))
   }
 
   // Which BYTES to bake from, as opposed to which file this job is ABOUT. An editor slice pins the
@@ -712,7 +714,7 @@ slicingRouter.post('/jobs', requireRequestPermission(LIBRARY_UPLOAD_PERMISSION),
       where: { id: parsed.data.target.printerId },
       select: { id: true, model: true }
     })
-    if (!printer) throw notFound('Target printer not found')
+    if (!printer) throw notFound(text('error.slicing.target-printer-not-found'))
     executionPrinterModel = printer.model
   }
 
@@ -848,27 +850,27 @@ async function resolveProjectFilamentPresetFiles(
  * the server-side file read.
  */
 async function resolveProjectProcessConfig(sourceFileId: string | null): Promise<ProjectProcessConfig> {
-  if (!sourceFileId) throw badRequest('Source file is required to resolve a project process profile')
+  if (!sourceFileId) throw badRequest(text('error.slicing.source-file-required-resolve-project'))
   const sourceFile = await prisma.libraryFile.findUnique({
     where: { id: sourceFileId },
     select: { id: true, name: true, ownerBridgeId: true, storedPath: true }
   })
-  if (!sourceFile) throw notFound('Source file not found')
+  if (!sourceFile) throw notFound(text('error.slicing.source-file-not-found'))
   const localPath = await resolveLibraryFileToLocalPath(sourceFile)
   let buffer: Buffer
   try {
     buffer = await readEntry(localPath, PROJECT_SETTINGS_ENTRY_PATH)
   } catch {
-    throw notFound('Process profile could not be resolved')
+    throw notFound(text('error.slicing.process-profile-could-not-resolved'))
   }
   let raw: unknown
   try {
     raw = JSON.parse(buffer.toString('utf8'))
   } catch {
-    throw notFound('Process profile could not be resolved')
+    throw notFound(text('error.slicing.process-profile-could-not-resolved'))
   }
   const project = extractProjectProcessConfig(raw)
-  if (!project) throw notFound('Process profile could not be resolved')
+  if (!project) throw notFound(text('error.slicing.process-profile-could-not-resolved'))
   return project
 }
 
@@ -948,22 +950,22 @@ async function resolveBaselineProcessConfig(workspaceId: string, targetId: strin
  * its in-tab archive); this only adds the server-side file read.
  */
 async function resolveProjectFilamentConfig(sourceFileId: string | null, projectFilamentId: number | null): Promise<ProjectFilamentConfig> {
-  if (!sourceFileId) throw badRequest('Source file is required to resolve a project filament profile')
-  if (!projectFilamentId || projectFilamentId < 1) throw badRequest('A filament slot is required to resolve a project filament profile')
+  if (!sourceFileId) throw badRequest(text('error.slicing.source-file-required-resolve-project-2'))
+  if (!projectFilamentId || projectFilamentId < 1) throw badRequest(text('error.slicing.filament-slot-required-resolve-project'))
   const sourceFile = await prisma.libraryFile.findUnique({
     where: { id: sourceFileId },
     select: { id: true, name: true, ownerBridgeId: true, storedPath: true }
   })
-  if (!sourceFile) throw notFound('Source file not found')
+  if (!sourceFile) throw notFound(text('error.slicing.source-file-not-found'))
   const localPath = await resolveLibraryFileToLocalPath(sourceFile)
   let raw: unknown
   try {
     raw = JSON.parse((await readEntry(localPath, PROJECT_SETTINGS_ENTRY_PATH)).toString('utf8'))
   } catch {
-    throw notFound('Filament profile could not be resolved')
+    throw notFound(text('error.slicing.filament-profile-could-not-resolved'))
   }
   const project = extractProjectFilamentConfig(raw, projectFilamentId)
-  if (!project) throw notFound('Filament profile could not be resolved')
+  if (!project) throw notFound(text('error.slicing.filament-profile-could-not-resolved'))
   return project
 }
 
@@ -1045,7 +1047,7 @@ async function resolveParentFilamentConfigByPresetName(workspaceId: string, targ
  */
 slicingRouter.post('/jobs/leaving', requireRequestPermission(LIBRARY_UPLOAD_PERMISSION), (request, response) => {
   const parsed = z.object({ client: z.string().trim().min(1).max(200) }).safeParse(request.body)
-  if (!parsed.success) throw badRequest('A client id is required')
+  if (!parsed.success) throw badRequest(text('error.slicing.client-id-required'))
   clientSessions.leaving(parsed.data.client)
   // High-frequency and carries no user-visible change of its own; the cancels it triggers are
   // audited by the slicing job log.
@@ -1078,7 +1080,7 @@ slicingRouter.post('/jobs/:id/cancel', requireRequestPermission(LIBRARY_UPLOAD_P
  */
 slicingRouter.post('/jobs/:id/retry', requireRequestPermission(LIBRARY_UPLOAD_PERMISSION), (request, response) => {
   const parsed = z.object({ ownerClientId: z.string().trim().min(1).max(128).optional() }).safeParse(request.body ?? {})
-  if (!parsed.success) throw badRequest('Invalid retry request')
+  if (!parsed.success) throw badRequest(text('validation.request-invalid'))
   const job = slicingJobs.retry(
     requireRequestWorkspaceId(request),
     requireRouteParam(request.params.id, 'Slicing job id'),
@@ -1116,10 +1118,10 @@ slicingRouter.delete('/jobs/:id', requireRequestPermission(JOBS_DELETE_PERMISSIO
 slicingRouter.post('/jobs/:id/print', requireRequestPermission(PRINTS_DISPATCH_PERMISSION), async (request, response) => {
   const workspaceId = requireRequestWorkspaceId(request)
   const parsed = printFromLibrarySchema.omit({ fileId: true }).safeParse(request.body)
-  if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid print payload')
+  if (!parsed.success) throw invalidRequest(parsed.error)
   const slicingJob = slicingJobs.get(workspaceId, requireRouteParam(request.params.id, 'Slicing job id'))
   if (slicingJob.status !== 'ready' || !slicingJob.outputFileId) {
-    throw badRequest('Slicing job is not ready to print')
+    throw badRequest(text('error.slicing.slicing-job-not-ready-print'))
   }
   const dispatchJob = await enqueueLibraryPrint({
     fileId: slicingJob.outputFileId,
@@ -1153,10 +1155,10 @@ slicingRouter.post('/jobs/:id/save', requireRequestPermission(LIBRARY_UPLOAD_PER
   const workspaceId = requireRequestWorkspaceId(request)
   const slicingJob = slicingJobs.get(workspaceId, requireRouteParam(request.params.id, 'Slicing job id'))
   if (slicingJob.status !== 'ready' || !slicingJob.outputFileId) {
-    throw badRequest('Slicing job is not ready to save')
+    throw badRequest(text('error.slicing.slicing-job-not-ready-save'))
   }
   const parsed = saveSlicedOutputSchema.safeParse(request.body ?? {})
-  if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid save request')
+  if (!parsed.success) throw invalidRequest(parsed.error)
   const file = await unhideSlicedOutput(slicingJob.outputFileId, {
     // Only move when the client explicitly chose a destination (string folder or null
     // root); omitting it leaves the output where the slice placed it.

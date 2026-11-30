@@ -6,7 +6,7 @@
  * Prepared projects skip legacy profile and project-settings authoring by policy.
  */
 import path from 'node:path'
-import { type SlicingOutputLine, type SlicingPresetFile } from '@printstream/shared'
+import { text, type SlicingOutputLine, type SlicingPresetFile } from '@printstream/shared'
 import { mergeAllPlateOutputs, readPlateIdsFromModelSettings, resolveAllPlateExecutionModel, shouldUseAllPlateMergeFallback } from './all-plate-fallback.js'
 import { buildCliArgs, ensurePositionalInputArgument, insertArgsBeforePositionalInput, splitArgsTemplate, stripUnsupportedFlagArguments } from './cli-args.js'
 import { executeCli } from './cli-process.js'
@@ -19,7 +19,7 @@ import { type SlicedArtifactMetadata } from './output-metadata.js'
 import { slicerInputPolicy } from './prepared-input-policy.js'
 import { ensureEmbeddedProjectSettings } from './project-settings-fallback.js'
 import { buildSkipObjectsArgs, deriveSkipObjectIdentifyIds } from './skip-objects.js'
-import { appendStructuredOutput } from './slice-output.js'
+import { appendDiagnosticLine, appendStatusLine } from './slice-output.js'
 import { normalizeCliOutput } from './slice-output-files.js'
 import { type RuntimeSlicerTarget } from './slicer-targets.js'
 
@@ -76,7 +76,7 @@ export async function runCli(input: {
         filamentSettingOverrides: input.filamentSettingOverrides,
         perMaterialFilamentOverrides: input.perMaterialFilamentOverrides,
         includeFilamentProfiles: input.inputPolicy.loadRequestProfiles,
-        log: (message) => appendStructuredOutput(input.outputLines, 'system', message)
+        log: (message) => appendDiagnosticLine(input.outputLines, message)
       })
     : []
   // A "from scratch" scaffold 3MF (calibration prints, new-project saves) carries the BBL marker
@@ -124,7 +124,7 @@ export async function runCli(input: {
           XDG_DATA_HOME: input.bambuDataDir
         },
         engineJobKey: input.jobKey,
-        log: (message) => appendStructuredOutput(input.outputLines, 'system', message),
+        log: (message) => appendDiagnosticLine(input.outputLines, message),
         signal: input.signal
       })
     : input.inputPath
@@ -236,11 +236,11 @@ async function runMergedAllPlateFallback(input: {
   const workDir = path.dirname(input.outputPath)
   const plateOutputs: Array<{ plate: number; filePath: string }> = []
 
-  appendStructuredOutput(input.outputLines, 'system', 'Slicing each plate separately for combined export')
+  appendStatusLine(input.outputLines, text('slicing.progress.plates-separately'))
   for (const plateId of input.plateIds) {
     const plateOutputFileName = buildMergedPlateOutputFileName(input.outputFileName, plateId)
     const plateOutputPath = path.join(workDir, plateOutputFileName)
-    appendStructuredOutput(input.outputLines, 'system', `Slicing plate ${plateId} of ${input.plateIds.length}`)
+    appendStatusLine(input.outputLines, text('slicing.progress.plate', { index: plateId, count: input.plateIds.length }))
     const args = buildCliArgs({
       slicerTarget: input.slicerTarget,
       inputPath: input.inputPath,
@@ -281,7 +281,7 @@ async function runMergedAllPlateFallback(input: {
     plateOutputs.push({ plate: plateId, filePath: plateOutputPath })
   }
 
-  appendStructuredOutput(input.outputLines, 'system', 'Combining per-plate exports into a single project artifact')
+  appendStatusLine(input.outputLines, text('slicing.progress.combining-plates'))
   await mergeAllPlateOutputs({
     outputPath: input.outputPath,
     plateOutputs

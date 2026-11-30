@@ -13,6 +13,7 @@
  * self-explanatory there).
  */
 import type { RemoteImportStrategy } from '@printstream/shared'
+import { tr } from '../../localization/i18n'
 
 export interface ImportReadiness {
   /** Import is possible now. */
@@ -45,17 +46,17 @@ export function resolveImportReadiness(input: {
 
   if (!input.hasUrl) return { canImport: false, canPrint: false, reason: null }
   if (input.requiresManualIntervention) {
-    return blocked('Download the model manually from MakerWorld, then upload the downloaded file from the Library.')
+    return blocked(tr('remote-imports.readiness.manual-download'))
   }
 
   if (input.makerWorld) {
     if (!input.makerWorld.enabled) {
-      return blocked('MakerWorld imports are turned off for this workspace. Turn them on in the remote imports plugin settings.')
+      return blocked(tr('remote-imports.readiness.makerworld-off'))
     }
     if (!input.makerWorld.accountConnected) {
-      return blocked('Connect a Bambu Lab account for this workspace to import MakerWorld models.')
+      return blocked(tr('remote-imports.url.makerworld-connect-account'))
     }
-    if (!input.hasBridge) return blocked('Choose where to save the file first.')
+    if (!input.hasBridge) return blocked(tr('remote-imports.readiness.choose-destination'))
     // Printability is unknown until the file is here, so offer the print path.
     return { canImport: true, canPrint: true, reason: null }
   }
@@ -64,16 +65,16 @@ export function resolveImportReadiness(input: {
   if (!importable) {
     return blocked(
       input.strategy === 'browser-assist'
-        ? 'PrintStream cannot download from this site on its own yet.'
+        ? tr('remote-imports.readiness.cannot-download')
         : input.resolutionMessage
     )
   }
-  if (!input.hasBridge) return blocked('Choose where to save the file first.')
+  if (!input.hasBridge) return blocked(tr('remote-imports.readiness.choose-destination'))
 
   return {
     canImport: true,
     canPrint: input.isDirectPrintable,
     // Import is fine; only the print half is unavailable, so say what it needs.
-    reason: input.isDirectPrintable ? null : 'This file needs slicing before it can be printed, so it can only be imported.'
+    reason: input.isDirectPrintable ? null : tr('remote-imports.readiness.needs-slicing')
   }
 }

@@ -14,6 +14,7 @@ import { HttpError } from './http-error.js'
 import { isCloudflareEmailConfigured, sendCloudflareEmail } from './cloudflare-email.js'
 import { isSelfHostedDeployment } from './deployment-mode.js'
 import { emailTextToHtml, renderBrandedEmail } from './email-template.js'
+import { text } from '@printstream/shared'
 
 export interface EmailInput {
   to: string
@@ -73,7 +74,7 @@ export async function isEmailDeliveryConfigured(): Promise<boolean> {
 export async function sendEmail(input: EmailInput): Promise<void> {
   const transport = await emailTransportRegistry.resolve()
   if (!transport) {
-    throw new HttpError(503, 'Email delivery is not configured.')
+    throw new HttpError(503, text('error.email.email-delivery-not-configured'))
   }
   await transport.send({
     ...input,

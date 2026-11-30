@@ -7,6 +7,7 @@ import { useAuthBootstrapQuery } from '../lib/authQuery'
 import { apiFetch } from '../lib/apiClient'
 import { readCurrentWorkspaceScopeKey } from '../lib/workspaceScope'
 import { tagFilterKeys } from '../lib/storageKeys'
+import { tr } from '../localization/i18n'
 
 const EMPTY: JobTag[] = []
 const EMPTY_IDS: string[] = []
@@ -49,9 +50,9 @@ export function useJobHistoryTagFilters() {
   const file = useHistoryTagFilter('file', scope, tags, query.isSuccess)
   const spool = useHistoryTagFilter('spool', scope, tags, query.isSuccess)
   const filters = [
-    { label: 'Printer tags', filter: { ...printer, isPending: query.isPending, isError: query.isError } },
-    { label: 'File tags', filter: { ...file, isPending: query.isPending, isError: query.isError } },
-    { label: 'Spool tags', filter: { ...spool, isPending: query.isPending, isError: query.isError } }
+    { kind: 'printer' as const, label: tr('jobs.history.tag-filter.printer'), filter: { ...printer, isPending: query.isPending, isError: query.isError } },
+    { kind: 'file' as const, label: tr('jobs.history.tag-filter.file'), filter: { ...file, isPending: query.isPending, isError: query.isError } },
+    { kind: 'spool' as const, label: tr('jobs.history.tag-filter.spool'), filter: { ...spool, isPending: query.isPending, isError: query.isError } }
   ]
   return {
     filters,

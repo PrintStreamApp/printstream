@@ -4,6 +4,7 @@ import StarBorderRoundedIcon from '@mui/icons-material/StarBorderRounded'
 import { Box, Button, IconButton, Stack, Tooltip, Typography } from '@mui/joy'
 import { LIBRARY_DRAG_MIME, type LibraryDragItem } from './LibraryBrowser'
 import type { LibraryBreadcrumbCrumb } from '../lib/libraryNavigation'
+import { useTr } from '../localization/i18n'
 
 export function LibraryBreadcrumb({
   crumbs,
@@ -96,7 +97,7 @@ export function LibraryBreadcrumb({
 }
 /**
  * Breadcrumb row for the library pickers: mirrors the library view's header: the folder
- * breadcrumb on the left (swapped for a static "Favorite Files" label while the favorites
+ * breadcrumb on the left (swapped for a static "Favorite files" label while the favorites
  * filter is on), with a "favorites only" star toggle at the right end. Pass the picker's
  * own configured `<LibraryBreadcrumb>` as children (it carries each picker's navigation).
  */
@@ -109,22 +110,23 @@ export function LibraryBreadcrumbRow({
   onFavoritesOnlyChange: (value: boolean) => void
   children: ReactNode
 }) {
+  const { tr } = useTr()
   return (
     <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
       <Box sx={{ flex: 1, minWidth: 0 }}>
         {favoritesOnly ? (
           <Stack direction="row" spacing={0.75} alignItems="center" sx={{ minWidth: 0 }}>
             <StarRoundedIcon htmlColor="gold" fontSize="small" />
-            <Typography level="title-sm" noWrap>Favorite Files</Typography>
+            <Typography level="title-sm" noWrap>{tr('library.favorites.title')}</Typography>
           </Stack>
         ) : children}
       </Box>
-      <Tooltip title={favoritesOnly ? 'Showing favorites only' : 'Show favorites only'}>
+      <Tooltip title={favoritesOnly ? tr('library.favorites.showing-only') : tr('library.favorites.show-only')}>
         <IconButton
           size="sm"
           variant={favoritesOnly ? 'solid' : 'plain'}
           color={favoritesOnly ? 'warning' : 'neutral'}
-          aria-label="Show favorites only"
+          aria-label={tr('library.favorites.show-only')}
           aria-pressed={favoritesOnly}
           onClick={() => onFavoritesOnlyChange(!favoritesOnly)}
           sx={{ flexShrink: 0 }}

@@ -7,7 +7,7 @@
  */
 import path from 'node:path'
 import type { Router } from 'express'
-import { extractErrorMessage, PRINTER_STORAGE_VIEW_MODELS_SCOPE, type ThreeMfIndex } from '@printstream/shared'
+import { extractErrorMessage, PRINTER_STORAGE_VIEW_MODELS_SCOPE, type ThreeMfIndex, text } from '@printstream/shared'
 import { requireRequestPermission } from '../lib/authorization.js'
 import { badRequest, notFound } from '../lib/http-error.js'
 import { requireWorkspaceOwnedConnectedPrinter } from '../lib/printer-access.js'
@@ -20,7 +20,7 @@ export function registerPrinterStoragePlatesRoute(router: Router): void {
   /** Plate index for a 3MF already stored on the printer. */
   router.get('/:id/storage/plates', requireRequestPermission(PRINTER_STORAGE_VIEW_MODELS_SCOPE), async (request, response) => {
     const printer = await requireWorkspaceOwnedConnectedPrinter(requireRouteParam(request.params.id, 'Printer id'))
-    if (!printer) throw notFound('Printer not found or not connected')
+    if (!printer) throw notFound(text('error.printers.not-found-or-offline'))
     const filePath = normalizePrinterPath(request.query.path)
     const signal = requestAbortSignal(request, response)
     if (path.extname(filePath).toLowerCase() !== '.3mf') {
@@ -71,7 +71,7 @@ export function registerPrinterStoragePlatesRoute(router: Router): void {
       } satisfies ThreeMfIndex)
     } catch (error) {
       if ((error as Error).name === 'AbortError') return
-      throw badRequest(extractErrorMessage(error, 'Failed to read print file metadata'))
+      throw badRequest(extractErrorMessage(error, '') || text('error.printer-storage.could-not-read-metadata'))
     }
   })
 }

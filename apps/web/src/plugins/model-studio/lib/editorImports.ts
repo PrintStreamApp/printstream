@@ -13,6 +13,7 @@
  * shipped as JSON. Source colours travel in a separate byte RGBA sidecar because STL cannot
  * represent them; the editor normalizes and quantizes that sidecar into ordinary 3MF colour paint.
  */
+import { tr, trText } from '../../../localization/i18n'
 import { STAGED_IMPORT_FORMATS, extractErrorMessage, type ImportNormalization, type StagedImport } from '@printstream/shared'
 import { parseStlMesh, type ImportedMesh, type ImportedObjectInput } from '@printstream/shared/three-mf'
 import type { EditorImportStore } from './editorImportStore'
@@ -58,7 +59,7 @@ async function readImportResponse(response: Response): Promise<StagedImport> {
     ? await response.json()
     : await response.text()
   if (!response.ok) {
-    throw new Error(extractErrorMessage(payload, `Import failed (${response.status})`))
+    throw new Error(extractErrorMessage(payload, tr('editor.import.failed-status', { status: response.status }), trText))
   }
   return (payload as { import: StagedImport }).import
 }
@@ -132,7 +133,7 @@ export async function fetchImportSourceColors(
   })
   if (bytes.byteLength === 0) return null
   if (bytes.byteLength % 4 !== 0) {
-    throw new Error('Imported source colours are corrupt.')
+    throw new Error(tr('editor.import.source-colors-corrupt'))
   }
   return Float32Array.from(bytes, (value) => value / 255)
 }
@@ -160,8 +161,7 @@ function meshFromStagedStl(bytes: ArrayBuffer, expectedTriangles: number, label:
   const triangles = Math.floor(mesh.indices.length / 3)
   if (triangles !== expectedTriangles) {
     throw new Error(
-      `Could not prepare “${label}” for saving: its geometry changed on load `
-      + `(${expectedTriangles} triangles staged, ${triangles} read back). Re-import the model and try again.`
+      tr('editor.import.geometry-changed', { name: label, staged: expectedTriangles, read: triangles })
     )
   }
   return mesh

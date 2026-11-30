@@ -5,9 +5,9 @@
  * device preferences that stay in browser localStorage.
  */
 import type { AppLandingPageSetting, AppThemeSetting, GeneralSettings, UpdateGeneralSettingsInput } from '@printstream/shared'
-import { DEFAULT_APP_LANDING_PAGE, appLandingPageSettingSchema, appThemeSettingSchema, generalSettingsSchema } from '@printstream/shared'
-import { prisma } from './prisma.js'
-import { scopeSettingKey } from './workspace-settings.js'
+import { DEFAULT_APP_LANDING_PAGE, appLandingPageSettingSchema, appThemeSettingSchema, generalSettingsSchema, localeSchema, workspaceMessageLocale, type Locale } from '@printstream/shared'
+import { prisma, rootPrisma } from './prisma.js'
+import { scopeSettingKey, scopeSettingKeyForWorkspace } from './workspace-settings.js'
 import { listAllWorkspaceSupportPermissions, serializeSupportAccessPermissions, SUPPORT_ACCESS_ENABLED_SETTING_KEY, SUPPORT_ACCESS_PERMISSIONS_SETTING_KEY } from './support-access.js'
 
 const APP_THEME_KEY = 'app:general:theme'
@@ -19,6 +19,10 @@ const LANDING_PAGE_KEY = 'app:general:landingPage'
 const PRINTERS_DEFAULT_VIEW_KEY = 'app:general:printersDefaultViewId'
 const NAV_TAB_ORDER_KEY = 'app:general:navTabOrder'
 const QUICK_START_DISMISSED_KEY = 'app:general:quickStartDismissed'
+// A locale id; an empty string encodes "Use system language" (the store has no delete).
+const LANGUAGE_KEY = 'app:general:language'
+// A locale id set at hosted sign-up; empty or absent means English.
+const MESSAGE_LANGUAGE_KEY = 'app:general:messageLanguage'
 
 interface GeneralSettingsStore {
   findUnique(args: { where: { key: string } }): Promise<{ value: string } | null>
@@ -30,7 +34,7 @@ interface GeneralSettingsStore {
 }
 
 export async function getGeneralSettings(store: GeneralSettingsStore = prisma.setting): Promise<GeneralSettings> {
-  const [appThemeRow, unconstrainedWidthRow, slicerDeveloperModeRow, landingPageRow, printersDefaultViewRow, navTabOrderRow, quickStartDismissedRow, supportAccessEnabledRow, supportAccessPermissionsRow] = await Promise.all([
+  const [appThemeRow, unconstrainedWidthRow, slicerDeveloperModeRow, landingPageRow, printersDefaultViewRow, navTabOrderRow, quickStartDismissedRow, supportAccessEnabledRow, supportAccessPermissionsRow, languageRow, messageLanguageRow] = await Promise.all([
     store.findUnique({ where: { key: scopeSettingKey(APP_THEME_KEY) } }),
     store.findUnique({ where: { key: scopeSettingKey(UNCONSTRAINED_WIDTH_KEY) } }),
     store.findUnique({ where: { key: scopeSettingKey(SLICER_DEVELOPER_MODE_KEY) } }),
@@ -39,7 +43,9 @@ export async function getGeneralSettings(store: GeneralSettingsStore = prisma.se
     store.findUnique({ where: { key: scopeSettingKey(NAV_TAB_ORDER_KEY) } }),
     store.findUnique({ where: { key: scopeSettingKey(QUICK_START_DISMISSED_KEY) } }),
     store.findUnique({ where: { key: scopeSettingKey(SUPPORT_ACCESS_ENABLED_SETTING_KEY) } }),
-    store.findUnique({ where: { key: scopeSettingKey(SUPPORT_ACCESS_PERMISSIONS_SETTING_KEY) } })
+    store.findUnique({ where: { key: scopeSettingKey(SUPPORT_ACCESS_PERMISSIONS_SETTING_KEY) } }),
+    store.findUnique({ where: { key: scopeSettingKey(LANGUAGE_KEY) } }),
+    store.findUnique({ where: { key: scopeSettingKey(MESSAGE_LANGUAGE_KEY) } })
   ])
 
   return generalSettingsSchema.parse({
@@ -51,7 +57,9 @@ export async function getGeneralSettings(store: GeneralSettingsStore = prisma.se
     navTabOrder: parseNavTabOrder(navTabOrderRow?.value),
     quickStartDismissed: quickStartDismissedRow?.value === 'true',
     supportAccessEnabled: supportAccessEnabledRow?.value !== 'false',
-    supportAccessPermissions: parseSupportAccessPermissions(supportAccessPermissionsRow?.value)
+    supportAccessPermissions: parseSupportAccessPermissions(supportAccessPermissionsRow?.value),
+    language: parseLocaleSetting(languageRow?.value),
+    messageLanguage: parseLocaleSetting(messageLanguageRow?.value)
   })
 }
 
@@ -110,6 +118,16 @@ export async function updateGeneralSettings(
   if (input.navTabOrder !== undefined) {
     const key = scopeSettingKey(NAV_TAB_ORDER_KEY)
     const value = JSON.stringify(input.navTabOrder)
+    await store.upsert({
+      where: { key },
+      create: { key, value },
+      update: { value }
+    })
+  }
+
+  if (input.language !== undefined) {
+    const key = scopeSettingKey(LANGUAGE_KEY)
+    const value = input.language ?? ''
     await store.upsert({
       where: { key },
       create: { key, value },
@@ -198,4 +216,65 @@ function parseAppThemeSetting(value: string | undefined): AppThemeSetting {
 function parseLandingPageSetting(value: string | undefined): AppLandingPageSetting {
   const parsed = appLandingPageSettingSchema.safeParse(value)
   return parsed.success ? parsed.data : DEFAULT_APP_LANDING_PAGE
+}
+/** A stored locale id, or null for unset, empty ("Use system language") or unknown values. */
+function parseLocaleSetting(value: string | undefined): Locale | null {
+  const parsed = localeSchema.safeParse(value)
+  return parsed.success ? parsed.data : null
+}
+
+/**
+ * Records the language a hosted workspace signed up in, for its messages while no workspace
+ * language is chosen. Called by sign-up in the request's workspace scope; never overwrites a
+ * language already recorded.
+ */
+export async function recordWorkspaceMessageLanguage(locale: Locale, store: GeneralSettingsStore = prisma.setting): Promise<void> {
+  const key = scopeSettingKey(MESSAGE_LANGUAGE_KEY)
+  const existing = await store.findUnique({ where: { key } })
+  if (existing?.value) return
+  await store.upsert({ where: { key }, create: { key, value: locale }, update: { value: locale } })
+}
+
+/**
+ * The language a workspace chose (Settings, General, Language), read by id outside a request, or
+ * null when it follows each device ("Use system language"). Sent to its paired bridges, which show
+ * their own text in it.
+ */
+export async function getWorkspaceLanguage(
+  workspaceId: string,
+  store: Pick<GeneralSettingsStore, 'findUnique'> = rootPrisma.setting
+): Promise<Locale | null> {
+  const language = await store.findUnique({ where: { key: scopeSettingKeyForWorkspace(workspaceId, LANGUAGE_KEY) } })
+  return parseLocaleSetting(language?.value)
+}
+
+/**
+ * The paired workspace's chosen language for a bridge's welcome, or null with no workspace.
+ * Undefined when the read fails, so the welcome omits the field and the bridge keeps what it had;
+ * the connection never waits on, or fails over, a setting.
+ */
+export async function welcomeWorkspaceLanguage(workspaceId: string | null): Promise<Locale | null | undefined> {
+  if (!workspaceId) return null
+  try {
+    return await getWorkspaceLanguage(workspaceId)
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The language a workspace's outgoing messages use (`workspaceMessageLocale`), read by id for
+ * code that runs outside a request, such as notifications raised by printer events. A missing
+ * workspace (platform messages) is English.
+ */
+export async function getWorkspaceMessageLocale(
+  workspaceId: string | null | undefined,
+  store: Pick<GeneralSettingsStore, 'findUnique'> = rootPrisma.setting
+): Promise<Locale> {
+  if (!workspaceId) return workspaceMessageLocale({ language: null, messageLanguage: null })
+  const [language, messageLanguage] = await Promise.all([
+    store.findUnique({ where: { key: scopeSettingKeyForWorkspace(workspaceId, LANGUAGE_KEY) } }),
+    store.findUnique({ where: { key: scopeSettingKeyForWorkspace(workspaceId, MESSAGE_LANGUAGE_KEY) } })
+  ])
+  return workspaceMessageLocale({ language: parseLocaleSetting(language?.value), messageLanguage: parseLocaleSetting(messageLanguage?.value) })
 }

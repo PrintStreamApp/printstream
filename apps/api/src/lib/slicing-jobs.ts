@@ -20,7 +20,7 @@ import type {
   SlicingOutputLine,
   SlicingMetadata
 } from '@printstream/shared'
-import { isActiveSlicingJob, isDirectPrintableFileName, isFilamentTrackSwitchReady } from '@printstream/shared'
+import { isActiveSlicingJob, isDirectPrintableFileName, isFilamentTrackSwitchReady, isLocalizedText, renderText, text, type LocalizedText } from '@printstream/shared'
 import { env } from './env.js'
 import { conflict, HttpError, notFound } from './http-error.js'
 import { persistHistoryThumbnailFromLibrary } from './job-history-thumbnail-source.js'
@@ -65,7 +65,7 @@ const DEFAULT_SLICING_PROGRESS_POLL_INTERVAL_MS = 750
 const ACTIVE_LIST_RECENT_WINDOW_MS = 5 * 60_000
 const DEFAULT_SLICING_PROGRESS_HEARTBEAT_INTERVAL_MS = 10_000
 const DEFAULT_SLICING_STATE_FILE = path.resolve(path.dirname(env.LIBRARY_DIR), 'slicing-jobs-state.json')
-const INTERRUPTED_SLICING_MESSAGE = 'Slicing was interrupted by a server restart. Slice again to retry.'
+const INTERRUPTED_SLICING_MESSAGE = text('slicing.progress.interrupted')
 
 interface SlicingJobState {
   tagSnapshot?: JobTag[]
@@ -90,6 +90,8 @@ interface SlicingJobState {
   metadata: SlicingMetadata
   output: SlicingOutputLine[]
   error: string | null
+  /** `error` as catalog text when PrintStream worded it; null when the reason came from elsewhere. */
+  errorText: LocalizedText | null
   createdAt: Date
   updatedAt: Date
   startedAt: Date | null
@@ -102,7 +104,7 @@ interface SlicingJobState {
    * acknowledging the job. Distinguishes that abort from a user Cancel, which shares the
    * controller. In-memory only, a lost slice is never resumed, so it need not survive a restart.
    */
-  lostReason: string | null
+  lostReason: LocalizedText | null
   /** Deterministic identity computed before queueing; null when this run is not cacheable. */
   cacheKey: string | null
   /** Live switch fact included in `cacheKey`, retained so a queued run cannot store under stale facts. */
@@ -137,6 +139,8 @@ interface PersistedSlicingJobState {
   metadata: SlicingMetadata
   output: SlicingOutputLine[]
   error: string | null
+  /** Absent in files written before catalog text; such a job shows its English `error`. */
+  errorText?: LocalizedText | null
   createdAt: string
   updatedAt: string
   startedAt: string | null
@@ -213,7 +217,7 @@ export async function resolveSlicingSourcePath(input: {
       select: { libraryFile: { select: { ownerBridgeId: true, storedPath: true } } }
     })
     if (!prepared) {
-      throw new Error('The browser-prepared project for this slice is no longer available; re-open it and slice again.')
+      throw conflict(text('error.slicing.prepared-source-gone'))
     }
     try {
       return await resolveLibraryFileToLocalPath(prepared.libraryFile)
@@ -222,7 +226,7 @@ export async function resolveSlicingSourcePath(input: {
         `[slicing] browser-prepared source ${input.preparedSource.id} could not be retrieved:`,
         error instanceof Error ? error.message : error
       )
-      throw new Error('The browser-prepared project could not be retrieved from its bridge; try again once the bridge is online.')
+      throw conflict(text('error.slicing.prepared-source-unreachable'))
     }
   }
   if (input.contentBase) {
@@ -232,18 +236,18 @@ export async function resolveSlicingSourcePath(input: {
       // Logged rather than swallowed: the pin names either a version that was swept or a bridge
       // that is offline, and the requeue-able message below cannot say which.
       console.warn('[slicing] pinned content base could not be resolved:', error instanceof Error ? error.message : error)
-      throw new Error('The project this slice was composed from is no longer available; re-open it and slice again.')
+      throw conflict(text('error.slicing.content-base-gone'))
     }
   }
   const row = await prisma.libraryFile.findUnique({
     where: { id: input.sourceFileId },
     select: { ownerBridgeId: true, storedPath: true }
   })
-  if (!row) throw new Error('Slicing source is no longer available; re-slice it from the library.')
+  if (!row) throw conflict(text('error.slicing.source-gone'))
   try {
     return await resolveLibraryFileToLocalPath(row)
   } catch {
-    throw new Error('Slicing source could not be retrieved from its bridge; try again once the bridge is online.')
+    throw conflict(text('error.slicing.source-unreachable'))
   }
 }
 
@@ -354,7 +358,7 @@ export class SlicingJobs {
 
   get(workspaceId: string, jobId: string): SlicingJob {
     const job = this.jobs.get(jobId)
-    if (!job || job.workspaceId !== workspaceId) throw notFound('Slicing job not found')
+    if (!job || job.workspaceId !== workspaceId) throw notFound(text('error.slicing.slicing-job-not-found'))
     this.recomputeQueuePositions()
     return toDto(job)
   }
@@ -366,7 +370,7 @@ export class SlicingJobs {
    */
   setOutputFile(workspaceId: string, jobId: string, output: { id: string; name: string }): void {
     const job = this.jobs.get(jobId)
-    if (!job || job.workspaceId !== workspaceId) throw notFound('Slicing job not found')
+    if (!job || job.workspaceId !== workspaceId) throw notFound(text('error.slicing.slicing-job-not-found'))
     job.outputFileId = output.id
     job.outputFileName = output.name
     this.schedulePersist()
@@ -386,11 +390,11 @@ export class SlicingJobs {
     profileFiles?: ResolvedSlicingPresetFile[]
   }): SlicingJob {
     if (!slicerClient.isConfigured()) {
-      throw new HttpError(503, 'Slicer service is not configured')
+      throw new HttpError(503, text('error.slicing.slicer-service-not-configured'))
     }
     const queuedCount = Array.from(this.jobs.values()).filter((job) => job.status === 'queued').length
     if (queuedCount >= env.SLICING_MAX_QUEUED_JOBS) {
-      throw conflict('Too many slicing jobs are already queued. Try again after one starts or finishes.')
+      throw conflict(text('error.slicing.too-many-slicing-jobs-already'))
     }
 
     const now = new Date()
@@ -421,6 +425,7 @@ export class SlicingJobs {
       metadata: undefined,
       output: [],
       error: null,
+      errorText: null,
       createdAt: now,
       updatedAt: now,
       startedAt: null,
@@ -452,17 +457,17 @@ export class SlicingJobs {
 
   cancel(workspaceId: string, jobId: string): SlicingJob {
     const job = this.jobs.get(jobId)
-    if (!job || job.workspaceId !== workspaceId) throw notFound('Slicing job not found')
+    if (!job || job.workspaceId !== workspaceId) throw notFound(text('error.slicing.slicing-job-not-found'))
     if (job.status === 'ready' || job.status === 'failed' || job.status === 'cancelled') return toDto(job)
     job.cancelRequested = true
     job.controller?.abort()
     if (job.status === 'queued') {
       slicingExecutionScheduler.cancel(job.id)
-      this.finish(job, 'cancelled', 'Cancelled before slicing started')
+      this.finish(job, 'cancelled', text('slicing.progress.cancelled-before-start'))
       this.logJobEvent(job, 'warn', 'Cancelled queued slicing job before start')
       this.pumpQueue()
     } else {
-      this.touch(job, 'Cancelling...')
+      this.touch(job, text('slicing.progress.cancelling'))
       this.logJobEvent(job, 'warn', 'Cancellation requested for active slicing job')
     }
     this.schedulePersist()
@@ -495,20 +500,21 @@ export class SlicingJobs {
    */
   retry(workspaceId: string, jobId: string, ownerClientId: string | null): SlicingJob {
     const job = this.jobs.get(jobId)
-    if (!job || job.workspaceId !== workspaceId) throw notFound('Slicing job not found')
+    if (!job || job.workspaceId !== workspaceId) throw notFound(text('error.slicing.slicing-job-not-found'))
     if (job.status !== 'failed') return toDto(job)
 
     if (!slicerClient.isConfigured()) {
-      throw new HttpError(503, 'Slicer service is not configured')
+      throw new HttpError(503, text('error.slicing.slicer-service-not-configured'))
     }
     const queuedCount = Array.from(this.jobs.values()).filter((entry) => entry.status === 'queued').length
     if (queuedCount >= env.SLICING_MAX_QUEUED_JOBS) {
-      throw conflict('Too many slicing jobs are already queued. Try again after one starts or finishes.')
+      throw conflict(text('error.slicing.too-many-slicing-jobs-already'))
     }
 
     job.status = 'queued'
     job.queuePosition = null
     job.error = null
+    job.errorText = null
     // Drop the failed attempt's engine log: it is the reason the retry exists, and keeping it would
     // leave the new run's output appended to a failure that did not happen this time.
     job.output = []
@@ -582,9 +588,9 @@ export class SlicingJobs {
 
   async delete(workspaceId: string, jobId: string): Promise<SlicingJob> {
     const job = this.jobs.get(jobId)
-    if (!job || job.workspaceId !== workspaceId) throw notFound('Slicing job not found')
+    if (!job || job.workspaceId !== workspaceId) throw notFound(text('error.slicing.slicing-job-not-found'))
     if (job.status === 'queued' || job.status === 'preparing' || job.status === 'slicing' || job.status === 'saving') {
-      throw conflict('Cannot delete an active slicing job')
+      throw conflict(text('error.slicing.cannot-delete-active-slicing-job'))
     }
     const dto = toDto(job)
     this.jobs.delete(jobId)
@@ -604,7 +610,7 @@ export class SlicingJobs {
     plate: number
   } {
     const job = this.jobs.get(jobId)
-    if (!job || job.workspaceId !== workspaceId) throw notFound('Slicing job not found')
+    if (!job || job.workspaceId !== workspaceId) throw notFound(text('error.slicing.slicing-job-not-found'))
     return {
       thumbnailPath: job.thumbnailPath,
       sourceFileId: job.sourceFileId,
@@ -615,7 +621,7 @@ export class SlicingJobs {
 
   setThumbnailPath(workspaceId: string, jobId: string, thumbnailPath: string): void {
     const job = this.jobs.get(jobId)
-    if (!job || job.workspaceId !== workspaceId) throw notFound('Slicing job not found')
+    if (!job || job.workspaceId !== workspaceId) throw notFound(text('error.slicing.slicing-job-not-found'))
     if (job.thumbnailPath === thumbnailPath) return
     job.thumbnailPath = thumbnailPath
     this.schedulePersist()
@@ -689,17 +695,17 @@ export class SlicingJobs {
         job.slicerName = materializedHit.slicerName ?? slicerTarget.slicerName
         job.slicerVersion = slicerTarget.version
         job.metadata = materializedHit.metadata
-        this.setStatus(job, 'saving', 'Using the unchanged slice')
+        this.setStatus(job, 'saving', text('slicing.progress.using-unchanged-slice'))
         await this.ensureHistoryThumbnail(job)
         if (job.cancelRequested) {
-          this.finish(job, 'cancelled', 'Slicing cancelled')
+          this.finish(job, 'cancelled', text('slicing.cancelled'))
           return
         }
         this.logJobEvent(job, 'info', 'Reused cached slicing result', {
           outputFileId: materializedHit.outputFileId,
           cacheKey: job.cacheKey
         })
-        this.finish(job, 'ready', 'Slicing complete')
+        this.finish(job, 'ready', text('slicing.progress.complete'))
       } catch (error) {
         this.logJobEvent(
           job,
@@ -788,7 +794,7 @@ export class SlicingJobs {
       // what tells the catch below this was a loss, not the user pressing Cancel.
       const progressTracker = this.trackLiveOutput(job, progressController.signal, (reason) => {
         job.lostReason = reason
-        controller.abort(new Error(reason))
+        controller.abort(new Error(renderText('en-US', reason)))
       }).then((count) => {
         observedOutputCount = count
         return count
@@ -800,7 +806,7 @@ export class SlicingJobs {
       this.setStatus(
         job,
         'preparing',
-        job.request.preparedSource ? 'Sending project to the slicer' : 'Applying slice settings to the project'
+        job.request.preparedSource ? text('slicing.progress.sending-project') : text('slicing.progress.applying-settings')
       )
       // Declared outside the try so the artifact temp dir is cleaned on EVERY exit path
       // (persist failure, cancel during saving, ...), not only on success.
@@ -837,7 +843,7 @@ export class SlicingJobs {
         // A cancel that landed during slicing/saving: don't persist the artifact the user
         // cancelled. (The finally block cleans the artifact temp dir.)
         if (job.cancelRequested || controller.signal.aborted) {
-          this.finish(job, 'cancelled', 'Slicing cancelled')
+          this.finish(job, 'cancelled', text('slicing.cancelled'))
           return
         }
         const info = await stat(result.artifactPath)
@@ -874,12 +880,12 @@ export class SlicingJobs {
         if (job.lostReason && !job.cancelRequested) {
           this.finish(job, 'failed', job.lostReason)
         } else if (job.cancelRequested || controller.signal.aborted) {
-          this.finish(job, 'cancelled', 'Slicing cancelled')
+          this.finish(job, 'cancelled', text('slicing.cancelled'))
         } else {
           if (error instanceof SlicerServiceError) {
             this.appendCliOutput(job, error.output.slice(observedOutputCount))
           }
-          this.finish(job, 'failed', (error as Error).message || 'Slicing failed')
+          this.finish(job, 'failed', slicingFailureMessage(error))
         }
       } finally {
         // Always remove the slicer artifact temp dir (a ≤1 GiB .gcode.3mf); the success path
@@ -1091,7 +1097,7 @@ export class SlicingJobs {
 
       // Preparation is done and the project is about to reach the engine: this is the first
       // moment "slicing" is true (see the deliberately absent transition in run()).
-      this.setStatus(job, 'slicing', 'Starting the slice')
+      this.setStatus(job, 'slicing', text('slicing.progress.starting-slice'))
 
       let crashRetryUsed = false
       while (true) {
@@ -1123,9 +1129,9 @@ export class SlicingJobs {
           if (!crashRetryUsed && isTransientSlicerCrashExit(error)) {
             crashRetryUsed = true
             retryAttempt += 1
-            const retryMessage = 'The slicer crashed mid-run; retrying'
+            const retryMessage = text('slicing.progress.crash-retrying')
             this.touch(job, retryMessage)
-            this.logJobEvent(job, 'warn', retryMessage)
+            this.logJobEvent(job, 'warn', renderText('en-US', retryMessage))
             broadcastSlicingChanged(job.workspaceId)
             continue
           }
@@ -1166,7 +1172,7 @@ export class SlicingJobs {
   private async trackLiveOutput(
     job: SlicingJobState,
     signal: AbortSignal,
-    onLost?: (reason: string) => void
+    onLost?: (reason: LocalizedText) => void
   ): Promise<number> {
     let observedOutputCount = 0
     let lastProgressUpdateAt = Date.now()
@@ -1213,7 +1219,7 @@ export class SlicingJobs {
         })
         if (lostMessage) {
           gaveUp = true
-          this.logJobEvent(job, 'warn', lostMessage)
+          this.logJobEvent(job, 'warn', renderText('en-US', lostMessage))
           this.appendProgressHeartbeat(job, contact)
           onLost(lostMessage)
         }
@@ -1227,32 +1233,41 @@ export class SlicingJobs {
   }
 
   private appendProgressHeartbeat(job: SlicingJobState, contact: SlicerContactState = INITIAL_SLICER_CONTACT): void {
-    const message = slicerContactHeartbeat(contact, Date.now(), formatElapsedDuration(job.startedAt ?? job.createdAt))
-    job.updatedAt = new Date()
-    job.output.push({ stream: 'system', text: message, createdAt: job.updatedAt.toISOString() })
-    this.schedulePersist()
+    // The heartbeat keeps its pre-catalog English (see `SlicerHeartbeatLine`).
+    const line = slicerContactHeartbeat(contact, Date.now(), elapsedSecondsSince(job.startedAt ?? job.createdAt))
+    this.touch(job, line.text, line.english)
     broadcastSlicingChanged(job.workspaceId)
   }
 
-  private setStatus(job: SlicingJobState, status: SlicingJobStatus, message: string): void {
+  private setStatus(job: SlicingJobState, status: SlicingJobStatus, message: LocalizedText): void {
     job.status = status
     this.touch(job, message)
-    this.logJobEvent(job, 'info', `${status}: ${message}`)
+    this.logJobEvent(job, 'info', `${status}: ${renderText('en-US', message)}`)
     this.recomputeQueuePositions()
     this.schedulePersist()
     broadcastSlicingChanged(job.workspaceId)
   }
 
-  private finish(job: SlicingJobState, status: 'ready' | 'failed' | 'cancelled', message: string): void {
+  /**
+   * Ends a job with its outcome line.
+   *
+   * @param message catalog text for an outcome PrintStream words, or a plain string for a failure
+   *   reason that came from elsewhere (the slicer service's own error), shown as it is.
+   */
+  private finish(job: SlicingJobState, status: 'ready' | 'failed' | 'cancelled', message: LocalizedText | string): void {
+    const english = typeof message === 'string' ? message : renderText('en-US', message)
+    const messageText = typeof message === 'string' ? null : message
     job.status = status
-    job.error = status === 'failed' ? message : null
+    job.error = status === 'failed' ? english : null
+    job.errorText = status === 'failed' ? messageText : null
     job.finishedAt = new Date()
     recordSliceJob({
       outcome: status === 'ready' ? 'success' : status,
       durationMs: job.finishedAt.getTime() - (job.startedAt ?? job.createdAt).getTime()
     })
-    this.touch(job, message)
-    this.logJobEvent(job, status === 'failed' ? 'error' : 'info', `${status}: ${message}`)
+    if (messageText) this.touch(job, messageText)
+    else this.touchEnglish(job, english)
+    this.logJobEvent(job, status === 'failed' ? 'error' : 'info', `${status}: ${english}`)
     this.recomputeQueuePositions()
     this.schedulePersist()
   }
@@ -1354,9 +1369,22 @@ export class SlicingJobs {
     }
   }
 
-  private touch(job: SlicingJobState, message: string): void {
+  /**
+   * Appends a status line the user sees (the web renders the newest system line).
+   *
+   * @param english the line's English `text` for older clients; the catalog English by default,
+   *   passed only where an older client matches the line and needs its historical wording.
+   */
+  private touch(job: SlicingJobState, message: LocalizedText, english: string = renderText('en-US', message)): void {
     job.updatedAt = new Date()
-    job.output.push({ stream: 'system', text: message, createdAt: job.updatedAt.toISOString() })
+    job.output.push({ stream: 'system', text: english, messageText: message, createdAt: job.updatedAt.toISOString() })
+    this.schedulePersist()
+  }
+
+  /** Appends a status line that is not catalog text (a failure reason from elsewhere), as it is. */
+  private touchEnglish(job: SlicingJobState, english: string): void {
+    job.updatedAt = new Date()
+    job.output.push({ stream: 'system', text: english, createdAt: job.updatedAt.toISOString() })
     this.schedulePersist()
   }
 
@@ -1491,16 +1519,28 @@ function toPreservedSliceSettings(job: SlicingJobState): PreservedSliceSettings 
 // These strings are the job's user-facing status line, not a log: the web renders the newest
 // `system` output line verbatim (`formatSlicingProgress`). Keep them plain, no "artifact",
 // no "slicer service", nothing about how the pipeline is wired.
-function slicedArtifactSavingMessage(request: CreateSlicingJob): string {
+function slicedArtifactSavingMessage(request: CreateSlicingJob): LocalizedText {
   return shouldHideSlicedArtifact(request)
-    ? 'Finishing the sliced file'
-    : 'Saving the sliced file to the library'
+    ? text('slicing.progress.finishing-file')
+    : text('slicing.progress.saving-to-library')
 }
 
-function slicedArtifactReadyMessage(request: CreateSlicingJob): string {
+function slicedArtifactReadyMessage(request: CreateSlicingJob): LocalizedText {
   return shouldHideSlicedArtifact(request)
-    ? 'Slicing complete'
-    : 'Sliced file saved to the library'
+    ? text('slicing.progress.complete')
+    : text('slicing.progress.saved-to-library')
+}
+
+/**
+ * A failed slice's reason: the catalog text of an error PrintStream worded itself (an `HttpError`
+ * from preparation or the slicer client, or a `SlicerServiceError` the client worded), else the
+ * error's own message as it came (the slicer service's English), else the generic failure.
+ */
+function slicingFailureMessage(error: unknown): LocalizedText | string {
+  if (error instanceof HttpError && error.text) return error.text
+  if (error instanceof SlicerServiceError && error.text) return error.text
+  const message = error instanceof Error ? error.message : ''
+  return message || text('slicing.failed')
 }
 
 function serializeSlicingJobState(job: SlicingJobState): PersistedSlicingJobState {
@@ -1526,6 +1566,7 @@ function serializeSlicingJobState(job: SlicingJobState): PersistedSlicingJobStat
     metadata: job.metadata,
     output: job.output,
     error: job.error,
+    errorText: job.errorText,
     createdAt: job.createdAt.toISOString(),
     updatedAt: job.updatedAt.toISOString(),
     startedAt: job.startedAt?.toISOString() ?? null,
@@ -1552,14 +1593,17 @@ function hydratePersistedJob(persisted: PersistedSlicingJobState): SlicingJobSta
 
   let status = persisted.status
   let error = persisted.error
+  let errorText = isLocalizedText(persisted.errorText) ? persisted.errorText : null
   let completedAt = finishedAt
   if (status === 'preparing' || status === 'slicing' || status === 'saving') {
     status = 'failed'
-    error = INTERRUPTED_SLICING_MESSAGE
+    error = renderText('en-US', INTERRUPTED_SLICING_MESSAGE)
+    errorText = INTERRUPTED_SLICING_MESSAGE
     completedAt = new Date()
     output.push({
       stream: 'system',
-      text: INTERRUPTED_SLICING_MESSAGE,
+      text: error,
+      messageText: INTERRUPTED_SLICING_MESSAGE,
       createdAt: completedAt.toISOString()
     })
   }
@@ -1587,6 +1631,7 @@ function hydratePersistedJob(persisted: PersistedSlicingJobState): SlicingJobSta
     metadata: persisted.metadata,
     output,
     error,
+    errorText,
     createdAt,
     updatedAt: completedAt ?? updatedAt,
     startedAt,
@@ -1630,6 +1675,7 @@ function toDto(job: SlicingJobState): SlicingJob {
     metadata: job.metadata,
     output: job.output,
     error: job.error,
+    errorText: job.errorText,
     createdAt: job.createdAt.toISOString(),
     updatedAt: job.updatedAt.toISOString(),
     startedAt: job.startedAt?.toISOString() ?? null,
@@ -1704,13 +1750,9 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
   })
 }
 
-function formatElapsedDuration(startedAt: Date): string {
-  const elapsedSeconds = Math.max(1, Math.floor((Date.now() - startedAt.getTime()) / 1000))
-  const minutes = Math.floor(elapsedSeconds / 60)
-  const seconds = elapsedSeconds % 60
-  if (minutes <= 0) return `${elapsedSeconds}s`
-  if (seconds === 0) return `${minutes}m`
-  return `${minutes}m ${seconds}s`
+/** Whole seconds since `startedAt`, at least 1, for the heartbeat's elapsed time. */
+function elapsedSecondsSince(startedAt: Date): number {
+  return Math.max(1, Math.floor((Date.now() - startedAt.getTime()) / 1000))
 }
 
 /**

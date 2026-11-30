@@ -31,7 +31,7 @@
  * - `POST /import-url`: save prepared bytes, or import a legacy direct URL.
  * - `POST /import-upload`: accept file bytes from the browser helper / extension.
  */
-import { buildModelImportFileName } from '@printstream/shared'
+import { buildModelImportFileName, text } from '@printstream/shared'
 import { PreparedImports } from './prepared-imports.js'
 import { lookup as dnsLookup } from 'node:dns/promises'
 import { createWriteStream } from 'node:fs'
@@ -82,6 +82,7 @@ import { requireRequestWorkspaceId, requireRouteParam, singleUploadWithLimit } f
 import { hasSupportAccessBypass, listSupportAccessibleWorkspaces, readSupportAccessPermissionsForWorkspaces } from '../../lib/support-access.js'
 import { filterEnabledWorkspaces } from '../../lib/workspace-availability.js'
 import { listWorkspaces } from '../../lib/workspace-resolution.js'
+import { invalidRequest } from '../../lib/validation-error.js'
 
 const MAX_IMPORT_BYTES = env.LIBRARY_MAX_UPLOAD_BYTES
 const MAX_REMOTE_IMPORT_REDIRECTS = 5
@@ -124,11 +125,13 @@ const IMPORTABLE_LIBRARY_FILE_KINDS = ['3mf', 'gcode', ...MESH_LIBRARY_FILE_KIND
  * compound name `isDirectPrintableFileName` claims ahead of `.3mf`, and a user looking for it in
  * this message would not find it under either part.
  */
-const IMPORTABLE_EXTENSIONS_MESSAGE = `Only ${
-  ['.3mf', '.gcode', '.gcode.3mf', ...importFormatExtensions(MESH_LIBRARY_FILE_KINDS)]
+const IMPORTABLE_EXTENSIONS_TEXT = text('error.remote-imports.only-formats-importable', {
+  // File extensions, listed with English "or": the formats are names, and the list is built once at
+  // load, before any reader's language is known.
+  formats: ['.3mf', '.gcode', '.gcode.3mf', ...importFormatExtensions(MESH_LIBRARY_FILE_KINDS)]
     .join(', ')
     .replace(/, ([^,]*)$/, ', or $1')
-} files can be imported`
+})
 
 function isImportableLibraryFileKind(kind: string): boolean {
   return (IMPORTABLE_LIBRARY_FILE_KINDS as readonly string[]).includes(kind)
@@ -162,7 +165,7 @@ const uploadSingle = (field: string) => singleUploadWithLimit({
   field,
   maxBytes: MAX_IMPORT_BYTES,
   onLimitExceeded: (maxBytes) =>
-    new HttpError(413, `File exceeds ${Math.round(maxBytes / (1024 * 1024))} MB upload limit`),
+    new HttpError(413, text('error.remote-imports.file-exceeds-upload-limit', { megabytes: Math.round(maxBytes / (1024 * 1024)) })),
   onMulterError: (error) => new HttpError(400, error.message)
 })
 
@@ -209,7 +212,7 @@ export function createRemoteImportsPlugin(input: {
 
       context.router.post('/prepare-url', requireRequestPermission(LIBRARY_UPLOAD_PERMISSION), requireFileUploadsAllowed, async (request, response) => {
         const parsed = remoteImportResolveRequestSchema.safeParse(request.body)
-        if (!parsed.success) throw badRequest('Invalid model URL')
+        if (!parsed.success) throw badRequest(text('error.remote-imports.invalid-model-url'))
         // Preparation retains temporary bytes only. The final library save owns the audit entry.
         skipRequestAuditLog(request)
         const cancellation = new AbortController()
@@ -229,13 +232,13 @@ export function createRemoteImportsPlugin(input: {
               fileNameOverride = target.fileName
             } else {
               const resolution = detectRemoteImportUrl(url)
-              if (resolution.strategy !== 'server-download' || !resolution.directFileKind || resolution.directFileKind === 'other') throw badRequest(resolution.message)
+              if (resolution.strategy !== 'server-download' || !resolution.directFileKind || resolution.directFileKind === 'other') throw badRequest(resolution.messageText ?? resolution.message)
             }
             signal.throwIfAborted()
             const download = await downloadToTemp(downloadUrl, { fileNameOverride, prepared: true, signal })
             if (!isImportableLibraryFileKind(classifyLibraryFileKind(download.fileName))) {
               await cleanupTempPath(download.cleanupPath)
-              throw badRequest(IMPORTABLE_EXTENSIONS_MESSAGE)
+              throw badRequest(IMPORTABLE_EXTENSIONS_TEXT)
             }
             return { ...download, sourceUrl: url }
           }, { identifiable: request.auth.actor.type !== 'anonymous' })
@@ -271,7 +274,7 @@ export function createRemoteImportsPlugin(input: {
           const workspaceId = requireRequestWorkspaceId(request)
           const parsed = remoteImportMakerWorldSettingsRequestSchema.safeParse(request.body)
           if (!parsed.success) {
-            throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid settings payload')
+            throw invalidRequest(parsed.error)
           }
           await context.settings.forWorkspace(workspaceId).set(
             MAKERWORLD_ACCOUNT_IMPORT_SETTING,
@@ -317,7 +320,7 @@ export function createRemoteImportsPlugin(input: {
           skipRequestAuditLog(request)
           const parsed = remoteImportResolveRequestSchema.safeParse(request.body)
           if (!parsed.success) {
-            throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid resolve payload')
+            throw invalidRequest(parsed.error)
           }
           response.json(remoteImportResolveResponseSchema.parse({
             resolution: detectRemoteImportUrl(parsed.data.url)
@@ -332,7 +335,7 @@ export function createRemoteImportsPlugin(input: {
         async (request, response) => {
           const parsed = remoteImportUrlImportRequestSchema.safeParse(request.body)
           if (!parsed.success) {
-            throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid import payload')
+            throw invalidRequest(parsed.error)
           }
 
           const workspaceId = requireRequestWorkspaceId(request)
@@ -341,7 +344,7 @@ export function createRemoteImportsPlugin(input: {
 
           if (parsed.data.preparedImportId) {
             const result = await prepared.confirm(parsed.data.preparedImportId, preparedOwner(request), JSON.stringify(parsed.data), async (download) => {
-              if (download.sourceUrl !== importUrl) throw badRequest('The prepared model URL changed. Import it again.')
+              if (download.sourceUrl !== importUrl) throw badRequest(text('error.remote-imports.prepared-model-url-changed'))
               const file = await createLibraryImport({
                 request, workspaceId, bridgeId: parsed.data.bridgeId,
                 originalName: download.fileName, sourcePath: download.filePath, sizeBytes: download.sizeBytes,
@@ -388,7 +391,7 @@ export function createRemoteImportsPlugin(input: {
           }
 
           if (resolution.strategy !== 'server-download' || resolution.directFileKind == null || resolution.directFileKind === 'other') {
-            throw badRequest(resolution.message)
+            throw badRequest(resolution.messageText ?? resolution.message)
           }
 
           const download = await downloadToTemp(importUrl)
@@ -423,7 +426,7 @@ export function createRemoteImportsPlugin(input: {
         uploadSingle('file'),
         async (request, response) => {
           if (!request.file) {
-            throw badRequest('No file uploaded')
+            throw badRequest(text('error.remote-imports.no-file-uploaded'))
           }
           const workspaceId = requireRequestWorkspaceId(request)
           const parsed = remoteImportUploadFieldsSchema.safeParse(request.body)
@@ -431,7 +434,7 @@ export function createRemoteImportsPlugin(input: {
             await unlink(request.file.path).catch((error: unknown) => {
               context.logger.warn('Could not remove a rejected remote-import upload', error)
             })
-            throw badRequest('A valid bridge id and upload destination are required')
+            throw badRequest(text('error.remote-imports.valid-bridge-id-upload'))
           }
           const { bridgeId, folderId, sourceUrl = '' } = parsed.data
           // No source URL means the helper posted bytes it had already fetched. The
@@ -641,11 +644,11 @@ async function resolveOptedInMakerWorldCredential(
   workspaceId: string
 ): Promise<BambuAccountCredential> {
   if (!await readMakerWorldOptIn(context, workspaceId)) {
-    throw badRequest('MakerWorld imports are turned off for this workspace. Enable them in the remote imports plugin settings, or use the browser helper extension.')
+    throw badRequest(text('error.remote-imports.makerworld-imports-turned-off'))
   }
   const credential = await bambuAccountResolvers.resolve({ workspaceId })
   if (!credential) {
-    throw badRequest('No Bambu Lab account is connected for this workspace. Connect one in Settings under Bambu account to import from MakerWorld.')
+    throw badRequest(text('error.remote-imports.no-bambu-lab-account'))
   }
   return credential
 }
@@ -669,10 +672,10 @@ async function createLibraryImport(input: {
   try {
     savedFileName = buildModelImportFileName(safeOriginalName, input.outputFileName)
   } catch (error) {
-    throw badRequest(error instanceof Error ? error.message : 'Invalid filename')
+    throw badRequest(error instanceof Error ? error.message : text('error.remote-imports.invalid-filename'))
   }
   if (!isImportableLibraryFileKind(classifyLibraryFileKind(safeOriginalName))) {
-    throw badRequest(IMPORTABLE_EXTENSIONS_MESSAGE)
+    throw badRequest(IMPORTABLE_EXTENSIONS_TEXT)
   }
 
   // Explicit root selections must not silently redirect into the legacy helper folder.
@@ -698,7 +701,7 @@ async function createLibraryImport(input: {
     hidden: false,
     request: input.request,
     auditAction: 'import',
-    missingBridgeMessage: 'Select a bridge before importing to the library'
+    missingBridgeMessage: text('error.remote-imports.select-bridge-before-importing')
   })
 
   return toCreatedLibraryFileDto(file)
@@ -725,11 +728,11 @@ export async function downloadToTempFile(url: string, options: {
     const response = await fetchRemoteImportUrl(url, options.signal)
     if (!response.ok) {
       await cleanupTempPath(tempRoot)
-      throw badRequest(`Remote file responded ${response.status}`)
+      throw badRequest(text('error.remote-imports.remote-file-responded', { status: response.status }))
     }
     if (!response.body) {
       await cleanupTempPath(tempRoot)
-      throw badRequest('Remote file response had no body')
+      throw badRequest(text('error.remote-imports.remote-file-response-had'))
     }
 
     const headerFileName = parseContentDispositionFileName(response.headers.get('content-disposition'))
@@ -739,7 +742,7 @@ export async function downloadToTempFile(url: string, options: {
     const contentLength = parseContentLength(response.headers.get('content-length'))
     if (contentLength != null && contentLength > MAX_IMPORT_BYTES) {
       await cleanupTempPath(tempRoot)
-      throw new HttpError(413, `File exceeds ${Math.round(MAX_IMPORT_BYTES / (1024 * 1024))} MB upload limit`)
+      throw new HttpError(413, text('error.remote-imports.file-exceeds-upload-limit', { megabytes: Math.round(MAX_IMPORT_BYTES / (1024 * 1024)) }))
     }
     try {
       await writeRemoteImportBody(response.body as unknown as NodeReadableStream<Uint8Array>, targetPath, MAX_IMPORT_BYTES, options.signal)
@@ -771,7 +774,7 @@ async function fetchRemoteImportUrl(url: string, signal?: AbortSignal): Promise<
     if (!location) return response
     currentUrl = new URL(location, currentUrl).toString()
   }
-  throw badRequest('Remote file redirected too many times')
+  throw badRequest(text('error.remote-imports.remote-file-redirected-too'))
 }
 
 /**
@@ -793,10 +796,10 @@ export async function assertRemoteImportUrlAllowed(
   try {
     parsed = new URL(rawUrl)
   } catch {
-    throw badRequest('Invalid remote file URL')
+    throw badRequest(text('error.remote-imports.invalid-remote-file-url'))
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw badRequest('Remote file URL must use HTTP or HTTPS')
+    throw badRequest(text('error.remote-imports.remote-file-url-must'))
   }
 
   // `URL.hostname` keeps the brackets on an IPv6 literal (`[::1]`), which `isIP`
@@ -804,17 +807,17 @@ export async function assertRemoteImportUrlAllowed(
   // rather than falling through to a DNS lookup that would only error out.
   const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '')
   if (hostname === 'localhost' || hostname.endsWith('.localhost')) {
-    throw badRequest('Remote file URL points to a private or local network address')
+    throw badRequest(text('error.remote-imports.remote-file-url-points'))
   }
   if (isBlockedRemoteImportAddress(hostname)) {
-    throw badRequest('Remote file URL points to a private or local network address')
+    throw badRequest(text('error.remote-imports.remote-file-url-points'))
   }
   // A literal address is already range-checked above and needs no resolution.
   if (isIP(hostname) !== 0) return
 
   const records = await lookupAddresses(hostname, { all: true, verbatim: true })
   if (records.some((record) => isBlockedRemoteImportAddress(record.address))) {
-    throw badRequest('Remote file URL points to a private or local network address')
+    throw badRequest(text('error.remote-imports.remote-file-url-points'))
   }
 }
 
@@ -839,7 +842,7 @@ async function writeRemoteImportBody(body: NodeReadableStream<Uint8Array>, targe
           if (done) break
           receivedBytes += value.byteLength
           if (receivedBytes > maxBytes) {
-            controller.error(new HttpError(413, `File exceeds ${Math.round(maxBytes / (1024 * 1024))} MB upload limit`))
+            controller.error(new HttpError(413, text('error.remote-imports.file-exceeds-upload-limit', { megabytes: Math.round(maxBytes / (1024 * 1024)) })))
             await reader.cancel().catch(() => undefined)
             return
           }
@@ -894,7 +897,7 @@ function isBlockedIpv6Address(address: string): boolean {
 function sanitizeImportFileName(raw: string): string {
   const safe = path.posix.basename(raw.replace(/\\/g, '/')).replace(/[^\w.-]+/g, '_')
   if (!safe || safe === '.' || safe === '..') {
-    throw badRequest('Invalid filename')
+    throw badRequest(text('error.remote-imports.invalid-filename'))
   }
   return safe
 }

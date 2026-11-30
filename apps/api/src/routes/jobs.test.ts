@@ -420,7 +420,7 @@ test('job history deletion rejects unfinished jobs', async () => {
   }, async (baseUrl) => {
     const response = await fetch(`${baseUrl}/api/jobs/job-1`, { method: 'DELETE' })
     assert.equal(response.status, 400)
-    assert.deepEqual(await response.json(), { error: 'Only finished jobs can be deleted from history' })
+    assert.deepEqual(await response.json(), { error: 'Only finished jobs can be deleted from history.' })
   })
 
   assert.equal(deleteCalls, 0)

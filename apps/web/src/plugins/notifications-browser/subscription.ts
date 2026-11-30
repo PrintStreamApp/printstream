@@ -17,6 +17,7 @@
  * `subscriptions/lookup` endpoint, never shadowed in localStorage.
  */
 import { apiFetch } from '../../lib/apiClient'
+import { tr } from '../../localization/i18n'
 
 export const BROWSER_NOTIFICATIONS_PLUGIN_PATH = '/api/plugins/notifications-browser'
 
@@ -128,23 +129,21 @@ export async function enableBrowserNotificationsInCurrentWorkspace(): Promise<vo
   // subscribe. Fail early with an actionable message instead of letting
   // the later `serviceWorker`/`PushManager` access throw a cryptic one.
   if (typeof window !== 'undefined' && window.isSecureContext !== true) {
-    throw new Error(
-      'Browser notifications require a secure (HTTPS) connection. Serve PrintStream over HTTPS, then try again.'
-    )
+    throw new Error(tr('notifications.browser.error.insecure-context'))
   }
 
   if (Notification.permission !== 'granted') {
     const result = await Notification.requestPermission()
     if (result !== 'granted') {
-      throw new Error('Permission was not granted')
+      throw new Error(tr('notifications.browser.error.permission-denied'))
     }
   }
 
   const registration = await getRegistration()
-  if (!registration) throw new Error('Service worker is not ready yet: refresh and try again')
+  if (!registration) throw new Error(tr('notifications.browser.error.worker-not-ready'))
 
   const info = await apiFetch<PluginInfo>(BROWSER_NOTIFICATIONS_PLUGIN_PATH)
-  if (!info.publicKey) throw new Error('Server did not return a VAPID public key')
+  if (!info.publicKey) throw new Error(tr('notifications.browser.error.no-public-key'))
 
   let subscription = await registration.pushManager.getSubscription()
   if (subscription && !subscriptionMatchesServerKey(subscription, info.publicKey)) {

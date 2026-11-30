@@ -4,6 +4,7 @@
  * geometry and safety checks so the commit path receives only valid kept pieces.
  */
 import { CUT_AXIS_SIDES } from '../editorGeometry'
+import { tr } from '../../../localization/i18n'
 import { isClosedSoup } from './meshBooleanCore'
 import {
   cutTriangleSoup,
@@ -45,7 +46,7 @@ export function prepareEditorCut(input: CutPreparationInput): CutPreparationResu
     (upper.length > 0 && !isClosedSoup(upper))
     || (lower.length > 0 && !isClosedSoup(lower))
   )) {
-    return { halves: null, error: 'That groove leaves an open edge on this model. Try a different depth, width or axis.' }
+    return { halves: null, error: tr('editor.cut.error-open-edge') }
   }
 
   const sides = CUT_AXIS_SIDES[input.axis]
@@ -57,15 +58,15 @@ export function prepareEditorCut(input: CutPreparationInput): CutPreparationResu
     halves.push({ soup: upper, suffix: sides.upper, side: 'upper', orientation: input.orientUpper })
   }
   if (halves.length === 0) {
-    return { halves: null, error: 'Nothing to keep: move the cut plane or keep at least one side.' }
+    return { halves: null, error: tr('editor.cut.error-nothing-kept') }
   }
 
   // A connector needs a hole and a peg, so keeping one side must fail before staging either.
   if (input.connectorProblem) {
-    return { halves: null, error: `Invalid connectors: ${input.connectorProblem}.` }
+    return { halves: null, error: tr('editor.cut.invalid-connectors', { problems: input.connectorProblem }) }
   }
   if (input.connectorCount > 0 && halves.length < 2) {
-    return { halves: null, error: 'Connectors need both halves kept.' }
+    return { halves: null, error: tr('editor.cut.error-connectors-need-both') }
   }
 
   return { halves, error: null }

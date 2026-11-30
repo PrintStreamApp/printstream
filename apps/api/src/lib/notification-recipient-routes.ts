@@ -12,11 +12,11 @@
  * - `DELETE /recipients/:id`: remove an entry.
  */
 import { z } from 'zod'
-import { SETTINGS_MANAGE_PERMISSION } from '@printstream/shared'
+import { SETTINGS_MANAGE_PERMISSION, text } from '@printstream/shared'
 import type { ApiPluginContext } from '../plugin/types.js'
 import { annotateRequestAuditLog } from './audit-logs.js'
 import { requireRequestPermission } from './authorization.js'
-import { badRequest, unauthorized } from './http-error.js'
+import { unauthorized } from './http-error.js'
 import {
   createChannelRecipient,
   readChannelRecipients,
@@ -25,6 +25,7 @@ import {
 } from './notification-recipients.js'
 import { requestNotificationScope } from './notification-scope.js'
 import { requireRouteParam } from './request-helpers.js'
+import { invalidRequest } from './validation-error.js'
 
 const addRecipientSchema = z.object({
   url: z.string().trim().url().max(2048),
@@ -78,7 +79,7 @@ export function registerChannelRecipientRoutes(context: ApiPluginContext, option
     const scope = requestNotificationScope(context, request)
     const parsed = addRecipientSchema.safeParse(request.body)
     if (!parsed.success) {
-      throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid recipient payload.')
+      throw invalidRequest(parsed.error)
     }
     options.validateUrl(parsed.data.url)
 
@@ -89,7 +90,7 @@ export function registerChannelRecipientRoutes(context: ApiPluginContext, option
       // user's personal notifications to a destination you control is not
       // representable on purpose.
       if (request.auth.actor.type !== 'user') {
-        throw unauthorized('Personal destinations require a signed-in user.')
+        throw unauthorized(text('error.notifications.personal-destinations-require-signed-user'))
       }
       userId = request.auth.actor.userId
       const user = await context.prisma.authUser.findUnique({

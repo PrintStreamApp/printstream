@@ -6,7 +6,8 @@
  * The slice route owns the response stream and disconnect cleanup.
  */
 import { stat } from 'node:fs/promises'
-import { isDirectPrintableFileName, type SlicingMetadata } from '@printstream/shared'
+import { isDirectPrintableFileName, text, type SlicingMetadata } from '@printstream/shared'
+import { SliceFailure } from './slice-failure.js'
 import { backfillPlateThumbnails } from './all-plate-fallback.js'
 import { readSlicedOutputTiming } from './gcode-header.js'
 import { type SlicedArtifactMetadata } from './output-metadata.js'
@@ -16,9 +17,9 @@ import { extractGcodeFromPackagedOutput, normalizeCliOutput } from './slice-outp
 import { mergeSlicedOutputTiming, mergeSlicedOutputUsage, parseSlicedOutputUsage } from './sliced-output-usage.js'
 import { readZipEntryText } from './zip-io.js'
 
-export class SliceOutputLimitError extends Error {
+export class SliceOutputLimitError extends SliceFailure {
   constructor() {
-    super('Slicer output exceeds the configured size limit.')
+    super(text('slicer.error.output-too-large'))
   }
 }
 
@@ -56,14 +57,14 @@ export async function prepareSlicedResult(input: {
   if (input.outputFileName.toLowerCase().endsWith('.gcode')) {
     const extracted = await extractGcodeFromPackagedOutput(input.outputPath)
     if (!extracted) {
-      throw new Error('Requested .gcode output, but slicer did not produce a plain gcode payload')
+      throw new SliceFailure(text('slicer.error.no-plain-gcode'))
     }
   }
 
   const info = await stat(input.outputPath)
-  if (!info.isFile() || info.size <= 0) throw new Error('Slicer did not produce an output file')
+  if (!info.isFile() || info.size <= 0) throw new SliceFailure(text('slicer.error.no-output-file'))
   if (info.size > input.maxOutputBytes) throw new SliceOutputLimitError()
-  if (!isDirectPrintableFileName(input.outputFileName)) throw new Error('Slicer output must be .gcode or .gcode.3mf')
+  if (!isDirectPrintableFileName(input.outputFileName)) throw new SliceFailure(text('slicer.error.output-not-printable'))
 
   const metadata = mergeSlicedOutputTiming(
     mergeSlicedOutputUsage(await tryReadSlicingMetadata(input.outputDir, input.outputFileName), packagedUsage),

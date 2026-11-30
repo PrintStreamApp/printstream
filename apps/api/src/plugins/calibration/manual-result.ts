@@ -4,6 +4,7 @@ import type { AnyPrismaClient } from '../../lib/prisma.js'
 import { badRequest } from '../../lib/http-error.js'
 import { saveResult } from './store.js'
 import { validateCalibrationPrinterTarget } from './printer-target.js'
+import { text } from '@printstream/shared'
 
 /** Validate targets before saving. An optional source run is provenance only and is never modified. */
 export async function saveManualResult(db: AnyPrismaClient, workspaceId: string, input: ManualCalibrationResult, runId: string | null = null) {
@@ -18,11 +19,11 @@ export async function saveManualResult(db: AnyPrismaClient, workspaceId: string,
   const spoolIds = [...new Set(target.spoolIds ?? [])]
   if (target.scope === 'identity' && (Object.keys(identity) as Array<keyof typeof identity>)
     .some((field) => target.match?.[field] && !identity[field])) {
-    throw badRequest('Enter a value for every checked filament detail')
+    throw badRequest(text('error.calibration.enter-value-every-checked'))
   }
-  if (target.scope === 'spool' && spoolIds.length === 0) throw badRequest('Choose at least one spool')
+  if (target.scope === 'spool' && spoolIds.length === 0) throw badRequest(text('error.calibration.choose-at-least-one'))
   if (target.scope === 'identity' && Object.values(identity).every((value) => value == null)) {
-    throw badRequest('Enter and select at least one filament detail')
+    throw badRequest(text('error.calibration.enter-select-at-least'))
   }
   const results = []
   for (const spoolId of target.scope === 'spool' ? spoolIds : [null]) {

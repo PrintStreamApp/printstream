@@ -5,7 +5,7 @@
  * prompt. Extracted from PrinterCard so the card body isn't dominated by recovery wiring; the card
  * feeds the results into the footer-action builder and the assistant/recovery dialogs.
  */
-import { useCallback } from 'react'
+import { useCallback, useMemo } from 'react'
 import {
   getCheckAssistantAvailability,
   getConfirmAmsFilamentExtrudedAvailability,
@@ -24,6 +24,7 @@ import {
 } from '@printstream/shared'
 import { getPrinterCommandPrompt } from '../../lib/printerCommandWarnings'
 import type { ConfirmDialogOptions } from '../PromptDialogProvider'
+import { tr } from '../../localization/i18n'
 
 /** The slice of the command mutation the recovery handlers need. */
 interface CommandSender {
@@ -83,15 +84,29 @@ export function usePrinterRecoveryActions({
   onOpenAssistant
 }: UsePrinterRecoveryActionsOptions): PrinterRecoveryActions {
   const stage = status?.stage
-  const pauseAvailability = getPauseAvailability(status)
-  const resumeAvailability = getResumeAvailability(status)
-  const loadFilamentAvailability = getLoadFilamentAvailability(status)
-  const ignoreHmsErrorAvailability = getIgnoreHmsErrorAvailability(status)
-  const checkAssistantAvailability = getCheckAssistantAvailability(status)
-  const jumpToLiveViewAvailability = getJumpToLiveViewAvailability(status)
-  const retryAmsFilamentChangeAvailability = getRetryAmsFilamentChangeAvailability(status)
-  const confirmAmsFilamentExtrudedAvailability = getConfirmAmsFilamentExtrudedAvailability(status)
-  const stopAvailability = getStopAvailability(status)
+  // Computed once per status: each blocked reason is a fresh catalog text object, and the footer
+  // memoizes on it, so recomputing on every render would rebuild and re-measure the footer each time.
+  const {
+    pauseAvailability,
+    resumeAvailability,
+    loadFilamentAvailability,
+    ignoreHmsErrorAvailability,
+    checkAssistantAvailability,
+    jumpToLiveViewAvailability,
+    retryAmsFilamentChangeAvailability,
+    confirmAmsFilamentExtrudedAvailability,
+    stopAvailability
+  } = useMemo(() => ({
+    pauseAvailability: getPauseAvailability(status),
+    resumeAvailability: getResumeAvailability(status),
+    loadFilamentAvailability: getLoadFilamentAvailability(status),
+    ignoreHmsErrorAvailability: getIgnoreHmsErrorAvailability(status),
+    checkAssistantAvailability: getCheckAssistantAvailability(status),
+    jumpToLiveViewAvailability: getJumpToLiveViewAvailability(status),
+    retryAmsFilamentChangeAvailability: getRetryAmsFilamentChangeAvailability(status),
+    confirmAmsFilamentExtrudedAvailability: getConfirmAmsFilamentExtrudedAvailability(status),
+    stopAvailability: getStopAvailability(status)
+  }), [status])
   const recoveryActionIds = getPrinterRecoveryActions(status).map((action) => action.id)
   const showPauseAction = stage === 'printing' || stage === 'preparing' || stage === 'heating'
   // Symmetric with Pause: a paused printer always RENDERS Resume, and `resumeAvailability` decides
@@ -115,9 +130,9 @@ export function usePrinterRecoveryActions({
     const run = async () => {
       if (sendCommand.isPending || !stopAvailability.allowed) return
       const confirmed = await confirm({
-        title: 'Stop active print?',
-        description: `Stop the active print on ${printerName}?`,
-        confirmLabel: 'Stop print',
+        title: tr('printer.recovery.stop-title'),
+        description: tr('printer.recovery.stop-description', { name: printerName }),
+        confirmLabel: tr('printer.recovery.stop-confirm'),
         color: 'danger'
       })
       if (!confirmed) return
@@ -148,7 +163,7 @@ export function usePrinterRecoveryActions({
       )
       if (prompt?.kind === 'confirm') {
         const confirmed = await confirm({
-          title: prompt.title ?? 'Continue print?',
+          title: prompt.title ?? tr('printer.recovery.continue-title'),
           description: prompt.message,
           confirmLabel: prompt.confirmLabel,
           cancelLabel: prompt.cancelLabel,

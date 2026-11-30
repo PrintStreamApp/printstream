@@ -7,6 +7,7 @@
 import React from 'react'
 import RestartAltRoundedIcon from '@mui/icons-material/RestartAltRounded'
 import { Box, Button, Card, CardContent, FormControl, FormLabel, Stack, Typography } from '@mui/joy'
+import { useTr } from '../../localization/i18n'
 
 export function GeneralSettingCard({
   title,
@@ -22,6 +23,7 @@ export function GeneralSettingCard({
   resetDisabled?: boolean
   children: React.ReactNode
 }) {
+  const { tr } = useTr()
   return (
     <Card variant="outlined">
       <CardContent>
@@ -43,7 +45,7 @@ export function GeneralSettingCard({
                 onClick={onReset}
                 sx={{ flexShrink: 0 }}
               >
-                Reset
+                {tr('common.reset')}
               </Button>
             )}
           </Stack>
@@ -81,6 +83,7 @@ export function GeneralSettingSelectRow({
 }
 
 export function DeviceOverrideNotice({ message, onClear }: { message: string; onClear: () => void }) {
+  const { tr } = useTr()
   return (
     <Stack direction="row" justifyContent="space-between" spacing={1} alignItems="center" useFlexGap sx={{ flexWrap: 'wrap' }}>
       <Typography level="body-xs" textColor="text.tertiary">
@@ -92,7 +95,7 @@ export function DeviceOverrideNotice({ message, onClear }: { message: string; on
         color="neutral"
         onClick={onClear}
       >
-        Use shared setting on this device
+        {tr('settings.general.use-shared')}
       </Button>
     </Stack>
   )

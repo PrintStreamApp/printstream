@@ -15,6 +15,7 @@ import { useSnapshotInterest } from '../hooks/useSnapshotInterest'
 import { buildApiUrl } from '../lib/apiUrl'
 import { resolveBufferedSnapshotSrc } from '../lib/printerCardMedia'
 import { ProgressSpinner } from './ProgressSpinner'
+import { useTr } from '../localization/i18n'
 
 interface CoverMedia {
   title: string
@@ -37,6 +38,10 @@ interface CameraMedia {
   lightControls?: Array<{
     key: string
     label: string
+    /** Whole sentence for the button's tooltip and accessible name while the light is off. */
+    turnOnLabel: string
+    /** Whole sentence for the button's tooltip and accessible name while the light is on. */
+    turnOffLabel: string
     on: boolean
     onToggle: () => void
   }>
@@ -175,6 +180,7 @@ export function PrinterJobMediaStrip({
 }
 
 function CoverTile({ cover, tileSize }: { cover: CoverMedia; tileSize: { xs: number; sm: number } }) {
+  const { tr } = useTr()
   const rootRef = useRef<HTMLDivElement | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const canOpen = !cover.failed && cover.loaded && Boolean(cover.src)
@@ -192,14 +198,14 @@ function CoverTile({ cover, tileSize }: { cover: CoverMedia; tileSize: { xs: num
         disableHoverListener
         disableFocusListener
         disableTouchListener
-        title={canOpen && cover.src ? <ImagePreview src={cover.src} alt={`${cover.title} cover`} /> : ''}
+        title={canOpen && cover.src ? <ImagePreview src={cover.src} alt={tr('printer.media.cover-alt', { name: cover.title })} /> : ''}
         sx={{ p: 0.5, maxWidth: 'none' }}
       >
         <Box
           ref={rootRef}
           role="button"
           tabIndex={0}
-          aria-label={`Open ${cover.title} cover`}
+          aria-label={tr('printer.media.open-cover', { name: cover.title })}
           onMouseEnter={previewTooltip.showTooltip}
           onMouseLeave={previewTooltip.hideTooltip}
           onFocus={previewTooltip.showTooltip}
@@ -232,7 +238,7 @@ function CoverTile({ cover, tileSize }: { cover: CoverMedia; tileSize: { xs: num
           }}
         >
           {showImage && cover.src ? (
-            <Box component="img" src={cover.src} alt={`${cover.title} cover`} sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+            <Box component="img" src={cover.src} alt={tr('printer.media.cover-alt', { name: cover.title })} sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
           ) : null}
           {showDeterminateProgress && <ProgressSpinner size="sm" value={cover.progress ?? 0} sx={{ position: 'absolute' }} />}
           {showIndeterminateProgress && <ProgressSpinner size="sm" />}
@@ -248,7 +254,7 @@ function CoverTile({ cover, tileSize }: { cover: CoverMedia; tileSize: { xs: num
       {dialogOpen && canOpen && cover.src && (
         <ImageLightbox
           src={cover.src}
-          alt={`${cover.title} plate cover`}
+          alt={tr('printer.media.plate-cover-alt', { name: cover.title })}
           title={cover.title}
           onClose={() => setDialogOpen(false)}
         />
@@ -266,6 +272,7 @@ function CameraTile({
   tileSize: { xs: number; sm: number }
   presentation?: 'tile' | 'wide'
 }) {
+  const { tr } = useTr()
   const showTile = presentation === 'wide' ? Boolean(camera.showWide) : Boolean(camera.showTile)
   const wide = presentation === 'wide'
   const ftpActive = usePrinterFtpActivityActive(camera.printerId)
@@ -439,14 +446,14 @@ function CameraTile({
           disableHoverListener
           disableFocusListener
           disableTouchListener
-          title={!failed && displaySrc ? <ImagePreview src={displaySrc} alt={`${camera.printerName} camera`} /> : ''}
+          title={!failed && displaySrc ? <ImagePreview src={displaySrc} alt={tr('printer.media.camera-alt', { name: camera.printerName })} /> : ''}
           sx={{ p: 0.5, maxWidth: 'none' }}
         >
           <Box
             ref={rootRef}
             role="button"
             tabIndex={0}
-            aria-label={`Open ${camera.printerName} camera`}
+            aria-label={tr('printer.media.open-camera', { name: camera.printerName })}
             onMouseEnter={previewTooltip.showTooltip}
             onMouseLeave={previewTooltip.hideTooltip}
             onFocus={previewTooltip.showTooltip}
@@ -481,7 +488,7 @@ function CameraTile({
             }}
           >
             {!failed && displaySrc ? (
-              <SmoothSnapshotImage src={displaySrc} alt={`${camera.printerName} camera`} visible={imageVisible} />
+              <SmoothSnapshotImage src={displaySrc} alt={tr('printer.media.camera-alt', { name: camera.printerName })} visible={imageVisible} />
             ) : null}
             {(failed || !imageVisible) && <PlaceholderCameraIcon />}
             {cameraPaused && <PausedCameraBadge />}
@@ -559,15 +566,15 @@ function CameraTile({
               }}
             >
               <Stack className="ps-camera-header" direction="row" justifyContent="space-between" alignItems="center" spacing={1} sx={{ mb: 1, pr: 4 }}>
-                <Typography level="title-md">{camera.printerName} camera</Typography>
+                <Typography level="title-md">{tr('printer.media.camera-alt', { name: camera.printerName })}</Typography>
                 <Stack direction="row" spacing={0.5}>
                   {camera.lightControls?.map((light) => (
-                    <Tooltip key={light.key} title={light.on ? `Turn ${light.label.toLowerCase()} off` : `Turn ${light.label.toLowerCase()} on`}>
+                    <Tooltip key={light.key} title={light.on ? light.turnOffLabel : light.turnOnLabel}>
                       <Button
                         size="sm"
                         variant="soft"
                         color={light.on ? 'warning' : 'neutral'}
-                        aria-label={light.on ? `Turn ${light.label.toLowerCase()} off` : `Turn ${light.label.toLowerCase()} on`}
+                        aria-label={light.on ? light.turnOffLabel : light.turnOnLabel}
                         aria-pressed={light.on}
                         onClick={light.onToggle}
                         startDecorator={light.on ? <LightbulbRoundedIcon /> : <LightbulbOutlinedIcon />}
@@ -577,12 +584,12 @@ function CameraTile({
                       </Button>
                     </Tooltip>
                   ))}
-                  <Tooltip title={fullscreenActive ? 'Exit fullscreen' : 'Enter fullscreen'}>
+                  <Tooltip title={fullscreenActive ? tr('printer.media.exit-fullscreen') : tr('printer.media.enter-fullscreen')}>
                     <IconButton
                       size="sm"
                       variant="soft"
                       color="neutral"
-                      aria-label={fullscreenActive ? 'Exit fullscreen' : 'Enter fullscreen'}
+                      aria-label={fullscreenActive ? tr('printer.media.exit-fullscreen') : tr('printer.media.enter-fullscreen')}
                       aria-pressed={fullscreenActive}
                       onClick={toggleFullscreen}
                     >
@@ -602,7 +609,7 @@ function CameraTile({
               <Button variant="plain" color="neutral" onClick={() => {
                 setDialogOpen(false)
                 camera.onDialogClose?.()
-              }}>Close</Button>
+              }}>{tr('common.close')}</Button>
             </DialogActions>
           </ModalDialog>
         </Modal>
@@ -678,6 +685,7 @@ function SmoothSnapshotImage({ src, alt, visible }: { src: string; alt: string; 
 }
 
 function ImagePreview({ src, alt }: { src: string; alt: string }) {
+  const { tr } = useTr()
   const [displaySrc, setDisplaySrc] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
 
@@ -734,8 +742,8 @@ function ImagePreview({ src, alt }: { src: string; alt: string }) {
           objectFit: 'contain'
         }}
       />
-      {!showImage && !failed && <CameraLoadingPlaceholder label="Loading preview..." />}
-      {failed && <CameraLoadingPlaceholder label="Preview unavailable" />}
+      {!showImage && !failed && <CameraLoadingPlaceholder label={tr('printer.media.loading-preview')} />}
+      {failed && <CameraLoadingPlaceholder label={tr('printer.media.preview-unavailable')} />}
     </Box>
   )
 }
@@ -751,6 +759,7 @@ function CameraStreamBox({
   snapshotVersion: number
   paused?: boolean
 }) {
+  const { tr } = useTr()
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const sizeRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 })
   const [hasFrame, setHasFrame] = useState(false)
@@ -830,7 +839,7 @@ function CameraStreamBox({
       <Box
         component="canvas"
         ref={canvasRef}
-        aria-label={`${printerName} camera`}
+        aria-label={tr('printer.media.camera-alt', { name: printerName })}
         sx={{
           width: 'auto',
           height: 'auto',
@@ -839,7 +848,7 @@ function CameraStreamBox({
           display: hasFrame ? 'block' : 'none'
         }}
       />
-      {!hasFrame && <CameraLoadingPlaceholder label={paused ? 'Camera paused while printer storage is busy' : 'Starting camera...'} />}
+      {!hasFrame && <CameraLoadingPlaceholder label={paused ? tr('printer.media.camera-paused-storage') : tr('printer.media.camera-starting')} />}
     </Box>
   )
 }

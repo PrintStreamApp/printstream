@@ -122,10 +122,27 @@ test('parseUploadProgressEvent accepts firmware upload progress events and ignor
     status: 'uploading',
     progress: 42,
     message: 'Uploading firmware',
+    messageText: null,
     error: null,
+    errorText: null,
     firmwareFilename: 'offline-ota.zip',
     firmwareVersion: '01.10.00.00'
   })
+  const worded = parseUploadProgressEvent({
+    type: 'plugin.event',
+    pluginName: 'firmware-updates',
+    event: {
+      kind: 'upload-progress',
+      printerId: 'printer-1',
+      status: 'error',
+      message: 'Firmware upload failed: Printer not connected',
+      messageText: { key: 'firmware.upload.failed', params: { reason: { key: 'error.firmware-updates.printer-not-connected' } } },
+      error: 'Printer not connected',
+      errorText: { key: 'error.firmware-updates.printer-not-connected' }
+    }
+  })
+  assert.deepEqual(worded?.errorText, { key: 'error.firmware-updates.printer-not-connected' })
+  assert.equal(worded?.messageText?.key, 'firmware.upload.failed')
   assert.equal(parseUploadProgressEvent({ type: 'printer.status' }), null)
   assert.equal(parseUploadProgressEvent({ type: 'plugin.event', pluginName: 'other', event: { kind: 'upload-progress' } }), null)
 })

@@ -17,7 +17,7 @@ import { installRequestContext, getCorrelationId } from './lib/request-context.j
 import { WEB_BUILD_ID_HEADER } from '@printstream/shared'
 import { getServedWebBuildId } from './lib/web-build-id.js'
 import { isMetricsEnabled, recordHttpRequest } from './lib/metrics.js'
-import { HttpError } from './lib/http-error.js'
+import { HttpError, httpErrorBody } from './lib/http-error.js'
 import { authRouter } from './routes/auth.js'
 import { cspReportRouter } from './routes/csp-report.js'
 import { healthRouter } from './routes/health.js'
@@ -285,7 +285,7 @@ export async function finalizeApp(): Promise<void> {
   app.use((error: unknown, _request: Request, response: Response, _next: NextFunction) => {
     const requestId = getCorrelationId()
     if (error instanceof HttpError) {
-      response.status(error.statusCode).json({ error: error.message, requestId })
+      response.status(error.statusCode).json(httpErrorBody(error, requestId))
       return
     }
     console.error(error)

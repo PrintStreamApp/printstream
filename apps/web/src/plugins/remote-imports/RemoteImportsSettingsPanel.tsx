@@ -25,8 +25,10 @@ import type { RemoteImportCapabilitiesResponse, RemoteImportMakerWorldCapability
 import { apiFetch } from '../../lib/apiClient'
 import { extractErrorMessage } from '@printstream/shared'
 import { toast } from '../../lib/toast'
+import { useTr } from '../../localization/i18n'
 
 export function RemoteImportsSettingsPanel() {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const capabilitiesQuery = useQuery({
     queryKey: ['remote-import-capabilities'],
@@ -43,7 +45,7 @@ export function RemoteImportsSettingsPanel() {
       await queryClient.invalidateQueries({ queryKey: ['remote-import-capabilities'] })
     },
     onError: (error: unknown) => {
-      toast.error(extractErrorMessage(error, 'Could not update MakerWorld imports.'))
+      toast.error(extractErrorMessage(error, tr('remote-imports.settings.update-failed')))
     }
   })
 
@@ -52,11 +54,9 @@ export function RemoteImportsSettingsPanel() {
       <Stack spacing={1}>
         <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-start', justifyContent: 'space-between' }}>
           <Stack spacing={0.25} sx={{ minWidth: 0 }}>
-            <Typography level="title-sm">Import MakerWorld models</Typography>
+            <Typography level="title-sm">{tr('remote-imports.settings.makerworld-title')}</Typography>
             <Typography level="body-sm">
-              Paste a MakerWorld model link and PrintStream downloads it using this workspace's
-              connected Bambu Lab account. Turn this off if you would
-              rather the workspace's downloads were not made with that account.
+              {tr('remote-imports.settings.makerworld-description')}
             </Typography>
           </Stack>
           <Switch
@@ -71,8 +71,7 @@ export function RemoteImportsSettingsPanel() {
         {makerWorld?.enabled && !makerWorld.accountConnected && (
           <Alert size="sm" variant="soft" color="warning">
             <Typography level="body-sm">
-              No Bambu Lab account is connected for this workspace yet. Connect one in the Bambu
-              account area of Settings before importing.
+              {tr('remote-imports.settings.no-account')}
             </Typography>
           </Alert>
         )}
@@ -80,16 +79,16 @@ export function RemoteImportsSettingsPanel() {
         {makerWorld?.enabled && makerWorld.accountConnected && (
           <Alert size="sm" variant="soft" color="neutral">
             <Typography level="body-sm">
-              Downloads run as {makerWorld.accountLabel ?? 'the connected account'} for everyone in
-              this workspace.
+              {makerWorld.accountLabel
+                ? tr('remote-imports.settings.downloads-run-as', { account: makerWorld.accountLabel })
+                : tr('remote-imports.settings.downloads-run-as-connected')}
             </Typography>
           </Alert>
         )}
       </Stack>
 
       <Typography level="body-sm" textColor="text.tertiary">
-        Printables does not publish a link the server can fetch on its own. Browse it from the
-        PrintStream desktop or Android app to capture a download, or download and upload the file manually.
+        {tr('remote-imports.settings.printables-note')}
       </Typography>
     </Stack>
   )

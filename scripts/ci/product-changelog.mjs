@@ -2,11 +2,25 @@
  * Validates the committed product changelog consumed by the web footer. Ordinary validation permits
  * the initial empty catalogue; release validation additionally requires notes for the product
  * version being published.
+ *
+ * The change shape (plain or channel-scoped changes, `localizedChanges`) is shared with the
+ * companion changelog and documented in `release-changes.mjs`. The hosted product publishes to the
+ * GitHub Release and the in-app changelog only, so its changes may name only those channels.
  */
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { readProductVersion } from './product-version.mjs'
+import { compareSemver, validateReleaseChanges } from './release-changes.mjs'
+
+/** The channels the hosted product's notes reach. */
+export const PRODUCT_CHANNELS = ['github', 'in-app']
+
+/**
+ * The last product release written in English only. Every newer release must carry
+ * `localizedChanges`; this one and older ones stay valid without it.
+ */
+export const PRODUCT_LAST_ENGLISH_ONLY_VERSION = '1.3.25'
 
 const NUMERIC_IDENTIFIER = '(?:0|[1-9][0-9]*)'
 const PRERELEASE_IDENTIFIER = `(?:${NUMERIC_IDENTIFIER}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)`
@@ -40,13 +54,10 @@ export function readProductChangelog(root = process.cwd(), { requireCurrent = fa
     if (typeof release.releasedOn !== 'string' || !isCalendarDate(release.releasedOn)) {
       throw new Error(`${label} has an invalid releasedOn date; use YYYY-MM-DD.`)
     }
-    if (!Array.isArray(release.changes) || release.changes.length === 0
-      || release.changes.some((change) => typeof change !== 'string' || change.trim() === '')) {
-      throw new Error(`${label} must contain at least one non-empty change.`)
-    }
-    if (release.changes.some((change) => change.includes('\n') || change.includes('\r'))) {
-      throw new Error(`${label} changes must each fit on one line.`)
-    }
+    validateReleaseChanges(release, label, {
+      channels: PRODUCT_CHANNELS,
+      requireLocalized: compareSemver(release.version, PRODUCT_LAST_ENGLISH_ONLY_VERSION) > 0
+    })
   }
 
   if (requireCurrent) {
@@ -62,42 +73,6 @@ function isCalendarDate(value) {
   if (!DATE_PATTERN.test(value)) return false
   const date = new Date(`${value}T12:00:00Z`)
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
-}
-
-function compareSemver(left, right) {
-  const [leftCore, leftPrerelease] = splitSemver(left)
-  const [rightCore, rightPrerelease] = splitSemver(right)
-  const leftParts = leftCore.split('.').map(Number)
-  const rightParts = rightCore.split('.').map(Number)
-  for (let index = 0; index < 3; index += 1) {
-    const difference = leftParts[index] - rightParts[index]
-    if (difference !== 0) return difference
-  }
-  if (leftPrerelease == null) return rightPrerelease == null ? 0 : 1
-  if (rightPrerelease == null) return -1
-
-  const leftIds = leftPrerelease.split('.')
-  const rightIds = rightPrerelease.split('.')
-  for (let index = 0; index < Math.max(leftIds.length, rightIds.length); index += 1) {
-    const leftId = leftIds[index]
-    const rightId = rightIds[index]
-    if (leftId == null) return -1
-    if (rightId == null) return 1
-    if (leftId === rightId) continue
-    const leftNumeric = /^\d+$/.test(leftId)
-    const rightNumeric = /^\d+$/.test(rightId)
-    if (leftNumeric && rightNumeric) return Number(leftId) - Number(rightId)
-    if (leftNumeric !== rightNumeric) return leftNumeric ? -1 : 1
-    return leftId.localeCompare(rightId)
-  }
-  return 0
-}
-
-function splitSemver(version) {
-  const prereleaseIndex = version.indexOf('-')
-  return prereleaseIndex < 0
-    ? [version, undefined]
-    : [version.slice(0, prereleaseIndex), version.slice(prereleaseIndex + 1)]
 }
 
 const invokedPath = process.argv[1] ? pathToFileURL(path.resolve(process.argv[1])).href : null

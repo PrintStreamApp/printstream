@@ -9,6 +9,7 @@
 import { Chip, Tooltip } from '@mui/joy'
 import type { ReactNode } from 'react'
 import { formatPrinterModelLabel } from '../../lib/slicingPresetMatching'
+import { useTr } from '../../localization/i18n'
 
 export function PrinterHardwareChips({
   model,
@@ -25,6 +26,7 @@ export function PrinterHardwareChips({
   /** The manually-set installed build plate (pre-formatted); null or omitted hides the chip. */
   plateTypeLabel?: string | null
 }) {
+  const { tr } = useTr()
   const modelChip = model
     ? <Chip size="sm" variant="soft" color="neutral" sx={{ flexShrink: 0 }}>{formatPrinterModelLabel(model)}</Chip>
     : null
@@ -34,12 +36,12 @@ export function PrinterHardwareChips({
         ? <Tooltip arrow placement="top" title={modelTooltip}>{modelChip}</Tooltip>
         : modelChip)}
       {nozzleSizeLabel && (
-        <Tooltip arrow placement="top" title="Current nozzle size">
+        <Tooltip arrow placement="top" title={tr('printer.card.current-nozzle-size')}>
           <Chip size="sm" variant="soft" color="primary" sx={{ flexShrink: 0 }}>{nozzleSizeLabel}</Chip>
         </Tooltip>
       )}
       {plateTypeLabel && (
-        <Tooltip arrow placement="top" title="Current build plate">
+        <Tooltip arrow placement="top" title={tr('printer.card.current-build-plate')}>
           <Chip size="sm" variant="soft" color="neutral" sx={{ flexShrink: 0 }}>{plateTypeLabel}</Chip>
         </Tooltip>
       )}

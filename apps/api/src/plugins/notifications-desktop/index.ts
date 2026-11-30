@@ -1,5 +1,5 @@
 /** Personal desktop alerts delivered directly without an external push provider. */
-import { desktopNotificationQuerySchema } from '@printstream/shared'
+import { desktopNotificationQuerySchema, text } from '@printstream/shared'
 import { z } from 'zod'
 import type { ApiPlugin } from '../../plugin/types.js'
 import { skipRequestAuditLog } from '../../lib/audit-logs.js'
@@ -22,14 +22,14 @@ export const notificationsDesktopPlugin: ApiPlugin = {
     context.router.get('/', async (request, response) => {
       const userId = requestNativeNotificationAccount(request)
       const query = desktopNotificationQuerySchema.safeParse(request.query)
-      if (!query.success) throw badRequest('Invalid notification cursor.')
+      if (!query.success) throw badRequest(text('validation.request-invalid'))
       // A shared WebView cookie can change identity while a background read is
       // in flight. Device consent belongs to the enrolled actor, not that cookie.
       if (request.get('X-PrintStream-Notification-Account') !== userId) {
-        throw unauthorized('The notification account has changed. Sign in again.')
+        throw unauthorized(text('error.notifications-desktop.notification-account-changed-sign'))
       }
       const scope = request.workspace?.id ?? null
-      if (!await mayReceiveNativeNotifications(context, userId, scope)) throw forbidden('Notifications are unavailable in this scope.')
+      if (!await mayReceiveNativeNotifications(context, userId, scope)) throw forbidden(text('error.notifications-desktop.notifications-unavailable-scope'))
       response.setHeader('Cache-Control', 'no-store')
       response.json(feed.read(scope, userId, query.data.cursor))
     })
@@ -38,17 +38,17 @@ export const notificationsDesktopPlugin: ApiPlugin = {
       // recording one audit row per gesture would obscure meaningful changes.
       skipRequestAuditLog(request)
       const parsed = desktopDismissalSchema.safeParse(request.body)
-      if (!parsed.success) throw badRequest('Invalid notification dismissal.')
+      if (!parsed.success) throw badRequest(text('validation.request-invalid'))
       const userId = requestNativeNotificationAccount(request)
       if (request.get('X-PrintStream-Notification-Account') !== userId) {
-        throw unauthorized('The notification account has changed. Sign in again.')
+        throw unauthorized(text('error.notifications-desktop.notification-account-changed-sign'))
       }
       if (userId.startsWith('anonymous:')) {
         response.status(202).json({ ok: true })
         return
       }
       if (!await mayReceiveNativeNotifications(context, userId, request.workspace?.id ?? null)) {
-        throw forbidden('Notifications are unavailable in this scope.')
+        throw forbidden(text('error.notifications-desktop.notifications-unavailable-scope'))
       }
 
       context.printerEvents.emit('notification.dismiss', {

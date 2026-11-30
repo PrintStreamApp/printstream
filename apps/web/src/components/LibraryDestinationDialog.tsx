@@ -23,6 +23,7 @@ import { LibraryBrowser, type LibrarySort, type LibraryViewMode } from './Librar
 import { buildLibraryBreadcrumb, isBridgeFolderId } from '../lib/libraryNavigation'
 import { usePromptDialog } from './PromptDialogProvider'
 import { useNameInputProps } from '../hooks/useNameInputProps'
+import { useTr } from '../localization/i18n'
 
 const DESTINATION_DIALOG_SORT: LibrarySort = { key: 'name', dir: 'asc' }
 
@@ -80,6 +81,7 @@ export function LibraryDestinationDialog({
   onClose: () => void
   onSubmit: (input: { outputFileName?: string; outputFolderId: string | null }) => void
 }) {
+  const { tr } = useTr()
   const { confirm } = usePromptDialog()
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(initialFolderId)
   const [outputFileName, setOutputFileName] = useState(fileNameField?.initialValue ?? '')
@@ -110,7 +112,7 @@ export function LibraryDestinationDialog({
     }),
     [bridgeId, bridgeName, folders, currentFolderId, showRoot]
   )
-  const rootDestinationLabel = bridgeName ?? 'Bridge root'
+  const rootDestinationLabel = bridgeName ?? tr('library.folders.bridge-root')
   // The extension renders read-only after the input; if the user types it
   // anyway, fold it into the suffix instead of letting it double up.
   const rawOutputFileName = outputFileName.trim()
@@ -146,9 +148,9 @@ export function LibraryDestinationDialog({
     if (!canSubmit) return
     if (conflictingFile) {
       const confirmed = await confirm({
-        title: 'Replace existing file?',
-        description: `"${formatLibraryFileName(conflictingFile.name)}" already exists in this destination. Saving will replace it; the current content stays available in its version history.`,
-        confirmLabel: 'Replace file',
+        title: tr('library.destination.replace-title'),
+        description: tr('library.destination.replace-description', { name: formatLibraryFileName(conflictingFile.name) }),
+        confirmLabel: tr('library.destination.replace-file'),
         color: 'danger'
       })
       if (!confirmed) return
@@ -191,7 +193,7 @@ export function LibraryDestinationDialog({
                 />
                 {conflictingFile && (
                   <FormHelperText sx={{ color: 'warning.plainColor' }}>
-                    Replaces "{formatLibraryFileName(conflictingFile.name)}" in this folder.
+                    {tr('library.destination.replaces', { name: formatLibraryFileName(conflictingFile.name) })}
                   </FormHelperText>
                 )}
               </FormControl>
@@ -209,24 +211,24 @@ export function LibraryDestinationDialog({
             />
 
             <Stack direction="row" justifyContent="flex-end" spacing={1}>
-              <Tooltip title="List view">
+              <Tooltip title={tr('library.view.list')}>
                 <IconButton
                   size="sm"
                   variant={viewMode === 'list' ? 'solid' : 'soft'}
                   color={viewMode === 'list' ? 'primary' : 'neutral'}
-                  aria-label="List view"
+                  aria-label={tr('library.view.list')}
                   aria-pressed={viewMode === 'list'}
                   onClick={() => setViewMode('list')}
                 >
                   <ViewListRoundedIcon />
                 </IconButton>
               </Tooltip>
-              <Tooltip title="Icon view">
+              <Tooltip title={tr('library.view.icon')}>
                 <IconButton
                   size="sm"
                   variant={viewMode === 'icon' ? 'solid' : 'soft'}
                   color={viewMode === 'icon' ? 'primary' : 'neutral'}
-                  aria-label="Icon view"
+                  aria-label={tr('library.view.icon')}
                   aria-pressed={viewMode === 'icon'}
                   onClick={() => setViewMode('icon')}
                 >
@@ -257,13 +259,13 @@ export function LibraryDestinationDialog({
                   <Box sx={{ flex: 1, minHeight: '100%', display: 'grid', placeItems: 'center' }}>
                     <EmptyState
                       icon={<FolderOpenRoundedIcon />}
-                      title={currentFolderId ? 'No subfolders here' : 'No folders in the library yet'}
+                      title={currentFolderId ? tr('library.destination.no-subfolders') : tr('library.destination.no-folders')}
                       description={
                         emptyStateDescription
                           ? emptyStateDescription({ outputFolderId: currentFolderId, rootDestinationLabel })
                           : currentFolderId
-                            ? 'Choose this folder or use the breadcrumb to pick another destination.'
-                            : `Choose ${rootDestinationLabel}, or open a subfolder.`
+                            ? tr('library.destination.choose-this-folder')
+                            : tr('library.destination.choose-root', { destination: rootDestinationLabel })
                       }
                     />
                   </Box>
@@ -274,10 +276,10 @@ export function LibraryDestinationDialog({
         </ScrollableDialogBody>
         {error && <Typography color="danger" level="body-sm">{error}</Typography>}
         {showFiles && (destinationFilesQuery.isError || conflictQuery.isError) && (
-          <Typography color="danger" level="body-sm">Could not load existing files. Close this dialog and try again before saving.</Typography>
+          <Typography color="danger" level="body-sm">{tr('library.destination.files-load-failed')}</Typography>
         )}
         <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
-          <Button variant="plain" onClick={onClose}>Cancel</Button>
+          <Button variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
           <Button
             loading={submitting}
             disabled={!canSubmit}

@@ -355,7 +355,15 @@ const BBL_FALLBACK_EXTRUDER_PRINTABLE_AREA_BY_MODEL: Partial<Record<PrinterModel
   ]
 }
 
-const NOZZLE_ONLY_ZONE_LABELS = ['Left nozzle only area', 'Right nozzle only area']
+/**
+ * The labels of the dual-nozzle "nozzle only" zones, as Bambu's machine profiles name them. They
+ * are data, not display text: code matches on these raw values, and a client shows its own
+ * catalog label for each known value (the web's `excludeZoneDisplayLabel`).
+ */
+export const LEFT_NOZZLE_ONLY_ZONE_LABEL = 'Left nozzle only area'
+export const RIGHT_NOZZLE_ONLY_ZONE_LABEL = 'Right nozzle only area'
+
+const NOZZLE_ONLY_ZONE_LABELS = [LEFT_NOZZLE_ONLY_ZONE_LABEL, RIGHT_NOZZLE_ONLY_ZONE_LABEL]
 
 
 /**

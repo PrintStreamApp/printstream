@@ -25,8 +25,11 @@ import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '../lib/apiClient'
 import { COMMUNITY_LICENSE_URL } from '../lib/licenseUrls'
 import { useRuntimePolicy } from '../lib/runtimePolicy'
+import { useTr } from '../localization/i18n'
+import { RichText } from '../localization/RichText'
 
 export function LicenseBanner() {
+  const { tr } = useTr()
   const { selfHosted } = useRuntimePolicy()
   const licenseQuery = useQuery({
     queryKey: ['license'],
@@ -58,27 +61,31 @@ export function LicenseBanner() {
     >
       <Typography level="body-sm">
         {limited
-          ? 'Adding printers and starting prints are paused until a license is entered under Settings → License. Everything already set up keeps working.'
+          ? tr('license.banner.paused')
           : expired
-            ? `This install's license has expired: ${daysLeft} day${daysLeft === 1 ? '' : 's'} until adding printers and starting prints pause. If it came with a Pro subscription, check the subscription is active.`
-            : `This install needs a license: ${daysLeft} day${daysLeft === 1 ? '' : 's'} left before adding printers and starting prints pause.`}
+            ? tr('license.banner.expired', { count: daysLeft })
+            : tr('license.banner.needs-license', { count: daysLeft })}
+        {' '}
         {enforcement.native ? (
-          ' The native app requires a commercial license (community keys cover the Docker build only).'
+          tr('license.banner.native')
         ) : (
-          <>
-            {' '}Personal, non-commercial use is free: grab a{' '}
-            <Typography
-              component="a"
-              href={COMMUNITY_LICENSE_URL}
-              target="_blank"
-              rel="noreferrer noopener"
-              level="body-sm"
-              sx={{ color: 'inherit', textDecoration: 'underline' }}
-            >
-              community key
-            </Typography>
-            . Business use needs Pro or a Lifetime license.
-          </>
+          <RichText
+            i18nKey="license.banner.community"
+            tags={{
+              link: (children) => (
+                <Typography
+                  component="a"
+                  href={COMMUNITY_LICENSE_URL}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  level="body-sm"
+                  sx={{ color: 'inherit', textDecoration: 'underline' }}
+                >
+                  {children}
+                </Typography>
+              )
+            }}
+          />
         )}
       </Typography>
     </Alert>

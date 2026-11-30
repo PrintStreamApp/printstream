@@ -1,6 +1,7 @@
 /** Personal notification destinations for one authenticated origin, never support-only workspaces. */
 import { nativeNotificationAccount, type AuthBootstrap } from '@printstream/shared'
 import { mobileNotificationOfferKeys } from '../lib/storageKeys'
+import { tr } from '../localization/i18n'
 
 export interface NotificationScope {
   id: string
@@ -20,7 +21,7 @@ export function notificationScopes(bootstrap: AuthBootstrap | undefined): Notifi
     bootstrap: { ...bootstrap, workspace }
   }))
   if (bootstrap.actor.isPlatformUser && !bootstrap.runtimePolicy.selfHosted) {
-    scopes.push({ id: 'platform', name: 'Administration', bootstrap: { ...bootstrap, workspace: null } })
+    scopes.push({ id: 'platform', name: tr('native.notifications.platform-scope'), bootstrap: { ...bootstrap, workspace: null } })
   }
   return scopes
 }

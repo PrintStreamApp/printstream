@@ -11,7 +11,8 @@
  * `apps/web/src/plugins/model-studio/lib/localStepImport.ts`.
  */
 import { assertImportTriangleBudget, computeMeshBounds, mergeImportedMeshes, weldImportedMeshVertices } from './mesh-stl.js'
-import type { ImportedMesh, ImportedMeshPart } from './imported-mesh.js'
+import { ModelImportError, type ImportedMesh, type ImportedMeshPart } from './imported-mesh.js'
+import { text } from '../messages/localized-text.js'
 
 /**
  * STEP triangulation quality, matched to BambuStudio's defaults so an imported STEP looks identical
@@ -58,11 +59,11 @@ export interface OcctReadResult {
  * matching BambuStudio) AND merged (used for bounds, triangle count, and the single-mesh
  * render/bake path). `parts` is populated only when more than one solid is present.
  *
- * @throws {Error} when the read failed or produced no geometry, and when the tessellated output
+ * @throws {ModelImportError} when the read failed or produced no geometry, and when the tessellated output
  *   exceeds the shared import triangle budget: checked BEFORE the arrays are amplified into JS.
  */
 export function stepMeshFromOcctResult(result: OcctReadResult): ImportedMesh {
-  if (!result.success || result.meshes.length === 0) throw new Error('STEP file could not be tessellated')
+  if (!result.success || result.meshes.length === 0) throw new ModelImportError(text('editor.import.step-not-tessellated'))
 
   const totalTriangles = result.meshes.reduce((sum, mesh) => sum + Math.floor((mesh.index?.array?.length ?? 0) / 3), 0)
   assertImportTriangleBudget(totalTriangles)
@@ -70,7 +71,7 @@ export function stepMeshFromOcctResult(result: OcctReadResult): ImportedMesh {
   const parts: ImportedMeshPart[] = result.meshes
     .map((mesh, index) => ({ name: (mesh.name ?? '').trim() || `Part ${index + 1}`, mesh: occtMeshToImportedMesh(mesh) }))
     .filter((part) => part.mesh.indices.length > 0)
-  if (parts.length === 0) throw new Error('STEP file produced no geometry')
+  if (parts.length === 0) throw new ModelImportError(text('editor.import.step-no-geometry'))
 
   const merged = mergeImportedMeshes(parts.map((part) => part.mesh))
   return parts.length > 1 ? { ...merged, parts } : merged

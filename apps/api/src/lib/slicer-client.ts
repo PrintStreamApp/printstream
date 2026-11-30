@@ -7,7 +7,7 @@
  * slices go to the least-busy instance, progress polls follow the instance
  * that owns the job, and reads (health/profiles/resolve) fail over in order.
  */
-import { slicerEngineInstallStatusSchema, slicingMetadataSchema, slicingOutputLineSchema, slicingPresetSummarySchema, slicingTargetDescriptorSchema, type SliceEnvelope, type SlicerEngineInstallStatus, type SlicingMetadata, type SlicingOutputLine, type SlicingPresetSummary, type SlicingTargetDescriptor } from '@printstream/shared'
+import { hasMessageText, localizedTextSchema, renderText, slicerEngineInstallStatusSchema, slicingMetadataSchema, slicingOutputLineSchema, slicingPresetSummarySchema, slicingTargetDescriptorSchema, text, type LocalizedText, type SliceEnvelope, type SlicerEngineInstallStatus, type SlicingMetadata, type SlicingOutputLine, type SlicingPresetSummary, type SlicingTargetDescriptor } from '@printstream/shared'
 import { createWriteStream } from 'node:fs'
 import { mkdtemp, rename, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -17,6 +17,7 @@ import { pipeline } from 'node:stream/promises'
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
 import { Agent } from 'undici'
 import { env } from './env.js'
+import { HttpError } from './http-error.js'
 import { buildSliceUploadFrame } from './slice-upload-frame.js'
 import type { ResolvedSlicingPresetFile } from './slicing-presets.js'
 
@@ -76,13 +77,30 @@ export type SlicerProgressResult =
   | { kind: 'unknown' }
   | { kind: 'unreachable'; reason: string }
 
+/**
+ * A slice the slicer service refused or failed, with the CLI output it returned.
+ *
+ * The message is the service's own English reason, relayed as it came, or catalog text when the
+ * API words the reason itself (a bare status, a host runtime mismatch). `text` carries the catalog
+ * text, either the API's or the service's own `errorText`, so the job's error renders in the
+ * reader's language.
+ */
 export class SlicerServiceError extends Error {
   readonly output: SlicingOutputLine[]
+  /** The reason as catalog text: worded by the API, or the service's own `errorText`; null when English only. */
+  readonly text: LocalizedText | null
 
-  constructor(message: string, output: SlicingOutputLine[]) {
-    super(message)
+  /**
+   * @param messageOrText the service's English reason, or catalog text the API worded.
+   * @param serviceText the service's own catalog text for an English reason, kept as the message
+   *   so the retry rule and logs read exactly what the service said.
+   */
+  constructor(messageOrText: string | LocalizedText, output: SlicingOutputLine[], serviceText: LocalizedText | null = null) {
+    const catalogText = typeof messageOrText === 'string' ? serviceText : messageOrText
+    super(typeof messageOrText === 'string' ? messageOrText : renderText('en-US', messageOrText))
     this.name = 'SlicerServiceError'
     this.output = output
+    this.text = catalogText
   }
 }
 
@@ -387,7 +405,7 @@ export class SlicerClient {
       executionHints: input.executionHints
     }
     const sourceInfo = await stat(input.sourcePath)
-    if (!sourceInfo.isFile() || sourceInfo.size <= 0) throw new Error('Slicing source file is missing or empty')
+    if (!sourceInfo.isFile() || sourceInfo.size <= 0) throw new HttpError(500, text('error.slicing.source-file-missing-or-empty'))
     const upload = buildSliceUploadFrame(sliceEnvelope, input.sourcePath, sourceInfo.size)
 
     const artifactDir = await mkdtemp(path.join(tmpdir(), 'printstream-slice-'))
@@ -412,19 +430,19 @@ export class SlicerClient {
     if (contentLength != null && contentLength > maxArtifactBytes) {
       await rm(downloadPath, { force: true }).catch(() => undefined)
       await rm(artifactDir, { recursive: true, force: true }).catch(() => undefined)
-      throw new Error('Sliced artifact exceeds configured size limit')
+      throw slicedArtifactTooLargeError()
     }
 
     const downloadInfo = await stat(downloadPath)
     if (!downloadInfo.isFile() || downloadInfo.size <= 0) {
       await rm(downloadPath, { force: true }).catch(() => undefined)
       await rm(artifactDir, { recursive: true, force: true }).catch(() => undefined)
-      throw new Error('Slicer service returned an empty artifact')
+      throw new HttpError(502, text('error.slicing.service-empty-artifact'))
     }
     if (downloadInfo.size > maxArtifactBytes) {
       await rm(downloadPath, { force: true }).catch(() => undefined)
       await rm(artifactDir, { recursive: true, force: true }).catch(() => undefined)
-      throw new Error('Sliced artifact exceeds configured size limit')
+      throw slicedArtifactTooLargeError()
     }
 
     const artifactPath = path.join(artifactDir, outputFileName || `${input.jobId}.gcode.3mf`)
@@ -536,7 +554,7 @@ export class SlicerClient {
    * listing reports honestly rather than hiding.
    */
   async changeEngine(id: string, action: 'install' | 'remove'): Promise<void> {
-    if (this.baseUrls.length === 0) throw new Error('Slicer service is not configured')
+    if (this.baseUrls.length === 0) throw new HttpError(503, text('error.slicing.slicer-service-not-configured'))
     const failures: string[] = []
     await Promise.all(this.baseUrls.map(async (baseUrl) => {
       const url = action === 'install'
@@ -573,7 +591,7 @@ export class SlicerClient {
    * must pair this with {@link releaseInstance} (run() does, in a finally).
    */
   private claimInstance(jobId: string): string {
-    if (this.baseUrls.length === 0) throw new Error('Slicer service is not configured')
+    if (this.baseUrls.length === 0) throw new HttpError(503, text('error.slicing.slicer-service-not-configured'))
     let chosen = this.baseUrls[0]!
     let chosenInflight = this.inflight.get(chosen) ?? 0
     for (const baseUrl of this.baseUrls) {
@@ -626,21 +644,26 @@ export class SlicerClient {
 
     if (!response.ok) {
       const body = await response.arrayBuffer().catch(() => new ArrayBuffer(0))
-      const parsed = parseJsonBuffer(Buffer.from(body)) as { error?: unknown; output?: unknown } | null
-      const message = typeof parsed?.error === 'string' ? parsed.error : `Slicer service returned ${response.status}`
-      throw new SlicerServiceError(
-        normalizeSlicerRuntimeErrorMessage(message),
-        parseOutputLines(parsed?.output)
-      )
+      const parsed = parseJsonBuffer(Buffer.from(body)) as { error?: unknown; errorText?: unknown; output?: unknown } | null
+      const output = parseOutputLines(parsed?.output)
+      if (typeof parsed?.error === 'string') {
+        // The service's English reason is relayed as it came, with its catalog text when it sent
+        // text this build can render. An older service sends English only; its host-runtime
+        // refusal is the one reason the API still words itself.
+        const serviceText = readServiceErrorText(parsed.errorText)
+        if (serviceText) throw new SlicerServiceError(parsed.error, output, serviceText)
+        throw new SlicerServiceError(slicerRuntimeErrorText(parsed.error) ?? parsed.error, output)
+      }
+      throw new SlicerServiceError(text('error.slicing.service-returned-status', { status: response.status }), output)
     }
 
     if (!response.body) {
-      throw new Error('Slicer service returned an empty response body')
+      throw new HttpError(502, text('error.slicing.service-empty-response'))
     }
 
     const contentLength = parseContentLength(response.headers.get('content-length'))
     if (contentLength != null && contentLength > input.maxArtifactBytes) {
-      throw new Error('Sliced artifact exceeds configured size limit')
+      throw slicedArtifactTooLargeError()
     }
 
     let receivedBytes = 0
@@ -648,7 +671,7 @@ export class SlicerClient {
       transform(chunk: Buffer, _encoding, callback) {
         receivedBytes += chunk.byteLength
         callback(receivedBytes > input.maxArtifactBytes
-          ? new Error('Sliced artifact exceeds configured size limit')
+          ? slicedArtifactTooLargeError()
           : null, chunk)
       }
     })
@@ -668,6 +691,11 @@ export class SlicerClient {
   }
 }
 
+/** The refusal for a sliced file larger than the caller's or the server's ceiling. */
+function slicedArtifactTooLargeError(): HttpError {
+  return new HttpError(413, text('error.slicing.sliced-artifact-too-large'))
+}
+
 function buildAbortError(signal: AbortSignal): Error {
   if (signal.reason instanceof Error) return signal.reason
   return new Error(typeof signal.reason === 'string' && signal.reason ? signal.reason : 'The operation was aborted')
@@ -681,14 +709,15 @@ function normalizeSlicerServiceTransportError(error: unknown, signal: AbortSigna
 
   const causeCode = getErrorCauseCode(error)
   if (causeCode === 'HPE_HEADER_OVERFLOW') {
-    return new Error('Slicer service returned oversized response headers. Reduce slicer output header payload and retry.')
+    return new HttpError(502, text('error.slicing.service-oversized-headers'))
   }
   if (error.name === 'AbortError') {
     return buildAbortError(signal)
   }
   if (error.message.trim().toLowerCase() === 'fetch failed') {
-    const suffix = causeCode ? ` (${causeCode})` : ''
-    return new Error(`Unable to reach slicer service while transferring slice data${suffix}`)
+    return new HttpError(502, causeCode
+      ? text('error.slicing.service-unreachable-code', { code: causeCode })
+      : text('error.slicing.service-unreachable'))
   }
   return error
 }
@@ -783,7 +812,12 @@ function parseOutputLines(value: unknown): SlicingOutputLine[] {
       ? record
       : { ...record, createdAt: new Date().toISOString() }
     const parsed = slicingOutputLineSchema.safeParse(candidate)
-    return parsed.success ? [parsed.data] : []
+    if (parsed.success) return [parsed.data]
+    // A malformed `messageText` costs only the translation, never the line: the English `text`
+    // is still the diagnostic trail.
+    const { messageText: _messageText, ...english } = candidate as Record<string, unknown>
+    const fallback = slicingOutputLineSchema.safeParse(english)
+    return fallback.success ? [fallback.data] : []
   })
 }
 
@@ -798,9 +832,24 @@ function parseMetadataHeader(value: string | null | undefined): SlicingMetadata 
   }
 }
 
-function normalizeSlicerRuntimeErrorMessage(message: string): string {
+/**
+ * The slicer service's `errorText` for a failed slice, or null when it sent none, sent something
+ * that is not catalog text, or names a key this build does not know (a newer service), in which
+ * case its English is shown.
+ */
+function readServiceErrorText(value: unknown): LocalizedText | null {
+  const parsed = localizedTextSchema.safeParse(value)
+  return parsed.success && hasMessageText(parsed.data) ? parsed.data : null
+}
+
+/**
+ * The host-runtime refusal for a slicer binary built against a newer glibc/libstdc++ than this
+ * image has (the loader's "version `GLIBCXX_3.4.30' not found" lines), naming the missing
+ * versions; null for any other reason, which is relayed as it came.
+ */
+function slicerRuntimeErrorText(message: string): LocalizedText | null {
   if (!message || !/GLIBCXX_|GLIBC_/i.test(message) || !/version `[^']+' not found/i.test(message)) {
-    return message
+    return null
   }
   const missingVersions = Array.from(new Set(
     message
@@ -810,8 +859,10 @@ function normalizeSlicerRuntimeErrorMessage(message: string): string {
         return match?.[1] ? [match[1]] : []
       })
   ))
-  const suffix = missingVersions.length > 0 ? ` (${missingVersions.join(', ')})` : ''
-  return `The selected slicer binary is incompatible with this host runtime${suffix}. Choose another slicer target or install a build compiled for this OS image.`
+  // The versions are symbol names, not language, so they are inserted as one value.
+  return missingVersions.length > 0
+    ? text('error.slicing.runtime-incompatible-versions', { versions: missingVersions.join(', ') })
+    : text('error.slicing.runtime-incompatible')
 }
 
 export const slicerClient = new SlicerClient()

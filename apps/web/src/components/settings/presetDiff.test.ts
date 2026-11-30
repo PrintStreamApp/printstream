@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { processSettingsCatalog } from '@printstream/shared'
-import { buildPresetDiff, PRESET_DIFF_UNSET_LABEL } from './presetDiff.js'
+import { buildPresetDiff, presetDiffUnsetLabel } from './presetDiff.js'
 
 const VISIBLE = { showDeveloperOptions: false }
 
@@ -43,7 +43,7 @@ test('absent equals empty, but absent versus a value is a row', () => {
 
   const { rows } = diff({}, { layer_height: '0.3' })
   assert.equal(rows.length, 1)
-  assert.equal(rows[0]?.left, PRESET_DIFF_UNSET_LABEL, 'the absent side names itself rather than rendering blank')
+  assert.equal(rows[0]?.left, presetDiffUnsetLabel(), 'the absent side names itself rather than rendering blank')
 })
 
 test('rows carry the breadcrumb and the label, not just the key', () => {

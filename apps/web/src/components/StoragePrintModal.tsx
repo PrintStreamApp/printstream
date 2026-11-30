@@ -33,7 +33,6 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import {
   findFilamentCompatibilityIssues,
-  formatNozzleLabel,
   getPrinterPrintOptionCapabilities,
   getPrinterPrintStartOptions,
   loadedSlotsFromStatus,
@@ -74,6 +73,7 @@ import { findPrinterLowFilamentSlots, printerSlotLabeller } from '../lib/lowFila
 import { useSlotFilamentIdentityLookup } from '../lib/slotFilamentIdentity'
 import {
   buildPrinterTrayGroups,
+  mappedTrayLabel,
   buildPrinterTrayMap,
   formatCompatibilityIssue,
   plateMappingNeedsExternalSpoolChangeAssist,
@@ -82,6 +82,11 @@ import {
 } from '../lib/libraryViewHelpers'
 import { PrinterMapping } from './library/PrinterMapping'
 import { filterTrayGroupsForFilament, sanitizeTrayMapping } from '../lib/printerTrayMapping'
+import { formatList, useTr } from '../localization/i18n'
+import { localizedNozzleLabel } from '../lib/nozzleLabel'
+
+/** A translator, as `useTr` returns. */
+type Translate = ReturnType<typeof useTr>['tr']
 
 export function StoragePrintModal({
   printer,
@@ -115,6 +120,7 @@ export function StoragePrintModal({
   }) => void
   onCancel: () => void
 }) {
+  const { tr } = useTr()
   const printerId = printer.id
   const [plate, setPlate] = useState(1)
   const [bedLevel, setBedLevel] = useState<PrintOnOffAutoMode>('auto')
@@ -352,8 +358,8 @@ export function StoragePrintModal({
     setAllowBlacklistedFilament(false)
   }, [blacklistSignature])
   const selectedTrayWarnings = useMemo(
-    () => getStorageSelectedTrayWarnings({ mapping: effectiveMapping, trayByMappingValue, visibleFilaments, timelapse, status }),
-    [effectiveMapping, status, timelapse, trayByMappingValue, visibleFilaments]
+    () => getStorageSelectedTrayWarnings(tr, { mapping: effectiveMapping, trayByMappingValue, visibleFilaments, timelapse, status }),
+    [effectiveMapping, status, timelapse, tr, trayByMappingValue, visibleFilaments]
   )
   const allMappingsComplete = useMemo(() => {
     if (!mappingCapable) return true
@@ -450,20 +456,20 @@ export function StoragePrintModal({
     <Modal open onClose={() => { if (!submitting) onCancel() }}>
       <ScrollableModalDialog sx={{ width: { xs: '96vw', sm: 560 }, maxWidth: '100%' }}>
         <ModalClose disabled={submitting} />
-        <Typography level="h4">Send to printer</Typography>
+        <Typography level="h4">{tr('library.print.send-to-printer')}</Typography>
         <Typography level="body-sm" textColor="text.tertiary" sx={{ mb: 1 }} noWrap>
           {fileName}
         </Typography>
         <ScrollableDialogBody>
         <Stack spacing={2}>
           {plates.length > 1 && (
-            <DialogSection title="Plate">
+            <DialogSection title={tr('library.slice.section-plate')}>
               <FormControl>
-                <FormLabel>Plate</FormLabel>
+                <FormLabel>{tr('library.slice.section-plate')}</FormLabel>
                 <Select value={plate} onChange={(_event, value) => value && setPlate(value)}>
                   {plates.map((entry) => (
                     <Option key={entry.index} value={entry.index}>
-                      {entry.name?.trim() || `Plate ${entry.index}`}
+                      {entry.name?.trim() || tr('library.slice.plate-numbered', { number: entry.index })}
                     </Option>
                   ))}
                 </Select>
@@ -471,7 +477,7 @@ export function StoragePrintModal({
             </DialogSection>
           )}
           {mappingCapable && (
-            <DialogSection title="Filament mapping">
+            <DialogSection title={tr('library.print.filament-mapping')}>
               <PrinterMapping
                 printer={printer}
                 status={status}
@@ -499,7 +505,7 @@ export function StoragePrintModal({
             />
           )}
           {hasPrintSettings && (
-            <DialogSection title="Print settings">
+            <DialogSection title={tr('library.print.print-settings')}>
               <PrintStartOptionsFields
                 timelapse={timelapse}
                 onTimelapseChange={updateTimelapse}
@@ -519,11 +525,11 @@ export function StoragePrintModal({
             </DialogSection>
           )}
           {showCompatibilitySection && (
-            <DialogSection title="Readiness">
+            <DialogSection title={tr('library.print.readiness')}>
               <Stack spacing={1.25}>
                 {platesQuery.isLoading && (
                   <Typography level="body-xs" textColor="text.tertiary">
-                    Reading print metadata…
+                    {tr('library.print.reading-metadata')}
                   </Typography>
                 )}
                 {selectedTrayWarnings.length > 0 && (
@@ -538,12 +544,12 @@ export function StoragePrintModal({
                 {hasPrinterModelMismatch && (
                   <Alert color="warning" variant="soft">
                     <Stack spacing={1}>
-                      <Typography level="title-sm">Printer model mismatch</Typography>
+                      <Typography level="title-sm">{tr('library.print.model-mismatch-title')}</Typography>
                       <Typography level="body-sm">
-                        This file was sliced for {compatiblePrinterModels.join(', ')}, but {printer.name} is a {printer.model}. Build volume and motion limits may differ.
+                        {tr('library.print.model-mismatch-single', { models: formatList(compatiblePrinterModels), printer: printer.name, model: printer.model })}
                       </Typography>
                       <Checkbox
-                        label="Print on this model anyway"
+                        label={tr('library.print.allow-this-model')}
                         checked={allowPrinterModelMismatch}
                         onChange={(event) => setAllowPrinterModelMismatch(event.target.checked)}
                       />
@@ -569,9 +575,9 @@ export function StoragePrintModal({
                 {mappingCapable && hardCompatibilityIssues.length > 0 && (
                   <Alert color="danger" variant="soft">
                     <Stack spacing={1}>
-                      <Typography level="title-sm">Tray nozzle mismatch detected</Typography>
+                      <Typography level="title-sm">{tr('library.print.tray-nozzle-mismatch')}</Typography>
                       <Typography level="body-sm">
-                        One or more selected trays appear bound to the wrong nozzle for this sliced file. Pick a tray on the matching nozzle, or confirm below to print anyway if the nozzle assignment shown is wrong.
+                        {tr('library.print.tray-nozzle-mismatch-detail')}
                       </Typography>
                       {hardCompatibilityIssues.map((issue) => (
                         <Typography key={issue.filamentId} level="body-xs">
@@ -579,7 +585,7 @@ export function StoragePrintModal({
                         </Typography>
                       ))}
                       <Checkbox
-                        label="Print anyway with the current tray assignments"
+                        label={tr('library.print.allow-tray-assignments')}
                         checked={allowIncompatibleFilament}
                         onChange={(event) => setAllowIncompatibleFilament(event.target.checked)}
                       />
@@ -589,7 +595,7 @@ export function StoragePrintModal({
                 {mappingCapable && softCompatibilityIssues.length > 0 && (
                   <Alert color="warning" variant="soft">
                     <Stack spacing={1}>
-                      <Typography level="title-sm">Filament mismatch detected</Typography>
+                      <Typography level="title-sm">{tr('library.print.filament-mismatch')}</Typography>
                       {softCompatibilityIssues.map((issue) => (
                         <Typography key={issue.filamentId} level="body-xs">
                           {formatCompatibilityIssue(issue, status?.nozzles.length ?? null)}
@@ -599,7 +605,7 @@ export function StoragePrintModal({
                           checkbox; never show two bound to one state. */}
                       {hardCompatibilityIssues.length === 0 && (
                         <Checkbox
-                          label="Print anyway with the current tray assignments"
+                          label={tr('library.print.allow-tray-assignments')}
                           checked={allowIncompatibleFilament}
                           onChange={(event) => setAllowIncompatibleFilament(event.target.checked)}
                         />
@@ -610,14 +616,14 @@ export function StoragePrintModal({
                 {!mappingCapable && automaticCompatibilityIssues.length > 0 && (
                   <Alert color="warning" variant="soft">
                     <Stack spacing={1}>
-                      <Typography level="title-sm">Loaded filament may be incompatible</Typography>
+                      <Typography level="title-sm">{tr('library.print.loaded-incompatible')}</Typography>
                       {automaticCompatibilityIssues.map((issue) => (
                         <Typography key={issue.filamentId} level="body-xs">
-                          {formatStorageAutomaticCompatibilityIssue(issue, status?.nozzles.length ?? null)}
+                          {formatStorageAutomaticCompatibilityIssue(tr, issue, status?.nozzles.length ?? null)}
                         </Typography>
                       ))}
                       <Checkbox
-                        label="Print anyway with the currently loaded filament"
+                        label={tr('library.print.allow-loaded-filament')}
                         checked={allowIncompatibleFilament}
                         onChange={(event) => setAllowIncompatibleFilament(event.target.checked)}
                       />
@@ -633,7 +639,7 @@ export function StoragePrintModal({
         </Stack>
         </ScrollableDialogBody>
         <DialogActions sx={{ pt: 1 }}>
-          <Button variant="plain" onClick={onCancel} disabled={submitting}>Cancel</Button>
+          <Button variant="plain" onClick={onCancel} disabled={submitting}>{tr('common.cancel')}</Button>
           <Button
             onClick={() => {
               // Resolved against the units on screen so a key left over from another plate can
@@ -678,7 +684,7 @@ export function StoragePrintModal({
               || (hasBlacklistedFilament && !allowBlacklistedFilament)
             }
           >
-            Start print
+            {tr('library.print.start-print')}
           </Button>
         </DialogActions>
       </ScrollableModalDialog>
@@ -735,7 +741,7 @@ function getStorageMappedCompatibilityIssues(
     if (!tray) continue
     selectedTrays.set(filament.id, {
       filamentType: tray.filamentType,
-      label: tray.kind === 'external' ? tray.label : [tray.groupLabel ?? 'AMS', tray.label].join(' '),
+      label: mappedTrayLabel(tray),
       nozzleId: tray.nozzleId
     })
   }
@@ -751,7 +757,7 @@ function getStorageMappedCompatibilityIssues(
   )
 }
 
-function getStorageSelectedTrayWarnings(input: {
+function getStorageSelectedTrayWarnings(tr: Translate, input: {
   mapping: number[]
   trayByMappingValue: Map<number, PrinterTrayOption>
   visibleFilaments: ThreeMfProjectFilament[]
@@ -770,24 +776,24 @@ function getStorageSelectedTrayWarnings(input: {
     hasAms = hasAms || tray.kind === 'ams'
     hasExternal = hasExternal || tray.kind === 'external'
     if (!tray.filamentType && !tray.trayInfoIdx) {
-      warnings.add('One or more selected trays have unknown filament details. Check the printer before starting the print.')
+      warnings.add(tr('library.print.unknown-tray-details'))
     }
   }
 
   if (hasAms && hasExternal) {
-    warnings.add('This tray assignment mixes AMS slots and external spools. Review the mapping before printing.')
+    warnings.add(tr('library.print.mixed-trays'))
   }
   if (input.timelapse && input.status?.sdCardPresent === false) {
-    warnings.add('Timelapse is enabled, but the printer reports no SD card.')
+    warnings.add(tr('library.print.timelapse-no-sd'))
   }
 
   return Array.from(warnings)
 }
 
-function formatStorageAutomaticCompatibilityIssue(issue: StorageCompatibilityIssue, nozzleCount?: number | null): string {
-  const subject = `#${issue.filamentId} ${issue.filamentName ?? issue.filamentType ?? 'filament'}`
-  const nozzle = formatNozzleLabel(issue.nozzleId, 'long', nozzleCount)
+function formatStorageAutomaticCompatibilityIssue(tr: Translate, issue: StorageCompatibilityIssue, nozzleCount?: number | null): string {
+  const subject = tr('library.print.issue-subject', { id: issue.filamentId, filament: issue.filamentName ?? issue.filamentType ?? tr('library.print.issue-subject-fallback') })
+  const nozzle = localizedNozzleLabel(issue.nozzleId, 'long', nozzleCount)
   return nozzle
-    ? `${subject}: no compatible loaded tray was found for the ${nozzle}`
-    : `${subject}: no compatible loaded tray was found`
+    ? tr('library.print.no-loaded-tray-nozzle', { subject, nozzle })
+    : tr('library.print.no-loaded-tray', { subject })
 }

@@ -22,6 +22,7 @@ import { useSpoolMutations, useSpoolsQuery } from './api'
 import { useSpoolDirectory } from './useSpoolDirectory'
 import { SpoolFormDialog } from './SpoolFormDialog'
 import { toast } from '../../lib/toast'
+import { useTr } from '../../localization/i18n'
 
 interface IdentitySuggestions {
   brand: string[]
@@ -53,6 +54,7 @@ function SpoolSummary({ spool }: { spool: FilamentSpool }) {
 
 /** Rich multi-select picker contributed into the calibration result dialog. */
 export function CalibrationSpoolPicker(props: Record<string, unknown>) {
+  const { tr } = useTr()
   const selectedIds = asStringArray(props.selectedSpoolIds)
   const onChange = typeof props.onSelectedSpoolIdsChange === 'function'
     ? props.onSelectedSpoolIdsChange as (ids: string[]) => void
@@ -106,9 +108,9 @@ export function CalibrationSpoolPicker(props: Record<string, unknown>) {
     if (printerId && amsId != null) {
       try {
         await assign.mutateAsync({ id: spool.id, input: { printerId, amsId, slotId } })
-        toast.success(`Loaded ${spoolTitle(spool)} here`)
+        toast.success(tr('spools.slot.loaded-here', { spool: spoolTitle(spool) }))
       } catch (error) {
-        toast.error(extractErrorMessage(error, 'Saved the spool, but could not link it to this AMS slot.'))
+        toast.error(extractErrorMessage(error, tr('spools.calibration.link-failed')))
       }
     }
     onChange([...new Set([...selectedIds, spool.id])])
@@ -122,7 +124,7 @@ export function CalibrationSpoolPicker(props: Record<string, unknown>) {
         </Box>
       ) : (
         <Typography level="body-sm" textColor="text.tertiary">
-          Choose the spools from the filament library that should use this calibration.
+          {tr('spools.calibration.choose-hint')}
         </Typography>
       )}
       <Button
@@ -133,7 +135,7 @@ export function CalibrationSpoolPicker(props: Record<string, unknown>) {
         onClick={() => setOpen(true)}
         sx={{ alignSelf: 'flex-start' }}
       >
-        {selected.length > 0 ? `Choose spools (${selected.length})` : 'Choose spools'}
+        {selected.length > 0 ? tr('spools.calibration.choose-count', { count: selected.length }) : tr('spools.calibration.choose')}
       </Button>
       {!loadedSpool && printerId && amsId != null ? (
         <Button
@@ -144,16 +146,18 @@ export function CalibrationSpoolPicker(props: Record<string, unknown>) {
           onClick={() => setAddOpen(true)}
           sx={{ alignSelf: 'flex-start' }}
         >
-          Add this spool to the library
+          {tr('spools.calibration.add-this-spool')}
         </Button>
       ) : null}
 
       <Modal open={open} onClose={() => setOpen(false)}>
         <ScrollableModalDialog variant="outlined" sx={{ width: { xs: '100%', sm: 760 }, maxWidth: '100%' }}>
           <ModalClose />
-          <DialogTitle>Choose calibrated spools</DialogTitle>
+          <DialogTitle>{tr('spools.calibration.dialog-title')}</DialogTitle>
           <Typography level="body-sm" textColor="text.tertiary">
-            Select every physical {filamentType ?? 'filament'} spool this measured value should apply to.
+            {filamentType != null
+              ? tr('spools.calibration.dialog-description-type', { type: filamentType })
+              : tr('spools.calibration.dialog-description')}
           </Typography>
           <ScrollableDialogBody sx={{ mt: 1, p: 0 }}>
             <Stack spacing={1.5} sx={{ minWidth: 0 }}>
@@ -166,17 +170,17 @@ export function CalibrationSpoolPicker(props: Record<string, unknown>) {
                 emptyState={
                   <EmptyState
                     icon={<FilamentSpoolIcon />}
-                    title={`No ${filamentType ?? 'matching'} spools in the library`}
-                    description="Add this spool or assign an existing one."
+                    title={filamentType != null ? tr('spools.calibration.empty-title-type', { type: filamentType }) : tr('spools.calibration.empty-title')}
+                    description={tr('spools.calibration.empty-description')}
                     compact
                   />
                 }
-                noMatchState={<EmptyState icon={<FilamentSpoolIcon />} title="No matching spools" description="Try adjusting your search or filters." compact />}
+                noMatchState={<EmptyState icon={<FilamentSpoolIcon />} title={tr('spools.view.no-match-title')} description={tr('spools.view.no-match-description')} compact />}
               />
             </Stack>
           </ScrollableDialogBody>
           <Stack direction="row" justifyContent="flex-end" sx={{ pt: 1 }}>
-            <Button onClick={() => setOpen(false)}>Done</Button>
+            <Button onClick={() => setOpen(false)}>{tr('common.done')}</Button>
           </Stack>
         </ScrollableModalDialog>
       </Modal>
@@ -222,9 +226,10 @@ export function CalibrationIdentitySuggestions(props: Record<string, unknown>) {
 
 /** Visual target label contributed into the saved-calibration table. */
 export function CalibrationSpoolTarget(props: Record<string, unknown>) {
+  const { tr } = useTr()
   const spoolId = typeof props.spoolId === 'string' ? props.spoolId : null
   const spoolsQuery = useSpoolsQuery()
   const spool = spoolId ? spoolsQuery.data?.find((candidate) => candidate.id === spoolId) : null
-  if (!spool) return <Typography level="body-sm" textColor="text.tertiary">Specific spool</Typography>
+  if (!spool) return <Typography level="body-sm" textColor="text.tertiary">{tr('spools.calibration.specific-spool')}</Typography>
   return <SpoolSummary spool={spool} />
 }

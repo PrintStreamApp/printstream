@@ -74,6 +74,7 @@ import {
 import type { EditorState } from './lib/editorModel'
 import type { PartMember } from './lib/selectionModel'
 import { parameterTableColumnsKey, parameterTableMaximizedKey } from './storageKeys'
+import { useTr } from '../../localization/i18n'
 
 /**
  * Everything between the dialog's outer width and the grid's scroller: 20px of `ModalDialog`
@@ -115,6 +116,7 @@ export function ParameterTableDialog({
   open, onClose, state, objectOverrides, globalOverrides, processContext,
   onEditObject, onEditPart, onSelectObject
 }: ParameterTableDialogProps): JSX.Element {
+  const { tr } = useTr()
   // Null while it loads or if it fails. Both are survivable: an OVERRIDDEN cell resolves from the
   // override alone, and those are the rows anyone opened this to find.
   const { config: baseConfig, loading: baseConfigLoading, error: baseConfigError } = useResolvedProcessConfig({
@@ -239,13 +241,13 @@ export function ParameterTableDialog({
       >
         <ModalClose />
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-          <Typography level="h4" sx={{ flex: 1, minWidth: 0 }}>Parameter table</Typography>
+          <Typography level="h4" sx={{ flex: 1, minWidth: 0 }}>{tr('editor.dialogs.parameter-table.title')}</Typography>
           <MaximizeDialogButton active={maximized} onToggle={setMaximized} />
         </Stack>
         <Typography level="body-sm" sx={{ color: 'text.tertiary' }}>
-          {objectCount === 1 ? '1 object' : `${objectCount} objects`}
-          {partCount > 0 && (partCount === 1 ? ', 1 part' : `, ${partCount} parts`)}
-          {overriddenCount > 0 && `, ${overriddenCount} with their own settings`}
+          {tr('editor.dialogs.parameter-table.object-count', { count: objectCount })}
+          {partCount > 0 && tr('editor.dialogs.parameter-table.part-count', { count: partCount })}
+          {overriddenCount > 0 && tr('editor.dialogs.parameter-table.overridden-count', { count: overriddenCount })}
         </Typography>
 
         <Stack
@@ -257,11 +259,11 @@ export function ParameterTableDialog({
             size="sm"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search objects and parts"
+            placeholder={tr('editor.dialogs.parameter-table.search-placeholder')}
             startDecorator={<SearchRoundedIcon />}
             endDecorator={query
               ? (
-                <IconButton size="sm" variant="plain" color="neutral" aria-label="Clear search" onClick={() => setQuery('')}>
+                <IconButton size="sm" variant="plain" color="neutral" aria-label={tr('editor.dialogs.parameter-table.clear-search')} onClick={() => setQuery('')}>
                   <CloseRoundedIcon />
                 </IconButton>
               )
@@ -270,7 +272,7 @@ export function ParameterTableDialog({
           />
           <Checkbox
             size="sm"
-            label="Overridden only"
+            label={tr('editor.dialogs.parameter-table.overridden-only')}
             checked={overriddenOnly}
             onChange={(event) => setOverriddenOnly(event.target.checked)}
             // Matches the settings dialog's "Changed only": offered but inert when there is
@@ -279,8 +281,8 @@ export function ParameterTableDialog({
           />
           <ToolbarMenuButton
             icon={<ViewColumnRoundedIcon />}
-            label={`Columns (${columns.length})`}
-            ariaLabel="Choose columns"
+            label={tr('editor.dialogs.parameter-table.columns', { count: columns.length })}
+            ariaLabel={tr('editor.dialogs.parameter-table.choose-columns')}
             variant="panel"
           >
             {() => (
@@ -304,17 +306,17 @@ export function ParameterTableDialog({
             // The grid stays usable without the preset (overrides still resolve), so this explains
             // the gap rather than replacing the table with an error.
             <Alert color="danger" variant="soft" size="sm" sx={{ mb: 1.5 }}>
-              {`Inherited values are unavailable: ${baseConfigError}`}
+              {tr('editor.dialogs.parameter-table.inherited-unavailable', { error: baseConfigError })}
             </Alert>
           )}
           {rows.length === 0
             ? (
               <EmptyState
                 icon={<TableRowsRoundedIcon />}
-                title={filtersActive ? 'Nothing matches' : 'No objects yet'}
+                title={filtersActive ? tr('editor.dialogs.parameter-table.nothing-matches') : tr('editor.dialogs.parameter-table.no-objects')}
                 description={filtersActive
-                  ? 'Try another search or filter.'
-                  : 'Add a model to view its settings.'}
+                  ? tr('editor.dialogs.parameter-table.nothing-matches-description')
+                  : tr('editor.dialogs.parameter-table.no-objects-description')}
                 {...(filtersActive
                   ? {
                     action: (
@@ -323,7 +325,7 @@ export function ParameterTableDialog({
                         variant="soft"
                         onClick={() => { setQuery(''); setOverriddenOnly(false) }}
                       >
-                        Clear filters
+                        {tr('editor.dialogs.parameter-table.clear-filters')}
                       </Button>
                     )
                   }
@@ -346,7 +348,7 @@ export function ParameterTableDialog({
 
         <Divider />
         <DialogActions>
-          <Button onClick={onClose}>Done</Button>
+          <Button onClick={onClose}>{tr('common.done')}</Button>
         </DialogActions>
       </ScrollableModalDialog>
     </BackAwareModal>

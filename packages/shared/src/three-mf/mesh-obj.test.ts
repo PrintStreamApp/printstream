@@ -287,7 +287,7 @@ test('coincident corners are welded away, as every other import is', () => {
 test('a file with no faces is refused rather than imported empty', () => {
   assert.throws(
     () => parseObjMesh(encode(['v 0 0 0', 'v 1 0 0', 'v 0 1 0'].join('\n'))),
-    /contained no triangles/
+    { text: { key: 'editor.import.obj-no-triangles' } }
   )
 })
 
@@ -296,14 +296,14 @@ test('a face with fewer than three vertices is fatal, not skipped', () => {
   // hole the user has no way to see.
   assert.throws(
     () => parseObjMesh(encode(['v 0 0 0', 'v 1 0 0', 'f 1 2'].join('\n'))),
-    /less than 3 vertices/
+    { text: { key: 'editor.import.obj-polygon-too-small' } }
   )
 })
 
 test('a face naming a vertex that does not exist is refused', () => {
   assert.throws(
     () => parseObjMesh(encode(['v 0 0 0', 'v 1 0 0', 'v 0 1 0', 'f 1 2 9'].join('\n'))),
-    /invalid vertex index/
+    { text: { key: 'editor.import.obj-vertex-index-invalid' } }
   )
 })
 

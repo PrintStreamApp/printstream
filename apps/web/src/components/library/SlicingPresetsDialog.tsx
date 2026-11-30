@@ -17,6 +17,7 @@ import { BackAwareModal } from '../BackAwareModal'
 import { ScrollableModalDialog } from '../ScrollableDialog'
 import { SlicingPresetsSettingsSection } from '../settings/slicing-presets/SlicingPresetsSection'
 import { SlicingPresetsChangedContext, type SlicingPresetsChanged } from '../settings/useRefreshSlicingPresets'
+import { useTr } from '../../localization/i18n'
 
 export function SlicingPresetsDialog({ open, onClose, onPresetsChanged }: {
   open: boolean
@@ -28,6 +29,7 @@ export function SlicingPresetsDialog({ open, onClose, onPresetsChanged }: {
   /** Successful writes refresh the host even if this dialog closed before the request completed. */
   onPresetsChanged?: SlicingPresetsChanged
 }): JSX.Element {
+  const { tr } = useTr()
   // The dialog body is the scroll container the manager's toolbar pins to, so it takes the
   // scrollbar treatment directly rather than through ScrollableDialogBody.
   const gutter = useScrollbarGutter()
@@ -35,7 +37,7 @@ export function SlicingPresetsDialog({ open, onClose, onPresetsChanged }: {
     <BackAwareModal open={open} onClose={onClose}>
       <ScrollableModalDialog sx={{ maxWidth: 860, width: '100%' }}>
         <ModalClose />
-        <Typography level="h4">Slicing presets</Typography>
+        <Typography level="h4">{tr('library.presets.slicing-presets')}</Typography>
         <Box
           ref={gutter.scrollRef}
           sx={{ flex: 1, minHeight: 0, minWidth: 0, overflowX: 'hidden', mt: 1.5, ...gutter.scrollAreaSx }}
@@ -47,7 +49,7 @@ export function SlicingPresetsDialog({ open, onClose, onPresetsChanged }: {
           </Box>
         </Box>
         <DialogActions>
-          <Button onClick={onClose}>Done</Button>
+          <Button onClick={onClose}>{tr('common.done')}</Button>
         </DialogActions>
       </ScrollableModalDialog>
     </BackAwareModal>

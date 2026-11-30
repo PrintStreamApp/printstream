@@ -37,7 +37,8 @@ export function ActionMenuButton({
   color = 'primary',
   menuPlacement = 'bottom-end',
   menuSx,
-  sx
+  sx,
+  tooltip
 }: {
   /** What the menu is FOR. A category ("Add", "Slice"), not an action it performs on click. */
   label: ReactNode
@@ -66,21 +67,32 @@ export function ActionMenuButton({
   menuSx?: SxProps
   /** Layout for the button itself (flex sizing in a toolbar row, a fixed mobile width). */
   sx?: SxProps
+  /**
+   * A hover label for the button, for when its visible label is hidden (an icon-only compact
+   * header). It wraps the button itself: `Dropdown` renders no element a tooltip could attach to.
+   */
+  tooltip?: string
 }) {
+  const menuButton = (
+    <MenuButton
+      size={size}
+      variant={variant}
+      color={color}
+      aria-label={ariaLabel}
+      disabled={disabled}
+      startDecorator={loading ? <CircularProgress size="sm" /> : startDecorator}
+      endDecorator={<ArrowDropDownIcon />}
+      sx={sx}
+    >
+      {label}
+    </MenuButton>
+  )
   const control = (
     <Dropdown>
-      <MenuButton
-        size={size}
-        variant={variant}
-        color={color}
-        aria-label={ariaLabel}
-        disabled={disabled}
-        startDecorator={loading ? <CircularProgress size="sm" /> : startDecorator}
-        endDecorator={<ArrowDropDownIcon />}
-        sx={sx}
-      >
-        {label}
-      </MenuButton>
+      {/* Always wrapped, so the button is not remounted when a caller's tooltip comes and goes. Joy
+          shows nothing for an empty title, and the button's own aria-label wins over the one a
+          string title would add. */}
+      <Tooltip title={tooltip ?? ''} variant="soft">{menuButton}</Tooltip>
       <Menu
         placement={menuPlacement}
         sx={[

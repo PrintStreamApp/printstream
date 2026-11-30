@@ -17,8 +17,11 @@ import { DialogSection } from '../DialogSection'
 import { formatNozzleRackStatus, formatNozzleSlotHardware, summarizeNozzleRack } from '../../lib/nozzleRackHelpers'
 import { usePromptDialog } from '../PromptDialogProvider'
 import type { PrinterControlCommand } from '../../lib/printersViewHelpers'
+import { useTr } from '../../localization/i18n'
+import { availabilityReason } from './printerActionHelpers'
 
 function NozzleRow({ slot }: { slot: NozzleRackSlot }) {
+  const { tr } = useTr()
   return (
     <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
       <Box
@@ -38,7 +41,7 @@ function NozzleRow({ slot }: { slot: NozzleRackSlot }) {
       </Typography>
       {slot.wear != null ? (
         <Typography level="body-xs" textColor="text.tertiary">
-          wear {slot.wear}
+          {tr('nozzle-rack.wear', { wear: slot.wear })}
         </Typography>
       ) : null}
     </Stack>
@@ -55,6 +58,7 @@ export function NozzleRackSection({
   onSubmit: (command: PrinterControlCommand) => void
 }) {
   const { confirm } = usePromptDialog()
+  const { tr } = useTr()
   const rack = status.nozzleRack
   if (!rack) return null
 
@@ -64,16 +68,16 @@ export function NozzleRackSection({
 
   const requestMotion = async (action: 'home' | 'raiseA' | 'raiseB') => {
     const accepted = await confirm({
-      title: 'Move the nozzle rack?',
-      description: 'The toolhead and hotend rack may move. Keep your hands away from the chamber.',
-      confirmLabel: 'Move rack',
+      title: tr('nozzle-rack.move-confirm-title'),
+      description: tr('nozzle-rack.move-confirm-description'),
+      confirmLabel: tr('nozzle-rack.move-confirm-action'),
       color: 'warning'
     })
     if (accepted) onSubmit({ type: 'controlNozzleRack', action })
   }
 
   return (
-    <DialogSection title="Nozzle changer" wrapInSheet={false}>
+    <DialogSection title={tr('nozzle-rack.title')} wrapInSheet={false}>
       <Sheet variant="soft" sx={{ p: 1.25, borderRadius: 'md' }}>
         <Stack spacing={1.25}>
           <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap' }}>
@@ -86,14 +90,14 @@ export function NozzleRackSection({
               {formatNozzleRackStatus(rack.status)}
             </Chip>
             <Typography level="body-xs" textColor="text.tertiary">
-              {summary.mounted.length} mounted · {summary.spares.length} in rack
+              {tr('nozzle-rack.counts', { mounted: summary.mounted.length, spares: summary.spares.length })}
             </Typography>
           </Stack>
 
           {summary.mounted.length > 0 ? (
             <Box>
               <Typography level="body-xs" textColor="text.tertiary" sx={{ mb: 0.5 }}>
-                Mounted
+                {tr('nozzle-rack.mounted')}
               </Typography>
               <Stack spacing={0.75}>
                 {summary.mounted.map((slot) => (
@@ -106,7 +110,7 @@ export function NozzleRackSection({
           {summary.spares.length > 0 ? (
             <Box>
               <Typography level="body-xs" textColor="text.tertiary" sx={{ mb: 0.5 }}>
-                In rack
+                {tr('nozzle-rack.in-rack')}
               </Typography>
               <Stack spacing={0.75}>
                 {summary.spares.map((slot) => (
@@ -117,11 +121,11 @@ export function NozzleRackSection({
           ) : null}
 
           <Stack spacing={0.75}>
-            <Typography level="body-xs" textColor="text.tertiary">Rack maintenance</Typography>
+            <Typography level="body-xs" textColor="text.tertiary">{tr('nozzle-rack.maintenance')}</Typography>
             <ButtonGroup size="sm" variant="outlined" color="neutral" sx={{ alignSelf: 'flex-start', flexWrap: 'wrap' }}>
-              <Button disabled={controlsDisabled} onClick={() => void requestMotion('raiseA')}>Raise row A</Button>
-              <Button disabled={controlsDisabled} onClick={() => void requestMotion('raiseB')}>Raise row B</Button>
-              <Button disabled={controlsDisabled} onClick={() => void requestMotion('home')}>Home</Button>
+              <Button disabled={controlsDisabled} onClick={() => void requestMotion('raiseA')}>{tr('nozzle-rack.raise-row-a')}</Button>
+              <Button disabled={controlsDisabled} onClick={() => void requestMotion('raiseB')}>{tr('nozzle-rack.raise-row-b')}</Button>
+              <Button disabled={controlsDisabled} onClick={() => void requestMotion('home')}>{tr('nozzle-rack.home')}</Button>
             </ButtonGroup>
             <Button
               size="sm"
@@ -131,10 +135,10 @@ export function NozzleRackSection({
               onClick={() => onSubmit({ type: 'controlNozzleRack', action: 'refreshAll' })}
               sx={{ alignSelf: 'flex-start' }}
             >
-              Re-read hotends
+              {tr('nozzle-rack.reread-hotends')}
             </Button>
             {!availability.allowed && (
-              <Typography level="body-xs" textColor="text.tertiary">{availability.reason}</Typography>
+              <Typography level="body-xs" textColor="text.tertiary">{availabilityReason(availability)}</Typography>
             )}
           </Stack>
         </Stack>

@@ -29,7 +29,7 @@
  * Counterpart: `AppShell`'s desktop tab row, and the density rules in
  * `theme/theme.ts`.
  */
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useFittedLevel } from './useFittedLevel'
 
 /**
  * Ordered widest-first: the loop takes the first level that fits.
@@ -50,71 +50,30 @@ export type NavDensity = (typeof NAV_DENSITY_LEVELS)[number]
 /** The last rung: nothing below this but the row's own horizontal scroll. */
 export const TIGHTEST_NAV_DENSITY: NavDensity = 'icons'
 
+/** The fit test: the row shows every tab without scrolling. */
+function rowShowsAllTabs(element: HTMLElement): boolean {
+  // +1 absorbs sub-pixel layout, which otherwise reports a row that fits
+  // exactly as overflowing and drops a level for no visible reason.
+  return element.scrollWidth <= element.clientWidth + 1
+}
+
+/** Writes a level to the row; `navDensitySx` styles the tabs from this attribute. */
+function applyNavDensity(element: HTMLElement, level: NavDensity) {
+  element.dataset.navDensity = level
+}
+
 /**
  * @param signature changes when the tabs themselves do, forcing a re-fit,
  *   a resize is not the only thing that changes what has to fit.
+ * @returns `ref`, a callback ref for the row's scroll container, and the fitted
+ *   `density`. Measuring, observing and font reloads come from `useFittedLevel`.
  */
 export function useFittedNavDensity<T extends HTMLElement>(signature: string) {
-  const ref = useRef<T | null>(null)
-  const [density, setDensity] = useState<NavDensity>('comfortable')
-
-  useLayoutEffect(() => {
-    const element = ref.current
-    if (!element) return
-
-    const fit = () => {
-      // Starts at the tightest so that "nothing fits" needs no special case:
-      // past every level, the row falls back on its own `overflowX: auto`.
-      let fitted: NavDensity = TIGHTEST_NAV_DENSITY
-      // Each level is written to the DOM and measured there, rather than set
-      // as state and measured a render later: the levels this loop tries must
-      // never reach the screen, and reading `scrollWidth` forces the layout
-      // that makes the reading true for the level just written.
-      for (const level of NAV_DENSITY_LEVELS) {
-        element.dataset.navDensity = level
-        // +1 absorbs sub-pixel layout, which otherwise reports a row that fits
-        // exactly as overflowing and drops a level for no visible reason.
-        if (element.scrollWidth <= element.clientWidth + 1) {
-          fitted = level
-          break
-        }
-      }
-      element.dataset.navDensity = fitted
-      setDensity(fitted)
-    }
-
-    fit()
-
-    // A label's width is not final at mount. A webfont arriving afterwards
-    // re-measures every one of them, and the row can outgrow the level chosen
-    // for it, while the row's own box, set by its parent, never changes. So
-    // the observer below cannot see this happen and the row would sit
-    // overflowing at a level that measured as fitting.
-    let cancelled = false
-    void document.fonts?.ready.then(() => {
-      if (!cancelled) fit()
-    })
-
-    if (typeof ResizeObserver === 'undefined') return () => { cancelled = true }
-    // The BORDER box, and deliberately not the observer's own `contentRect`.
-    // Each level changes the row's padding, which changes its content box
-    // without changing the space it was given, so a content-box comparison
-    // treats our own write as new information and re-fits in response to
-    // itself. The border box is set by the parent and only moves when the
-    // space genuinely does.
-    let lastWidth = element.offsetWidth
-    const observer = new ResizeObserver(() => {
-      const width = element.offsetWidth
-      if (Math.abs(width - lastWidth) < 1) return
-      lastWidth = width
-      fit()
-    })
-    observer.observe(element)
-    return () => {
-      cancelled = true
-      observer.disconnect()
-    }
-  }, [signature])
-
-  return { ref, density }
+  const { ref, level } = useFittedLevel<T, NavDensity>({
+    levels: NAV_DENSITY_LEVELS,
+    signature,
+    apply: applyNavDensity,
+    fits: rowShowsAllTabs
+  })
+  return { ref, density: level }
 }

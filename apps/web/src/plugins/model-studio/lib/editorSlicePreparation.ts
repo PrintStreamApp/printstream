@@ -3,6 +3,7 @@
  * calling the staged-snapshot closure; this module keeps the authored scene tied to that closure.
  * Superseded and canceled attempts must never clear or update the current attempt's dialog.
  */
+import { tr } from '../../../localization/i18n'
 import type { LibraryFile, SceneEdit, SlicingTarget } from '@printstream/shared'
 import { extractErrorMessage } from '@printstream/shared'
 import { afterNextPaint } from '../../../lib/afterNextPaint'
@@ -145,7 +146,7 @@ export function startEditorSlicePreparation(
       if (error instanceof Error && error.name === 'AbortError') return
       // A rejected async handoff has no caller to catch it; log it and show the dialog error.
       (options.reportError ?? ((failure) => console.error('[editor] preparing the slice failed', failure)))(error)
-      options.setError(extractErrorMessage(error, 'Could not prepare the slice.'))
+      options.setError(extractErrorMessage(error, tr('editor.preparation.slice-failed')))
     } finally {
       if (isCurrent()) options.abortRef.current = null
     }

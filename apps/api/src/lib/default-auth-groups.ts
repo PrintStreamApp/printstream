@@ -61,7 +61,8 @@ import {
   WORKSPACES_DISABLE_PERMISSION,
   filterPermissionsForWorkspaceContext,
   permissionValues,
-  type Permission
+  type Permission,
+  text
 } from '@printstream/shared'
 import { badRequest } from './http-error.js'
 import { getCurrentWorkspace } from './workspace-context.js'
@@ -384,7 +385,7 @@ const previousBuiltInAuthGroupSnapshots: Partial<Record<string, PreviousBuiltInA
 
 export async function ensureBuiltInAuthGroups(prisma: BuiltInAuthGroupClient, workspaceId = getCurrentWorkspace()?.id): Promise<void> {
   if (!workspaceId) {
-    throw badRequest('Workspace context is required to initialize auth groups.')
+    throw badRequest(text('error.auth.workspace-context-required-initialize-auth'))
   }
 
   for (const seed of builtInAuthGroupSeeds) {

@@ -19,6 +19,7 @@ import {
   BAMBU_MODEL_CODE_TO_MODEL_KEY,
   FILAMENT_BLACKLIST_RULES
 } from './generated/filament-blacklist.generated.js'
+import { renderText } from './messages/catalogs.js'
 
 /**
  * A query with nothing known, so each test states only the fields its rule keys on.
@@ -269,8 +270,8 @@ test('wiki links ride along with the findings that have them', () => {
 
 test('the refusal message names the slot and points at the dialog', () => {
   const findings = checkFilamentBlacklist(query({ filamentType: 'TPU' }))
-  const message = filamentBlacklistRefusalMessage([{ slotLabel: 'AMS A Slot 2', findings }])
-  assert.match(message, /AMS A Slot 2: TPU is not supported by AMS\./)
+  const message = renderText('en-US', filamentBlacklistRefusalMessage([{ slotLabel: 'AMS A slot 2', findings }]))
+  assert.match(message, /AMS A slot 2: TPU is not supported by AMS\./)
   assert.match(message, /confirm the unsupported combination in the print dialog/)
 })
 

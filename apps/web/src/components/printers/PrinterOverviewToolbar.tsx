@@ -15,18 +15,20 @@ import { DirectoryPrimaryToolbar } from '../DirectoryToolbar'
 import type { DirectorySortDirection } from '../DirectoryControls'
 import { MultiSelectOption } from '../MultiSelectOption'
 import {
-  PRINTER_GROUP_OPTIONS,
   PRINTER_OVERVIEW_PAGE_SIZE_OPTIONS,
-  PRINTER_OVERVIEW_SORT_FIELD_OPTIONS,
   PRINTER_STATE_FILTER_OPTIONS,
   buildNozzleDiameterFilterOptions,
   buildPlateTypeFilterOptions,
   buildPrinterModelFilterOptions,
+  printerGroupOptions,
+  printerOverviewSortFieldOptions,
   printerStateFilterLabel,
   type PrinterGroupBy,
   type PrinterStateFilter
 } from '../../lib/printersViewHelpers'
 import type { PrinterViewSort } from '@printstream/shared'
+import { useTr } from '../../localization/i18n'
+import { plateTypeDisplayLabel } from '../../lib/slicingPresetMatching'
 
 export function PrinterOverviewToolbar({
   printers,
@@ -78,6 +80,7 @@ export function PrinterOverviewToolbar({
   onPrinterIdsChange: (value: string[]) => void
   onClearFilters: () => void
 }) {
+  const { tr } = useTr()
   const modelOptions = buildPrinterModelFilterOptions(printers, modelFilter)
   const nozzleOptions = buildNozzleDiameterFilterOptions(nozzleDiameterFilter)
   const plateOptions = buildPlateTypeFilterOptions(printers, plateTypeFilter)
@@ -94,20 +97,20 @@ export function PrinterOverviewToolbar({
       selection={selection}
       searchValue={search}
       onSearchChange={onSearchChange}
-      searchPlaceholder="Search printers by name, model, or host"
-      searchAriaLabel="Search printers"
-      grouping={{ value: group, options: PRINTER_GROUP_OPTIONS, onChange: onGroupChange }}
+      searchPlaceholder={tr('printer.overview.search-placeholder')}
+      searchAriaLabel={tr('printer.overview.search-label')}
+      grouping={{ value: group, options: printerGroupOptions(), onChange: onGroupChange }}
       pageSizeValue={pageSize}
-      pageSizeOptions={PRINTER_OVERVIEW_PAGE_SIZE_OPTIONS.map((value) => ({ value, label: `${value} per page` }))}
+      pageSizeOptions={PRINTER_OVERVIEW_PAGE_SIZE_OPTIONS.map((value) => ({ value, label: tr('common.per-page', { count: value }) }))}
       onPageSizeChange={onPageSizeChange}
-      pageSizeAriaLabel="Printers per page"
-      pageSizeRenderValue={(value) => `${value} per page`}
+      pageSizeAriaLabel={tr('printer.overview.per-page-label')}
+      pageSizeRenderValue={(value) => tr('common.per-page', { count: value })}
       sortValue={sort.key}
-      sortOptions={PRINTER_OVERVIEW_SORT_FIELD_OPTIONS}
+      sortOptions={printerOverviewSortFieldOptions()}
       onSortValueChange={onSortFieldChange}
       sortDirection={sort.direction}
       onSortDirectionChange={onSortDirectionChange}
-      sortAriaLabel="Sort printers by"
+      sortAriaLabel={tr('printer.overview.sort-label')}
       filters={{
         activeCount: activeFilterCount,
         onClear: onClearFilters,
@@ -115,7 +118,7 @@ export function PrinterOverviewToolbar({
         children: (
           <>
             <FormControl>
-              <FormLabel>State</FormLabel>
+              <FormLabel>{tr('printer.filters.state')}</FormLabel>
               <Select
                 size="sm"
                 value={stateFilter}
@@ -128,14 +131,14 @@ export function PrinterOverviewToolbar({
               </Select>
             </FormControl>
             <FormControl>
-              <FormLabel>Model</FormLabel>
+              <FormLabel>{tr('printer.filters.model')}</FormLabel>
               <Select
                 size="sm"
                 multiple
-                placeholder="All models"
+                placeholder={tr('printer.filters.all-models')}
                 value={modelFilter}
                 onChange={(_event, value) => onModelFilterChange(value)}
-                renderValue={(selected) => (selected.length === 0 ? 'All models' : selected.map((option) => option.label).join(', '))}
+                renderValue={(selected) => (selected.length === 0 ? tr('printer.filters.all-models') : selected.map((option) => option.label).join(', '))}
                 slotProps={{ listbox: { disablePortal: true, sx: { maxHeight: 280, overflow: 'auto' } } }}
               >
                 {modelOptions.map((model) => (
@@ -144,14 +147,14 @@ export function PrinterOverviewToolbar({
               </Select>
             </FormControl>
             <FormControl>
-              <FormLabel>Nozzle diameter</FormLabel>
+              <FormLabel>{tr('printer.filters.nozzle-diameter')}</FormLabel>
               <Select
                 size="sm"
                 multiple
-                placeholder="All sizes"
+                placeholder={tr('printer.filters.all-sizes')}
                 value={nozzleDiameterFilter}
                 onChange={(_event, value) => onNozzleDiameterFilterChange(value)}
-                renderValue={(selected) => (selected.length === 0 ? 'All sizes' : selected.map((option) => `${option.value} mm`).join(', '))}
+                renderValue={(selected) => (selected.length === 0 ? tr('printer.filters.all-sizes') : selected.map((option) => `${option.value} mm`).join(', '))}
                 slotProps={{ listbox: { disablePortal: true, sx: { maxHeight: 280, overflow: 'auto' } } }}
               >
                 {nozzleOptions.map((diameter) => (
@@ -160,31 +163,31 @@ export function PrinterOverviewToolbar({
               </Select>
             </FormControl>
             <FormControl>
-              <FormLabel>Plate type</FormLabel>
+              <FormLabel>{tr('printer.filters.plate-type')}</FormLabel>
               <Select
                 size="sm"
                 multiple
-                placeholder="All plate types"
+                placeholder={tr('printer.filters.all-plate-types')}
                 value={plateTypeFilter}
                 onChange={(_event, value) => onPlateTypeFilterChange(value)}
-                renderValue={(selected) => (selected.length === 0 ? 'All plate types' : selected.map((option) => option.label).join(', '))}
+                renderValue={(selected) => (selected.length === 0 ? tr('printer.filters.all-plate-types') : selected.map((option) => option.label).join(', '))}
                 slotProps={{ listbox: { disablePortal: true, sx: { maxHeight: 280, overflow: 'auto' } } }}
               >
                 {plateOptions.map((plateType) => (
-                  <MultiSelectOption key={`overview-plate-${plateType}`} value={plateType} selected={plateTypeFilter.includes(plateType)}>{plateType}</MultiSelectOption>
+                  <MultiSelectOption key={`overview-plate-${plateType}`} value={plateType} selected={plateTypeFilter.includes(plateType)}>{plateTypeDisplayLabel(plateType)}</MultiSelectOption>
                 ))}
               </Select>
             </FormControl>
             <FormControl>
-              <FormLabel>Printers</FormLabel>
+              <FormLabel>{tr('printer.filters.printers')}</FormLabel>
               <Select
                 size="sm"
                 multiple
-                placeholder="All printers"
+                placeholder={tr('printer.filters.all-printers')}
                 value={printerIds}
                 onChange={(_event, value) => onPrinterIdsChange(value)}
                 renderValue={(selected) => (selected.length === 0
-                  ? 'All printers'
+                  ? tr('printer.filters.all-printers')
                   : selected.map((option) => printers.find((printer) => printer.id === option.value)?.name ?? option.value).join(', '))}
                 slotProps={{ listbox: { disablePortal: true, sx: { maxHeight: 280, overflow: 'auto' } } }}
               >

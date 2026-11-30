@@ -21,6 +21,7 @@ import {
   unavailableTriggerNote
 } from './maintenancePresentation'
 import { ProgressBar } from '../../components/ProgressBar'
+import { useTr } from '../../localization/i18n'
 
 interface MaintenanceTaskRowProps {
   task: MaintenanceTaskDto
@@ -31,6 +32,7 @@ interface MaintenanceTaskRowProps {
 }
 
 function MaintenanceTaskRowComponent({ task, canManage, busy, onComplete, onAdjust }: MaintenanceTaskRowProps) {
+  const { tr } = useTr()
   const handleComplete = useCallback(() => onComplete(task.key), [onComplete, task.key])
   const handleAdjust = useCallback(() => onAdjust(task), [onAdjust, task])
 
@@ -50,8 +52,8 @@ function MaintenanceTaskRowComponent({ task, canManage, busy, onComplete, onAdju
               <Chip size="sm" variant="soft" color={color}>{maintenanceStatusLabel(task)}</Chip>
               {lubricant && <Chip size="sm" variant="outlined" color="neutral">{lubricant}</Chip>}
               {task.customized && (
-                <Tooltip title="This interval was changed from the recommended one.">
-                  <Chip size="sm" variant="outlined" color="neutral">Custom interval</Chip>
+                <Tooltip title={tr('maintenance.row.custom-interval-tooltip')}>
+                  <Chip size="sm" variant="outlined" color="neutral">{tr('maintenance.row.custom-interval')}</Chip>
                 </Tooltip>
               )}
             </Stack>
@@ -69,9 +71,9 @@ function MaintenanceTaskRowComponent({ task, canManage, busy, onComplete, onAdju
               onClick={handleComplete}
               disabled={!canManage || busy}
             >
-              Mark done
+              {tr('maintenance.row.mark-done')}
             </Button>
-            <Tooltip title="Adjust this task">
+            <Tooltip title={tr('maintenance.row.adjust')}>
               <span>
                 <IconButton size="sm" variant="plain" color="neutral" onClick={handleAdjust} disabled={!canManage}>
                   <TuneRoundedIcon />

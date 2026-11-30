@@ -30,6 +30,7 @@ import { suppressJobToast } from '../../lib/dialogToastSuppression'
 import { buildWorkspacePath, parseWorkspacePathname } from '../../lib/workspaceRoute'
 import { useSlicingJob } from '../../hooks/useSlicingJob'
 import {
+  formatSlicingJobError,
   formatSlicingProgress,
   getLatestSlicingProgressFrame,
   getSlicingProgressPercent,
@@ -44,17 +45,19 @@ import {
   usePlateClearingState,
   usePlateClearingSync
 } from '../../lib/plateClearing'
+import { tr, trTextOr, useTr } from '../../localization/i18n'
 
-const STATUS_LABELS: Record<CalibrationRun['status'], { label: string; color: 'neutral' | 'primary' | 'success' | 'warning' | 'danger' }> = {
-  slicing: { label: 'Slicing', color: 'primary' },
-  readyToPrint: { label: 'Ready to print', color: 'primary' },
-  printing: { label: 'Printing', color: 'primary' },
-  awaitingResult: { label: 'Awaiting result', color: 'warning' },
-  saved: { label: 'Saved', color: 'success' },
-  failed: { label: 'Failed', color: 'danger' }
+const STATUS_LABELS: Record<CalibrationRun['status'], { label: () => string; color: 'neutral' | 'primary' | 'success' | 'warning' | 'danger' }> = {
+  slicing: { label: () => tr('calibration.status.slicing'), color: 'primary' },
+  readyToPrint: { label: () => tr('calibration.status.ready-to-print'), color: 'primary' },
+  printing: { label: () => tr('calibration.status.printing'), color: 'primary' },
+  awaitingResult: { label: () => tr('calibration.status.awaiting-result'), color: 'warning' },
+  saved: { label: () => tr('calibration.status.saved'), color: 'success' },
+  failed: { label: () => tr('calibration.status.failed'), color: 'danger' }
 }
 
 export function CalibrationSlicePrintModal({ run: initialRun, onClose }: { run: CalibrationRun; onClose: () => void }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const location = useLocation()
@@ -95,7 +98,7 @@ export function CalibrationSlicePrintModal({ run: initialRun, onClose }: { run: 
     mutationFn: () => printCalibrationRun(run.id),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: calibrationKeys.runs })
-      toast.success(automatic ? 'Automatic calibration started. Review the measured result when it finishes.' : 'Calibration print started: measure it and enter the result when it finishes')
+      toast.success(automatic ? tr('calibration.slice-print.automatic-started') : tr('calibration.slice-print.print-started'))
       handleClose()
     }
   })
@@ -119,9 +122,9 @@ export function CalibrationSlicePrintModal({ run: initialRun, onClose }: { run: 
   const confirmPlateIsClear = async () => {
     if (!run.printerId) return
     const accepted = await confirm({
-      title: 'Confirm build plate cleared?',
-      description: 'Confirm that the printer build plate has been cleared?',
-      confirmLabel: 'Plate is cleared',
+      title: tr('calibration.slice-print.confirm-cleared-title'),
+      description: tr('calibration.slice-print.confirm-cleared-description'),
+      confirmLabel: tr('calibration.slice-print.confirm-cleared-label'),
       color: 'warning',
       confirmDecorator: <CheckCircleRoundedIcon />
     })
@@ -138,21 +141,21 @@ export function CalibrationSlicePrintModal({ run: initialRun, onClose }: { run: 
     <Modal open onClose={handleClose}>
       <ScrollableModalDialog sx={{ maxWidth: 520, width: '100%' }}>
         <ModalClose />
-        <Typography level="h4">Calibration</Typography>
+        <Typography level="h4">{tr('calibration.view.title')}</Typography>
         <ScrollableDialogBody sx={{ mt: 1 }}>
           <Stack spacing={1.25}>
             <Typography level="body-sm" textColor="text.tertiary">
               {isReady
-                ? automatic ? 'Clear the plate, then start automatic calibration.' : 'Slicing finished. Clear the plate, then start the print.'
+                ? automatic ? tr('calibration.slice-print.ready-automatic') : tr('calibration.slice-print.ready')
                 : isFailed
-                  ? 'Calibration failed. You can close this and try again from the Calibration page.'
-                  : 'Preparing your calibration print.'}
+                  ? tr('calibration.slice-print.failed')
+                  : tr('calibration.slice-print.preparing')}
             </Typography>
 
             {slicingJobQuery.isLoading && !job && isSlicing && (
               <Stack direction="row" spacing={1} alignItems="center">
                 <CircularProgress size="sm" />
-                <Typography level="body-sm" textColor="text.secondary">Loading slice progress…</Typography>
+                <Typography level="body-sm" textColor="text.secondary">{tr('calibration.slice-print.loading-progress')}</Typography>
               </Stack>
             )}
 
@@ -160,10 +163,10 @@ export function CalibrationSlicePrintModal({ run: initialRun, onClose }: { run: 
               <Stack spacing={1}>
                 <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
                   <Typography level="title-md" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{runTitle(run)}</Typography>
-                  <Chip size="sm" variant="soft" color={badge.color}>{badge.label}</Chip>
+                  <Chip size="sm" variant="soft" color={badge.color}>{badge.label()}</Chip>
                 </Stack>
                 <Typography level="body-xs" textColor="text.tertiary">
-                  {run.printerModel} · {run.nozzleDiameter} mm
+                  {run.printerModel} · {tr('calibration.result.nozzle-option', { diameter: run.nozzleDiameter })}
                 </Typography>
                 {isSlicing && (
                   <>
@@ -172,7 +175,7 @@ export function CalibrationSlicePrintModal({ run: initialRun, onClose }: { run: 
                       color={job ? slicingStatusColor(job.status) : 'primary'}
                     />
                     <Typography level="body-sm" textColor="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-                      {job ? formatSlicingProgress(job, progressFrame) : 'Waiting for the slicer…'}
+                      {job ? formatSlicingProgress(job, progressFrame) : tr('calibration.slice-print.waiting-for-slicer')}
                     </Typography>
                   </>
                 )}
@@ -189,21 +192,21 @@ export function CalibrationSlicePrintModal({ run: initialRun, onClose }: { run: 
                     onClick={() => setPreviewing(true)}
                     sx={{ width: { xs: '100%', sm: 'auto' }, alignSelf: { sm: 'flex-start' } }}
                   >
-                    Preview
+                    {tr('calibration.slice-print.preview')}
                   </Button>
                 )}
                 {plateNeedsClear && (
                   <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
                     {canClearPlate
-                      ? 'Confirm that the build plate is clear to print this calibration without starting over.'
-                      : 'The build plate must be marked clear by someone with printer control permission.'}
+                      ? tr('calibration.slice-print.plate-needs-clear')
+                      : tr('calibration.slice-print.plate-needs-clear-no-permission')}
                   </Alert>
                 )}
                 {isFailed && run.errorMessage && (
-                  <Alert color="danger" variant="soft" startDecorator={<ErrorOutlineRoundedIcon />}>{run.errorMessage}</Alert>
+                  <Alert color="danger" variant="soft" startDecorator={<ErrorOutlineRoundedIcon />}>{trTextOr(run.errorText, run.errorMessage)}</Alert>
                 )}
                 {job?.status === 'failed' && !isFailed && job.error && (
-                  <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>{job.error}</Alert>
+                  <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>{formatSlicingJobError(job)}</Alert>
                 )}
               </Stack>
             </Sheet>
@@ -211,7 +214,7 @@ export function CalibrationSlicePrintModal({ run: initialRun, onClose }: { run: 
         </ScrollableDialogBody>
         <DialogActions>
           <Button type="button" variant="plain" color="neutral" onClick={handleClose}>
-            {isSlicing ? 'Slice in background' : 'Close'}
+            {isSlicing ? tr('calibration.slice-print.slice-in-background') : tr('common.close')}
           </Button>
           {isReady && (
             plateNeedsClear && canClearPlate ? (
@@ -222,7 +225,7 @@ export function CalibrationSlicePrintModal({ run: initialRun, onClose }: { run: 
                 loading={markPlateCleared.isPending}
                 onClick={() => void confirmPlateIsClear()}
               >
-                Mark plate cleared
+                {tr('calibration.slice-print.mark-plate-cleared')}
               </Button>
             ) : (
               <Button
@@ -232,7 +235,7 @@ export function CalibrationSlicePrintModal({ run: initialRun, onClose }: { run: 
                 disabled={plateNeedsClear}
                 onClick={() => print.mutate()}
               >
-                Print calibration
+                {tr('calibration.slice-print.print-calibration')}
               </Button>
             )
           )}

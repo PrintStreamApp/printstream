@@ -17,6 +17,7 @@ import { ProductChangelogDialog } from './ProductChangelogDialog'
 import { FooterAnnouncements } from './FooterAnnouncements'
 import { FooterUnreadButton, FooterUnreadCount } from './FooterUnreadButton'
 import { companionChangelogLastReadKey, productChangelogLastReadKey } from '../lib/storageKeys'
+import { tr, useTr } from '../localization/i18n'
 
 const parseStoredVersion = (raw: string): string | null => raw.trim() || null
 const serializeStoredVersion = (value: string | null): string => value ?? ''
@@ -50,6 +51,7 @@ interface AppVersionFooterProps {
  * still a chip and not a warning: the build they own keeps running.
  */
 export function AppVersionFooter({ deployment }: AppVersionFooterProps) {
+  const { tr } = useTr()
   const { data } = useServerAppVersion()
   const { data: installedApp } = useInstalledAppBuild()
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -104,8 +106,10 @@ export function AppVersionFooter({ deployment }: AppVersionFooterProps) {
   const hasUpdate = update?.status === 'updateAvailable' || lapsed
   const canApply = Boolean(data?.canApplyUpdate && !lapsed)
   const uiReloadRequired = displayedBuild.reloadRequired || safeReloadPending
-  const targetBuild = update?.latestShortRevision ? ` build ${update.latestShortRevision}` : ' the new build'
-  const deploymentLabel = deployment === 'self-hosted' ? 'Self-hosted' : 'Cloud'
+  const updateConfirmDescription = update?.latestShortRevision
+    ? tr('app.footer.update-confirm-build', { build: update.latestShortRevision })
+    : tr('app.footer.update-confirm-new-build')
+  const deploymentLabel = deployment === 'self-hosted' ? tr('app.footer.deployment.self-hosted') : tr('app.footer.deployment.cloud')
 
   const openProductChangelog = () => {
     // Reading an older build must not move the marker backwards and resurrect already-read versions.
@@ -132,18 +136,20 @@ export function AppVersionFooter({ deployment }: AppVersionFooterProps) {
             variant="soft"
             color="warning"
             endDecorator={<FooterUnreadCount count={releaseUnreadCount} />}
-            aria-label={`View release notes for ${deploymentLabel} PrintStream v${displayedBuild.version}${releaseUnreadCount > 0 ? `, ${releaseUnreadCount} unread` : ''}`}
+            aria-label={releaseUnreadCount > 0
+              ? tr('app.footer.release-notes-aria-unread', { deployment: deploymentLabel, version: displayedBuild.version, count: releaseUnreadCount })
+              : tr('app.footer.release-notes-aria', { deployment: deploymentLabel, version: displayedBuild.version })}
             onClick={openProductChangelog}
             sx={{ fontFamily: 'code' }}
           >
-            {deploymentLabel} v{displayedBuild.version} (UI reload required)
+            {tr('app.footer.version-reload-required', { deployment: deploymentLabel, version: displayedBuild.version })}
           </Chip>
         </Tooltip>
       ) : (
         <FooterUnreadButton
           unreadCount={releaseUnreadCount}
-          tooltip={releaseUnreadCount > 0 ? `${releaseUnreadCount} unread versions` : 'View release notes'}
-          ariaLabel={`View release notes for ${deploymentLabel} PrintStream v${displayedBuild.version}`}
+          tooltip={releaseUnreadCount > 0 ? tr('app.footer.unread-versions', { count: releaseUnreadCount }) : tr('app.footer.view-release-notes')}
+          ariaLabel={tr('app.footer.release-notes-aria', { deployment: deploymentLabel, version: displayedBuild.version })}
           title={displayedBuild.revision ?? undefined}
           monospace
           onClick={openProductChangelog}
@@ -154,8 +160,8 @@ export function AppVersionFooter({ deployment }: AppVersionFooterProps) {
       {installedApp && (
         <FooterUnreadButton
           unreadCount={companionReleaseUnreadCount}
-          tooltip={companionReleaseUnreadCount > 0 ? `${companionReleaseUnreadCount} unread app versions` : 'View app release notes'}
-          ariaLabel={`View release notes for ${installedApp.label} v${installedApp.version}`}
+          tooltip={companionReleaseUnreadCount > 0 ? tr('app.footer.unread-app-versions', { count: companionReleaseUnreadCount }) : tr('app.footer.view-app-release-notes')}
+          ariaLabel={tr('app.footer.app-release-notes-aria', { app: installedApp.label, version: installedApp.version })}
           monospace
           onClick={() => {
             if (companionReleaseUnreadCount > 0) setLastReadCompanionRelease(installedApp.version)
@@ -173,24 +179,23 @@ export function AppVersionFooter({ deployment }: AppVersionFooterProps) {
             color={lapsed ? 'neutral' : 'warning'}
             onClick={canApply ? () => setConfirmOpen(true) : undefined}
           >
-            {lapsed ? 'Updates lapsed' : 'Update available'}
+            {lapsed ? tr('app.footer.updates-lapsed') : tr('app.footer.update-available')}
           </Chip>
         </Tooltip>
       )}
       <ConfirmActionDialog
         open={confirmOpen}
-        title="Update PrintStream?"
+        title={tr('app.footer.update-confirm-title')}
         description={restarting
-          ? 'PrintStream is restarting into the new build. This page reloads automatically when it is back.'
-          : `PrintStream will download and verify${targetBuild}, then restart into it, its database is backed up before anything migrates. ` +
-            'The app will be unavailable for a minute; anything printing continues on the printer.'}
-        confirmLabel="Update now"
+          ? tr('app.footer.update-restarting')
+          : updateConfirmDescription}
+        confirmLabel={tr('app.footer.update-now')}
         color="primary"
         confirmDecorator={<SystemUpdateAltRoundedIcon />}
         pending={startUpdate.isPending || restarting}
         error={restartTimedOut
-          ? 'The app has not come back yet. Give it another minute and reload this page; if it stays down, check the PrintStream service on the server.'
-          : startUpdate.error ? extractErrorMessage(startUpdate.error, 'The update could not be started.') : null}
+          ? tr('app.footer.update-timed-out')
+          : startUpdate.error ? extractErrorMessage(startUpdate.error, tr('app.footer.update-start-failed')) : null}
         onClose={() => {
           if (startUpdate.isPending || restarting) return
           setConfirmOpen(false)
@@ -222,27 +227,40 @@ export function AppVersionFooter({ deployment }: AppVersionFooterProps) {
 /** Older native hosts lack version discovery; an absent footer label is the compatible fallback. */
 
 function describePendingUiReload(uiVersion: string, serverVersion: string | null): string {
-  const versionDifference = serverVersion && serverVersion !== uiVersion
-    ? ` This tab is running v${uiVersion}, while the server is v${serverVersion}.`
-    : ''
-  return `A newer PrintStream UI is ready.${versionDifference} Save or finish your current work; the UI will reload automatically as soon as it is safe.`
+  if (serverVersion && serverVersion !== uiVersion) {
+    return tr('app.footer.ui-reload-pending-versions', { uiVersion, serverVersion })
+  }
+  return tr('app.footer.ui-reload-pending')
 }
 
 function describeUpdate(update: NonNullable<AppVersionResponse['update']>, canApply: boolean): string {
-  const target = update.latestShortRevision ? ` (build ${update.latestShortRevision})` : ''
+  // One sentence per case (with or without the build number), so a translation never joins fragments.
+  const build = update.latestShortRevision
   if (update.status === 'updatesLapsed') {
-    return `A newer build is available${target}, but updates and priority support for this license have ended. Renew to install it: the build you have keeps running.`
+    return build
+      ? tr('app.footer.update-tooltip.lapsed-build', { build })
+      : tr('app.footer.update-tooltip.lapsed')
   }
   if (canApply) {
-    return `A newer version is available${target}. Click to update: the app backs up its database and restarts itself.`
+    return build
+      ? tr('app.footer.update-tooltip.apply-build', { build })
+      : tr('app.footer.update-tooltip.apply')
   }
   // Two channels want different sentences: the Docker operator runs a command,
   // the native viewer is pointed at whoever can click the button. Saying
   // "image" to someone running the single-file app describes something they do
   // not have.
   if (update.downloadUrl) {
-    return `A newer version is available${target}. A settings manager can install it in one click from this footer.`
+    return build
+      ? tr('app.footer.update-tooltip.native-build', { build })
+      : tr('app.footer.update-tooltip.native')
   }
-  const pull = update.imageRef ? ` Pull ${update.imageRef} to update.` : ''
-  return `A newer ${update.imageRef ? 'image' : 'version'} is available${target}.${pull}`
+  if (update.imageRef) {
+    return build
+      ? tr('app.footer.update-tooltip.image-build', { build, image: update.imageRef })
+      : tr('app.footer.update-tooltip.image', { image: update.imageRef })
+  }
+  return build
+    ? tr('app.footer.update-tooltip.version-build', { build })
+    : tr('app.footer.update-tooltip.version')
 }

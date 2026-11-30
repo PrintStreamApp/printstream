@@ -6,6 +6,7 @@
  * every plate, and the per-plate panel simply only ever read one of them.
  */
 import type { ThreeMfIndex } from '@printstream/shared'
+import { tr } from '../../../localization/i18n'
 
 /** One material's usage summed over every plate that prints it. */
 export interface AggregatedPlateFilament {
@@ -76,7 +77,7 @@ export function aggregatePlateFilaments(
     // The PROJECT slot is asked FIRST, because it is the one description that does not vary from
     // plate to plate. Reading a plate's own name first made the label depend on which plate
     // happened to mention the slot earliest, so merely reordering plates renamed a material.
-    entry.label = project?.filamentName || entry.label || entry.materialType || `Filament ${entry.id}`
+    entry.label = project?.filamentName || entry.label || entry.materialType || tr('editor.dialogs.all-plates.filament-number', { id: entry.id })
     entry.color = project?.color ?? entry.color
     // `costPerKg` is BambuStudio's `filament_cost`, priced per KILOGRAM against grams used.
     const costPerKg = project?.costPerKg

@@ -17,6 +17,7 @@ import {
   type ImportedMesh
 } from '@printstream/shared/three-mf'
 import { decodeTextureImage } from './textureImage'
+import { text, withText } from '../../../localization/textError'
 
 /** Parse one FBX file into the editor's millimetre triangle-mesh contract. */
 export async function parseFbxMesh(bytes: Uint8Array): Promise<ImportedMesh> {
@@ -31,9 +32,10 @@ export async function parseFbxMesh(bytes: Uint8Array): Promise<ImportedMesh> {
     return importedMeshFromFbxScene(root, readFbxUnitScaleFactor(bytes), { decodedTextures })
   } catch (error) {
     if (error instanceof ModelImportError) throw error
-    throw new ModelImportError(error instanceof Error && error.message
-      ? `FBX could not be imported: ${error.message.replace(/^THREE\.FBXLoader:\s*/i, '')}`
-      : 'FBX could not be imported')
+    // The loader's own reason is English from three.js, inserted as it is.
+    throw withText(new ModelImportError(), error instanceof Error && error.message
+      ? text('editor.import.fbx-failed-detail', { detail: error.message.replace(/^THREE\.FBXLoader:\s*/i, '') })
+      : text('editor.import.fbx-failed'))
   }
 }
 
@@ -104,7 +106,7 @@ async function decodeFbxTextures(
     const resource = await readFbxTextureResource(reference.source, objectUrls)
     const image = await decodeTextureImage(resource.name, resource.bytes)
     decodedPixels += image.width * image.height
-    if (decodedPixels > MAX_MODEL_TEXTURE_PIXELS) throw new ModelImportError('FBX textures exceed the decoded pixel limit')
+    if (decodedPixels > MAX_MODEL_TEXTURE_PIXELS) throw withText(new ModelImportError(), text('editor.import.fbx-textures-too-large'))
     decoded.set(reference.texture as object, image)
   }
   return decoded
@@ -125,14 +127,14 @@ async function readFbxTextureResource(
         bytes: Uint8Array.from({ length: binary.length }, (_, index) => binary.charCodeAt(index))
       }
     } catch {
-      throw new ModelImportError('FBX texture could not be read')
+      throw withText(new ModelImportError(), text('editor.import.fbx-texture-unreadable'))
     }
   }
-  throw new ModelImportError('This FBX refers to a separate texture file; embed its textures before importing')
+  throw withText(new ModelImportError(), text('editor.import.fbx-texture-external'))
 }
 
 function textureName(mimeType: string): string {
   if (mimeType === 'image/png') return 'texture.png'
   if (mimeType === 'image/jpeg') return 'texture.jpg'
-  throw new ModelImportError('FBX texture must be PNG or JPEG')
+  throw withText(new ModelImportError(), text('editor.import.fbx-texture-format'))
 }

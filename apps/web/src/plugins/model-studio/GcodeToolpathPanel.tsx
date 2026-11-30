@@ -26,19 +26,21 @@ import {
   type GcodeStats,
   type GcodeValueRanges
 } from './lib/gcodePreview'
-import { GCODE_FEATURE_NAMES } from './lib/gcodeFeatureRoles'
+import { gcodeFeatureLabel } from './lib/gcodeFeatureLabels'
 import {
   gcodeViewModeInfo,
   rangeLegendRows,
   GCODE_MARKER_COLORS,
-  GCODE_MARKER_NAMES,
+  gcodeMarkerNames,
   GCODE_TRAVEL_COLORS,
   GCODE_VIEW_MODES,
   GCODE_WIPE_COLOR,
   type GcodeViewMode
 } from './lib/gcodeViewModes'
-import { formatSecondsDuration } from '../../lib/time'
+import { formatDurationSeconds } from '../../lib/time'
 import { VIEW_CUBE_FOOTPRINT_PX, VIEWPORT_INSET_PX } from './lib/previewChromeLayout'
+import { currentDisplayLocale, tr, useTr } from '../../localization/i18n'
+import { formatGrams } from '../../lib/units'
 
 /** A hex int as a CSS colour, for the swatches that must match the rendered geometry exactly. */
 function swatchColor(hex: number): string {
@@ -64,20 +66,41 @@ function LegendRow({ color, label, value }: { color: string; label: string; valu
  * The marker checkboxes, in BambuStudio's legend order (`BaseRenderer.cpp:2019-2042`), each
  * carrying the colour the geometry is actually drawn in so the row doubles as its key.
  */
-const MARKER_TOGGLES: ReadonlyArray<{ key: keyof GcodeMarkerVisibility; label: string; color: string }> = [
-  { key: 'retract', label: GCODE_MARKER_NAMES[0]!, color: swatchColor(GCODE_MARKER_COLORS[0]!) },
-  { key: 'unretract', label: GCODE_MARKER_NAMES[1]!, color: swatchColor(GCODE_MARKER_COLORS[1]!) },
-  { key: 'wipe', label: 'Wipe', color: swatchColor(GCODE_WIPE_COLOR) },
-  { key: 'seam', label: GCODE_MARKER_NAMES[2]!, color: swatchColor(GCODE_MARKER_COLORS[2]!) }
+const MARKER_TOGGLES: ReadonlyArray<{ key: keyof GcodeMarkerVisibility; label: string; ariaLabel: string; color: string }> = [
+  {
+    key: 'retract',
+    get label() { return gcodeMarkerNames()[0]! },
+    get ariaLabel() { return tr('editor.preview.toolpath.show.retract') },
+    color: swatchColor(GCODE_MARKER_COLORS[0]!)
+  },
+  {
+    key: 'unretract',
+    get label() { return gcodeMarkerNames()[1]! },
+    get ariaLabel() { return tr('editor.preview.toolpath.show.unretract') },
+    color: swatchColor(GCODE_MARKER_COLORS[1]!)
+  },
+  {
+    key: 'wipe',
+    get label() { return tr('editor.preview.toolpath.wipe') },
+    get ariaLabel() { return tr('editor.preview.toolpath.show.wipe') },
+    color: swatchColor(GCODE_WIPE_COLOR)
+  },
+  {
+    key: 'seam',
+    get label() { return gcodeMarkerNames()[2]! },
+    get ariaLabel() { return tr('editor.preview.toolpath.show.seam') },
+    color: swatchColor(GCODE_MARKER_COLORS[2]!)
+  }
 ]
 
-/** A "show this" row: the thing's own colour, its name, and the switch. */
+/** A "show this" row: the thing's own colour, its name, and the switch (`ariaLabel` names it whole). */
 function ShowRow({
   label,
+  ariaLabel,
   color,
   checked,
   onChange
-}: { label: string; color: string; checked: boolean; onChange: (next: boolean) => void }) {
+}: { label: string; ariaLabel: string; color: string; checked: boolean; onChange: (next: boolean) => void }) {
   return (
     <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
       <Stack direction="row" spacing={0.75} alignItems="center" sx={{ minWidth: 0 }}>
@@ -88,7 +111,7 @@ function ShowRow({
         size="sm"
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
-        slotProps={{ input: { 'aria-label': `Show ${label.toLowerCase()}` } }}
+        slotProps={{ input: { 'aria-label': ariaLabel } }}
       />
     </Stack>
   )
@@ -136,6 +159,7 @@ export function GcodeToolpathPanel({
   bottomReservePx = 0,
   presentation = 'overlay'
 }: GcodeToolpathPanelProps) {
+  const { tr } = useTr()
   const cover = presentation === 'cover'
   const overlayTop = VIEWPORT_INSET_PX
   const overlayBottomClearance = bottomReservePx > 0
@@ -163,12 +187,12 @@ export function GcodeToolpathPanel({
 
   if (!open) {
     return (
-      <Tooltip title="Toolpath legend and statistics">
+      <Tooltip title={tr('editor.preview.toolpath.legend-tooltip')}>
         <IconButton
           size="sm"
           variant="soft"
           onClick={onToggle}
-          aria-label="Show the toolpath legend"
+          aria-label={tr('editor.preview.toolpath.show-legend')}
           sx={{ position: 'absolute', left: VIEWPORT_INSET_PX, top: overlayTop, zIndex: 1, bgcolor: 'rgba(13, 19, 34, 0.72)', backdropFilter: 'blur(2px)' }}
         >
           <QueryStatsRoundedIcon />
@@ -213,18 +237,18 @@ export function GcodeToolpathPanel({
         alignItems="center"
         onClick={cover ? undefined : onToggle}
         sx={{ cursor: cover ? 'default' : 'pointer', userSelect: 'none' }}
-        aria-label={cover ? undefined : 'Collapse the toolpath legend'}
+        aria-label={cover ? undefined : tr('editor.preview.toolpath.collapse-legend')}
       >
-        <Typography level="title-sm" textColor="neutral.100">Toolpath</Typography>
+        <Typography level="title-sm" textColor="neutral.100">{tr('editor.preview.toolpath.title')}</Typography>
         {cover ? (
-          <Tooltip title="Close">
-            <IconButton size="sm" variant="plain" onClick={onToggle} aria-label="Close the toolpath legend">
+          <Tooltip title={tr('common.close')}>
+            <IconButton size="sm" variant="plain" onClick={onToggle} aria-label={tr('editor.preview.toolpath.close-legend')}>
               <CloseRoundedIcon />
             </IconButton>
           </Tooltip>
         ) : (
-          <Tooltip title="Collapse">
-            <IconButton size="sm" variant="plain" aria-label="Hide the toolpath legend">
+          <Tooltip title={tr('editor.preview.toolpath.collapse')}>
+            <IconButton size="sm" variant="plain" aria-label={tr('editor.preview.toolpath.hide-legend')}>
               <ExpandLessRoundedIcon />
             </IconButton>
           </Tooltip>
@@ -236,7 +260,7 @@ export function GcodeToolpathPanel({
         value={viewMode}
         // Joy fires onChange(null) spuriously in some flows; only a real mode is a user pick.
         onChange={(_event, value) => { if (value) onViewModeChange(value) }}
-        slotProps={{ button: { 'aria-label': 'Colour toolpaths by' } }}
+        slotProps={{ button: { 'aria-label': tr('editor.preview.toolpath.color-by') } }}
       >
         {GCODE_VIEW_MODES.map((entry) => (
           <Option key={entry.mode} value={entry.mode}>{entry.label}</Option>
@@ -253,7 +277,7 @@ export function GcodeToolpathPanel({
               label={row.value.toFixed(modeInfo.decimals)}
             />
           )) : (
-            <Typography level="body-xs" textColor="neutral.400">Not recorded in this file</Typography>
+            <Typography level="body-xs" textColor="neutral.400">{tr('editor.preview.toolpath.not-recorded')}</Typography>
           )}
         </>
       ) : (
@@ -263,22 +287,22 @@ export function GcodeToolpathPanel({
               <LegendRow
                 key={row.role}
                 color={swatchColor(GCODE_FEATURE_COLORS[row.role] ?? 0x888888)}
-                label={GCODE_FEATURE_NAMES[row.role] ?? 'Other'}
-                value={`${formatSecondsDuration(Math.max(1, Math.round(row.seconds)))} · ${percentOf(row.seconds)}`}
+                label={gcodeFeatureLabel(row.role)}
+                value={`${formatDurationSeconds(Math.max(1, Math.round(row.seconds)), currentDisplayLocale())} · ${percentOf(row.seconds)}`}
               />
             ))}
             {travelSeconds >= 0.5 && (
               <LegendRow
                 color={swatchColor(GCODE_TRAVEL_COLORS[0]!)}
-                label="Travel"
-                value={`${formatSecondsDuration(Math.max(1, Math.round(travelSeconds)))} · ${percentOf(travelSeconds)}`}
+                label={tr('editor.preview.toolpath.travel')}
+                value={`${formatDurationSeconds(Math.max(1, Math.round(travelSeconds)), currentDisplayLocale())} · ${percentOf(travelSeconds)}`}
               />
             )}
             {wipeSeconds >= 0.5 && (
               <LegendRow
                 color={swatchColor(GCODE_WIPE_COLOR)}
-                label="Wipe"
-                value={`${formatSecondsDuration(Math.max(1, Math.round(wipeSeconds)))} · ${percentOf(wipeSeconds)}`}
+                label={tr('editor.preview.toolpath.wipe')}
+                value={`${formatDurationSeconds(Math.max(1, Math.round(wipeSeconds)), currentDisplayLocale())} · ${percentOf(wipeSeconds)}`}
               />
             )}
           </>
@@ -286,17 +310,19 @@ export function GcodeToolpathPanel({
       )}
 
       <Divider sx={{ my: 0.25 }} />
-      <Typography level="body-xs" textColor="neutral.400">Show</Typography>
+      <Typography level="body-xs" textColor="neutral.400">{tr('editor.preview.toolpath.show-heading')}</Typography>
       <ShowRow
-        label="Travel"
+        label={tr('editor.preview.toolpath.travel')}
+        ariaLabel={tr('editor.preview.toolpath.show.travel')}
         color={swatchColor(GCODE_TRAVEL_COLORS[0]!)}
         checked={showTravel}
         onChange={onShowTravelChange}
       />
-      {MARKER_TOGGLES.map(({ key, label, color }) => (
+      {MARKER_TOGGLES.map(({ key, label, ariaLabel, color }) => (
         <ShowRow
           key={key}
           label={label}
+          ariaLabel={ariaLabel}
           color={color}
           checked={markers[key] ?? false}
           onChange={(next) => onMarkersChange({ ...markers, [key]: next })}
@@ -305,20 +331,20 @@ export function GcodeToolpathPanel({
 
       <Divider sx={{ my: 0.25 }} />
       <Stack direction="row" justifyContent="space-between" spacing={1}>
-        <Typography level="body-xs" textColor="neutral.300">Total time</Typography>
+        <Typography level="body-xs" textColor="neutral.300">{tr('editor.preview.toolpath.total-time')}</Typography>
         <Typography level="body-xs" fontWeight="lg" textColor="neutral.100">
-          {formatSecondsDuration(Math.round(authoritativeTotal))}
+          {formatDurationSeconds(Math.round(authoritativeTotal), currentDisplayLocale())}
         </Typography>
       </Stack>
       <Stack direction="row" justifyContent="space-between" spacing={1}>
-        <Typography level="body-xs" textColor="neutral.300">Layers</Typography>
+        <Typography level="body-xs" textColor="neutral.300">{tr('editor.preview.toolpath.layers')}</Typography>
         <Typography level="body-xs" textColor="neutral.100">{layerCount} · {stats.maxZ.toFixed(1)} mm</Typography>
       </Stack>
       {(plate?.weight != null || stats.filamentMm > 0) && (
         <Stack direction="row" justifyContent="space-between" spacing={1}>
-          <Typography level="body-xs" textColor="neutral.300">Filament</Typography>
+          <Typography level="body-xs" textColor="neutral.300">{tr('editor.preview.toolpath.filament')}</Typography>
           <Typography level="body-xs" textColor="neutral.100">
-            {plate?.weight != null ? `${plate.weight.toFixed(1)} g` : ''}
+            {plate?.weight != null ? formatGrams(plate.weight, currentDisplayLocale(), { fractionDigits: 1 }) : ''}
             {plate?.weight != null && stats.filamentMm > 0 ? ' · ' : ''}
             {stats.filamentMm > 0 ? `${(stats.filamentMm / 1000).toFixed(2)} m` : ''}
           </Typography>
@@ -329,15 +355,15 @@ export function GcodeToolpathPanel({
           <Stack direction="row" spacing={0.75} alignItems="center" sx={{ minWidth: 0 }}>
             <Box sx={{ width: 10, height: 10, borderRadius: '2px', flexShrink: 0, bgcolor: filament.color || 'neutral.softBg', border: '1px solid rgba(255,255,255,0.18)' }} />
             <Typography level="body-xs" textColor="neutral.300" noWrap>
-              {filament.filamentName ?? filament.filamentType ?? `Filament ${filament.id}`}
+              {filament.filamentName ?? filament.filamentType ?? tr('editor.preview.toolpath.filament-number', { id: filament.id })}
             </Typography>
           </Stack>
-          <Typography level="body-xs" textColor="neutral.100">{filament.usedGrams!.toFixed(1)} g</Typography>
+          <Typography level="body-xs" textColor="neutral.100">{formatGrams(filament.usedGrams!, currentDisplayLocale(), { fractionDigits: 1 })}</Typography>
         </Stack>
       ))}
       {onShowAllPlates && (
         <Button size="sm" variant="soft" onClick={onShowAllPlates} sx={{ mt: 0.5 }}>
-          All plates…
+          {tr('editor.preview.toolpath.all-plates')}
         </Button>
       )}
     </Sheet>

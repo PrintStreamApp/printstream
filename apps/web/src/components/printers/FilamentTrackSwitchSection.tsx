@@ -23,23 +23,25 @@ import {
   formatFilamentTrackSwitchState,
   type FilamentTrackSwitchInputRow
 } from '../../lib/filamentTrackSwitchHelpers'
+import { useTr } from '../../localization/i18n'
 
 function InputRow({ row }: { row: FilamentTrackSwitchInputRow }) {
+  const { tr } = useTr()
   return (
     <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0, flexWrap: 'wrap' }}>
       <Chip size="sm" variant="outlined" color="neutral">
-        Input {row.input}
+        {tr('filament.track-switch.input', { input: row.input })}
       </Chip>
       <Typography level="body-sm" sx={{ minWidth: 0 }} noWrap>
-        {row.source ?? 'Not connected'}
+        {row.source ?? tr('filament.track-switch.not-connected')}
       </Typography>
       <ArrowForwardRoundedIcon fontSize="small" aria-hidden />
       <Typography level="body-sm" sx={{ minWidth: 0 }} noWrap>
-        {row.target ?? 'Not routed'}
+        {row.target ?? tr('filament.track-switch.not-routed')}
       </Typography>
       {row.unitLetters.length > 0 ? (
         <Typography level="body-xs" textColor="text.tertiary">
-          feeds AMS {row.unitLetters.join(', ')}
+          {tr('filament.track-switch.feeds-ams', { units: row.unitLetters.join(', ') })}
         </Typography>
       ) : null}
     </Stack>
@@ -47,6 +49,7 @@ function InputRow({ row }: { row: FilamentTrackSwitchInputRow }) {
 }
 
 export function FilamentTrackSwitchSection({ status }: { status: PrinterStatus }) {
+  const { tr } = useTr()
   const trackSwitch = status.filamentTrackSwitch
   const summary = summarizeFilamentTrackSwitch(status)
   if (!trackSwitch || !summary) return null
@@ -55,7 +58,7 @@ export function FilamentTrackSwitchSection({ status }: { status: PrinterStatus }
   const rows = buildFilamentTrackSwitchRows(trackSwitch, summary, nozzleCount)
 
   return (
-    <DialogSection title="Filament Track Switch" wrapInSheet={false}>
+    <DialogSection title={tr('filament.track-switch.title')} wrapInSheet={false}>
       <Sheet variant="soft" sx={{ p: 1.25, borderRadius: 'md' }}>
         <Stack spacing={1.25}>
           <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap' }}>
@@ -69,21 +72,20 @@ export function FilamentTrackSwitchSection({ status }: { status: PrinterStatus }
             </Chip>
             {trackSwitch.filamentPresent != null ? (
               <Typography level="body-xs" textColor="text.tertiary">
-                {trackSwitch.filamentPresent ? 'Filament detected at the switch' : 'No filament at the switch'}
+                {trackSwitch.filamentPresent ? tr('filament.track-switch.filament-detected') : tr('filament.track-switch.no-filament')}
               </Typography>
             ) : null}
           </Stack>
 
           {summary.installed && !summary.ready ? (
             <Alert size="sm" color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
-              The Filament Track Switch has not been set up. Finish setup on the printer before loading
-              filament or printing.
+              {tr('filament.track-switch.not-set-up')}
             </Alert>
           ) : null}
 
           <Box>
             <Typography level="body-xs" textColor="text.tertiary" sx={{ mb: 0.5 }}>
-              Routing
+              {tr('filament.track-switch.routing')}
             </Typography>
             <Stack spacing={0.75}>
               {rows.map((row) => (
@@ -93,8 +95,7 @@ export function FilamentTrackSwitchSection({ status }: { status: PrinterStatus }
           </Box>
 
           <Typography level="body-xs" textColor="text.tertiary">
-            An AMS behind the switch can feed either nozzle, so its slots stay available for both. The
-            printer chooses the routing during a print; this view is read-only.
+            {tr('filament.track-switch.routing-explainer')}
           </Typography>
         </Stack>
       </Sheet>

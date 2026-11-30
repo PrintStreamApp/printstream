@@ -27,6 +27,8 @@ import { TOOL_PANEL_ANCHOR } from './editorPanels'
 import { TOOL_PANEL_Z_INDEX } from './editorLayers'
 import { VIEW_CUBE_EDGE_INSET, VIEW_CUBE_SIZE } from './lib/viewCube'
 import { layerHeightZoneCss } from './lib/layerHeightOverlay'
+import { RichText } from '../../localization/RichText'
+import { useTr } from '../../localization/i18n'
 
 /** Studio's brush band width limits, mm (`GLCanvas3D.cpp:4752`). */
 const MIN_BAND_WIDTH_MM = 1.5
@@ -63,6 +65,7 @@ export function LayerHeightPanel({
   objectName, objectHeight, profile, bounds, nominalHeight, hasHeightRanges,
   onPaint, onHover, onAdaptive, onSmooth, onReset, onClose
 }: LayerHeightPanelProps) {
+  const { tr } = useTr()
   const [quality, setQuality] = useState(0.5)
   const [radius, setRadius] = useState(5)
   const [keepMin, setKeepMin] = useState(false)
@@ -137,7 +140,7 @@ export function LayerHeightPanel({
           setBandWidth((current) => Math.min(Math.max(
             current * (1 + 0.1 * (event.deltaY < 0 ? 1 : -1)), MIN_BAND_WIDTH_MM), MAX_BAND_WIDTH_MM))
         }}
-        aria-label={`Layer thickness for ${objectName}: drag to paint`}
+        aria-label={tr('editor.layer-height.bar-aria', { name: objectName })}
         sx={{
           position: 'relative', pointerEvents: 'auto',
           // No fixed height: the row stretches this to the viewport, so the model's full height maps
@@ -176,14 +179,12 @@ export function LayerHeightPanel({
           width: 'min(280px, 100%)', minWidth: 0
         }}
       >
-        <Typography level="title-sm">Variable layer height</Typography>
+        <Typography level="title-sm">{tr('editor.tools.layer-height')}</Typography>
 
         {hasHeightRanges && (
           <Alert size="sm" color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
             <Typography level="body-xs">
-              This model also has height ranges. A layer height profile <b>overrides</b> their layer
-              heights when slicing; their other settings still apply. Reset the profile to hand
-              layer height back to the ranges.
+              <RichText i18nKey="editor.layer-height.overrides-ranges" tags={{ b: (children) => <b>{children}</b> }} />
             </Typography>
           </Alert>
         )}
@@ -191,60 +192,60 @@ export function LayerHeightPanel({
         {/* Anchors the bar to the model: which height it is pointing at, and what prints there. */}
         <Typography level="body-xs" textColor={hoverZ == null ? 'text.tertiary' : 'text.primary'}>
           {hoverZ == null
-            ? 'Point at the bar to highlight that height on the model.'
-            : `${hoverZ.toFixed(1)} mm up · layers ${layerHeightAtOrNominal(profile, hoverZ, nominalHeight).toFixed(3)} mm`}
+            ? tr('editor.layer-height.point-hint')
+            : tr('editor.layer-height.hover', { height: hoverZ.toFixed(1), layer: layerHeightAtOrNominal(profile, hoverZ, nominalHeight).toFixed(3) })}
         </Typography>
         <Typography level="body-xs" textColor="text.tertiary">
-          Drag: thinner · Right-drag: thicker · Shift: reset / smooth · Wheel: brush {bandWidth.toFixed(1)} mm
+          {tr('editor.layer-height.controls', { brush: bandWidth.toFixed(1) })}
         </Typography>
         <Stack direction="row" spacing={0.5} alignItems="center">
           <Chip size="sm" variant="soft">{bounds.min.toFixed(2)}–{bounds.max.toFixed(2)} mm</Chip>
           <Chip size="sm" variant="soft" color={profile.length > 0 ? 'primary' : 'neutral'}>
-            {profile.length > 0 ? `${profile.length / 2} points` : 'uniform'}
+            {profile.length > 0 ? tr('editor.layer-height.points', { count: profile.length / 2 }) : tr('editor.layer-height.uniform')}
           </Chip>
         </Stack>
 
       <Stack spacing={0.5}>
-        <Typography level="body-xs" textColor="text.tertiary">Quality vs speed</Typography>
+        <Typography level="body-xs" textColor="text.tertiary">{tr('editor.layer-height.quality-vs-speed')}</Typography>
         <Stack direction="row" spacing={0.75} alignItems="center">
           <Slider
             size="sm" min={0} max={1} step={0.05} value={quality}
             onChange={(_event, value) => setQuality(value as number)}
-            aria-label="Adaptive quality"
+            aria-label={tr('editor.layer-height.adaptive-quality')}
             sx={{ flex: 1 }}
           />
           <Button size="sm" variant="soft" startDecorator={<AutoAwesomeRoundedIcon />} onClick={() => onAdaptive(quality)}>
-            Adaptive
+            {tr('editor.layer-height.adaptive')}
           </Button>
         </Stack>
       </Stack>
 
       <Stack spacing={0.5}>
-        <Typography level="body-xs" textColor="text.tertiary">Smoothing radius</Typography>
+        <Typography level="body-xs" textColor="text.tertiary">{tr('editor.layer-height.smoothing-radius')}</Typography>
         <Stack direction="row" spacing={0.75} alignItems="center">
           <Slider
             size="sm" min={1} max={10} step={1} value={radius}
             onChange={(_event, value) => setRadius(value as number)}
-            aria-label="Smoothing radius"
+            aria-label={tr('editor.layer-height.smoothing-radius')}
             sx={{ flex: 1 }}
           />
           <Button size="sm" variant="soft" startDecorator={<BlurOnRoundedIcon />} onClick={() => onSmooth(radius, keepMin)}>
-            Smooth
+            {tr('editor.layer-height.smooth')}
           </Button>
         </Stack>
         <Switch
           size="sm"
           checked={keepMin}
           onChange={(event) => setKeepMin(event.target.checked)}
-          endDecorator={<Typography level="body-xs">Keep min (never thicken)</Typography>}
+          endDecorator={<Typography level="body-xs">{tr('editor.layer-height.keep-min')}</Typography>}
         />
       </Stack>
 
       <Stack direction="row" spacing={0.75} justifyContent="flex-end">
-        <IconButton size="sm" variant="plain" color="danger" aria-label="Reset to uniform layer height" onClick={onReset}>
+        <IconButton size="sm" variant="plain" color="danger" aria-label={tr('editor.layer-height.reset')} onClick={onReset}>
           <RestartAltRoundedIcon />
         </IconButton>
-        <Button size="sm" variant="plain" color="neutral" onClick={onClose}>Done</Button>
+        <Button size="sm" variant="plain" color="neutral" onClick={onClose}>{tr('common.done')}</Button>
       </Stack>
       </Stack>
     </Stack>

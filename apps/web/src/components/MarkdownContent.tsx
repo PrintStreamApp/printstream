@@ -11,6 +11,7 @@
 import { Box, Link } from '@mui/joy'
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { useTr } from '../localization/i18n'
 
 export default function MarkdownContent({
   children,
@@ -29,6 +30,7 @@ export default function MarkdownContent({
   resolveUri?: (uri: string) => string | null
   onImageClick?: (src: string, alt: string) => void
 }) {
+  const { tr } = useTr()
   return (
     <Box
       sx={{
@@ -86,7 +88,7 @@ export default function MarkdownContent({
             <Box
               component="button"
               type="button"
-              aria-label={`View ${alt || 'image'}`}
+              aria-label={alt ? tr('markdown.view-image-named', { name: alt }) : tr('markdown.view-image')}
               onClick={() => onImageClick(src, alt ?? '')}
               sx={{ p: 0, border: 0, background: 'none', cursor: 'zoom-in', display: 'block' }}
             >

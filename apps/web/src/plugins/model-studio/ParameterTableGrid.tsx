@@ -35,6 +35,7 @@ import {
   parameterTableMinWidth
 } from './lib/parameterTableLayout'
 import type { ParameterTableCell, ParameterTableRow, ParameterTableSortKey } from './lib/parameterTable'
+import { tr, useTr } from '../../localization/i18n'
 
 /**
  * Whether the inherited baseline (the resolved process preset) is known yet.
@@ -89,10 +90,10 @@ function cellText(key: string, cell: ParameterTableCell | undefined): string | n
 }
 
 /** What an empty cell says, which depends entirely on whether the baseline is known. */
-const EMPTY_CELL_TOOLTIP: Record<ParameterTableBaselineState, string> = {
-  ready: 'Not set by this project or its preset',
-  loading: 'Loading the values inherited from the preset',
-  failed: 'The preset could not be loaded, so inherited values are unknown'
+const EMPTY_CELL_TOOLTIP: Record<ParameterTableBaselineState, () => string> = {
+  ready: () => tr('editor.dialogs.parameter-table.empty-cell.ready'),
+  loading: () => tr('editor.dialogs.parameter-table.empty-cell.loading'),
+  failed: () => tr('editor.dialogs.parameter-table.empty-cell.failed')
 }
 
 /** One cell's value with the emphasis that says where it came from. */
@@ -101,10 +102,11 @@ function CellValue({ settingKey, cell, baselineState }: {
   cell: ParameterTableCell | undefined
   baselineState: ParameterTableBaselineState
 }): JSX.Element {
+  const { tr } = useTr()
   const text = cellText(settingKey, cell)
   if (text === null) {
     return (
-      <Tooltip title={EMPTY_CELL_TOOLTIP[baselineState]} size="sm">
+      <Tooltip title={EMPTY_CELL_TOOLTIP[baselineState]()} size="sm">
         <Typography level="body-sm" sx={{ color: 'text.tertiary' }}>
           {baselineState === 'ready' ? <>&mdash;</> : '…'}
         </Typography>
@@ -120,8 +122,8 @@ function CellValue({ settingKey, cell, baselineState }: {
     <Tooltip
       size="sm"
       title={cell.redundant
-        ? 'Set on this row, but the same as the value it would inherit. It will not follow a change to the preset.'
-        : 'Set on this row'}
+        ? tr('editor.dialogs.parameter-table.redundant-override')
+        : tr('editor.dialogs.parameter-table.set-on-row')}
     >
       <Typography
         level="body-sm"
@@ -145,14 +147,17 @@ function plateText(row: ParameterTableRow): string {
 }
 
 function rowTitle(row: ParameterTableRow): string {
-  return row.kind === 'object' ? `Object settings for ${row.name}` : `Part settings for ${row.name}`
+  return row.kind === 'object'
+    ? tr('editor.dialogs.parameter-table.object-settings-for', { name: row.name })
+    : tr('editor.dialogs.parameter-table.part-settings-for', { name: row.name })
 }
 
 /** The copy badge, shown on object rows only: a volume is not placed, its object is. */
 function CopiesChip({ row }: { row: ParameterTableRow }): JSX.Element | null {
+  const { tr } = useTr()
   if (row.kind !== 'object' || row.copies < 2) return null
   return (
-    <Tooltip size="sm" title={`${row.copies} linked copies share these settings`}>
+    <Tooltip size="sm" title={tr('editor.dialogs.parameter-table.linked-copies', { count: row.copies })}>
       <Chip size="sm" variant="soft" color="neutral">{`×${row.copies}`}</Chip>
     </Tooltip>
   )
@@ -160,11 +165,12 @@ function CopiesChip({ row }: { row: ParameterTableRow }): JSX.Element | null {
 
 /** Skipped state, three-valued because an object's copies can disagree (see `printability`). */
 function PrintabilityChip({ row }: { row: ParameterTableRow }): JSX.Element | null {
+  const { tr } = useTr()
   if (row.kind !== 'object' || row.printability === 'all') return null
   const skipped = row.printability === 'none'
   return (
-    <Tooltip size="sm" title={skipped ? 'This object will not print' : 'Some copies of this object will not print'}>
-      <Chip size="sm" variant="soft" color="neutral">{skipped ? 'Skipped' : 'Some skipped'}</Chip>
+    <Tooltip size="sm" title={skipped ? tr('editor.dialogs.parameter-table.skipped-tooltip') : tr('editor.dialogs.parameter-table.some-skipped-tooltip')}>
+      <Chip size="sm" variant="soft" color="neutral">{skipped ? tr('editor.dialogs.parameter-table.skipped') : tr('editor.dialogs.parameter-table.some-skipped')}</Chip>
     </Tooltip>
   )
 }
@@ -175,16 +181,17 @@ function RowActions({ row, onEditRow, onSelectRow }: {
   onEditRow: (row: ParameterTableRow) => void
   onSelectRow: (row: ParameterTableRow) => void
 }): JSX.Element {
+  const { tr } = useTr()
   return (
     <Stack direction="row" spacing={0.25} sx={{ justifyContent: 'flex-end' }}>
       {/* Says "show", not "select": it closes the table, because the dialog covers the viewport
           the selection happens in and a selection nobody can see reads as a dead button. */}
-      <Tooltip size="sm" title="Show in the viewport">
+      <Tooltip size="sm" title={tr('editor.dialogs.parameter-table.show-in-viewport')}>
         <IconButton
           size="sm"
           variant="plain"
           color="neutral"
-          aria-label={`Show ${row.name} in the viewport`}
+          aria-label={tr('editor.dialogs.parameter-table.show-name-in-viewport', { name: row.name })}
           onClick={() => onSelectRow(row)}
         >
           <ViewInArRoundedIcon />
@@ -263,6 +270,7 @@ const ParameterTableBodyRow = memo(function ParameterTableBodyRow({
 const ParameterTableCardRow = memo(function ParameterTableCardRow({
   row, columns, baselineState, onEditRow, onSelectRow
 }: RowProps) {
+  const { tr } = useTr()
   return (
     <Stack spacing={0.75} sx={{ p: 1.25, pl: row.kind === 'part' ? 3 : 1.25 }}>
       <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
@@ -279,7 +287,7 @@ const ParameterTableCardRow = memo(function ParameterTableCardRow({
       </Stack>
       <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
         <Stack sx={{ minWidth: 90 }}>
-          <Typography level="body-xs" sx={{ color: 'text.tertiary' }}>Plate</Typography>
+          <Typography level="body-xs" sx={{ color: 'text.tertiary' }}>{tr('editor.dialogs.parameter-table.plate')}</Typography>
           <Typography level="body-sm" sx={{ color: 'text.tertiary' }}>{plateText(row)}</Typography>
         </Stack>
         {columns.map((key) => (
@@ -298,6 +306,7 @@ const ParameterTableCardRow = memo(function ParameterTableCardRow({
 export function ParameterTableGrid({
   rows, columns, baselineState, sortKey, sortDirection, onSort, onEditRow, onSelectRow
 }: ParameterTableGridProps): JSX.Element {
+  const { tr } = useTr()
   const minWidth = parameterTableMinWidth(columns.length)
 
   return (
@@ -332,7 +341,7 @@ export function ParameterTableGrid({
             <tr>
               <th style={{ width: NAME_COLUMN_WIDTH }}>
                 <SortableTableHeader
-                  label="Name"
+                  label={tr('editor.dialogs.parameter-table.name')}
                   active={sortKey === 'name'}
                   direction={sortDirection}
                   onClick={() => onSort('name')}
@@ -340,7 +349,7 @@ export function ParameterTableGrid({
               </th>
               <th style={{ width: PLATE_COLUMN_WIDTH }}>
                 <SortableTableHeader
-                  label="Plate"
+                  label={tr('editor.dialogs.parameter-table.plate')}
                   active={sortKey === 'plate'}
                   direction={sortDirection}
                   onClick={() => onSort('plate')}
@@ -358,7 +367,7 @@ export function ParameterTableGrid({
               ))}
               {/* An icon-only edge column needs ~64px, not 48: the theme's outer gutter eats the
                   difference (see the table density block in `theme/buildTheme.ts`). */}
-              <th aria-label="Actions" style={{ width: ACTIONS_COLUMN_WIDTH }} />
+              <th aria-label={tr('editor.dialogs.parameter-table.actions')} style={{ width: ACTIONS_COLUMN_WIDTH }} />
             </tr>
           </thead>
           <tbody>

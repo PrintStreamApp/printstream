@@ -6,6 +6,7 @@
  * and per-print confirmation/manual completion. Eager-loaded with the app shell.
  */
 import type { WebPlugin } from '../../plugin/types'
+import { tr } from '../../localization/i18n'
 import { OrdersView } from './OrdersView'
 
 export const ordersPlugin: WebPlugin = {
@@ -15,8 +16,8 @@ export const ordersPlugin: WebPlugin = {
   routes: [
     {
       path: '/orders/*',
-      navLabel: 'Orders',
-      navDescription: 'Production runs, the prints each one needs, and what is confirmed.',
+      navLabel: () => tr('orders.nav.label'),
+      navDescription: () => tr('orders.nav.description'),
       element: OrdersView
     }
   ]

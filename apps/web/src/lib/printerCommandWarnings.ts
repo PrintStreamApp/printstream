@@ -1,10 +1,12 @@
 import type { PrinterCommand, PrinterStage, PrinterStatus } from '@printstream/shared'
 
-import {
-  CHAMBER_LIGHT_OFF_CONFIRMATION_MESSAGE,
-  shouldConfirmChamberLightTurnOff
-} from './chamberLightWarning'
+import { shouldConfirmChamberLightTurnOff } from './chamberLightWarning'
+import { tr } from '../localization/i18n'
 
+/**
+ * The English wording of the prompts, for tests and reference. The prompts themselves are built
+ * from the catalog in the current language (`getPrinterCommandPrompt`).
+ */
 export const STOP_PRINT_CONFIRMATION_TITLE = 'Cancel print'
 export const STOP_PRINT_CONFIRMATION_MESSAGE = 'Are you sure you want to stop this print?'
 export const CONTINUE_PRINT_CONFIRMATION_TITLE = 'Continue print'
@@ -12,7 +14,7 @@ export const AUTO_HOMING_CONFIRMATION_TITLE = 'Auto homing'
 export const AUTO_HOMING_CONFIRMATION_MESSAGE = 'Are you sure you want to trigger auto homing?'
 export const FAN_SPEED_DURING_PRINT_WARNING_MESSAGE = 'Changing fan speed during printing may affect print quality, please choose carefully.'
 export const CHAMBER_TEMPERATURE_COOLING_MODE_WARNING_MESSAGE = 'Chamber temperature cannot be changed in cooling mode while printing.'
-export const CHAMBER_TEMPERATURE_HEATING_SWITCH_WARNING_MESSAGE = 'If the chamber temperature exceeds 40°C, the system will automatically switch to heating mode. Please confirm whether to switch.'
+export const CHAMBER_TEMPERATURE_HEATING_SWITCH_WARNING_MESSAGE = 'If the chamber temperature exceeds 40 °C, the system will automatically switch to heating mode. Please confirm whether to switch.'
 
 export interface PrinterCommandPromptOptions {
   fanSpeedWarningSeen?: boolean
@@ -44,9 +46,9 @@ export function getPrinterCommandPrompt(
     return {
       kind: 'confirm',
       title: null,
-      message: CHAMBER_LIGHT_OFF_CONFIRMATION_MESSAGE,
-      cancelLabel: 'Keep it On',
-      confirmLabel: 'Still turn it Off',
+      message: tr('printer.prompt.chamber-light-off-warning'),
+      cancelLabel: tr('printer.prompt.keep-light-on'),
+      confirmLabel: tr('printer.prompt.turn-light-off-anyway'),
       color: 'warning'
     }
   }
@@ -54,10 +56,10 @@ export function getPrinterCommandPrompt(
   if (command.type === 'stop') {
     return {
       kind: 'confirm',
-      title: STOP_PRINT_CONFIRMATION_TITLE,
-      message: STOP_PRINT_CONFIRMATION_MESSAGE,
-      cancelLabel: 'No',
-      confirmLabel: 'Yes',
+      title: tr('printer.prompt.stop-title'),
+      message: tr('printer.prompt.stop-message'),
+      cancelLabel: tr('common.no'),
+      confirmLabel: tr('common.yes'),
       color: 'danger'
     }
   }
@@ -65,10 +67,10 @@ export function getPrinterCommandPrompt(
   if (command.type === 'homeAxes') {
     return {
       kind: 'confirm',
-      title: AUTO_HOMING_CONFIRMATION_TITLE,
-      message: AUTO_HOMING_CONFIRMATION_MESSAGE,
-      cancelLabel: 'Cancel',
-      confirmLabel: 'Homing',
+      title: tr('printer.prompt.homing-title'),
+      message: tr('printer.prompt.homing-message'),
+      cancelLabel: tr('common.cancel'),
+      confirmLabel: tr('printer.prompt.homing-confirm'),
       color: 'warning'
     }
   }
@@ -76,12 +78,12 @@ export function getPrinterCommandPrompt(
   if (command.type === 'ignoreHmsError' && status?.deviceError != null) {
     return {
       kind: 'confirm',
-      title: CONTINUE_PRINT_CONFIRMATION_TITLE,
+      title: tr('printer.prompt.continue-title'),
       message: status.deviceError.message
-        ? `${status.deviceError.message} Continue anyway?`
-        : 'The printer reported a warning before pausing. Continue anyway?',
-      cancelLabel: 'Cancel',
-      confirmLabel: 'Continue',
+        ? tr('printer.prompt.continue-with-warning', { message: status.deviceError.message })
+        : tr('printer.prompt.continue-after-warning'),
+      cancelLabel: tr('common.cancel'),
+      confirmLabel: tr('printer.actions.continue'),
       color: 'warning'
     }
   }
@@ -94,9 +96,9 @@ export function getPrinterCommandPrompt(
     return {
       kind: 'confirm',
       title: null,
-      message: FAN_SPEED_DURING_PRINT_WARNING_MESSAGE,
-      cancelLabel: 'Cancel',
-      confirmLabel: 'Change Anyway',
+      message: tr('printer.prompt.fan-speed-during-print'),
+      cancelLabel: tr('common.cancel'),
+      confirmLabel: tr('printer.prompt.change-anyway'),
       color: 'warning',
       rememberAs: 'fanSpeedDuringPrint'
     }
@@ -107,8 +109,8 @@ export function getPrinterCommandPrompt(
       return {
         kind: 'notice',
         title: null,
-        message: CHAMBER_TEMPERATURE_COOLING_MODE_WARNING_MESSAGE,
-        acknowledgeLabel: 'OK'
+        message: tr('printer.prompt.chamber-cooling-mode'),
+        acknowledgeLabel: tr('common.ok')
       }
     }
 
@@ -116,9 +118,9 @@ export function getPrinterCommandPrompt(
       return {
         kind: 'confirm',
         title: null,
-        message: CHAMBER_TEMPERATURE_HEATING_SWITCH_WARNING_MESSAGE,
-        cancelLabel: 'Cancel',
-        confirmLabel: 'OK',
+        message: tr('printer.prompt.chamber-heating-switch'),
+        cancelLabel: tr('common.cancel'),
+        confirmLabel: tr('common.ok'),
         color: 'warning'
       }
     }

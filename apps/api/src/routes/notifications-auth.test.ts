@@ -9,6 +9,10 @@ import { SETTINGS_MANAGE_PERMISSION } from '@printstream/shared'
 import { notificationsRouter } from './notifications.js'
 import type { RequestAuthContext } from '../lib/auth-context.js'
 import { HttpError } from '../lib/http-error.js'
+import { prisma } from '../lib/prisma.js'
+
+// Template reads look up the workspace's language (general settings); no row means English.
+prisma.setting.findUnique = ((async () => null) as unknown) as typeof prisma.setting.findUnique
 
 test('notification template reads require authentication once auth is enabled', async () => {
   await withNotificationsApp({
@@ -72,7 +76,7 @@ test('notification snapshots remain publicly readable', async () => {
     const response = await fetch(`${baseUrl}/api/notifications/snapshots/nonexistent`)
 
     assert.equal(response.status, 404)
-    assert.deepEqual(await response.json(), { error: 'Snapshot not available' })
+    assert.deepEqual(await response.json(), { error: 'Snapshot not available.' })
   })
 })
 

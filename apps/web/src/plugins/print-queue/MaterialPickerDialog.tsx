@@ -15,16 +15,20 @@ import { MultiSelectOption } from '../../components/MultiSelectOption'
 import { PaginatedSection } from '../../components/PaginationFooter'
 import { EmptyState } from '../../components/EmptyState'
 import { FilamentOptionLabel } from '../../components/library/FilamentOptionLabel'
-import { colorDistance } from '../../lib/filamentColor'
+import { colorDistance, filamentColorDisplayName } from '../../lib/filamentColor'
+import { tr, useTr } from '../../localization/i18n'
 import { rankMaterialsForFilament, type LibraryMaterial } from './useFilamentLibrary'
 
-const SORT_OPTIONS = [
-  { value: 'match', label: 'Best match' },
-  { value: 'name', label: 'Name' },
-  { value: 'remaining', label: 'Remaining' }
-] as const
-type MaterialSort = (typeof SORT_OPTIONS)[number]['value']
-const PAGE_SIZE_OPTIONS = [10, 25, 50].map((value) => ({ value, label: `${value} per page` }))
+/** The picker's sort options, labeled in the current language. */
+function sortOptions() {
+  return [
+    { value: 'match', label: tr('queue.material-picker.sort-best-match') },
+    { value: 'name', label: tr('queue.material-picker.sort-name') },
+    { value: 'remaining', label: tr('queue.material-picker.sort-remaining') }
+  ] as const
+}
+type MaterialSort = ReturnType<typeof sortOptions>[number]['value']
+const PAGE_SIZE_VALUES = [10, 25, 50]
 
 export function MaterialPickerDialog({
   open,
@@ -43,6 +47,8 @@ export function MaterialPickerDialog({
   color: string | null
   requiredGrams?: number | null
 }) {
+  const { tr } = useTr()
+  const pageSizeOptions = PAGE_SIZE_VALUES.map((value) => ({ value, label: tr('common.per-page', { count: value }) }))
   const tagFilter = useTagFilter('spool', 'printQueue.materialPicker', 'queue.material-picker')
   const { matches: matchesTags, searchText: tagSearchText, value: selectedTagIds } = tagFilter
   const [search, setSearch] = useState('')
@@ -74,7 +80,7 @@ export function MaterialPickerDialog({
       if (excludeLoaded && material.loadedSpoolCount >= material.spoolCount) return false
       if (types.length > 0 && !types.includes(material.filamentType)) return false
       if (!needle) return true
-      return [material.filamentType, material.brand, material.colorName, material.color, ...spoolIds.map(tagSearchText)].some((field) => field?.toLowerCase().includes(needle))
+      return [material.filamentType, material.brand, material.colorName, filamentColorDisplayName(material.colorName), material.color, ...spoolIds.map(tagSearchText)].some((field) => field?.toLowerCase().includes(needle))
     })
   }, [materials, search, types, excludeLoaded, matchesTags, tagSearchText, selectedTagIds])
 
@@ -104,7 +110,9 @@ export function MaterialPickerDialog({
       <ScrollableModalDialog sx={{ maxWidth: 640, width: '100%' }}>
         <ModalClose />
         <DialogTitle>
-          Choose a material{requiredGrams != null ? ` · needs ~${Math.round(requiredGrams)}g` : ''}
+          {requiredGrams != null
+            ? tr('queue.material-picker.title-needs', { grams: Math.round(requiredGrams) })
+            : tr('queue.material-picker.title')}
         </DialogTitle>
         <Stack spacing={1.5} sx={{ pt: 1, minHeight: 0, flex: 1 }}>
           <DirectoryPrimaryToolbar
@@ -113,8 +121,8 @@ export function MaterialPickerDialog({
             tagFilter={tagFilter}
             searchValue={search}
             onSearchChange={setSearch}
-            searchPlaceholder="Search materials…"
-            searchAriaLabel="Search the filament library"
+            searchPlaceholder={tr('queue.material-picker.search-placeholder')}
+            searchAriaLabel={tr('queue.material-picker.search-aria')}
             filters={typeFacets.length > 0 ? {
               activeCount: types.length + (excludeLoaded ? 1 : 0),
               onClear: () => { setTypes([]); setExcludeLoaded(false) },
@@ -122,12 +130,12 @@ export function MaterialPickerDialog({
               children: (
                 <Stack spacing={1.25}>
                   <FormControl>
-                    <FormLabel>Material type</FormLabel>
+                    <FormLabel>{tr('queue.material.material-type')}</FormLabel>
                     <Select
                       multiple
                       value={types}
                       onChange={(_event, value) => setTypes(value)}
-                      placeholder="All material types"
+                      placeholder={tr('queue.material-picker.all-material-types')}
                       renderValue={() => (types.length === 0 ? null : types.join(', '))}
                       slotProps={{ listbox: { disablePortal: true } }}
                     >
@@ -139,7 +147,7 @@ export function MaterialPickerDialog({
                   {hasLoaded ? (
                     <Checkbox
                       size="sm"
-                      label="Exclude spools loaded in machines"
+                      label={tr('queue.material-picker.exclude-loaded')}
                       checked={excludeLoaded}
                       onChange={(event) => setExcludeLoaded(event.target.checked)}
                     />
@@ -148,34 +156,34 @@ export function MaterialPickerDialog({
               )
             } : undefined}
             pageSizeValue={pageSize}
-            pageSizeOptions={PAGE_SIZE_OPTIONS}
+            pageSizeOptions={pageSizeOptions}
             onPageSizeChange={setPageSize}
-            pageSizeAriaLabel="Materials per page"
-            pageSizeRenderValue={(value) => `${value} per page`}
+            pageSizeAriaLabel={tr('queue.material-picker.page-size-aria')}
+            pageSizeRenderValue={(value) => tr('common.per-page', { count: value })}
             sortValue={sort}
-            sortOptions={SORT_OPTIONS}
+            sortOptions={sortOptions()}
             onSortValueChange={(value) => setSort(value as MaterialSort)}
             sortDirection={direction}
             onSortDirectionChange={setDirection}
-            sortAriaLabel="Sort materials"
+            sortAriaLabel={tr('queue.material-picker.sort-aria')}
           />
           <ScrollableDialogBody>
             {total === 0 ? (
               <EmptyState
                 compact
                 icon={<PaletteRounded />}
-                title={materials.length === 0 ? 'Your Filament library is empty' : 'No matching materials'}
+                title={materials.length === 0 ? tr('queue.material-picker.empty-library-title') : tr('queue.material-picker.no-matches-title')}
                 description={
                   materials.length === 0
-                    ? 'Add spools in the Filament tab, or use a custom material.'
+                    ? tr('queue.material-picker.empty-library-description')
                     : excludeLoaded
-                      ? 'Every matching material is loaded in a machine: clear "Exclude spools loaded in machines" to show them.'
-                      : 'Try a different search or clear the type filter.'
+                      ? tr('queue.material-picker.all-loaded-description')
+                      : tr('queue.material-picker.no-matches-description')
                 }
               />
             ) : (
               <PaginatedSection
-                showingLabel={`Showing ${start + 1}–${Math.min(start + pageSize, total)} of ${total}`}
+                showingLabel={tr('queue.showing-range', { start: start + 1, end: Math.min(start + pageSize, total), total })}
                 previousDisabled={page <= 1}
                 nextDisabled={start + pageSize >= total}
                 onPrevious={() => setPage((current) => Math.max(1, current - 1))}
@@ -188,7 +196,7 @@ export function MaterialPickerDialog({
                     const mismatch = requiredType !== '' && material.filamentType.trim().toLowerCase() !== requiredType.toLowerCase()
                     // Show where it's loaded (unless we're hiding loaded spools, where it'd be noise).
                     const loadedHint = !excludeLoaded && material.loadedSpoolCount > 0
-                      ? (material.loadedPrinterNames.length > 0 ? `In ${material.loadedPrinterNames.join(', ')}` : `${material.loadedSpoolCount} loaded`)
+                      ? (material.loadedPrinterNames.length > 0 ? tr('queue.material-picker.loaded-in', { printers: material.loadedPrinterNames.join(', ') }) : tr('queue.material-picker.loaded-count', { count: material.loadedSpoolCount }))
                       : null
                     return (
                       <Sheet
@@ -207,12 +215,12 @@ export function MaterialPickerDialog({
                           color={material.color}
                           filamentType={material.filamentType}
                           filamentName={material.brand}
-                          secondary={[exact ? 'Exact match' : null, material.spoolCount > 1 ? `${material.spoolCount} spools` : null, loadedHint].filter(Boolean).join(' · ') || undefined}
+                          secondary={[exact ? tr('queue.material-picker.exact-match') : null, material.spoolCount > 1 ? tr('queue.material-picker.spool-count', { count: material.spoolCount }) : null, loadedHint].filter(Boolean).join(' · ') || undefined}
                           remainingGrams={excludeLoaded ? material.availableGrams : material.remainingGrams}
                           remainPercent={excludeLoaded ? material.availablePercent : material.remainPercent}
                           requiredGrams={requiredGrams}
                           aggregated={(excludeLoaded ? material.spoolCount - material.loadedSpoolCount : material.spoolCount) > 1}
-                          warningLabel={mismatch ? `Sliced for ${filamentType}, a different material type may not print correctly.` : null}
+                          warningLabel={mismatch ? tr('queue.material.type-mismatch', { type: filamentType ?? '' }) : null}
                         />
                       </Sheet>
                     )
@@ -224,7 +232,7 @@ export function MaterialPickerDialog({
         </Stack>
         <DialogActions>
           {/* Selection commits by clicking a row, so the footer only needs a dismiss action. */}
-          <Button variant="plain" color="neutral" onClick={onClose}>Cancel</Button>
+          <Button variant="plain" color="neutral" onClick={onClose}>{tr('common.cancel')}</Button>
         </DialogActions>
       </ScrollableModalDialog>
     </Modal>

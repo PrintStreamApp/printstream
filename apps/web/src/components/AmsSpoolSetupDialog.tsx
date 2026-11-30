@@ -32,9 +32,12 @@ import { bambuMaterialFromPresetName, bambuMaterialFromType } from '../data/bamb
 import {
   COMMON_FILAMENT_COLOR_SWATCHES,
   commonFilamentColorName,
+  filamentColorDisplayName,
+  filamentColorSwatchesForDisplay,
   resolveFilamentColorSwatches
 } from '../lib/filamentColor'
 import { ColorSwatchPicker } from './ColorSwatchPicker'
+import { useTr } from '../localization/i18n'
 
 export interface AmsSpoolSetupTarget {
   printerId: string
@@ -55,6 +58,7 @@ function normalizeHex(value: string): string {
 }
 
 export function AmsSpoolSetupDialog({ target, onClose }: { target: AmsSpoolSetupTarget; onClose: () => void }) {
+  const { tr } = useTr()
   const initialPreset = BAMBU_FILAMENT_PRESETS.find((entry) => entry.id === target.initial?.trayInfoIdx)
   const [trayInfoIdx, setTrayInfoIdx] = useState<string>(target.initial?.trayInfoIdx ?? '')
   const [type, setType] = useState<string>(target.initial?.filamentType ?? initialPreset?.type ?? 'PLA')
@@ -104,10 +108,10 @@ export function AmsSpoolSetupDialog({ target, onClose }: { target: AmsSpoolSetup
             nozzleTempMax: temps.tempMax
           }
       })
-      toast.success(`Updated ${target.label}. The slot refreshes with the printer's next status update.`)
+      toast.success(tr('ams.spool-setup.updated', { slot: target.label }))
       onClose()
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to update the spool.')
+      setError(cause instanceof Error ? cause.message : tr('ams.spool-setup.update-failed'))
     } finally {
       setSaving(false)
     }
@@ -117,13 +121,13 @@ export function AmsSpoolSetupDialog({ target, onClose }: { target: AmsSpoolSetup
     <BackAwareModal open onClose={onClose}>
       <ModalDialog sx={{ maxWidth: 400, width: '100%' }}>
         <ModalClose />
-        <Typography level="h4">Set up {target.label}</Typography>
+        <Typography level="h4">{tr('ams.spool-setup.title', { slot: target.label })}</Typography>
         <Typography level="body-sm" textColor="text.tertiary">
-          Tell the printer what is loaded in this slot so it can be mapped to the print.
+          {tr('ams.spool-setup.description')}
         </Typography>
         <Stack spacing={1.5} sx={{ mt: 1 }}>
           <FormControl>
-            <FormLabel>Filament</FormLabel>
+            <FormLabel>{tr('filament.section.filament')}</FormLabel>
             <Select
               value={trayInfoIdx}
               onChange={(_event, value) => {
@@ -133,7 +137,7 @@ export function AmsSpoolSetupDialog({ target, onClose }: { target: AmsSpoolSetup
                 if (preset) setType(preset.type)
               }}
             >
-              <Option value="">Custom filament</Option>
+              <Option value="">{tr('ams.spool-setup.custom-filament')}</Option>
               {BAMBU_FILAMENT_PRESET_GROUPS.flatMap((group) => [
                 <Typography
                   key={`brand-${group.brand}`}
@@ -151,7 +155,7 @@ export function AmsSpoolSetupDialog({ target, onClose }: { target: AmsSpoolSetup
           </FormControl>
           {trayInfoIdx === '' && (
             <FormControl>
-              <FormLabel>Material type</FormLabel>
+              <FormLabel>{tr('ams.drying.material-type')}</FormLabel>
               <Select value={type} onChange={(_event, value) => { if (value) setType(value) }}>
                 {FILAMENT_PRESETS.map((preset) => (
                   <Option key={preset.type} value={preset.type}>{preset.type}</Option>
@@ -160,7 +164,7 @@ export function AmsSpoolSetupDialog({ target, onClose }: { target: AmsSpoolSetup
             </FormControl>
           )}
           <FormControl>
-            <FormLabel>Color</FormLabel>
+            <FormLabel>{tr('ams.spool-setup.color')}</FormLabel>
             <Input
               value={color}
               onChange={(event) => setColor(event.target.value)}
@@ -178,22 +182,22 @@ export function AmsSpoolSetupDialog({ target, onClose }: { target: AmsSpoolSetup
             />
             {colorName && (
               <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
-                Known color: {colorName}
+                {tr('ams.slot.known-color', { name: filamentColorDisplayName(colorName) })}
               </Typography>
             )}
           </FormControl>
           {colorSwatches.length > 0 && (
             <ColorSwatchPicker
-              title="Suggested colors"
-              swatches={colorSwatches}
+              title={tr('ams.spool-setup.suggested-colors')}
+              swatches={filamentColorSwatchesForDisplay(colorSwatches)}
               selectedHex={normalizedColor}
               onPick={(hex) => setColor(hex)}
             />
           )}
           {error && <Alert color="danger" variant="soft">{error}</Alert>}
           <Stack direction="row" spacing={1} justifyContent="flex-end">
-            <Button variant="plain" onClick={onClose}>Cancel</Button>
-            <Button loading={saving} onClick={() => void save()}>Save</Button>
+            <Button variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
+            <Button loading={saving} onClick={() => void save()}>{tr('common.save')}</Button>
           </Stack>
         </Stack>
       </ModalDialog>

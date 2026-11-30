@@ -17,6 +17,7 @@ import {
   importStagingDeadlineMs,
   stageImportGeometry
 } from './importStagingClient'
+import { errorText } from '../../../localization/textError'
 
 type Reply = (request: ImportStagingRequest) => ImportStagingResponse | null
 
@@ -69,6 +70,19 @@ test('a file the worker refused is a data error, not something to retry', async 
   const error = await stageImportGeometry('3mf', new Uint8Array([1]), 'object').then(() => null, (thrown: unknown) => thrown)
   assert.ok(error instanceof ImportStagingDataError, 'the caller keys the no-retry decision on this type')
   assert.equal(error.message, 'This 3MF contains no importable model geometry.')
+})
+
+test('a refusal sent as catalog text keeps that text, so the page shows it in the user\'s language', async () => {
+  installWorker((request) => ({
+    id: request.id,
+    ok: false,
+    dataError: true,
+    error: 'editor.import.texture-format',
+    text: { key: 'editor.import.texture-format', params: { name: 'wood.bmp' } }
+  }))
+  const error = await stageImportGeometry('obj', new Uint8Array([1]), 'object').then(() => null, (thrown: unknown) => thrown)
+  assert.ok(error instanceof ImportStagingDataError)
+  assert.deepEqual(errorText(error), { key: 'editor.import.texture-format', params: { name: 'wood.bmp' } })
 })
 
 test('a broken worker is an ordinary error, so the caller falls back', async () => {

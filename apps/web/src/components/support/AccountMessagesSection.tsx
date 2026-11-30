@@ -18,6 +18,7 @@ import { PageSectionHeading } from '../dashboard/PageSectionHeading'
 import { ConversationDialog } from './ConversationDialog'
 import { ConversationRow } from './ConversationRow'
 import { ListSection } from '../ListSection'
+import { useTr } from '../../localization/i18n'
 
 /**
  * Where this is being rendered, which is the only thing its three hosts differ
@@ -44,6 +45,7 @@ export function AccountMessagesSection({
   presentation?: AccountMessagesPresentation
   base?: string
 }) {
+  const { tr } = useTr()
   const standalone = presentation === 'standalone-page'
   const headingShownElsewhere = presentation === 'hosted-section'
   const [openConversationId, setOpenConversationId] = useState<string | null>(null)
@@ -75,7 +77,7 @@ export function AccountMessagesSection({
   // the one tab putting its action somewhere different from its neighbours.
   const newMessageButton = (
     <Button size="sm" startDecorator={<AddRoundedIcon />} onClick={() => setComposerOpen(true)}>
-      New message
+      {tr('support.new-message')}
     </Button>
   )
 
@@ -85,8 +87,8 @@ export function AccountMessagesSection({
         <PageSectionHeading
           level={standalone ? 'h3' : 'title-lg'}
           icon={<ForumRoundedIcon />}
-          title="Messages"
-          description="Your conversations with the PrintStream team: questions, feedback, and bug reports."
+          title={tr('account.messages.title')}
+          description={tr('account.messages.description')}
           count={conversations.length}
           actions={newMessageButton}
         />
@@ -100,8 +102,8 @@ export function AccountMessagesSection({
           isLoading={conversationsQuery.isPending}
           isEmpty={conversations.length === 0}
           emptyIcon={<ForumRoundedIcon />}
-          emptyTitle="No conversations yet"
-          emptyDescription="Anything you send with the Help and feedback button shows up here."
+          emptyTitle={tr('support.empty-title')}
+          emptyDescription={tr('support.empty-description')}
           actions={headingShownElsewhere ? newMessageButton : undefined}
         >
           <Stack spacing={1}>

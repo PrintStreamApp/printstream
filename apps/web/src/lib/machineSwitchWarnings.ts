@@ -13,7 +13,8 @@
 import type { SlicingPresetSummary } from '@printstream/shared'
 import { formatNozzleDiameterLabel } from '@printstream/shared'
 import type { MachineTargetConflict } from './machineTargetResolution'
-import { formatPlateTypeLabel, formatPrinterModelLabel } from './slicingPresetMatching'
+import { formatPrinterModelLabel, plateTypeDisplayLabel } from './slicingPresetMatching'
+import { tr } from '../localization/i18n'
 
 export interface MachineSwitchWarning {
   /** Stable key so a host can dedupe/dismiss. */
@@ -39,15 +40,17 @@ export interface MachineSwitchWarningInput {
  */
 export function machineSwitchWarnings(input: MachineSwitchWarningInput): MachineSwitchWarning[] {
   const warnings: MachineSwitchWarning[] = []
-  const model = input.printerModel === 'unknown' ? 'this printer' : input.printerModel
+  // An unknown model gets its own sentences ("this printer's bed") rather than an English
+  // "this printer" dropped into the named-model wording.
+  const model = input.printerModel === 'unknown' ? null : input.printerModel
 
   const offBed = input.offBedObjectCount ?? 0
   if (offBed > 0) {
     warnings.push({
       key: 'offBed',
-      message: offBed === 1
-        ? `1 object no longer fits the ${model} bed. Move, scale, or arrange it before slicing.`
-        : `${offBed} objects no longer fit the ${model} bed. Move, scale, or arrange them before slicing.`
+      message: model
+        ? tr('slicing.machine-switch.off-bed', { count: offBed, model })
+        : tr('slicing.machine-switch.off-bed-unknown-model', { count: offBed })
     })
   }
 
@@ -61,12 +64,16 @@ export function machineSwitchWarnings(input: MachineSwitchWarningInput): Machine
     if (minLayerHeight != null && layerHeight < minLayerHeight - tolerance) {
       warnings.push({
         key: 'layerHeight',
-        message: `This project's ${layerHeight}mm layer height is below the ${model}'s minimum (${minLayerHeight}mm). Pick a compatible process preset: the slicer will otherwise clamp it.`
+        message: model
+          ? tr('slicing.machine-switch.layer-height-below-minimum', { layerHeight, model, minimum: minLayerHeight })
+          : tr('slicing.machine-switch.layer-height-below-minimum-unknown-model', { layerHeight, minimum: minLayerHeight })
       })
     } else if (maxLayerHeight != null && layerHeight > maxLayerHeight + tolerance) {
       warnings.push({
         key: 'layerHeight',
-        message: `This project's ${layerHeight}mm layer height is above the ${model}'s maximum (${maxLayerHeight}mm). Pick a compatible process preset: the slicer will otherwise clamp it.`
+        message: model
+          ? tr('slicing.machine-switch.layer-height-above-maximum', { layerHeight, model, maximum: maxLayerHeight })
+          : tr('slicing.machine-switch.layer-height-above-maximum-unknown-model', { layerHeight, maximum: maxLayerHeight })
       })
     }
   }
@@ -88,7 +95,7 @@ export function machineTargetConflictWarnings(conflicts: readonly MachineTargetC
     if (conflict.field === 'plateType') {
       return {
         key: 'plateUnavailable' as const,
-        message: `The ${formatPlateTypeLabel(conflict.requested)} isn't available for this printer, so ${formatPlateTypeLabel(conflict.applied)} is selected instead.`
+        message: tr('slicing.machine-switch.plate-unavailable', { requested: plateTypeDisplayLabel(conflict.requested), applied: plateTypeDisplayLabel(conflict.applied) })
       }
     }
     if (conflict.field === 'nozzleDiameter') {
@@ -96,7 +103,7 @@ export function machineTargetConflictWarnings(conflicts: readonly MachineTargetC
       const applied = formatNozzleDiameterLabel(conflict.applied) ?? `${conflict.applied} mm`
       return {
         key: 'nozzleUnavailable' as const,
-        message: `This printer doesn't offer a ${requested} nozzle, so ${applied} is selected instead.`
+        message: tr('slicing.machine-switch.nozzle-unavailable', { requested, applied })
       }
     }
     if (conflict.field === 'printerProfileId') {
@@ -105,13 +112,13 @@ export function machineTargetConflictWarnings(conflicts: readonly MachineTargetC
       return {
         key: 'printerProfileUnavailable' as const,
         message: conflict.applied
-          ? `The ${conflict.requested} preset isn't available for this printer and nozzle, so ${conflict.applied} is selected instead.`
-          : `The ${conflict.requested} preset isn't available for this printer and nozzle.`
+          ? tr('slicing.machine-switch.printer-preset-replaced', { requested: conflict.requested, applied: conflict.applied })
+          : tr('slicing.machine-switch.printer-preset-unavailable', { requested: conflict.requested })
       }
     }
     return {
       key: 'printerModelUnavailable' as const,
-      message: `No installed profile targets the ${formatPrinterModelLabel(conflict.requested)}, so ${formatPrinterModelLabel(conflict.applied)} is selected instead.`
+      message: tr('slicing.machine-switch.printer-model-unavailable', { requested: formatPrinterModelLabel(conflict.requested), applied: formatPrinterModelLabel(conflict.applied) })
     }
   })
 }
@@ -136,11 +143,10 @@ export function machineOverridesSetAsideWarning(input: {
 }): MachineSwitchWarning | null {
   const count = input.setAsideKeyCount
   if (count === 0) return null
-  const owner = input.presetName ? ` for ${input.presetName}` : ' for another printer'
   return {
     key: 'machineOverridesSetAside',
-    message: `${count} printer setting${count === 1 ? '' : 's'} this project changed${owner} `
-      + `${count === 1 ? 'is' : 'are'} not applied to this printer. Printer changes do not carry `
-      + `between printers, as in Bambu Studio. Switch back to use ${count === 1 ? 'it' : 'them'} again.`
+    message: input.presetName
+      ? tr('slicing.machine-switch.overrides-set-aside', { count, preset: input.presetName })
+      : tr('slicing.machine-switch.overrides-set-aside-other-printer', { count })
   }
 }

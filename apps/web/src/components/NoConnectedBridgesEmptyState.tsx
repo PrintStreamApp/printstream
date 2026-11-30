@@ -4,6 +4,7 @@ import { Button, Stack } from '@mui/joy'
 import { ConnectivityGuideButton } from './ConnectivityGuideButton'
 import { EmptyState } from './EmptyState'
 import { useRuntimePolicy } from '../lib/runtimePolicy'
+import { useTr } from '../localization/i18n'
 
 /**
  * Placeholder shown when a workspace has no connected bridge.
@@ -30,15 +31,16 @@ export function NoConnectedBridgesEmptyState({
   canOpenBridgesSettings?: boolean
   onOpenBridgesSettings?: () => void
 }) {
+  const { tr } = useTr()
   const { managedBridge } = useRuntimePolicy()
 
   if (managedBridge) {
     return (
       <EmptyState
         icon={<HubRoundedIcon />}
-        title={managedTitle ?? 'Connecting to your printers'}
+        title={managedTitle ?? tr('bridges.empty.managed-title')}
         description={managedDescription
-          ?? 'PrintStream is still starting its printer connection service. If this persists, make sure all PrintStream services are running.'}
+          ?? tr('bridges.empty.managed-description')}
         action={<ConnectivityGuideButton />}
       />
     )
@@ -50,12 +52,12 @@ export function NoConnectedBridgesEmptyState({
       title={title}
       description={canOpenBridgesSettings
         ? description
-        : `${description} A workspace manager can connect one in Settings > Bridges.`}
+        : tr('bridges.empty.ask-manager', { description })}
       action={(
         <Stack direction="row" spacing={1} justifyContent="center" flexWrap="wrap" useFlexGap>
           {canOpenBridgesSettings && onOpenBridgesSettings && (
             <Button size="sm" onClick={onOpenBridgesSettings}>
-              Open bridges
+              {tr('bridges.empty.open-bridges')}
             </Button>
           )}
           <ConnectivityGuideButton />

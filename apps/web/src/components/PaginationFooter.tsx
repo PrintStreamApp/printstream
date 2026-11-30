@@ -2,6 +2,7 @@ import { Box, Button, Stack, Typography } from '@mui/joy'
 import React, { useRef, type ReactNode } from 'react'
 import { sectionScrollMarginTop } from './dashboard/SectionNav.constants'
 import { smoothScrollToElement } from '../lib/smoothScroll'
+import { useTr } from '../localization/i18n'
 
 /**
  * Shared pagination footer with the count summary on the left and page
@@ -20,6 +21,7 @@ export function PaginationFooter({
   onPrevious: () => void
   onNext: () => void
 }) {
+  const { tr } = useTr()
   return (
     <Box
       sx={{
@@ -33,8 +35,8 @@ export function PaginationFooter({
         {showingLabel}
       </Typography>
       <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
-        <Button size="sm" variant="plain" disabled={previousDisabled} onClick={onPrevious}>Previous</Button>
-        <Button size="sm" variant="plain" disabled={nextDisabled} onClick={onNext}>Next</Button>
+        <Button size="sm" variant="plain" disabled={previousDisabled} onClick={onPrevious}>{tr('common.previous')}</Button>
+        <Button size="sm" variant="plain" disabled={nextDisabled} onClick={onNext}>{tr('common.next')}</Button>
       </Stack>
     </Box>
   )

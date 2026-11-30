@@ -1,4 +1,5 @@
 import type { AuthActorSummary, AuthUser } from '@printstream/shared'
+import { tr } from '../localization/i18n'
 
 export type AuthProfileSnapshot = {
   email: string
@@ -41,7 +42,6 @@ export function canSendAuthUserInvite(input: {
 export function deriveAuthHealthSignals(users: AuthUser[], options: { localAuthEnabled?: boolean; adminGroupKey?: string } = {}): AuthHealthSignal[] {
   const localAuthEnabled = options.localAuthEnabled ?? true
   const adminGroupKey = options.adminGroupKey ?? 'admin'
-  const adminLabel = 'Admin'
   const enabledAdminUsers = users.filter((user) => !user.loginDisabled && user.groups.some((group) => group.key === adminGroupKey))
   const enabledUsersWithoutPasskeys = users.filter((user) => !user.loginDisabled && user.passkeyCount === 0)
   const disabledUsers = users.filter((user) => user.loginDisabled)
@@ -51,35 +51,33 @@ export function deriveAuthHealthSignals(users: AuthUser[], options: { localAuthE
     signals.push({
       id: 'no-enabled-admin',
       color: 'danger',
-      title: `No enabled ${adminLabel} users remain`,
-      detail: `Re-enable or create an ${adminLabel} user before auth management access is lost.`
+      title: tr('auth.health.no-enabled-admin-title'),
+      detail: tr('auth.health.no-enabled-admin-detail')
     })
   } else if (enabledAdminUsers.length === 1) {
     signals.push({
       id: 'last-enabled-admin',
       color: 'warning',
-      title: `Only one enabled ${adminLabel} remains`,
-      detail: `Keep a second ${adminLabel} account available so auth recovery does not depend on a single user.`
+      title: tr('auth.health.last-enabled-admin-title'),
+      detail: tr('auth.health.last-enabled-admin-detail')
     })
   }
 
   if (localAuthEnabled && enabledUsersWithoutPasskeys.length > 0) {
-    const hasVerb = enabledUsersWithoutPasskeys.length === 1 ? 'has' : 'have'
     signals.push({
       id: 'email-code-only-users',
       color: 'warning',
-      title: `${enabledUsersWithoutPasskeys.length} enabled user${enabledUsersWithoutPasskeys.length === 1 ? '' : 's'} ${hasVerb} no local passkeys`,
-      detail: 'For local-auth users, emailed one-time codes remain the only local sign-in and recovery path until a passkey is added.'
+      title: tr('auth.health.users-without-passkeys-title', { count: enabledUsersWithoutPasskeys.length }),
+      detail: tr('auth.health.users-without-passkeys-detail')
     })
   }
 
   if (disabledUsers.length > 0) {
-    const haveVerb = disabledUsers.length === 1 ? 'has' : 'have'
     signals.push({
       id: 'disabled-users',
       color: 'neutral',
-      title: `${disabledUsers.length} user${disabledUsers.length === 1 ? '' : 's'} currently ${haveVerb} sign-in disabled`,
-      detail: 'Review disabled accounts periodically so temporary lockouts do not become permanent access drift.'
+      title: tr('auth.health.disabled-users-title', { count: disabledUsers.length }),
+      detail: tr('auth.health.disabled-users-detail')
     })
   }
 

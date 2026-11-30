@@ -3,6 +3,7 @@ import { Alert, Chip, Stack, Typography } from '@mui/joy'
 import { deriveBridgeCrashState, type BridgeListResponse, type BridgeSummary } from '@printstream/shared'
 import { apiFetch } from '../lib/apiClient'
 import { ClearBridgeCrashHistoryButton } from './ClearBridgeCrashHistoryButton'
+import { useTr } from '../localization/i18n'
 
 /**
  * Cross-page notice for bridges that are actively crash-looping. Mounted once
@@ -43,18 +44,18 @@ export function BridgeCrashBanner() {
 }
 
 function BridgeCrashBannerItem({ bridge }: { bridge: BridgeSummary }) {
+  const { tr } = useTr()
   return (
     <Alert color="danger" variant="soft">
       <Stack spacing={0.5} sx={{ width: '100%', minWidth: 0 }}>
         <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap' }}>
-          <Typography level="title-sm">Bridge “{bridge.name}” is crash-looping</Typography>
+          <Typography level="title-sm">{tr('bridges.crash-banner.title', { name: bridge.name })}</Typography>
           <Chip size="sm" variant="outlined" color="danger">
-            {bridge.crash.recentCrashCount} crashes in the last hour
+            {tr('bridges.crash-banner.count', { count: bridge.crash.recentCrashCount })}
           </Chip>
         </Stack>
         <Typography level="body-sm">
-          It keeps stopping and restarting, so its printers may repeatedly disconnect. Check the bridge machine and its
-          logs. Once it is sorted out, clear the crash history to hide this, it returns if the bridge crashes again.
+          {tr('bridges.crash-banner.description')}
         </Typography>
         {bridge.crash.lastReason && (
           <Typography level="body-xs" textColor="text.tertiary" sx={{ wordBreak: 'break-word' }}>

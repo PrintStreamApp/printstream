@@ -66,3 +66,11 @@ test('standalone SVG staging failure leaves the editor scene and history untouch
   assert.deepEqual(busy, [true, false])
   assert.equal(warnings.length, 1)
 })
+
+test('the re-extrude summary passes its parts as a list the locale joins', async () => {
+  const { svgUpdateSummaryText } = await import('./editorSvgCommit')
+  const { renderText } = await import('@printstream/shared')
+  assert.equal(renderText('en-US', svgUpdateSummaryText({ replacedCount: 2, addedCount: 0, removedCount: 0 })), 'Updated 2 parts of the artwork.')
+  assert.equal(renderText('en-US', svgUpdateSummaryText({ replacedCount: 1, addedCount: 1, removedCount: 0 })), 'Updated 1 part and added 1 of the artwork.')
+  assert.equal(renderText('en-US', svgUpdateSummaryText({ replacedCount: 2, addedCount: 1, removedCount: 3 })), 'Updated 2 parts, added 1, and removed 3 of the artwork.')
+})

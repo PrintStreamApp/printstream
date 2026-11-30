@@ -12,6 +12,8 @@ import {
   evaluateQueuePlacementConstraints,
   summarizeQueueItemEligibility,
   queueSettingsSchema,
+  text,
+  type LocalizedText,
   type QueueItemPlacement,
   type QueueMatchOptions,
   type QueuePrinterContext,
@@ -93,7 +95,7 @@ async function readLastFinishedByPrinter(prisma: WorkspaceScopedPrismaClient, pr
 
 export type DispatchTarget =
   | { ok: true; printerId: string; amsMapping: number[] | null }
-  | { ok: false; reason: string }
+  | { ok: false; reason: LocalizedText }
 
 /**
  * Resolve which connected, idle printer a manual dispatch should target and the AMS
@@ -117,33 +119,33 @@ export function resolveDispatchTarget(
     ? { ...placement, compatibleModels: [] }
     : placement
   if (explicitAmsMapping) {
-    if (!explicitPrinterId) return { ok: false, reason: 'Choose a printer to start this item' }
+    if (!explicitPrinterId) return { ok: false, reason: text('error.print-queue.dispatch.choose-printer') }
     const context = contexts.find((entry) => entry.printerId === explicitPrinterId)
-    if (!context) return { ok: false, reason: 'That printer is not connected' }
+    if (!context) return { ok: false, reason: text('error.print-queue.dispatch.printer-not-connected') }
     const constraints = evaluateQueuePlacementConstraints(effectivePlacement, context)
-    if (!constraints.eligible) return { ok: false, reason: constraints.reason ?? 'That printer cannot run this item' }
-    if (!constraints.idle) return { ok: false, reason: `${context.name} is busy` }
+    if (!constraints.eligible) return { ok: false, reason: constraints.reason ?? text('error.print-queue.dispatch.printer-cannot-run') }
+    if (!constraints.idle) return { ok: false, reason: text('error.print-queue.dispatch.printer-busy', { printer: context.name }) }
     return { ok: true, printerId: context.printerId, amsMapping: explicitAmsMapping }
   }
 
   if (explicitPrinterId) {
     const context = contexts.find((entry) => entry.printerId === explicitPrinterId)
-    if (!context) return { ok: false, reason: 'That printer is not connected' }
+    if (!context) return { ok: false, reason: text('error.print-queue.dispatch.printer-not-connected') }
     const evaluation = evaluateQueueItemForPrinter(effectivePlacement, context, options)
-    if (!evaluation.eligible) return { ok: false, reason: evaluation.reason ?? 'That printer cannot run this item' }
-    if (!evaluation.idle) return { ok: false, reason: `${context.name} is busy` }
+    if (!evaluation.eligible) return { ok: false, reason: evaluation.reason ?? text('error.print-queue.dispatch.printer-cannot-run') }
+    if (!evaluation.idle) return { ok: false, reason: text('error.print-queue.dispatch.printer-busy', { printer: context.name }) }
     return { ok: true, printerId: context.printerId, amsMapping: evaluation.amsMapping }
   }
 
   const summary = summarizeQueueItemEligibility(placement, contexts, options)
   if (!summary.recommendedPrinterId) {
-    return { ok: false, reason: summary.blockedReason ?? 'No connected printer can run this item' }
+    return { ok: false, reason: summary.blockedReason ?? text('error.print-queue.dispatch.no-connected-printer') }
   }
   const recommended = contexts.find((entry) => entry.printerId === summary.recommendedPrinterId)
-  if (!recommended) return { ok: false, reason: 'No connected printer can run this item' }
+  if (!recommended) return { ok: false, reason: text('error.print-queue.dispatch.no-connected-printer') }
   const evaluation = evaluateQueueItemForPrinter(placement, recommended, options)
   if (!evaluation.idle) {
-    return { ok: false, reason: summary.waitingForFreePrinter ? 'All matching printers are busy' : 'No idle printer can run this item' }
+    return { ok: false, reason: summary.waitingForFreePrinter ? text('error.print-queue.dispatch.all-matching-busy') : text('error.print-queue.dispatch.no-idle-printer') }
   }
   return { ok: true, printerId: recommended.printerId, amsMapping: evaluation.amsMapping }
 }

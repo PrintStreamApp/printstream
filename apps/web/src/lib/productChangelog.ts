@@ -5,18 +5,13 @@
 import { z } from 'zod'
 import rawChangelog from '../product-changelog.json'
 import { getUnreadReleaseEntries } from './releaseUnread'
-
-const productReleaseSchema = z.object({
-  version: z.string().min(1),
-  releasedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  changes: z.array(z.string().min(1)).min(1)
-})
+import { releaseEntrySchema, type ReleaseEntry } from './releaseChanges'
 
 const productChangelogSchema = z.object({
-  releases: z.array(productReleaseSchema)
+  releases: z.array(releaseEntrySchema)
 })
 
-export type ProductRelease = z.infer<typeof productReleaseSchema>
+export type ProductRelease = ReleaseEntry
 
 /** Release notes embedded in this web build, newest first. */
 export const productReleases = productChangelogSchema.parse(rawChangelog).releases

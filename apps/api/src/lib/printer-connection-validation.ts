@@ -8,18 +8,19 @@ import {
   bridgePrinterValidationParamsSchema,
   bridgePrinterValidationResultSchema,
   type PrinterConnectionValidation,
-  type PrinterConnectionValidationInput
+  type PrinterConnectionValidationInput,
+  text
 } from '@printstream/shared'
 import { conflict } from './http-error.js'
 import { bridgeSessionManager } from './bridge-session-manager.js'
-import { bridgeUnavailableMessage } from './managed-bridge.js'
+import { bridgeUnavailableText } from './managed-bridge.js'
 
 export async function validatePrinterLanConnection(
   input: PrinterConnectionValidationInput,
   bridgeId: string
 ): Promise<PrinterConnectionValidation> {
   if (!bridgeSessionManager.isConnected(bridgeId)) {
-    throw conflict(bridgeUnavailableMessage('Selected bridge is not connected.'))
+    throw conflict(bridgeUnavailableText(text('error.bridges.selected-not-connected')))
   }
 
   const result = await bridgeSessionManager.requestRpc(

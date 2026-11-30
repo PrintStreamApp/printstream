@@ -7,6 +7,7 @@ import {
   type ProcessConfig,
   type SupportRecommendationFilament
 } from './index.js'
+import { renderText } from './messages/catalogs.js'
 
 /** A process config far enough from every recommendation that all four/five keys move. */
 function defaultConfig(overrides: ProcessConfig = {}): ProcessConfig {
@@ -190,7 +191,7 @@ test('a PLA interface on a homogeneous PETG plate proposes the combination set (
     config: defaultConfig()
   })
   assert.equal(result?.case, 'combination')
-  assert.equal(result?.reason, 'PLA is being used to support PETG.')
+  assert.equal(result ? renderText('en-US', result.reason) : null, 'PLA is being used to support PETG.')
   assert.deepEqual(result?.changes, TREE_HYBRID_FULL_EXPECTED)
 })
 

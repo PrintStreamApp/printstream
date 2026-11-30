@@ -7,8 +7,9 @@
  * silently dispatch obvious material mismatches.
  */
 import {
+  amsSlotLabelText,
   amsTrayIndex,
-  amsUnitLetter,
+  externalSpoolLabelText,
   blacklistProhibitions,
   buildRequiredNozzleDiametersByExtruder,
   checkPrinterFilamentBlacklist,
@@ -32,7 +33,10 @@ import {
   type PrinterNozzleDiameterSelection,
   type PrinterModel,
   type SlotMaterialIdentity,
-  type PrinterStatus
+  type PrinterStatus,
+  text,
+  type LocalizedText,
+  chainTexts
 } from '@printstream/shared'
 import { conflict, HttpError } from './http-error.js'
 import { slotFilamentResolvers } from './slot-filament-registry.js'
@@ -49,7 +53,7 @@ import type { ThreeMfIndex } from './three-mf.js'
  * Same status and message as any other conflict; only the name is new.
  */
 export class InsufficientFilamentError extends HttpError {
-  constructor(message: string) {
+  constructor(message: string | LocalizedText) {
     super(409, message)
     this.name = 'InsufficientFilamentError'
   }
@@ -153,7 +157,7 @@ function getLibraryPrintCompatibilityIssues(
   if (!plate) return []
 
   const trayByMappingValue = buildTrayLookup(input.printerStatus)
-  const selectedTrays = new Map<number, { filamentType: string | null; label: string; nozzleId: number | null }>()
+  const selectedTrays = new Map<number, LookupTray>()
   for (const filament of plate.filaments) {
     const mappingValue = input.amsMapping[filament.id - 1]
     if (typeof mappingValue !== 'number' || !Number.isInteger(mappingValue) || mappingValue < 0) continue
@@ -184,10 +188,10 @@ function assertPrinterHardwareCompatibility(
 
   if (plate.plateType && !input.allowPlateTypeMismatch) {
     if (!input.currentPlateType) {
-      throw conflict(`This plate was sliced for ${plate.plateType}. Choose the printer's current plate type or confirm the mismatch in the print dialog.`)
+      throw conflict(text('error.print.plate-was-sliced-choose-printer', { plateType: plate.plateType }))
     }
     if (!isPlateTypeCompatible(plate.plateType, input.currentPlateType)) {
-      throw conflict(`This plate was sliced for ${plate.plateType}, but the current printer plate is ${input.currentPlateType}. Confirm the mismatch in the print dialog to continue.`)
+      throw conflict(text('error.print.plate-was-sliced-but-current', { plateType: plate.plateType, currentPlateType: input.currentPlateType }))
     }
   }
 
@@ -204,13 +208,14 @@ function assertPrinterHardwareCompatibility(
     .filter((issue) => issue.selectedDiameter !== null)
   if (issues.length === 0) return
 
-  const details = issues.map((issue) => {
-    const nozzleLabel = formatNozzleLabel(issue.extruderId, 'long') ?? 'required nozzle'
-    const requiredDiameter = formatNozzleDiameterLabel(issue.requiredDiameter) ?? issue.requiredDiameter
-    const selectedDiameter = formatNozzleDiameterLabel(issue.selectedDiameter) ?? issue.selectedDiameter
-    return `${nozzleLabel}: sliced for ${requiredDiameter}, printer is set to ${selectedDiameter}`
-  })
-  throw conflict(`Installed nozzle size does not match the sliced file. ${details.join(' | ')}.`)
+  const details = issues.map((issue) => text('error.print.nozzle-size-issue', {
+    nozzle: formatNozzleLabel(issue.extruderId, 'long') ?? text('error.print.required-nozzle'),
+    required: formatNozzleDiameterLabel(issue.requiredDiameter) ?? issue.requiredDiameter,
+    selected: formatNozzleDiameterLabel(issue.selectedDiameter) ?? issue.selectedDiameter ?? ''
+  }))
+  throw conflict(text('error.print.installed-nozzle-size-does-not', {
+    details: chainTexts('common.join.bar', details as [LocalizedText, ...LocalizedText[]])
+  }))
 }
 
 /**
@@ -365,11 +370,12 @@ async function assertSufficientFilament(
 
   const trays = buildTrayLookup(input.printerStatus)
   const details = issues.map((issue) =>
-    lowFilamentIssueSentence(issue, trays.get(issue.trayIndex)?.label ?? 'The selected tray'))
-  throw new InsufficientFilamentError(
-    `Not enough filament loaded for this print. ${details.join(' ')}`
-    + ' Load more filament or confirm the low-filament print in the dialog.'
-  )
+    lowFilamentIssueSentence(issue, trays.get(issue.trayIndex)?.label ?? text('filament.low-slot.selected-tray')))
+  throw new InsufficientFilamentError(chainTexts('common.join.sentence', [
+    text('error.print.insufficient-filament.intro'),
+    ...details,
+    text('error.print.insufficient-filament.advice')
+  ]))
 }
 
 /**
@@ -396,14 +402,26 @@ async function loadTrackedSlotGrams(
   return tracked
 }
 
-function buildTrayLookup(status: PrinterStatus): Map<number, { filamentType: string | null; label: string; nozzleId: number | null }> {
-  const trays = new Map<number, { filamentType: string | null; label: string; nozzleId: number | null }>()
+/**
+ * One tray the printer reports, as the guard names it in refusals. `external` marks the
+ * external spool holders, so a non-AMS print can be checked against them without reading the label.
+ */
+interface LookupTray {
+  filamentType: string | null
+  label: LocalizedText
+  nozzleId: number | null
+  external: boolean
+}
+
+function buildTrayLookup(status: PrinterStatus): Map<number, LookupTray> {
+  const trays = new Map<number, LookupTray>()
 
   for (const spool of status.externalSpools) {
     trays.set(spool.amsId, {
       filamentType: spool.filamentType,
-      label: externalSpoolLabel(spool.amsId, status.externalSpools.length),
-      nozzleId: spool.nozzleId
+      label: externalSpoolLabelText(spool.amsId, status.externalSpools.length),
+      nozzleId: spool.nozzleId,
+      external: true
     })
   }
 
@@ -411,8 +429,9 @@ function buildTrayLookup(status: PrinterStatus): Map<number, { filamentType: str
     for (const slot of unit.slots) {
       trays.set(amsTrayIndex(unit.type, unit.unitId, slot.slot), {
         filamentType: slot.filamentType,
-        label: `AMS ${amsUnitLetter(unit.unitId)} Slot ${slot.slot + 1}`,
-        nozzleId: unit.nozzleId
+        label: amsSlotLabelText(unit.unitId, slot.slot),
+        nozzleId: unit.nozzleId,
+        external: false
       })
     }
   }
@@ -428,7 +447,7 @@ function getAutomaticPrintCompatibilityIssues(
   if (!plate) return []
 
   const trayLookup = buildTrayLookup(input.printerStatus)
-  const selectedTrays = new Map<number, { filamentType: string | null; label: string; nozzleId: number | null }>()
+  const selectedTrays = new Map<number, LookupTray>()
 
   if (input.amsMapping && input.amsMapping.length > 0) {
     for (const filament of plate.filaments) {
@@ -456,7 +475,7 @@ function getAutomaticPrintCompatibilityIssues(
   }
 
   const trays = Array.from(trayLookup.values()).filter((tray) =>
-    input.useAms ? true : tray.label.startsWith('Ext')
+    input.useAms ? true : tray.external
   )
 
   return plate.filaments
@@ -474,43 +493,48 @@ function getAutomaticPrintCompatibilityIssues(
     }))
 }
 
-function formatCompatibilityMessage(issues: FilamentCompatibilityIssue[]): string {
-  const details = issues.map((issue) => {
-    const subject = issue.requiredFilamentName
-      ?? issue.requiredFilamentType
-      ?? `Filament #${issue.filamentId}`
-    const trayLabel = issue.trayLabel ?? 'selected tray'
-    const parts: string[] = []
-
-    if (issue.typeMismatch) {
-      parts.push(
-        `needs ${issue.requiredFilamentType ?? 'the sliced material'} but ${trayLabel} is loaded with ${issue.selectedFilamentType ?? 'an unknown material'}`
-      )
-    }
-
-    if (issue.nozzleMismatch) {
-      parts.push(
-        `${trayLabel} feeds the ${formatNozzleLabel(issue.trayNozzleId, 'long') ?? 'wrong nozzle'}, but this filament is assigned to the ${formatNozzleLabel(issue.nozzleId, 'long') ?? 'other nozzle'}`
-      )
-    }
-
-    return `${subject}: ${parts.join('; ')}`
-  })
-
-  return `Selected tray assignments are incompatible with the sliced file. ${details.join(' | ')}. Review the mapping or confirm the incompatible print in the dialog.`
+/** What the refusal calls a filament: its name, else its type, else its number in the file. */
+function filamentSubject(name: string | null | undefined, type: string | null | undefined, filamentId: number | string): string | LocalizedText {
+  return name ?? type ?? text('error.print.filament-number', { id: filamentId })
 }
 
-function formatAutomaticCompatibilityMessage(issues: AutomaticCompatibilityIssue[]): string {
+function formatCompatibilityMessage(issues: FilamentCompatibilityIssue[]): LocalizedText {
   const details = issues.map((issue) => {
-    const subject = issue.filamentName
-      ?? issue.filamentType
-      ?? `Filament #${issue.filamentId}`
+    const subject = filamentSubject(issue.requiredFilamentName, issue.requiredFilamentType, issue.filamentId)
+    const trayLabel = issue.trayLabel ?? text('error.print.selected-tray')
+    const typePart = issue.typeMismatch
+      ? text('error.print.issue-type-mismatch', {
+          required: issue.requiredFilamentType ?? text('error.print.sliced-material'),
+          tray: trayLabel,
+          loaded: issue.selectedFilamentType ?? text('error.print.unknown-material')
+        })
+      : null
+    const nozzlePart = issue.nozzleMismatch
+      ? text('error.print.issue-nozzle-mismatch', {
+          tray: trayLabel,
+          trayNozzle: formatNozzleLabel(issue.trayNozzleId, 'long') ?? text('error.print.wrong-nozzle'),
+          nozzle: formatNozzleLabel(issue.nozzleId, 'long') ?? text('error.print.other-nozzle')
+        })
+      : null
+
+    // One sentence shape per case, so a translation can order the parts its own way.
+    if (typePart && nozzlePart) return text('error.print.issue-two-problems', { subject, first: typePart, second: nozzlePart })
+    if (typePart ?? nozzlePart) return text('error.print.issue-one-problem', { subject, problem: (typePart ?? nozzlePart)! })
+    return text('error.print.issue-no-problem', { subject })
+  })
+
+  return text('error.print.tray-assignments-incompatible', { details: chainTexts('common.join.bar', details as [LocalizedText, ...LocalizedText[]]) })
+}
+
+function formatAutomaticCompatibilityMessage(issues: AutomaticCompatibilityIssue[]): LocalizedText {
+  const details = issues.map((issue) => {
+    const subject = filamentSubject(issue.filamentName, issue.filamentType, issue.filamentId)
     const nozzle = formatNozzleLabel(issue.nozzleId, 'long')
     return nozzle
-      ? `${subject}: no compatible loaded tray was found for the ${nozzle}`
-      : `${subject}: no compatible loaded tray was found`
+      ? text('error.print.no-compatible-tray-for-nozzle', { subject, nozzle })
+      : text('error.print.no-compatible-tray', { subject })
   })
-  return `No compatible loaded trays were found for the sliced file. ${details.join(' | ')}. Load matching filament or confirm the incompatible print in the dialog.`
+  return text('error.print.no-compatible-loaded-trays', { details: chainTexts('common.join.bar', details as [LocalizedText, ...LocalizedText[]]) })
 }
 
 function assertCompatiblePrinterModel(
@@ -521,11 +545,6 @@ function assertCompatiblePrinterModel(
   if (allowPrinterModelMismatch || isPrinterModelCompatible(compatibleModels, printerModel)) return
   if (compatibleModels.length === 0) return
   throw conflict(
-    `This file is only compatible with ${compatibleModels.join(', ')} and was not sliced for ${printerModel}. Confirm the model mismatch to print anyway.`
+    text('error.print.file-only-compatible-was-not', { compatibleModels: compatibleModels.join(', '), printerModel })
   )
-}
-
-function externalSpoolLabel(amsId: number, spoolCount: number): string {
-  if (spoolCount > 1) return amsId === 255 ? 'Ext-R' : 'Ext-L'
-  return 'Ext'
 }

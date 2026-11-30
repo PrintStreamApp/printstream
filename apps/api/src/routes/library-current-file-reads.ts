@@ -7,7 +7,7 @@
  */
 import type { LibraryFile } from '@prisma/client'
 import type { Request, Response, Router } from 'express'
-import { LIBRARY_DOWNLOAD_PERMISSION, LIBRARY_VIEW_PERMISSION, type LibraryFile as LibraryFileDto } from '@printstream/shared'
+import { LIBRARY_DOWNLOAD_PERMISSION, LIBRARY_VIEW_PERMISSION, type LibraryFile as LibraryFileDto, text } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
 import { requireRequestPermission } from '../lib/authorization.js'
 import { notFound } from '../lib/http-error.js'
@@ -26,7 +26,7 @@ type CurrentFileMedia = {
 async function currentFileForRequest(request: Request): Promise<LibraryFile> {
   const fileId = requireRouteParam(request.params.id, 'File id')
   const row = await prisma.libraryFile.findUnique({ where: { id: fileId } })
-  if (!row) throw notFound('File not found')
+  if (!row) throw notFound(text('error.library.file-not-found'))
   return row
 }
 
@@ -85,7 +85,7 @@ export function registerLibraryCurrentFileMetadataRoutes(
       where: { id: fileId },
       select: { currentVersionNumber: true }
     })
-    if (!row) throw notFound('File not found')
+    if (!row) throw notFound(text('error.library.file-not-found'))
     response.json({ currentVersionNumber: row.currentVersionNumber })
   })
 

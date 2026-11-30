@@ -2,9 +2,11 @@
 import { Alert, Button, Stack } from '@mui/joy'
 import { useState } from 'react'
 import { PrintStreamInstance } from './bridge'
+import { useTr } from '../localization/i18n'
 import { clearNativeReturnPath } from './navigation'
 
-export function NativeWelcomeButton({ label = 'Back to start' }: { label?: string }) {
+export function NativeWelcomeButton({ label }: { label?: string }) {
+  const { tr } = useTr()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState(false)
 
@@ -23,7 +25,7 @@ export function NativeWelcomeButton({ label = 'Back to start' }: { label?: strin
   }
 
   return <Stack spacing={1}>
-    <Button size="sm" variant="plain" color="neutral" loading={pending} onClick={() => { void returnToWelcome() }}>{label}</Button>
-    {error && <Alert color="warning">Could not return to the start screen. Please try again. Your session has not been changed.</Alert>}
+    <Button size="sm" variant="plain" color="neutral" loading={pending} onClick={() => { void returnToWelcome() }}>{label ?? tr('native.welcome.back-to-start')}</Button>
+    {error && <Alert color="warning">{tr('native.welcome.return-failed')}</Alert>}
   </Stack>
 }

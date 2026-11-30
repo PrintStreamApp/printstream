@@ -13,6 +13,7 @@ import { apiFetch } from '../../lib/apiClient'
 import { authQueryKeys, buildAuthBootstrapQueryOptions, readCurrentAuthBootstrapScopeKey } from '../../lib/authQuery'
 import { resolvePostAuthRedirectPath } from '../../lib/postAuthRedirect'
 import { AuthPasswordResetFlow } from './AuthPasswordResetFlow'
+import { useTr } from '../../localization/i18n'
 
 /** Email/password sign-in panel contributed to the core auth screen. */
 export function AuthPasswordSignInSection({
@@ -28,6 +29,7 @@ export function AuthPasswordSignInSection({
   authBootstrapReady?: boolean
   authSetupRequired?: boolean
 }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
@@ -86,7 +88,7 @@ export function AuthPasswordSignInSection({
           ) : (
             <>
               <Typography level="body-sm" textColor="text.tertiary">
-                Sign in with your email and password.
+                {tr('auth-password.sign-in.intro')}
               </Typography>
 
               <Box
@@ -104,7 +106,7 @@ export function AuthPasswordSignInSection({
                   )}
 
                   <FormControl required>
-                    <FormLabel>Email</FormLabel>
+                    <FormLabel>{tr('access.users.email')}</FormLabel>
                     <Input
                       type="email"
                       autoComplete="email"
@@ -115,7 +117,7 @@ export function AuthPasswordSignInSection({
                   </FormControl>
 
                   <FormControl required>
-                    <FormLabel>Password</FormLabel>
+                    <FormLabel>{tr('auth.password')}</FormLabel>
                     <Input
                       type="password"
                       autoComplete="current-password"
@@ -125,12 +127,12 @@ export function AuthPasswordSignInSection({
                   </FormControl>
 
                   <Button type="submit" loading={signIn.isPending} disabled={!canSubmit} sx={{ width: '100%' }}>
-                    Sign In
+                    {tr('auth-password.sign-in.submit')}
                   </Button>
 
                   {resetAvailable && (
                     <Button variant="plain" color="neutral" size="sm" sx={{ alignSelf: 'center' }} onClick={() => setMode('reset')}>
-                      Forgot password?
+                      {tr('auth-password.sign-in.forgot')}
                     </Button>
                   )}
                 </Stack>

@@ -21,6 +21,7 @@
 import HelpOutlineRoundedIcon from '@mui/icons-material/HelpOutlineRounded'
 import { Box, Chip, Divider, IconButton, Stack, Tooltip, Typography } from '@mui/joy'
 import { type ReactNode } from 'react'
+import { useTr } from '../../localization/i18n'
 
 /**
  * `spacing` for the Stack that holds a page's sections: the gap BETWEEN sections.
@@ -62,6 +63,7 @@ export function PageSectionHeading({
    */
   level?: 'title-lg' | 'h3'
 }) {
+  const { tr } = useTr()
   return (
     <Stack spacing={0.75}>
       <Stack
@@ -89,7 +91,7 @@ export function PageSectionHeading({
             </Typography>
             {helpText ? (
               <Tooltip title={helpText} placement="top" arrow>
-                <IconButton size="sm" variant="plain" color="neutral" aria-label={`About ${title}`}>
+                <IconButton size="sm" variant="plain" color="neutral" aria-label={tr('dashboard.section.about', { title })}>
                   <HelpOutlineRoundedIcon fontSize="small" />
                 </IconButton>
               </Tooltip>

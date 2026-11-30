@@ -13,7 +13,7 @@
 import { Prisma } from '@prisma/client'
 import { calibrationPrinterTargetSchema, calibrationMatchesPrinter, type CalibrationPrinterTarget } from '@printstream/shared'
 import type { CalibrationResult as CalibrationResultRow, CalibrationRun as CalibrationRunRow } from '@prisma/client'
-import type { CalibrationKind, CalibrationMeasurement, CalibrationParameters, CalibrationRunStatus, CalibrationScope } from '@printstream/shared'
+import type { CalibrationKind, CalibrationMeasurement, CalibrationParameters, CalibrationRunStatus, CalibrationScope, LocalizedText } from '@printstream/shared'
 import type { AnyPrismaClient } from '../../lib/prisma.js'
 import type { ResolvableCalibrationResult } from './resolution.js'
 
@@ -70,7 +70,9 @@ export interface RunPatch {
   status?: CalibrationRunStatus
   slicingJobId?: string | null
   outputFileId?: string | null
+  /** Replaces the stored reason; `errorText` goes with it and is cleared when not given. */
   errorMessage?: string | null
+  errorText?: LocalizedText | null
   measurement?: CalibrationMeasurement | null
   resultValue?: number | null
   brand?: string | null
@@ -85,7 +87,11 @@ export async function updateRun(db: AnyPrismaClient, workspaceId: string, id: st
   if (patch.status !== undefined) data.status = patch.status
   if (patch.slicingJobId !== undefined) data.slicingJobId = patch.slicingJobId
   if (patch.outputFileId !== undefined) data.outputFileId = patch.outputFileId
-  if (patch.errorMessage !== undefined) data.errorMessage = patch.errorMessage
+  if (patch.errorMessage !== undefined) {
+    // The two always change together, so a new English reason never shows an older text.
+    data.errorMessage = patch.errorMessage
+    data.errorText = (patch.errorText ?? Prisma.DbNull) as Prisma.InputJsonValue | typeof Prisma.DbNull
+  }
   if (patch.measurement !== undefined) data.measuredJson = (patch.measurement ?? Prisma.DbNull) as Prisma.InputJsonValue | typeof Prisma.DbNull
   if (patch.resultValue !== undefined) data.resultValue = patch.resultValue
   if (patch.brand !== undefined) data.brand = patch.brand

@@ -4,11 +4,12 @@ import CreditCardRoundedIcon from '@mui/icons-material/CreditCardRounded'
 import KeyboardArrowRightRoundedIcon from '@mui/icons-material/KeyboardArrowRightRounded'
 import { Card, CardContent, Chip, Stack, Typography } from '@mui/joy'
 import type { CustomerSummary, WorkspaceSummary } from '@printstream/shared'
-import { BILLING_SCOPE_LABEL } from '../lib/billingScope'
+import { billingScopeLabel } from '../lib/billingScope'
 import type { ReactNode } from 'react'
 import { BrandMark } from '../components/BrandMark'
 import { useRuntimePolicy } from '../lib/runtimePolicy'
-import { WORKSPACE_CHOOSER_TITLE } from '../lib/workspaceRoute'
+import { workspaceChooserTitle } from '../lib/workspaceRoute'
+import { tr, useTr } from '../localization/i18n'
 
 /** Section heading in the chooser, separating scopes that are different things. */
 function ChoiceGroupLabel({ children }: { children: ReactNode }) {
@@ -45,7 +46,7 @@ export function WorkspaceSelectionView({
   onCustomerSelect,
   onWorkspaceSelect,
   selectionPending = false,
-  title = WORKSPACE_CHOOSER_TITLE,
+  title = workspaceChooserTitle(),
   description
 }: {
   workspaceOptions: ReadonlyArray<WorkspaceSummary>
@@ -59,6 +60,7 @@ export function WorkspaceSelectionView({
   title?: string
   description?: string
 }) {
+  const { tr } = useTr()
   const { selfHosted } = useRuntimePolicy()
 
   return (
@@ -114,7 +116,7 @@ export function WorkspaceSelectionView({
             one kind of choice available.
           */}
           {(onCustomerSelect && customerOptions.length > 0) || allowPlatformSelection ? (
-            <ChoiceGroupLabel>Cloud workspaces</ChoiceGroupLabel>
+            <ChoiceGroupLabel>{tr('workspaces.group-cloud')}</ChoiceGroupLabel>
           ) : null}
           {workspaceOptions.map((workspace) => (
             <WorkspaceChoiceCard
@@ -136,8 +138,7 @@ export function WorkspaceSelectionView({
           */}
           {workspaceOptions.length === 0 && onCustomerSelect && customerOptions.length > 0 ? (
             <Typography level="body-sm" textColor="text.tertiary" sx={{ textAlign: 'center', px: 2 }}>
-              No cloud workspaces yet. Create one from {BILLING_SCOPE_LABEL}, or use your account for a
-              self-hosted license instead.
+              {tr('workspaces.none-yet', { billing: billingScopeLabel() })}
             </Typography>
           ) : null}
 
@@ -146,14 +147,14 @@ export function WorkspaceSelectionView({
             group follows the regular choices in every switcher.
           */}
           {(allowPlatformSelection && onPlatformSelect) || (onCustomerSelect && customerOptions.length > 0) ? (
-            <ChoiceGroupLabel>Administrative workspaces</ChoiceGroupLabel>
+            <ChoiceGroupLabel>{tr('workspaces.group-administrative')}</ChoiceGroupLabel>
           ) : null}
 
           {allowPlatformSelection && onPlatformSelect ? (
             <WorkspaceChoiceCard
               icon={<ApartmentRoundedIcon />}
-              title="Platform"
-              bodyDescription="Manage workspaces and platform settings."
+              title={tr('workspaces.platform-title')}
+              bodyDescription={tr('workspaces.platform-description')}
               selectionPending={selectionPending}
               onClick={onPlatformSelect}
             />
@@ -169,8 +170,8 @@ export function WorkspaceSelectionView({
             <WorkspaceChoiceCard
               key={account.id}
               icon={<CreditCardRoundedIcon />}
-              title={BILLING_SCOPE_LABEL}
-              bodyDescription="License keys, cloud plans, payment method, and invoices."
+              title={billingScopeLabel()}
+              bodyDescription={tr('workspaces.billing-description')}
               selectionPending={selectionPending}
               onClick={() => onCustomerSelect(account.id)}
             />
@@ -264,6 +265,10 @@ function WorkspaceChoiceCard({
   )
 }
 
-function formatCount(value: number, noun: string): string {
-  return `${new Intl.NumberFormat().format(value)} ${noun}${value === 1 ? '' : 's'}`
+/** A user or printer count chip, with the number grouped for the browser's region. */
+function formatCount(value: number, noun: 'user' | 'printer'): string {
+  const formatted = new Intl.NumberFormat().format(value)
+  return noun === 'user'
+    ? tr('workspaces.user-count', { count: value, formatted })
+    : tr('workspaces.printer-count', { count: value, formatted })
 }

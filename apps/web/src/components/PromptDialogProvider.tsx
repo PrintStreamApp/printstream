@@ -25,6 +25,7 @@ import {
 } from 'react'
 import { ConfirmActionDialog } from './ConfirmActionDialog'
 import { BackAwareModal as Modal } from './BackAwareModal'
+import { useTr } from '../localization/i18n'
 
 export interface ConfirmDialogOptions {
   title?: ReactNode
@@ -101,6 +102,7 @@ function isTextPromptDialog(dialog: PendingDialog | null): dialog is PendingText
 }
 
 export function PromptDialogProvider({ children }: { children: ReactNode }) {
+  const { tr } = useTr()
   const [activeDialog, setActiveDialog] = useState<PendingDialog | null>(null)
   const activeDialogRef = useRef<PendingDialog | null>(null)
   const queuedDialogsRef = useRef<PendingDialog[]>([])
@@ -243,10 +245,10 @@ export function PromptDialogProvider({ children }: { children: ReactNode }) {
       {activeDialog?.kind === 'confirm' ? (
         <ConfirmActionDialog
           open
-          title={activeDialog.options.title ?? 'Confirm action'}
+          title={activeDialog.options.title ?? tr('dialogs.confirm.title')}
           description={activeDialog.options.description}
-          confirmLabel={activeDialog.options.confirmLabel ?? 'Confirm'}
-          cancelLabel={activeDialog.options.cancelLabel ?? 'Cancel'}
+          confirmLabel={activeDialog.options.confirmLabel ?? tr('dialogs.confirm.confirm')}
+          cancelLabel={activeDialog.options.cancelLabel ?? tr('common.cancel')}
           color={activeDialog.options.color ?? 'primary'}
           confirmDecorator={activeDialog.options.confirmDecorator ?? null}
           onClose={() => closeConfirmDialog(false)}
@@ -295,7 +297,7 @@ export function PromptDialogProvider({ children }: { children: ReactNode }) {
                 disabled={submitting}
                 onClick={() => closeTextPromptDialog(null)}
               >
-                {activeDialog.options.cancelLabel ?? 'Cancel'}
+                {activeDialog.options.cancelLabel ?? tr('common.cancel')}
               </Button>
               {/* Disabled on the VALIDATION error only. A rejected submit leaves
                   its message up while the value is unchanged, and disabling on
@@ -307,7 +309,7 @@ export function PromptDialogProvider({ children }: { children: ReactNode }) {
                 loading={submitting}
                 disabled={validationError != null}
               >
-                {activeDialog.options.confirmLabel ?? 'Save'}
+                {activeDialog.options.confirmLabel ?? tr('common.save')}
               </Button>
             </DialogActions>
           </ModalDialog>

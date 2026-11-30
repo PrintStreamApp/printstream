@@ -20,10 +20,12 @@ import {
   maintenanceCompleteRequestSchema,
   maintenanceCustomTaskRequestSchema,
   maintenanceTaskPatchRequestSchema,
+  renderText,
   resolveMaintenanceSchedule,
   type MaintenanceHistoryResponse,
   type MaintenancePrinterResponse,
-  type MaintenanceSummaryResponse
+  type MaintenanceSummaryResponse,
+  text
 } from '@printstream/shared'
 import type { ApiPluginContext } from '../../plugin/types.js'
 import { annotateRequestAuditLog } from '../../lib/audit-logs.js'
@@ -44,6 +46,7 @@ import {
   upsertTaskOverride
 } from './store.js'
 import { EMPTY_PRINTER_USAGE, readPrinterUsageBySerial } from './usage.js'
+import { invalidRequest } from '../../lib/validation-error.js'
 
 /** How many past completions the history endpoint returns. */
 const HISTORY_LIMIT = 20
@@ -65,7 +68,7 @@ export function registerMaintenanceRoutes(context: ApiPluginContext): void {
       where: { id: printerId },
       select: { id: true, name: true, serial: true, model: true }
     })
-    if (!printer) throw notFound('Printer not found')
+    if (!printer) throw notFound(text('error.maintenance.printer-not-found'))
     return printer
   }
 
@@ -125,7 +128,7 @@ export function registerMaintenanceRoutes(context: ApiPluginContext): void {
       printerModel: printer.model,
       schedule: {
         id: schedule.id,
-        label: schedule.label,
+        label: renderText('en-US', schedule.label),
         wikiUrl: schedule.wikiUrl,
         generic: schedule.generic === true
       },
@@ -155,7 +158,7 @@ export function registerMaintenanceRoutes(context: ApiPluginContext): void {
 
   router.post('/printers/:printerId/tasks/:taskKey/complete', requireRequestPermission(PRINTERS_MANAGE_PERMISSION), async (request, response) => {
     const parsed = maintenanceCompleteRequestSchema.safeParse(request.body ?? {})
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid maintenance completion')
+    if (!parsed.success) throw invalidRequest(parsed.error)
 
     const workspaceId = requireRequestWorkspaceId(request)
     const printer = await requirePrinter(requireRouteParam(request.params.printerId, 'Printer id'))
@@ -190,7 +193,7 @@ export function registerMaintenanceRoutes(context: ApiPluginContext): void {
 
   router.patch('/printers/:printerId/tasks/:taskKey', requireRequestPermission(PRINTERS_MANAGE_PERMISSION), async (request, response) => {
     const parsed = maintenanceTaskPatchRequestSchema.safeParse(request.body ?? {})
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid maintenance task update')
+    if (!parsed.success) throw invalidRequest(parsed.error)
 
     const workspaceId = requireRequestWorkspaceId(request)
     const printer = await requirePrinter(requireRouteParam(request.params.printerId, 'Printer id'))
@@ -201,7 +204,7 @@ export function registerMaintenanceRoutes(context: ApiPluginContext): void {
     if (!isCustomMaintenanceTaskKey(taskKey) && (parsed.data.title !== undefined || parsed.data.lubricant !== undefined)) {
       // The catalog owns the wording for its own tasks; letting a workspace retitle
       // one would make the same job read differently on two printers.
-      throw badRequest('Only custom maintenance tasks can be retitled')
+      throw badRequest(text('error.maintenance.only-custom-maintenance-tasks'))
     }
 
     await upsertTaskOverride(prisma, { workspaceId, printerSerial: printer.serial, taskKey, patch: parsed.data })
@@ -218,7 +221,7 @@ export function registerMaintenanceRoutes(context: ApiPluginContext): void {
   router.post('/printers/:printerId/tasks/:taskKey/reset', requireRequestPermission(PRINTERS_MANAGE_PERMISSION), async (request, response) => {
     const printer = await requirePrinter(requireRouteParam(request.params.printerId, 'Printer id'))
     const taskKey = requireRouteParam(request.params.taskKey, 'Task key')
-    if (isCustomMaintenanceTaskKey(taskKey)) throw badRequest('A custom task has no catalog defaults to reset to')
+    if (isCustomMaintenanceTaskKey(taskKey)) throw badRequest(text('error.maintenance.custom-task-no-catalog'))
 
     await resetTaskOverride(prisma, { printerSerial: printer.serial, taskKey })
     annotateRequestAuditLog(request, {
@@ -232,7 +235,7 @@ export function registerMaintenanceRoutes(context: ApiPluginContext): void {
 
   router.post('/printers/:printerId/tasks', requireRequestPermission(PRINTERS_MANAGE_PERMISSION), async (request, response) => {
     const parsed = maintenanceCustomTaskRequestSchema.safeParse(request.body ?? {})
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid maintenance task')
+    if (!parsed.success) throw invalidRequest(parsed.error)
 
     const workspaceId = requireRequestWorkspaceId(request)
     const printer = await requirePrinter(requireRouteParam(request.params.printerId, 'Printer id'))
@@ -253,7 +256,7 @@ export function registerMaintenanceRoutes(context: ApiPluginContext): void {
     if (!isCustomMaintenanceTaskKey(taskKey)) {
       // Deleting a catalog task is meaningless: the next read re-supplies it from
       // the catalog. Switching it off is the supported way to silence one.
-      throw badRequest('Catalog maintenance tasks cannot be deleted; disable the task instead')
+      throw badRequest(text('error.maintenance.catalog-maintenance-tasks-cannot'))
     }
 
     await deleteCustomTask(prisma, { printerSerial: printer.serial, taskKey })
@@ -278,7 +281,7 @@ function assertKnownTask(
   existingRows: Array<{ taskKey: string }>
 ): void {
   if (existingRows.some((row) => row.taskKey === taskKey)) return
-  if (isCustomMaintenanceTaskKey(taskKey)) throw notFound('Maintenance task not found')
+  if (isCustomMaintenanceTaskKey(taskKey)) throw notFound(text('error.maintenance.maintenance-task-not-found'))
   const schedule = resolveMaintenanceSchedule(printerModel)
-  if (!schedule.tasks.some((task) => task.key === taskKey)) throw notFound('Maintenance task not found')
+  if (!schedule.tasks.some((task) => task.key === taskKey)) throw notFound(text('error.maintenance.maintenance-task-not-found'))
 }

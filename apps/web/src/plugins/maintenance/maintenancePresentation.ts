@@ -12,6 +12,7 @@
  * "90 days". The stored unit does not change, only the wording.
  */
 import type { MaintenanceStatus, MaintenanceTaskDto, MaintenanceTriggerDto } from '@printstream/shared'
+import { tr } from '../../localization/i18n'
 
 export type MaintenanceColor = 'danger' | 'warning' | 'success' | 'neutral'
 
@@ -23,22 +24,36 @@ export function maintenanceStatusColor(status: MaintenanceStatus): MaintenanceCo
 }
 
 export function maintenanceStatusLabel(task: Pick<MaintenanceTaskDto, 'status' | 'printerRequested'>): string {
-  if (task.status === 'due') return task.printerRequested ? 'Printer asked' : 'Due'
-  if (task.status === 'due-soon') return 'Due soon'
-  if (task.status === 'ok') return 'OK'
-  if (task.status === 'disabled') return 'Off'
-  return 'Not logged'
+  if (task.status === 'due') return task.printerRequested ? tr('maintenance.status.printer-asked') : tr('maintenance.status.due')
+  if (task.status === 'due-soon') return tr('maintenance.status.due-soon')
+  if (task.status === 'ok') return tr('maintenance.status.ok')
+  if (task.status === 'disabled') return tr('maintenance.status.off')
+  return tr('maintenance.status.not-logged')
 }
 
 /** Whole months when the interval divides evenly, otherwise days. */
 export function formatDayInterval(days: number): string {
   if (days % 30 === 0 && days >= 30) {
     const months = days / 30
-    return months === 1 ? 'Monthly' : `Every ${months} months`
+    return months === 1 ? tr('maintenance.interval.monthly') : tr('maintenance.interval.every-months', { count: months })
   }
-  if (days === 7) return 'Weekly'
-  if (days % 7 === 0 && days >= 14) return `Every ${days / 7} weeks`
-  return days === 1 ? 'Daily' : `Every ${days} days`
+  if (days === 7) return tr('maintenance.interval.weekly')
+  if (days % 7 === 0 && days >= 14) return tr('maintenance.interval.every-weeks', { count: days / 7 })
+  return days === 1 ? tr('maintenance.interval.daily') : tr('maintenance.interval.every-days', { count: days })
+}
+
+/**
+ * `formatDayInterval` as it reads after the first interval in a list ("..., or monthly"). Its own
+ * keys rather than the label lowercased, because capitalization belongs to each language.
+ */
+export function formatDayIntervalInline(days: number): string {
+  if (days % 30 === 0 && days >= 30) {
+    const months = days / 30
+    return months === 1 ? tr('maintenance.interval.monthly-inline') : tr('maintenance.interval.every-months-inline', { count: months })
+  }
+  if (days === 7) return tr('maintenance.interval.weekly-inline')
+  if (days % 7 === 0 && days >= 14) return tr('maintenance.interval.every-weeks-inline', { count: days / 7 })
+  return days === 1 ? tr('maintenance.interval.daily-inline') : tr('maintenance.interval.every-days-inline', { count: days })
 }
 
 /**
@@ -47,13 +62,29 @@ export function formatDayInterval(days: number): string {
  * first wins: "and" would read as needing both.
  */
 export function formatIntervals(task: Pick<MaintenanceTaskDto, 'intervals'>): string {
-  const parts: string[] = []
-  if (task.intervals.days != null) parts.push(formatDayInterval(task.intervals.days).toLowerCase())
-  if (task.intervals.printHours != null) parts.push(`every ${formatNumber(task.intervals.printHours)} print hours`)
-  if (task.intervals.filamentKilograms != null) parts.push(`every ${formatNumber(task.intervals.filamentKilograms)} kg of filament`)
-  if (parts.length === 0) return 'No interval set'
-  const joined = parts.join(', or ')
-  return joined.charAt(0).toUpperCase() + joined.slice(1)
+  // Each interval has a leading form (first in the list) and an inline form (after "or").
+  const parts: Array<{ leading: () => string; inline: () => string }> = []
+  const { days, printHours, filamentKilograms } = task.intervals
+  if (days != null) parts.push({ leading: () => formatDayInterval(days), inline: () => formatDayIntervalInline(days) })
+  if (printHours != null) {
+    const values = { count: printHours, hours: formatNumber(printHours) }
+    parts.push({
+      leading: () => tr('maintenance.interval.every-print-hours', values),
+      inline: () => tr('maintenance.interval.every-print-hours-inline', values)
+    })
+  }
+  if (filamentKilograms != null) {
+    const values = { count: filamentKilograms, kilograms: formatNumber(filamentKilograms) }
+    parts.push({
+      leading: () => tr('maintenance.interval.every-kilograms', values),
+      inline: () => tr('maintenance.interval.every-kilograms-inline', values)
+    })
+  }
+  if (parts.length === 0) return tr('maintenance.interval.none')
+  return parts.slice(1).reduce(
+    (joined, part) => tr('maintenance.interval.either', { first: joined, second: part.inline() }),
+    parts[0]!.leading()
+  )
 }
 
 function formatNumber(value: number): string {
@@ -68,24 +99,24 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000
  * task still says something concrete rather than going blank.
  */
 export function formatDueSummary(task: MaintenanceTaskDto, now: Date = new Date()): string {
-  if (task.status === 'disabled') return 'Switched off'
-  if (task.printerRequested) return 'The printer is asking for this'
-  if (task.status === 'not-logged') return 'Mark it done to start tracking'
+  if (task.status === 'disabled') return tr('maintenance.due.switched-off')
+  if (task.printerRequested) return tr('maintenance.due.printer-asking')
+  if (task.status === 'not-logged') return tr('maintenance.due.not-logged')
 
   if (task.dueAt) {
     const days = Math.round((new Date(task.dueAt).getTime() - now.getTime()) / MS_PER_DAY)
-    if (days < 0) return `Overdue by ${formatDayCount(-days)}`
-    if (days === 0) return 'Due today'
-    return `Due in ${formatDayCount(days)}`
+    if (days < 0) return tr('maintenance.due.overdue-by', { duration: formatDayCount(-days) })
+    if (days === 0) return tr('maintenance.due.today')
+    return tr('maintenance.due.in', { duration: formatDayCount(days) })
   }
 
   const leading = leadingUsageTrigger(task)
   if (leading) {
     const remaining = Math.max(0, leading.interval - (leading.elapsed ?? 0))
-    if (leading.kind === 'printHours') return `Due in ${formatNumber(remaining)} print hours`
-    return `Due in ${formatNumber(remaining)} kg of filament`
+    if (leading.kind === 'printHours') return tr('maintenance.due.in-print-hours', { count: remaining, hours: formatNumber(remaining) })
+    return tr('maintenance.due.in-kilograms', { count: remaining, kilograms: formatNumber(remaining) })
   }
-  return 'No interval set'
+  return tr('maintenance.interval.none')
 }
 
 function leadingUsageTrigger(task: MaintenanceTaskDto): MaintenanceTriggerDto | null {
@@ -95,11 +126,11 @@ function leadingUsageTrigger(task: MaintenanceTaskDto): MaintenanceTriggerDto | 
 }
 
 function formatDayCount(days: number): string {
-  if (days < 14) return days === 1 ? '1 day' : `${days} days`
+  if (days < 14) return tr('maintenance.duration.days', { count: days })
   const weeks = Math.round(days / 7)
-  if (weeks < 9) return `${weeks} weeks`
+  if (weeks < 9) return tr('maintenance.duration.weeks', { count: weeks })
   const months = Math.round(days / 30)
-  return months === 1 ? '1 month' : `${months} months`
+  return tr('maintenance.duration.months', { count: months })
 }
 
 /**
@@ -109,13 +140,13 @@ function formatDayCount(days: number): string {
  */
 export function unavailableTriggerNote(trigger: MaintenanceTriggerDto): string | null {
   if (!trigger.unavailable) return null
-  if (trigger.kind === 'filamentKilograms') return 'No filament use recorded yet, so the roll count is not tracking.'
-  if (trigger.kind === 'printHours') return 'No print hours recorded yet.'
+  if (trigger.kind === 'filamentKilograms') return tr('maintenance.trigger.no-filament-use')
+  if (trigger.kind === 'printHours') return tr('maintenance.trigger.no-print-hours')
   return null
 }
 
 export function lubricantLabel(lubricant: MaintenanceTaskDto['lubricant']): string | null {
-  if (lubricant === 'oil') return 'Oil'
-  if (lubricant === 'grease') return 'Grease'
+  if (lubricant === 'oil') return tr('maintenance.lubricant.oil')
+  if (lubricant === 'grease') return tr('maintenance.lubricant.grease')
   return null
 }

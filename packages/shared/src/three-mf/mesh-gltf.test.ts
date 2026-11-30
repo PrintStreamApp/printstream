@@ -156,7 +156,7 @@ test('a used external glTF image is refused rather than silently losing its text
   }, bytes)
   await assert.rejects(() => decodeGltfTextureImages(source, () => {
     throw new Error('decoder should not be reached')
-  }), /separate image file/)
+  }), { text: { key: 'editor.import.gltf-texture-external' } })
 })
 
 test('an extension-only compressed texture is refused rather than imported colourless', async () => {
@@ -169,7 +169,7 @@ test('an extension-only compressed texture is refused rather than imported colou
   }))
   await assert.rejects(() => decodeGltfTextureImages(source, () => {
     throw new Error('decoder should not be reached')
-  }), /Basis Universal/)
+  }), { text: { key: 'editor.import.gltf-texture-basis' } })
 })
 
 test('a textured primitive without UVs is refused rather than imported colourless', () => {
@@ -192,7 +192,7 @@ test('a textured primitive without UVs is refused rather than imported colourles
   }, bytes)
   assert.throws(() => parseGltfMesh(source, {
     decodedImages: new Map([[0, { width: 1, height: 1, rgba: Uint8Array.of(255, 0, 0, 255) }]])
-  }), /missing texture coordinates/)
+  }), { text: { key: 'editor.import.gltf-texture-coordinates-missing' } })
 })
 
 test('a node translation is scaled to millimetres alongside the coordinates it moves', () => {
@@ -350,7 +350,7 @@ test('a Draco-compressed primitive is refused with a reason', () => {
     accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' }],
     bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 36 }],
     buffers: [{ byteLength: 36 }]
-  }, new Uint8Array(36))), /Draco/)
+  }, new Uint8Array(36))), { text: { key: 'editor.import.gltf-draco' } })
 })
 
 test('a glTF naming an external buffer is refused with a reason', () => {
@@ -364,7 +364,7 @@ test('a glTF naming an external buffer is refused with a reason', () => {
     bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: 36 }],
     buffers: [{ uri: 'scene.bin', byteLength: 36 }]
   }))
-  assert.throws(() => parseGltfMesh(json), /separate binary file/)
+  assert.throws(() => parseGltfMesh(json), { text: { key: 'editor.import.gltf-binary-external' } })
 })
 
 test('a base64 data URI buffer is decoded, so a self-contained .gltf works', () => {
@@ -397,7 +397,7 @@ test('an accessor reaching past its buffer is refused rather than read', () => {
     accessors: [{ bufferView: 0, componentType: 5126, count: 100_000, type: 'VEC3' }],
     bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: positionBytes }],
     buffers: [{ byteLength: bytes.length }]
-  }, bytes)), /truncated/)
+  }, bytes)), { text: { key: 'editor.import.gltf-truncated' } })
 })
 
 test('a node cycle terminates instead of exhausting the stack', () => {
@@ -445,7 +445,7 @@ test('a triangle index outside the POSITION accessor is refused', () => {
       { buffer: 0, byteOffset: positions.byteLength, byteLength: 6 }
     ],
     buffers: [{ byteLength: bytes.length }]
-  }, bytes)), /invalid vertex index/)
+  }, bytes)), { text: { key: 'editor.import.gltf-vertex-index-invalid' } })
 })
 
 test('a document with no usable scenes entry still composes parent transforms', () => {
@@ -539,10 +539,10 @@ test('every refusal is a ModelImportError, so the worker can classify by type', 
 test('a document with no readable geometry is refused', () => {
   assert.throws(
     () => parseGltfMesh(glb({ asset: { version: '2.0' }, scenes: [{ nodes: [] }], scene: 0, nodes: [] })),
-    /contained no triangles/
+    { text: { key: 'editor.import.gltf-no-triangles' } }
   )
 })
 
 test('bytes that are not glTF at all are refused, not misread', () => {
-  assert.throws(() => parseGltfMesh(new TextEncoder().encode('not a model')), /could not be read/)
+  assert.throws(() => parseGltfMesh(new TextEncoder().encode('not a model')), { text: { key: 'editor.import.gltf-unreadable' } })
 })

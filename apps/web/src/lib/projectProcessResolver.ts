@@ -4,6 +4,7 @@
  */
 import { extractProjectProcessConfig, isProjectSlicingPresetId, type SlicingPresetSummary, type ResolveProcessConfigResponse } from '@printstream/shared'
 import type { ProcessConfigResolver } from '../components/ProcessSettingsDialog'
+import { tr } from '../localization/i18n'
 
 export function projectProcessResolver(input: {
   readSettings: () => Promise<string | null>
@@ -15,7 +16,7 @@ export function projectProcessResolver(input: {
     if (!isProjectSlicingPresetId(request.processProfileId)) return resolveInstalled(request)
     const json = await input.readSettings()
     const project = extractProjectProcessConfig(json ? JSON.parse(json) : null)
-    if (!project) throw new Error('The opened project has no process settings')
+    if (!project) throw new Error(tr('editor.resolver.no-process-settings'))
     const selected = input.profiles().find((profile) => profile.name === project.presetName && !isProjectSlicingPresetId(profile.id))
     if (selected) {
       try {

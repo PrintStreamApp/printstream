@@ -1,4 +1,5 @@
 /** Platform-specific app destination shown when model-site browsing is unavailable in this host. */
+import { tr } from '../../localization/i18n'
 
 export interface NativeModelBrowserAppRecommendation {
   platformLabel: string
@@ -21,7 +22,7 @@ export function resolveNativeModelBrowserApp(
   if (/Android/i.test(userAgent) || declared === 'android') {
     return {
       platformLabel: 'Android',
-      storeLabel: 'Get it on Google Play',
+      storeLabel: tr('remote-imports.native.get-on-google-play'),
       storeUrl: 'https://play.google.com/store/apps/details?id=app.printstream'
     }
   }
@@ -37,7 +38,7 @@ export function resolveNativeModelBrowserApp(
   if (declared === 'linux' || /Linux/i.test(userAgent)) {
     return { platformLabel: 'Linux', storeLabel: null, storeUrl: null }
   }
-  return { platformLabel: 'your platform', storeLabel: null, storeUrl: null }
+  return { platformLabel: tr('remote-imports.native.your-platform'), storeLabel: null, storeUrl: null }
 }
 
 /** Read low-entropy platform hints for the import-source dialog. */

@@ -12,15 +12,16 @@
 import { Box, Button, Checkbox, Chip, Stack, Tooltip, Typography } from '@mui/joy'
 import type { SlicingPresetSummary } from '@printstream/shared'
 import { SLICING_PRESET_FACETS } from '../../../lib/slicingPresetFacets'
+import { tr, useTr } from '../../../localization/i18n'
 
 /** Beyond this the chips outweigh the preset name; the rest collapse into a "+N" with a tooltip. */
 const MAX_ROW_FACET_CHIPS = 3
 
 /** The row action names the different promise made by each preset source and kind. */
 function presetOpenLabel(profile: SlicingPresetSummary): string {
-  if (profile.source !== 'builtin') return 'Edit'
-  if (profile.kind === 'machine') return 'Customize'
-  return 'View'
+  if (profile.source !== 'builtin') return tr('common.edit')
+  if (profile.kind === 'machine') return tr('settings.presets.open-customize')
+  return tr('settings.presets.open-view')
 }
 
 export function SlicingPresetRow({
@@ -41,6 +42,7 @@ export function SlicingPresetRow({
   /** Absent when this kind has no editor to open yet. */
   onOpen?: () => void
 }): JSX.Element {
+  const { tr } = useTr()
   // A built-in belongs to the slicer, not the workspace: it can participate in selection-backed
   // comparisons, but cannot be deleted and its editor opens read-only-with-save-as (see
   // `canEditOriginal`).
@@ -73,13 +75,13 @@ export function SlicingPresetRow({
           size="sm"
           checked={selected}
           onChange={() => onToggleSelected()}
-          slotProps={{ input: { 'aria-label': `Select ${profile.name}` } }}
+          slotProps={{ input: { 'aria-label': tr('settings.presets.select-one', { name: profile.name }) } }}
           sx={{ flexShrink: 0 }}
         />
       )}
       {/* The name is the row's identity, so it takes the slack and truncates rather than wrapping. */}
       <Typography level="body-sm" noWrap sx={{ minWidth: '8rem', flex: 1 }}>{profile.name}</Typography>
-      {isBuiltin && <Chip size="sm" variant="soft" color="neutral" sx={{ flexShrink: 0 }}>Built-in</Chip>}
+      {isBuiltin && <Chip size="sm" variant="soft" color="neutral" sx={{ flexShrink: 0 }}>{tr('settings.presets.builtin')}</Chip>}
       {/* Metadata and the timestamp are the first things to go as the row narrows: the name and
           the actions are what a phone needs. Hidden rather than wrapped, which is what kept the
           row one line tall. */}
@@ -126,7 +128,7 @@ export function SlicingPresetRow({
             </Button>
           )}
           {!isBuiltin && (
-            <Button size="sm" variant="plain" color="danger" loading={deleting} onClick={onDelete}>Delete</Button>
+            <Button size="sm" variant="plain" color="danger" loading={deleting} onClick={onDelete}>{tr('common.delete')}</Button>
           )}
         </Stack>
       )}

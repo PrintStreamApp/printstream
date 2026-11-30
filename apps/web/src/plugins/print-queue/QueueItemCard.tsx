@@ -15,9 +15,12 @@ import KeyboardArrowUpRounded from '@mui/icons-material/KeyboardArrowUpRounded'
 import KeyboardArrowDownRounded from '@mui/icons-material/KeyboardArrowDownRounded'
 import WarningAmberRounded from '@mui/icons-material/WarningAmberRounded'
 import { normalizeHexColor, type QueueItem, type QueueItemEligibilitySummary, type QueueRequiredFilament } from '@printstream/shared'
-import { humanizeFilamentColorsInText, resolveProjectFilamentColorName } from '../../lib/filamentColor'
+import { filamentColorDisplayName, humanizeFilamentColorsInText, resolveProjectFilamentColorName } from '../../lib/filamentColor'
+import { tr, trText, useTr } from '../../localization/i18n'
+import { RichText } from '../../localization/RichText'
 import { MatchChip } from './MatchChip'
 import type { AspectState } from './printerAspectMatch'
+import { plateTypeDisplayLabel } from '../../lib/slicingPresetMatching'
 
 /** Fleet-level match for the item's hardware requirements (does any connected printer satisfy each). */
 export interface QueueItemFleetMatch {
@@ -47,6 +50,7 @@ interface QueueItemCardProps {
 }
 
 export function QueueItemCard(props: QueueItemCardProps) {
+  const { tr } = useTr()
   const { item, summary, canManage, busy } = props
   const reorderable = item.status === 'queued' || item.status === 'held'
   const editable = item.status === 'queued' || item.status === 'held' || item.status === 'failed'
@@ -59,9 +63,9 @@ export function QueueItemCard(props: QueueItemCardProps) {
   // The name as it shows when printing: drop the .gcode(.3mf)/.3mf extension. The title is the label
   // when one is set; the source filename then moves to its own line (and isn't repeated otherwise).
   const printedName = item.label ?? stripPrintFileExtension(item.fileName)
-  const plateLabel = item.plateName ?? (item.kind === '3mf' ? `Plate ${item.plateIndex}` : null)
+  const plateLabel = item.plateName ?? (item.kind === '3mf' ? tr('library.plate.number', { number: item.plateIndex }) : null)
   const sourceLine = !item.fileAvailable
-    ? 'File no longer available'
+    ? tr('queue.card.file-unavailable')
     : item.label ? stripPrintFileExtension(item.fileName) : null
 
   return (
@@ -76,7 +80,7 @@ export function QueueItemCard(props: QueueItemCardProps) {
           ) : null}
         </Box>
         <Stack direction="row" spacing={0.5}>
-          {item.pinned ? <Chip size="sm" variant="soft" color="primary">Pinned</Chip> : null}
+          {item.pinned ? <Chip size="sm" variant="soft" color="primary">{tr('queue.card.pinned')}</Chip> : null}
           <Chip size="sm" variant="soft" color={item.remaining > 1 ? 'primary' : 'neutral'}>
             {item.completedCount}/{item.quantity}
           </Chip>
@@ -91,7 +95,7 @@ export function QueueItemCard(props: QueueItemCardProps) {
         {plateLabel ? <Chip size="sm" variant="outlined" color="neutral">{plateLabel}</Chip> : null}
         {item.compatibleModels.length > 0 ? <MatchChip label={item.compatibleModels.join('/')} state={props.fleetMatch.model} /> : null}
         {item.nozzleDiameters.length > 0 ? <MatchChip label={`${item.nozzleDiameters.join('/')} mm`} state={props.fleetMatch.nozzle} /> : null}
-        {item.plateType ? <MatchChip label={item.plateType} state={props.fleetMatch.plate} /> : null}
+        {item.plateType ? <MatchChip label={plateTypeDisplayLabel(item.plateType)} state={props.fleetMatch.plate} /> : null}
       </Stack>
 
       <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between" flexWrap="wrap" useFlexGap>
@@ -101,14 +105,14 @@ export function QueueItemCard(props: QueueItemCardProps) {
           <Stack direction="row" spacing={0.5} alignItems="center">
             {reorderable ? (
               <>
-                <Tooltip title="Move up">
+                <Tooltip title={tr('queue.card.move-up')}>
                   <span>
                     <IconButton size="sm" variant="plain" disabled={props.isFirst || busy} onClick={props.onMoveUp}>
                       <KeyboardArrowUpRounded />
                     </IconButton>
                   </span>
                 </Tooltip>
-                <Tooltip title="Move down">
+                <Tooltip title={tr('queue.card.move-down')}>
                   <span>
                     <IconButton size="sm" variant="plain" disabled={props.isLast || busy} onClick={props.onMoveDown}>
                       <KeyboardArrowDownRounded />
@@ -118,7 +122,7 @@ export function QueueItemCard(props: QueueItemCardProps) {
               </>
             ) : null}
 
-            <Tooltip title="Remove">
+            <Tooltip title={tr('common.remove')}>
               <span>
                 <IconButton size="sm" variant="plain" color="danger" disabled={busy} onClick={props.onRemove}>
                   <DeleteOutlineRounded />
@@ -127,7 +131,7 @@ export function QueueItemCard(props: QueueItemCardProps) {
             </Tooltip>
 
             {item.status === 'queued' ? (
-              <Tooltip title="Hold">
+              <Tooltip title={tr('queue.card.hold')}>
                 <span>
                   <IconButton size="sm" variant="plain" disabled={busy} onClick={props.onHold}>
                     <PauseRounded />
@@ -136,7 +140,7 @@ export function QueueItemCard(props: QueueItemCardProps) {
               </Tooltip>
             ) : null}
             {item.status === 'held' ? (
-              <Tooltip title="Resume">
+              <Tooltip title={tr('queue.card.resume')}>
                 <span>
                   <IconButton size="sm" variant="plain" disabled={busy} onClick={props.onResume}>
                     <PlayArrowRounded />
@@ -145,7 +149,7 @@ export function QueueItemCard(props: QueueItemCardProps) {
               </Tooltip>
             ) : null}
             {item.status === 'failed' ? (
-              <Tooltip title="Re-queue">
+              <Tooltip title={tr('queue.card.requeue')}>
                 <span>
                   <IconButton size="sm" variant="plain" disabled={busy} onClick={props.onRequeue}>
                     <ReplayRounded />
@@ -155,7 +159,7 @@ export function QueueItemCard(props: QueueItemCardProps) {
             ) : null}
 
             {editable ? (
-              <Tooltip title="Edit">
+              <Tooltip title={tr('common.edit')}>
                 <span>
                   <IconButton size="sm" variant="plain" disabled={busy} onClick={props.onEdit}>
                     <EditRounded />
@@ -165,7 +169,7 @@ export function QueueItemCard(props: QueueItemCardProps) {
             ) : null}
 
             {checkable ? (
-              <Tooltip title="Check: see what Start will do (no print)">
+              <Tooltip title={tr('queue.card.check')}>
                 <span>
                   <IconButton size="sm" variant="plain" color="neutral" disabled={busy} onClick={props.onCheck}>
                     <FactCheckRounded />
@@ -174,7 +178,7 @@ export function QueueItemCard(props: QueueItemCardProps) {
               </Tooltip>
             ) : null}
 
-            <Tooltip title={dispatchable ? 'Start print…' : 'Resume or re-queue this item to start it'}>
+            <Tooltip title={dispatchable ? tr('queue.card.start') : tr('queue.card.start-unavailable')}>
               <span>
                 <IconButton size="sm" variant="solid" color="primary" disabled={!dispatchable || busy} onClick={props.onStart}>
                   <SendRounded />
@@ -203,11 +207,12 @@ function describeMissingIdentity(filament: QueueRequiredFilament): string {
   const brandType = brand
     ? (type && brand.toLowerCase().includes(type.toLowerCase()) ? brand : [brand, type].filter(Boolean).join(' '))
     : type
-  const colorName = resolveProjectFilamentColorName({ color: filament.color, filamentName: filament.filamentName, filamentType: filament.filamentType })
-  return [brandType || 'filament', colorName].filter(Boolean).join(' · ')
+  const colorName = filamentColorDisplayName(resolveProjectFilamentColorName({ color: filament.color, filamentName: filament.filamentName, filamentType: filament.filamentType }))
+  return [brandType || tr('queue.card.filament-fallback'), colorName].filter(Boolean).join(' · ')
 }
 
 function FilamentSwatches({ item }: { item: QueueItem }) {
+  const { tr } = useTr()
   if (item.requiredFilaments.length === 0) return null
   return (
     <Stack direction="row" spacing={0.5} alignItems="center">
@@ -215,8 +220,8 @@ function FilamentSwatches({ item }: { item: QueueItem }) {
         <Tooltip
           key={filament.id}
           title={[
-            filament.filamentType ?? 'filament',
-            resolveProjectFilamentColorName({ color: filament.color, filamentName: filament.filamentName, filamentType: filament.filamentType }) ?? normalizeHexColor(filament.color)
+            filament.filamentType ?? tr('queue.card.filament-fallback'),
+            filamentColorDisplayName(resolveProjectFilamentColorName({ color: filament.color, filamentName: filament.filamentName, filamentType: filament.filamentType })) ?? normalizeHexColor(filament.color)
           ].filter(Boolean).join(' · ')}
         >
           <Box
@@ -236,13 +241,14 @@ function FilamentSwatches({ item }: { item: QueueItem }) {
 }
 
 function TargetChip({ item }: { item: QueueItem }) {
+  const { tr } = useTr()
   if (item.target.kind === 'printer') {
-    return <Chip size="sm" variant="outlined">{item.targetPrinterName ?? 'Pinned printer'}</Chip>
+    return <Chip size="sm" variant="outlined">{item.targetPrinterName ?? tr('queue.card.pinned-printer')}</Chip>
   }
   if (item.target.kind === 'model') {
-    return <Chip size="sm" variant="outlined">{`Any ${item.target.model ?? 'model'}`}</Chip>
+    return <Chip size="sm" variant="outlined">{item.target.model != null ? tr('queue.target.any-model', { model: item.target.model }) : tr('queue.card.any-model-fallback')}</Chip>
   }
-  return <Chip size="sm" variant="outlined" color="neutral">Any printer</Chip>
+  return <Chip size="sm" variant="outlined" color="neutral">{tr('library.slice.any-printer')}</Chip>
 }
 
 function EligibilityBadge({
@@ -254,17 +260,18 @@ function EligibilityBadge({
   summary: QueueItemEligibilitySummary
   recommendedName: string | null
 }) {
+  const { tr } = useTr()
   switch (item.status) {
     case 'printing':
-      return <Chip size="sm" variant="soft" color="success">{recommendedName ? `Printing on ${recommendedName}` : 'Printing'}</Chip>
+      return <Chip size="sm" variant="soft" color="success">{recommendedName ? tr('queue.card.printing-on', { printer: recommendedName }) : tr('queue.status.printing')}</Chip>
     case 'dispatching':
-      return <Chip size="sm" variant="soft" color="primary">Starting…</Chip>
+      return <Chip size="sm" variant="soft" color="primary">{tr('queue.card.starting')}</Chip>
     case 'done':
-      return <Chip size="sm" variant="soft" color="success">Done</Chip>
+      return <Chip size="sm" variant="soft" color="success">{tr('common.done')}</Chip>
     case 'failed':
-      return <Chip size="sm" variant="soft" color="danger">Last print failed</Chip>
+      return <Chip size="sm" variant="soft" color="danger">{tr('queue.card.last-failed')}</Chip>
     case 'held':
-      return <Chip size="sm" variant="soft" color="neutral">Held</Chip>
+      return <Chip size="sm" variant="soft" color="neutral">{tr('queue.status.held')}</Chip>
     default:
       break
   }
@@ -275,8 +282,8 @@ function EligibilityBadge({
       return (
         <Chip size="sm" variant="soft" color="warning" startDecorator={<WarningAmberRounded />}>
           <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap', rowGap: 0.25 }}>
-            Needs
-            {summary.missingFilaments.map((filament) => (
+            {/* One sentence with the swatches as a tag, so a language can place them where it needs. */}
+            <RichText i18nKey="queue.card.needs-filaments" tags={{ filaments: () => summary.missingFilaments.map((filament) => (
               <Box key={filament.id} component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.375, minWidth: 0 }}>
                 <Box
                   component="span"
@@ -291,19 +298,19 @@ function EligibilityBadge({
                 />
                 {describeMissingIdentity(filament)}
               </Box>
-            ))}
+            )) }} />
           </Box>
         </Chip>
       )
     }
     return (
       <Chip size="sm" variant="soft" color="warning" startDecorator={<WarningAmberRounded />}>
-        {summary.blockedReason ? humanizeFilamentColorsInText(summary.blockedReason) : 'No eligible printer'}
+        {summary.blockedReason ? humanizeFilamentColorsInText(trText(summary.blockedReason)) : tr('queue.card.no-eligible-printer')}
       </Chip>
     )
   }
   if (summary.waitingForFreePrinter) {
-    return <Chip size="sm" variant="soft" color="neutral">Ready: waiting for a free printer</Chip>
+    return <Chip size="sm" variant="soft" color="neutral">{tr('queue.card.waiting-for-printer')}</Chip>
   }
-  return <Chip size="sm" variant="soft" color="success">{recommendedName ? `Ready → ${recommendedName}` : 'Ready'}</Chip>
+  return <Chip size="sm" variant="soft" color="success">{recommendedName ? tr('queue.card.ready-on', { printer: recommendedName }) : tr('queue.card.ready')}</Chip>
 }

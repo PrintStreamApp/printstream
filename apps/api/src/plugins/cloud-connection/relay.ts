@@ -15,11 +15,12 @@ import {
   hasInAppSupport,
   inAppSupportUnavailabilityReason,
   type LicenseStatus,
-  type SelfHostedSupportContext
+  type SelfHostedSupportContext,
+  text
 } from '@printstream/shared'
 import { annotateRequestAuditLog, skipRequestAuditLog } from '../../lib/audit-logs.js'
 import { getAppBuildInfo } from '../../lib/app-build-info.js'
-import { AUTHENTICATION_REQUIRED_MESSAGE } from '../../lib/authorization.js'
+import { AUTHENTICATION_REQUIRED_TEXT } from '../../lib/authorization.js'
 import { getInstallationId } from '../../lib/installation-id.js'
 import { HttpError, forbidden, unauthorized } from '../../lib/http-error.js'
 import { resolveLicenseRefreshOrigin } from '../../lib/license-origin.js'
@@ -65,7 +66,7 @@ function requireCloudConnectionUser(request: Request, _response: express.Respons
       && request.auth.publicDemoGuest !== true
 
     if (actor.type !== 'user' && !isAuthDisabledAdministrator) {
-      throw unauthorized(AUTHENTICATION_REQUIRED_MESSAGE)
+      throw unauthorized(AUTHENTICATION_REQUIRED_TEXT)
     }
     next()
   } catch (error) {
@@ -144,8 +145,8 @@ function registerCloudRelay(
       if (!key || (route.includeSupportContext ? !hasInAppSupport(status) : !canUseSuggestions(status))) {
         const reason = route.includeSupportContext
           ? inAppSupportUnavailabilityReason(status)
-          : 'Suggestions require a valid installed licence.'
-        throw forbidden(reason ?? 'This cloud feature is unavailable for the installed licence.')
+          : text('error.cloud-connection.suggestions-require-license')
+        throw forbidden(reason ?? text('error.cloud-connection.feature-unavailable-for-license'))
       }
 
       if (isChunkPath(request)) {

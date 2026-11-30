@@ -4,6 +4,7 @@
  * standalone executable downloads, and the connect/update request shapes.
  */
 import { z } from 'zod'
+import { localizedTextSchema } from './messages/text-schema.js'
 
 export const bridgeConnectionStatsSchema = z.object({
   connected: z.boolean(),
@@ -79,6 +80,11 @@ export const bridgeUpdateSummarySchema = z.object({
   runnerAbiVersion: z.string().nullable(),
   lastCheckedAt: z.string().datetime().nullable(),
   lastError: z.string().nullable(),
+  /**
+   * `lastError` as catalog text, so the web shows it in the reader's language. Absent from older
+   * servers, and null for a reason an older bridge sent in English only.
+   */
+  lastErrorText: localizedTextSchema.nullable().optional(),
   manualUpdateCommand: z.string().nullable()
 })
 
@@ -261,10 +267,22 @@ export const bridgeTestResponseSchema = z.object({
 
 export type BridgeTestResponse = z.infer<typeof bridgeTestResponseSchema>
 
+/**
+ * The answer to a bridge update check or install, from the bridge's update driver (relayed by the
+ * server) or from the server itself. `message` stays English for the bridge's console, the
+ * Home Assistant integration and older clients; `messageText` is the same sentence as catalog text,
+ * which the web shows in the reader's language.
+ *
+ * `messageText` is optional because older bridges and servers do not send it, and a value this
+ * build cannot read is dropped rather than refused: the server parses an install result after the
+ * bridge has already applied the update, so a stricter schema would turn a successful install into
+ * an error. The object stays non-strict, so an older server strips the field it does not know.
+ */
 export const bridgeUpdateActionResponseSchema = z.object({
   accepted: z.boolean(),
   status: bridgeUpdateStatusSchema,
-  message: z.string().min(1)
+  message: z.string().min(1),
+  messageText: localizedTextSchema.optional().catch(undefined)
 })
 
 export type BridgeUpdateActionResponse = z.infer<typeof bridgeUpdateActionResponseSchema>

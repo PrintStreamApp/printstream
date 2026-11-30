@@ -20,6 +20,7 @@ import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
 import { PresetNameWithBrandMark } from '../BambuBrandMark'
 import { LoadedMaterialMenuItems, type LoadedMaterialMenuSource } from './LoadedMaterialMenuItems'
 import { filamentTextColor } from '../../lib/filamentColor'
+import { useTr } from '../../localization/i18n'
 
 export function MaterialSwatchButton({
   filamentIndex,
@@ -55,20 +56,32 @@ export function MaterialSwatchButton({
   loadedMaterials: LoadedMaterialMenuSource | null
   onOpenMaterialDialog: () => void
 }) {
+  const { tr } = useTr()
   const menuMaterials = loadedMaterials && loadedMaterials.groups.length > 0 ? loadedMaterials : null
+  const index = filamentIndex + 1
+  const presetLabel = fullPresetName ?? presetName
   let title: string
   if (selectionProblem === 'unavailable') {
-    title = `Material ${filamentIndex + 1}: the selected filament is unavailable. Choose another filament.`
+    title = tr('library.material-swatch.title-unavailable', { index })
   } else if (selectionProblem === 'unselected') {
-    title = `Material ${filamentIndex + 1}: choose a filament to slice.`
+    title = tr('library.material-swatch.title-unselected', { index })
   } else if (presetUnmatched) {
-    title = 'No preset matches this filament: click to pick one'
+    title = tr('library.material-swatch.title-unmatched')
+  } else if (menuMaterials) {
+    title = tr('library.material-swatch.title-change', { preset: presetLabel, color: colorName })
   } else {
-    title = `${fullPresetName ?? presetName} · ${colorName}: ${menuMaterials ? 'change material' : 'edit material'}`
+    title = tr('library.material-swatch.title-edit', { preset: presetLabel, color: colorName })
   }
-  const label = selectionProblem
-    ? `Choose filament for material ${filamentIndex + 1}: ${selectionProblem === 'unavailable' ? 'previous choice unavailable' : 'none selected'}`
-    : `${menuMaterials ? 'Change' : 'Edit'} material ${filamentIndex + 1}: ${presetName}, ${colorName}`
+  let label: string
+  if (selectionProblem === 'unavailable') {
+    label = tr('library.material-swatch.label-unavailable', { index })
+  } else if (selectionProblem === 'unselected') {
+    label = tr('library.material-swatch.label-unselected', { index })
+  } else if (menuMaterials) {
+    label = tr('library.material-swatch.label-change', { index, preset: presetName, color: colorName })
+  } else {
+    label = tr('library.material-swatch.label-edit', { index, preset: presetName, color: colorName })
+  }
   const rowSx: SxProps = {
     appearance: 'none',
     flex: '1 1 140px',
@@ -142,7 +155,7 @@ export function MaterialSwatchButton({
       >
         <LoadedMaterialMenuItems
           loaded={loadedMaterials!}
-          manualLabel="Choose manually…"
+          manualLabel={tr('library.material-swatch.choose-manually')}
           onChooseManually={onOpenMaterialDialog}
           selectedMaterialOptionId={selectedMaterialOptionId}
         />

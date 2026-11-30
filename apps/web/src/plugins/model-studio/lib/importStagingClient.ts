@@ -20,6 +20,7 @@
  */
 import type { ImportedMesh } from '@printstream/shared/three-mf'
 import type { ImportStagingRequest, ImportStagingResponse } from './importStagingWorker'
+import { errorFromWire } from '../../../localization/textError'
 
 /** Geometry ready to stage: the mesh the bake consumes plus the STL the viewport loads. */
 export interface StagedImportGeometry {
@@ -130,6 +131,7 @@ export async function stageImportGeometry(
   })
 
   if (response.ok) return { mesh: response.mesh, stl: response.stl, partStls: response.partStls }
-  if (response.dataError) throw new ImportStagingDataError(response.error)
-  throw new Error(response.error)
+  const wire = { message: response.error, text: response.text }
+  if (response.dataError) throw errorFromWire(wire, (message) => new ImportStagingDataError(message))
+  throw errorFromWire(wire, (message) => new Error(message))
 }

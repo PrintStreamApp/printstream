@@ -26,8 +26,10 @@ import { Alert, Typography } from '@mui/joy'
 import type { LicenseStatusResponse } from '@printstream/shared'
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '../../lib/apiClient'
+import { useTr } from '../../localization/i18n'
 
 export function LicensedPrinterBillingNotice() {
+  const { tr } = useTr()
   const licenseQuery = useQuery({
     queryKey: ['license'],
     queryFn: ({ signal }) => apiFetch<LicenseStatusResponse>('/api/license', { signal }),
@@ -47,9 +49,7 @@ export function LicensedPrinterBillingNotice() {
     return (
       <Alert color="primary" variant="soft" startDecorator={<InfoOutlinedIcon />}>
         <Typography level="body-sm">
-          Your license covers {allowance} {allowance === 1 ? 'printer' : 'printers'} and you already
-          have {printerCount}. Adding this one increases your subscription, charged prorated for the
-          current billing period. Removing a printer credits the difference the same way.
+          {tr('printer.billing.metered-at-allowance', { count: allowance, printerCount })}
         </Typography>
       </Alert>
     )
@@ -58,9 +58,7 @@ export function LicensedPrinterBillingNotice() {
   return (
     <Alert color="warning" variant="soft" startDecorator={<WarningRoundedIcon />}>
       <Typography level="body-sm">
-        Your license covers {allowance} {allowance === 1 ? 'printer' : 'printers'} and you already
-        have {printerCount}, so this one cannot be added yet. The printers you already have keep
-        working either way.
+        {tr('printer.billing.capped-at-allowance', { count: allowance, printerCount })}
       </Typography>
     </Alert>
   )

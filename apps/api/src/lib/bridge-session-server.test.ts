@@ -11,6 +11,7 @@ import { rootPrisma } from './prisma.js'
 import { hashBridgeRuntimeToken } from './bridge-runtime-auth.js'
 import { bridgeSessionManager } from './bridge-session-manager.js'
 import { wsBroadcaster } from './ws-server.js'
+import { printerManager } from './printer-manager.js'
 
 const originalFindUnique = rootPrisma.bridge.findUnique
 const originalUpdate = rootPrisma.bridge.update
@@ -711,4 +712,89 @@ test('bridge session sends cancel for explicitly cancelled RPC requests', async 
       resolve()
     })
   })
+})
+test('a hello whose socket closes during the welcome language read leaves the live session alone', async () => {
+  rootPrisma.bridge.findUnique = ((async () => ({
+    id: 'bridge-1',
+    workspaceId: 'workspace-1',
+    runtimeTokenHash: hashBridgeRuntimeToken('runtime-token')
+  })) as unknown) as typeof rootPrisma.bridge.findUnique
+  rootPrisma.bridge.update = ((async () => ({
+    id: 'bridge-1'
+  })) as unknown) as typeof rootPrisma.bridge.update
+  rootPrisma.printer.findMany = ((async () => []) as unknown) as typeof rootPrisma.printer.findMany
+
+  // The first session's language read answers at once; the second one's waits until released.
+  let releaseSecondRead: () => void = () => undefined
+  const secondReadReleased = new Promise<void>((resolve) => { releaseSecondRead = resolve })
+  let languageReads = 0
+  const originalSettingFindUnique = rootPrisma.setting.findUnique
+  rootPrisma.setting.findUnique = ((async () => {
+    languageReads += 1
+    if (languageReads > 1) await secondReadReleased
+    return null
+  }) as unknown) as typeof rootPrisma.setting.findUnique
+  const markDisconnected = mock.method(printerManager, 'markBridgeDisconnected', () => undefined)
+
+  const httpServer = createServer()
+  const attached = attachBridgeSessionServer(httpServer)
+  await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', () => resolve()))
+  const address = httpServer.address() as AddressInfo
+  const url = `ws://127.0.0.1:${address.port}/api/bridge-runtime/connect`
+  const hello = JSON.stringify({ type: 'bridge.hello', bridgeId: 'bridge-1', runtimeToken: 'runtime-token', version: '0.1.0' })
+
+  try {
+    // The live session: welcomed and answering RPCs.
+    const live = new WebSocket(url)
+    live.on('message', (data) => {
+      const payload = JSON.parse(data.toString('utf8')) as { type: string; id?: string }
+      if (payload.type === 'bridge.rpc.request' && payload.id) {
+        live.send(JSON.stringify({ type: 'bridge.rpc.success', id: payload.id, result: { pong: true } }))
+      }
+    })
+    await new Promise<void>((resolve, reject) => {
+      live.once('open', () => live.send(hello))
+      live.on('message', (data) => {
+        if ((JSON.parse(data.toString('utf8')) as { type: string }).type === 'bridge.welcome') resolve()
+      })
+      live.once('error', reject)
+    })
+
+    // A second hello for the same bridge, closed while its language read is still pending.
+    const late = new WebSocket(url)
+    const lateWelcomes: unknown[] = []
+    late.on('message', (data) => lateWelcomes.push(JSON.parse(data.toString('utf8'))))
+    await new Promise<void>((resolve, reject) => {
+      late.once('open', () => late.send(hello))
+      late.once('error', reject)
+      void waitForCondition(() => languageReads >= 2, 'Expected the second hello to read the welcome language.').then(() => {
+        late.once('close', () => resolve())
+        late.close()
+      }, reject)
+    })
+    // Let the server see the close before the read resolves.
+    await delay(50)
+    releaseSecondRead()
+    await delay(50)
+
+    assert.deepEqual(lateWelcomes, [])
+    assert.equal(markDisconnected.mock.callCount(), 0)
+    assert.equal(bridgeSessionManager.isActiveConnection('bridge-1'), true)
+    assert.deepEqual(await bridgeSessionManager.requestRpc('bridge-1', 'ping', {}), { pong: true })
+
+    live.close()
+  } finally {
+    rootPrisma.setting.findUnique = originalSettingFindUnique
+    releaseSecondRead()
+    await attached.close()
+    await new Promise<void>((resolve, reject) => {
+      httpServer.close((error) => {
+        if (error) {
+          reject(error)
+          return
+        }
+        resolve()
+      })
+    })
+  }
 })

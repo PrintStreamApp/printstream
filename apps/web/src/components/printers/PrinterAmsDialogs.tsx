@@ -21,6 +21,7 @@ import { AmsSlotEditModal } from './AmsSlotEditModal'
 import { ExternalSpoolEditModal } from './ExternalSpoolEditModal'
 import { usePromptDialog } from '../PromptDialogProvider'
 import { resolveFilamentChangeTargetTemp } from '../../lib/printersViewHelpers'
+import { tr } from '../../localization/i18n'
 
 /** A stored model string as a `PrinterModel`; anything unrecognised is `unknown`, never a guess. */
 function printerModelOrUnknown(model: string): PrinterModel {
@@ -85,10 +86,9 @@ export function PrinterAmsDialogs({
           onUpdateFilamentBackup={(enabled) => onCommand({ type: 'setAmsFilamentBackup', enabled })}
           onResetAmsOrder={async () => {
             const confirmed = await confirm({
-              title: 'Reset AMS order?',
-              description:
-                'Every AMS unit disconnects at once. Reconnect them one at a time, in the order you want them numbered.',
-              confirmLabel: 'Reset',
+              title: tr('printer.ams.reset-order-title'),
+              description: tr('printer.ams.reset-order-description'),
+              confirmLabel: tr('common.reset'),
               color: 'warning'
             })
             if (confirmed) onCommand({ type: 'resetAmsOrder' })

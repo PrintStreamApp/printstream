@@ -42,6 +42,7 @@ import SearchRoundedIcon from '@mui/icons-material/SearchRounded'
 import type { ProcessSettingsCatalog } from '@printstream/shared'
 import { BackAwareModal } from '../BackAwareModal'
 import { DialogSection } from '../DialogSection'
+import { useTr } from '../../localization/i18n'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../ScrollableDialog'
 import {
   catalogFiltersActive, countModified, countShownPerPage, isKeyShown, pagesWithContent,
@@ -117,6 +118,7 @@ export function SettingsCatalogDialog(props: SettingsCatalogDialogProps): JSX.El
     ready, showDeveloperOptions, isKeyVisible, adapter, corrections, filamentChoices, initialQuery,
     additionalModifiedCount = 0, actions
   } = props
+  const { tr } = useTr()
   const [activePage, setActivePage] = useState(0)
   const [query, setQuery] = useState(initialQuery ?? '')
   const [showChangedOnly, setShowChangedOnly] = useState(false)
@@ -187,11 +189,11 @@ export function SettingsCatalogDialog(props: SettingsCatalogDialogProps): JSX.El
               <Input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search settings…"
+                placeholder={tr('settings.catalog.search-placeholder')}
                 size="sm"
                 startDecorator={<Box component="span" sx={{ display: 'inline-flex', fontSize: 18, opacity: 0.6 }}><SearchRoundedIcon fontSize="inherit" /></Box>}
                 endDecorator={query ? (
-                  <IconButton size="sm" variant="plain" color="neutral" onClick={() => setQuery('')} aria-label="Clear search">
+                  <IconButton size="sm" variant="plain" color="neutral" onClick={() => setQuery('')} aria-label={tr('settings.catalog.clear-search')}>
                     <Box component="span" sx={{ display: 'inline-flex', fontSize: 16 }}><CloseRoundedIcon fontSize="inherit" /></Box>
                   </IconButton>
                 ) : undefined}
@@ -199,7 +201,7 @@ export function SettingsCatalogDialog(props: SettingsCatalogDialogProps): JSX.El
               />
               <Checkbox
                 size="sm"
-                label="Changed only"
+                label={tr('settings.catalog.changed-only')}
                 checked={showChangedOnly}
                 onChange={(event) => setShowChangedOnly(event.target.checked)}
                 disabled={catalogModifiedCount === 0 && !showChangedOnly}
@@ -229,7 +231,7 @@ export function SettingsCatalogDialog(props: SettingsCatalogDialogProps): JSX.El
             </TabList>
             <ScrollableDialogBody sx={{ mt: 0, px: 0 }}>
               {showChangedOnly && catalogModifiedCount === 0 && additionalModifiedCount === 0 && (
-                <Typography level="body-sm" textColor="text.tertiary" sx={{ p: 2 }}>No changed settings.</Typography>
+                <Typography level="body-sm" textColor="text.tertiary" sx={{ p: 2 }}>{tr('settings.catalog.no-changes')}</Typography>
               )}
               {corrections && corrections.length > 0 && (
                 <Alert color="warning" size="sm" sx={{ m: 1 }}>
@@ -283,20 +285,20 @@ export function SettingsCatalogDialog(props: SettingsCatalogDialogProps): JSX.El
             disabled={loading || !ready || actions.saving || modifiedCount === 0}
             startDecorator={<Box component="span" sx={{ display: 'inline-flex', fontSize: 16 }}><RestartAltRoundedIcon fontSize="inherit" /></Box>}
           >
-            Reset all
+            {tr('settings.catalog.reset-all')}
           </Button>
           {/* Wraps: with Update preset, Save as preset and Apply all present this row is four
               buttons wide, which does not fit a 375px phone on one line. */}
           <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-            <Button variant="plain" color="neutral" onClick={actions.onCancel} disabled={actions.saving}>Cancel</Button>
+            <Button variant="plain" color="neutral" onClick={actions.onCancel} disabled={actions.saving}>{tr('common.cancel')}</Button>
             {actions.onUpdatePreset && (
               <Button variant="outlined" onClick={actions.onUpdatePreset} disabled={loading || !ready || actions.saving} loading={actions.saving}>
-                Update preset
+                {tr('settings.catalog.update-preset')}
               </Button>
             )}
             {actions.onSaveAsPreset && (
               <Button variant="outlined" onClick={actions.onSaveAsPreset} disabled={loading || !ready || actions.saving} loading={actions.saving}>
-                Save as preset
+                {tr('settings.catalog.save-as-preset')}
               </Button>
             )}
             {actions.apply && (

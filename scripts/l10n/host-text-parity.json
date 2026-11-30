@@ -1,0 +1,63 @@
+{
+  "description": "Fixture for the native hosts' copies of the shared text rules (desktop native-text.ts, the shell's host-text.ts, Android HostText.java). Each copy is compared with the shared resolveLocale and message over these inputs, with translated plurals so the comparison is not English against English. Keys use the parity.* prefix, which no real catalog has.",
+  "preferences": [
+    [], ["en-US"], ["en-GB"], ["en"], ["en-CA"], ["fr"], ["fr-CA"], ["fr-CH"], ["fr-BE"], ["de-AT"], ["de"],
+    ["es"], ["es-MX"], ["pt-PT"], ["pt"], ["ja"], ["ja-JP"], ["ja-Latn-JP"], ["zh"], ["zh-CN"], ["zh-Hans"], ["zh-Hans-SG"],
+    ["zh-TW"], ["zh-Hant"], ["zh-HK", "ja"], ["zh-Hant-TW", "fr-FR"], ["zh-TW", "zh"], ["zh-Hant-TW", "zh-Hans", "ja-JP"],
+    ["zh-TW", "zh-CN"], ["sr-Latn-RS"], ["en-Latn-US"], ["de-Latn-DE"], ["not a tag", "de"], ["", "es-ES"],
+    ["ko", "it", "nl"], ["nb", "fr-CA"]
+  ],
+  "catalogs": {
+    "en-US": {
+      "parity.open": "Open {{name}}",
+      "parity.english-only": "Only in English",
+      "parity.empty": "Not empty in English",
+      "parity.files.one": "{{count}} file",
+      "parity.files.other": "{{count}} files"
+    },
+    "fr-FR": {
+      "parity.open": "Ouvrir {{name}}",
+      "parity.empty": "",
+      "parity.files.one": "{{count}} fichier",
+      "parity.files.many": "{{count}} de fichiers",
+      "parity.files.other": "{{count}} fichiers"
+    },
+    "es-ES": {
+      "parity.open": "Abrir {{name}}",
+      "parity.files.one": "{{count}} archivo",
+      "parity.files.many": "{{count}} de archivos",
+      "parity.files.other": "{{count}} archivos"
+    },
+    "de-DE": {
+      "parity.open": "{{name}} öffnen",
+      "parity.files.one": "{{count}} Datei",
+      "parity.files.other": "{{count}} Dateien"
+    },
+    "pt-BR": {
+      "parity.open": "Abrir {{name}}",
+      "parity.files.one": "{{count}} arquivo",
+      "parity.files.many": "{{count}} de arquivos",
+      "parity.files.other": "{{count}} arquivos"
+    },
+    "zh-CN": {
+      "parity.open": "打开 {{name}}",
+      "parity.files.other": "{{count}} 个文件"
+    },
+    "ja-JP": {
+      "parity.open": "{{name}} を開く",
+      "parity.files.other": "{{count}} 個のファイル"
+    }
+  },
+  "messages": [
+    { "key": "parity.open", "params": { "name": "PrintStream" } },
+    { "key": "parity.open", "params": { "name": "{{count}} literal" } },
+    { "key": "parity.open", "params": {} },
+    { "key": "parity.english-only", "params": {} },
+    { "key": "parity.empty", "params": {} },
+    { "key": "parity.missing", "params": {} },
+    { "key": "parity.files", "params": { "count": 0 } },
+    { "key": "parity.files", "params": { "count": 1 } },
+    { "key": "parity.files", "params": { "count": 2 } },
+    { "key": "parity.files", "params": { "count": 1000000 } }
+  ]
+}

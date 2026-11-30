@@ -7,6 +7,8 @@ import path from 'node:path'
 import yazl from 'yazl'
 import { copyThreeMfWithProjectSettings, ensureEmbeddedProjectSettings, hasCompleteEmbeddedProjectSettings, hasEmbeddedProjectSettings } from './project-settings-fallback.js'
 import { readZipEntryText } from './zip-io.js'
+import { loadCatalog, renderText } from '@printstream/shared'
+import { SliceFailure } from './slice-failure.js'
 
 // Carries all three cross-domain sentinel keys (machine/process/filament), like every genuine
 // BambuStudio project or --export-settings merge.
@@ -177,6 +179,7 @@ test('ensureEmbeddedProjectSettings fails fast when the embedded config is incom
     const emptyProfiles = path.join(dir, 'profiles')
     await mkdir(emptyProfiles, { recursive: true })
 
+    let refused: SliceFailure | null = null
     await assert.rejects(
       () => ensureEmbeddedProjectSettings({
         inputPath: input,
@@ -193,12 +196,21 @@ test('ensureEmbeddedProjectSettings fails fast when the embedded config is incom
         // actionable rather than an exit code.
         assert.match(error.message, /incomplete/i)
         assert.match(error.message, /0\.24mm Standard @BBL H2D - Ryan/)
+        // The English is unchanged since the sentence became catalog text, joins included.
+        assert.match(error.message, /^This project's embedded settings are incomplete \(missing [a-z_, ]+\) and name no presets this slicer can resolve \(it names printer "Bambu Lab H2D 0\.4 nozzle", process "0\.24mm Standard @BBL H2D - Ryan", filament "Bambu PETG Basic @BBL H2D 0\.4 nozzle"\)\. Pick a process and filament profile for the slice, or re-save the project so it embeds complete settings\.$/)
         // Must NOT look like a CLI exit, or the API's retry classifiers would burn retries on a
         // deterministic failure.
         assert.doesNotMatch(error.message, /exited with code/i)
+        assert.ok(error instanceof SliceFailure)
+        assert.equal(error.text.key, 'slicer.error.embedded-settings-incomplete-named')
+        refused = error
         return true
       }
     )
+    // The preset list joins with the language's own list comma.
+    await loadCatalog('ja-JP')
+    assert.ok(refused)
+    assert.match(renderText('ja-JP', (refused as SliceFailure).text), /プリンター「Bambu Lab H2D 0\.4 nozzle」、プロセス「0\.24mm Standard @BBL H2D - Ryan」、フィラメント「Bambu PETG Basic @BBL H2D 0\.4 nozzle」/)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -405,7 +417,9 @@ test('ensureEmbeddedProjectSettings THROWS the CLI reason when the settings expo
         log: (message) => logged.push(message)
       }),
       (error: Error) => {
-        assert.match(error.message, /^Slicer CLI exited with code 239 while merging project settings/)
+        assert.match(error.message, /^Slicer CLI exited with code 239 while merging project settings for slicing \(.+\)$/)
+        assert.ok(error instanceof SliceFailure)
+        assert.equal(error.text.key, 'slicer.error.settings-export-exited-detail')
         assert.match(error.message, /process not compatible with printer/)
         return true
       }
@@ -437,7 +451,10 @@ test('ensureEmbeddedProjectSettings THROWS when the export runs but produces no 
         env: {},
         log: () => {}
       }),
-      /while merging project settings/
+      (error: Error) => {
+        assert.equal(error.message, 'Slicer settings export produced no output while merging project settings for slicing (export produced no settings output)')
+        return true
+      }
     )
   } finally {
     await rm(dir, { recursive: true, force: true })

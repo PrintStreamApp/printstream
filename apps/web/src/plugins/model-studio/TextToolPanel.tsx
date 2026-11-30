@@ -28,24 +28,29 @@ import { TOOL_PANEL_ANCHOR } from './editorPanels'
 import { TOOL_PANEL_Z_INDEX } from './editorLayers'
 import { hasBundledCut, type TextFontFace } from './lib/textFonts'
 import { NumberField } from './NumberField'
+import { tr, useTr } from '../../localization/i18n'
 
 /** Studio's Join / Cut / Modifier, as the part subtypes they already are here. */
-const OPERATIONS: ReadonlyArray<{ value: SceneEditPartSubtype; label: string; hint: string }> = [
-  { value: 'normal_part', label: 'Join', hint: 'Printed as part of the model' },
-  { value: 'negative_part', label: 'Cut', hint: 'Engraved into the model, to the thickness above' },
-  { value: 'modifier_part', label: 'Modifier', hint: 'Changes settings in this region' }
-]
+function textOperations(): ReadonlyArray<{ value: SceneEditPartSubtype; label: string; hint: string }> {
+  return [
+    { value: 'normal_part', label: tr('editor.text.operation-join'), hint: tr('editor.text.operation-join-hint') },
+    { value: 'negative_part', label: tr('editor.text.operation-cut'), hint: tr('editor.text.operation-cut-hint') },
+    { value: 'modifier_part', label: tr('editor.text.operation-modifier'), hint: tr('editor.text.operation-modifier-hint') }
+  ]
+}
 
 /**
  * The placement modes we OFFER. Studio's `TextInfo::TextType` has a fourth, `surfaceChar`, which is
  * deliberately absent: see the tool's development notes. The type keeps it, because `surface_type` is a
  * persisted index and files (ours and Studio's) carry it.
  */
-const SURFACE_MODES: ReadonlyArray<{ value: TextSurfaceType; label: string; hint: string }> = [
-  { value: 'horizontal', label: 'Flat', hint: 'One flat block of text, laid on the surface' },
-  { value: 'surface', label: 'Follow surface', hint: 'Wraps along the surface, around a hole or a curve' },
-  { value: 'surfaceHorizontal', label: 'Follow, upright', hint: 'Wraps, with a level baseline on a tilted or curved face' }
-]
+function surfaceModes(): ReadonlyArray<{ value: TextSurfaceType; label: string; hint: string }> {
+  return [
+    { value: 'horizontal', label: tr('editor.text.surface-flat'), hint: tr('editor.text.surface-flat-hint') },
+    { value: 'surface', label: tr('editor.text.surface-follow'), hint: tr('editor.text.surface-follow-hint') },
+    { value: 'surfaceHorizontal', label: tr('editor.text.surface-upright'), hint: tr('editor.text.surface-upright-hint') }
+  ]
+}
 
 export interface TextToolPanelProps {
   value: TextToolValue
@@ -69,6 +74,7 @@ export interface TextToolPanelProps {
 export function TextToolPanel({
   value, hasHost, families, userFaces, busy, onChange, onLoadFontFile, onRemove, onClose
 }: TextToolPanelProps) {
+  const { tr } = useTr()
   const filePicker = useRef<HTMLInputElement | null>(null)
   const set = <K extends keyof TextToolValue>(key: K, next: TextToolValue[K]): void =>
     onChange({ ...value, [key]: next })
@@ -87,11 +93,11 @@ export function TextToolPanel({
         width: 'min(300px, calc(100% - 16px))', maxHeight: 'calc(100% - 16px)', overflowY: 'auto'
       }}
     >
-      <Typography level="title-sm" startDecorator={<TextFieldsRoundedIcon />}>Text</Typography>
+      <Typography level="title-sm" startDecorator={<TextFieldsRoundedIcon />}>{tr('editor.text.title')}</Typography>
       <Typography level="body-xs" textColor="text.tertiary">
         {hasHost
-          ? 'The text is on the model already; every change here updates it. Drag it across the model to move it, and it reshapes to the surface under your cursor.'
-          : 'The text is added as its own model on the plate.'}
+          ? tr('editor.text.on-model-hint')
+          : tr('editor.text.own-model-hint')}
       </Typography>
 
       <Input
@@ -99,12 +105,12 @@ export function TextToolPanel({
         autoFocus
         value={value.text}
         onChange={(event) => set('text', event.target.value)}
-        placeholder="Type something"
-        slotProps={{ input: { 'aria-label': 'Text' } }}
+        placeholder={tr('editor.text.placeholder')}
+        slotProps={{ input: { 'aria-label': tr('editor.text.title') } }}
       />
 
       <FormControl size="sm">
-        <FormLabel>Font</FormLabel>
+        <FormLabel>{tr('editor.text.font')}</FormLabel>
         <Select
           size="sm"
           value={value.family}
@@ -117,11 +123,11 @@ export function TextToolPanel({
 
       <Stack direction="row" spacing={1} alignItems="center">
         <Checkbox
-          size="sm" label="Bold" checked={value.bold} disabled={!boldAvailable}
+          size="sm" label={tr('editor.text.bold')} checked={value.bold} disabled={!boldAvailable}
           onChange={(event) => set('bold', event.target.checked)}
         />
         <Checkbox
-          size="sm" label="Italic" checked={value.italic} disabled={!italicAvailable}
+          size="sm" label={tr('editor.text.italic')} checked={value.italic} disabled={!italicAvailable}
           onChange={(event) => set('italic', event.target.checked)}
         />
         <Button
@@ -129,7 +135,7 @@ export function TextToolPanel({
           onClick={() => filePicker.current?.click()}
           sx={{ ml: 'auto' }}
         >
-          Font file
+          {tr('editor.text.font-file')}
         </Button>
         <input
           ref={filePicker}
@@ -148,40 +154,39 @@ export function TextToolPanel({
       {(!boldAvailable && value.bold) || (!italicAvailable && value.italic) ? (
         <Alert size="sm" color="neutral" variant="soft">
           <Typography level="body-xs">
-            This font has no {!boldAvailable && value.bold ? 'bold' : 'italic'} cut, so the regular
-            one is used. Faking one by thickening the outline distorts the letterforms.
+            {!boldAvailable && value.bold ? tr('editor.text.no-bold-cut') : tr('editor.text.no-italic-cut')}
           </Typography>
         </Alert>
       ) : null}
 
       <NumberField
-        label="Size (mm)" value={value.fontSize} limits={TEXT_INFO_LIMITS.fontSize}
+        label={tr('editor.text.size')} value={value.fontSize} limits={TEXT_INFO_LIMITS.fontSize}
         onChange={(next) => set('fontSize', next)}
       />
       <NumberField
-        label="Thickness (mm)" value={value.thickness} limits={TEXT_INFO_LIMITS.thickness}
+        label={tr('editor.text.thickness')} value={value.thickness} limits={TEXT_INFO_LIMITS.thickness}
         onChange={(next) => set('thickness', next)}
       />
       <NumberField
-        label="Letter spacing (mm)" value={value.textGap} limits={TEXT_INFO_LIMITS.textGap}
+        label={tr('editor.text.letter-spacing')} value={value.textGap} limits={TEXT_INFO_LIMITS.textGap}
         onChange={(next) => set('textGap', next)}
       />
       {/* Meaningless for Cut, whose whole depth is inside the model by construction, and for text
           standing on its own, which has no surface to sink into. */}
       {hasHost && value.operation !== 'negative_part' && (
         <NumberField
-          label="Sink into surface (mm)" value={value.embeddedDepth} limits={TEXT_INFO_LIMITS.embeddedDepth}
+          label={tr('editor.text.sink')} value={value.embeddedDepth} limits={TEXT_INFO_LIMITS.embeddedDepth}
           onChange={(next) => set('embeddedDepth', next)}
         />
       )}
 
       <Stack spacing={0.5}>
-        <Typography level="body-xs" textColor="text.tertiary">Angle {value.rotateAngle}°</Typography>
+        <Typography level="body-xs" textColor="text.tertiary">{tr('editor.text.angle-value', { angle: value.rotateAngle })}</Typography>
         <Slider
           size="sm" min={TEXT_INFO_LIMITS.rotateAngle.min} max={TEXT_INFO_LIMITS.rotateAngle.max} step={1}
           value={value.rotateAngle}
           onChange={(_event, next) => set('rotateAngle', next as number)}
-          aria-label="Angle"
+          aria-label={tr('editor.text.angle')}
         />
       </Stack>
 
@@ -191,45 +196,44 @@ export function TextToolPanel({
       {hasHost ? (
         <>
           <FormControl size="sm">
-            <FormLabel>Placement</FormLabel>
+            <FormLabel>{tr('editor.text.placement')}</FormLabel>
             <Select
               size="sm"
               value={value.surfaceMode}
               onChange={(_event, next) => { if (next) set('surfaceMode', next) }}
             >
-              {SURFACE_MODES.map((mode) => <Option key={mode.value} value={mode.value}>{mode.label}</Option>)}
+              {surfaceModes().map((mode) => <Option key={mode.value} value={mode.value}>{mode.label}</Option>)}
             </Select>
             <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
-              {SURFACE_MODES.find((mode) => mode.value === value.surfaceMode)?.hint}
+              {surfaceModes().find((mode) => mode.value === value.surfaceMode)?.hint}
             </Typography>
           </FormControl>
 
           <FormControl size="sm">
-            <FormLabel>Operation</FormLabel>
+            <FormLabel>{tr('editor.text.operation')}</FormLabel>
             <Select
               size="sm"
               value={value.operation}
               onChange={(_event, next) => { if (next) set('operation', next) }}
             >
-              {OPERATIONS.map((operation) => (
+              {textOperations().map((operation) => (
                 <Option key={operation.value} value={operation.value}>{operation.label}</Option>
               ))}
             </Select>
             <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
-              {OPERATIONS.find((operation) => operation.value === value.operation)?.hint}
+              {textOperations().find((operation) => operation.value === value.operation)?.hint}
             </Typography>
           </FormControl>
         </>
       ) : (
         <Typography level="body-xs" textColor="text.tertiary">
-          This text is its own model, so it stays flat. Select a model before adding text to have it
-          follow a surface, or join and cut into it.
+          {tr('editor.text.own-model-flat')}
         </Typography>
       )}
 
       <Stack direction="row" spacing={0.75} justifyContent="space-between">
-        <Button size="sm" variant="plain" color="danger" onClick={onRemove}>Remove</Button>
-        <Button size="sm" loading={busy} onClick={onClose}>Done</Button>
+        <Button size="sm" variant="plain" color="danger" onClick={onRemove}>{tr('common.remove')}</Button>
+        <Button size="sm" loading={busy} onClick={onClose}>{tr('common.done')}</Button>
       </Stack>
     </Stack>
   )

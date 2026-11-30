@@ -49,6 +49,7 @@ import { resolveWorkspaceProcessConfig } from '../../workspaceProcessResolver'
 import { resolveWorkspaceMachineConfig } from '../../workspaceMachineResolver'
 import { resolveWorkspaceFilamentConfig } from '../../library/workspaceFilamentResolver'
 import { buildPresetDiff } from '../presetDiff'
+import { useTr } from '../../../localization/i18n'
 import CompareArrowsRoundedIcon from '@mui/icons-material/CompareArrowsRounded'
 
 const CATALOG_BY_KIND: Record<SlicingPresetKind, ProcessSettingsCatalog> = {
@@ -94,6 +95,7 @@ export function ComparePresetsDialog({
   slicerTargetId: string
   onClose: () => void
 }) {
+  const { tr } = useTr()
   const showDeveloperOptions = useEffectiveSlicerDeveloperMode()
   const comparison = useQuery({
     // Keyed on both ids AND the target: a preset's resolved values depend on the engine it is
@@ -127,7 +129,7 @@ export function ComparePresetsDialog({
     <BackAwareModal open onClose={onClose}>
       <ModalDialog variant="outlined" sx={{ width: 'min(900px, 100%)' }}>
         <ModalClose />
-        <DialogTitle>Compare presets</DialogTitle>
+        <DialogTitle>{tr('settings.presets.compare-title')}</DialogTitle>
         <DialogContent>
           <Stack spacing={1.5}>
             <Stack direction="row" spacing={1} alignItems="center" useFlexGap sx={{ flexWrap: 'wrap' }}>
@@ -142,7 +144,7 @@ export function ComparePresetsDialog({
               // button, but the target can be empty for other reasons (capabilities still loading,
               // a deployment with no engine at all) and the dialog must say so for itself.
               <Alert color="warning">
-                No slicer engine is available to resolve these presets against.
+                {tr('settings.presets.compare-no-engine')}
               </Alert>
             )}
             {comparison.isError && <Alert color="danger">{extractErrorMessage(comparison.error)}</Alert>}
@@ -152,8 +154,8 @@ export function ComparePresetsDialog({
               <EmptyState
                 compact
                 icon={<CompareArrowsRoundedIcon />}
-                title="These presets match"
-                description="Every setting the catalog shows has the same value in both."
+                title={tr('settings.presets.compare-match')}
+                description={tr('settings.presets.compare-match-description')}
               />
             )}
 
@@ -162,7 +164,7 @@ export function ComparePresetsDialog({
                 <Table size="sm" stickyHeader sx={{ minWidth: 560 }}>
                   <thead>
                     <tr>
-                      <th style={{ width: '40%' }}>Setting</th>
+                      <th style={{ width: '40%' }}>{tr('settings.presets.compare-setting')}</th>
                       <th style={{ width: '30%' }}>{left.name}</th>
                       <th style={{ width: '30%' }}>{right.name}</th>
                     </tr>
@@ -189,14 +191,13 @@ export function ComparePresetsDialog({
               // Said out loud rather than hidden: BambuStudio drops these from its own diff
               // silently, which lets the surface imply two presets match when they do not.
               <Typography level="body-xs" textColor="text.tertiary">
-                {diff.skippedKeyCount} other {diff.skippedKeyCount === 1 ? 'value differs' : 'values differ'} in
-                settings this editor does not show.
+                {tr('settings.presets.compare-skipped', { count: diff.skippedKeyCount })}
               </Typography>
             )}
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button variant="plain" color="neutral" onClick={onClose}>Close</Button>
+          <Button variant="plain" color="neutral" onClick={onClose}>{tr('common.close')}</Button>
         </DialogActions>
       </ModalDialog>
     </BackAwareModal>

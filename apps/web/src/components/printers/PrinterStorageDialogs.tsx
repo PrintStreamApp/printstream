@@ -5,6 +5,7 @@
  */
 import type { Printer } from '@printstream/shared'
 import { PrinterStorageModal } from '../../components/PrinterStorageModal'
+import { useTr } from '../../localization/i18n'
 
 export interface PrinterStorageDialogsProps {
   printer: Printer
@@ -33,6 +34,7 @@ export function PrinterStorageDialogs({
   onCloseModels,
   onCloseTimelapses
 }: PrinterStorageDialogsProps) {
+  const { tr } = useTr()
   return (
     <>
       {storageOpen && (
@@ -48,8 +50,8 @@ export function PrinterStorageDialogs({
       {modelsOpen && (
         <PrinterStorageModal
           printer={printer}
-          title={`Models on ${printer.name}`}
-          description="Sliced 3MF/G-code files stored on the printer. Tap a file to print it."
+          title={tr('printer.storage.models-title', { name: printer.name })}
+          description={tr('printer.storage.models-description')}
           acceptExtensions={/\.(3mf|gcode)$/i}
           previewKind="model"
           flat
@@ -63,8 +65,8 @@ export function PrinterStorageDialogs({
       {timelapsesOpen && (
         <PrinterStorageModal
           printer={printer}
-          title={`Timelapses on ${printer.name}`}
-          description="Recorded timelapses on the printer's SD card."
+          title={tr('printer.storage.timelapses-title', { name: printer.name })}
+          description={tr('printer.storage.timelapses-description')}
           initialPath="/timelapse"
           acceptExtensions={/\.mp4$/i}
           previewKind="timelapse"

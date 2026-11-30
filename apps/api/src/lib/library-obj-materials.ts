@@ -20,6 +20,7 @@ import {
 import { resolveLibraryFileToLocalPath } from './bridge-library-files.js'
 import { badRequest, HttpError } from './http-error.js'
 import { prisma } from './prisma.js'
+import { text } from '@printstream/shared'
 
 interface LibraryObjLocation {
   workspaceId: string
@@ -44,7 +45,7 @@ export function selectLibraryObjMaterialFiles(
 ): LibraryObjMaterialCandidate[] {
   const requested = new Set(referencedObjMaterialLibraries(objBytes).map(normalizeObjMaterialLibraryName))
   if (requested.size > MAX_OBJ_MATERIAL_FILES) {
-    throw badRequest(`An OBJ can reference at most ${MAX_OBJ_MATERIAL_FILES} material files`)
+    throw badRequest(text('error.library.obj-can-reference-at-most', { maxFiles: MAX_OBJ_MATERIAL_FILES }))
   }
   const byName = new Map<string, LibraryObjMaterialCandidate[]>()
   for (const candidate of candidates) {
@@ -59,12 +60,12 @@ export function selectLibraryObjMaterialFiles(
   const selected: LibraryObjMaterialCandidate[] = []
   for (const requestedName of requested) {
     const matches = byName.get(requestedName) ?? []
-    if (matches.length > 1) throw badRequest(`More than one library material file matches ${requestedName}`)
+    if (matches.length > 1) throw badRequest(text('error.library.more-than-one-library-material', { requestedName }))
     const match = matches[0]
     if (!match) continue
     totalBytes += match.sizeBytes
     if (match.sizeBytes > MAX_OBJ_MATERIAL_BYTES || totalBytes > MAX_OBJ_MATERIAL_BYTES) {
-      throw new HttpError(413, 'OBJ material files exceed the 16 MB combined limit')
+      throw new HttpError(413, text('error.library.obj-material-files-exceed-16'))
     }
     selected.push(match)
   }
@@ -78,18 +79,18 @@ export function selectLibraryObjTextureFiles(
 ): LibraryObjMaterialCandidate[] {
   const requested = new Set(textureNames.map(normalizeObjResourceName))
   if (requested.size > MAX_OBJ_TEXTURE_FILES) {
-    throw badRequest(`An OBJ can reference at most ${MAX_OBJ_TEXTURE_FILES} texture files`)
+    throw badRequest(text('error.library.obj-can-reference-at-most-2', { maxFiles: MAX_OBJ_TEXTURE_FILES }))
   }
   let totalBytes = 0
   const selected: LibraryObjMaterialCandidate[] = []
   for (const requestedName of requested) {
     const matches = candidates.filter((candidate) => normalizeObjResourceName(candidate.name) === requestedName)
-    if (matches.length > 1) throw badRequest(`More than one library texture file matches ${requestedName}`)
+    if (matches.length > 1) throw badRequest(text('error.library.more-than-one-library-texture', { requestedName }))
     const match = matches[0]
     if (!match) continue
     totalBytes += match.sizeBytes
     if (match.sizeBytes > MAX_OBJ_TEXTURE_BYTES || totalBytes > MAX_OBJ_TEXTURE_BYTES) {
-      throw new HttpError(413, 'OBJ textures exceed the 64 MB combined limit')
+      throw new HttpError(413, text('error.library.obj-textures-exceed-64-mb'))
     }
     selected.push(match)
   }

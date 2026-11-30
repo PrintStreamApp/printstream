@@ -11,6 +11,7 @@
  * Uint8Array, so the api passes one straight through, while the browser has no Buffer at all.
  */
 import { ModelImportError } from './imported-mesh.js'
+import { text } from '../messages/localized-text.js'
 import type { ImportedMesh, ImportedMeshBounds } from './imported-mesh.js'
 
 /** A DataView over exactly this view's bytes, a Uint8Array may be a window onto a larger buffer. */
@@ -128,13 +129,13 @@ export function weldImportedMeshVertices(mesh: ImportedMesh): ImportedMesh {
  */
 export function assertImportTriangleBudget(triangleCount: number): void {
   if (triangleCount > MAX_IMPORT_TRIANGLES) {
-    throw new ModelImportError('Model is too large to import')
+    throw new ModelImportError(text('editor.import.model-too-large'))
   }
 }
 
 export function parseStlMesh(bytes: Uint8Array): ImportedMesh {
   const mesh = isBinaryStl(bytes) ? parseBinaryStl(bytes) : parseAsciiStl(bytes)
-  if (mesh.indices.length === 0) throw new ModelImportError('STL contained no triangles')
+  if (mesh.indices.length === 0) throw new ModelImportError(text('editor.import.stl-no-triangles'))
   return weldImportedMeshVertices(mesh)
 }
 
@@ -151,7 +152,7 @@ function isBinaryStl(bytes: Uint8Array): boolean {
 function parseBinaryStl(bytes: Uint8Array): ImportedMesh {
   const view = viewOf(bytes)
   const triangles = view.getUint32(80, true)
-  if (triangles > MAX_IMPORT_TRIANGLES) throw new ModelImportError('STL is too large to import')
+  if (triangles > MAX_IMPORT_TRIANGLES) throw new ModelImportError(text('editor.import.stl-too-large'))
   const positions: number[] = []
   const indices: number[] = []
   const accumulator = new BoundsAccumulator()
@@ -177,9 +178,9 @@ function parseAsciiStl(bytes: Uint8Array): ImportedMesh {
   const indices: number[] = []
   const accumulator = new BoundsAccumulator()
   const vertexPattern = /vertex\s+(-?[0-9eE.+-]+)\s+(-?[0-9eE.+-]+)\s+(-?[0-9eE.+-]+)/g
-  const text = new TextDecoder().decode(bytes)
+  const stlText = new TextDecoder().decode(bytes)
   let match: RegExpExecArray | null
-  while ((match = vertexPattern.exec(text)) !== null) {
+  while ((match = vertexPattern.exec(stlText)) !== null) {
     const x = Number.parseFloat(match[1] ?? '')
     const y = Number.parseFloat(match[2] ?? '')
     const z = Number.parseFloat(match[3] ?? '')
@@ -187,7 +188,7 @@ function parseAsciiStl(bytes: Uint8Array): ImportedMesh {
     indices.push(positions.length / 3)
     positions.push(x, y, z)
     accumulator.add(x, y, z)
-    if (indices.length > MAX_IMPORT_TRIANGLES * 3) throw new ModelImportError('STL is too large to import')
+    if (indices.length > MAX_IMPORT_TRIANGLES * 3) throw new ModelImportError(text('editor.import.stl-too-large'))
   }
   if (positions.length % 9 !== 0) {
     // Drop a trailing partial triangle rather than emitting a malformed mesh.

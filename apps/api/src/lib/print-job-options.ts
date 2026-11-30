@@ -13,7 +13,7 @@
  * (the schema default on each side). It never
  * invents a value to fill the gap; inventing one is what issue #97 was.
  */
-import { printStartOptionSelectionSchema } from '@printstream/shared'
+import { printStartOptionSelectionSchema, renderText, zodErrorText } from '@printstream/shared'
 import type { PrintStartOptionSelection } from '@printstream/shared'
 
 /**
@@ -83,7 +83,7 @@ function parseRecordedPrintStartOptions(json: string | null | undefined): Record
     return warnUnreadableRecordedOptions('invalid JSON')
   }
   const parsed = printStartOptionSelectionSchema.safeParse(raw)
-  return parsed.success ? parsed.data : warnUnreadableRecordedOptions(parsed.error.issues[0]?.message ?? 'schema mismatch')
+  return parsed.success ? parsed.data : warnUnreadableRecordedOptions(renderText('en-US', zodErrorText(parsed.error)))
 }
 
 /**

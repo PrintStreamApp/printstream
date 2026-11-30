@@ -13,6 +13,8 @@ import { invalidateBridgeQueries } from '../../lib/bridgeQueryInvalidation'
 import { formatDateTime } from '../../lib/time'
 import { BackAwareModal } from '../BackAwareModal'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../ScrollableDialog'
+import { joinSentences, useTr } from '../../localization/i18n'
+import { RichText } from '../../localization/RichText'
 
 /**
  * "Backups" group of the bridge Manage dialog: live status of the bridge's
@@ -22,6 +24,7 @@ import { ScrollableDialogBody, ScrollableModalDialog } from '../ScrollableDialog
  * so a minutes-long backup is tracked live without polling.
  */
 export function BridgeBackupsSection({ bridge, actionsDisabled }: { bridge: BridgeSummary; actionsDisabled: boolean }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const [listOpen, setListOpen] = React.useState(false)
   const online = bridge.connectionStats.connected
@@ -39,36 +42,36 @@ export function BridgeBackupsSection({ bridge, actionsDisabled }: { bridge: Brid
   return (
     <Stack spacing={1}>
       <Box>
-        <Typography level="title-sm">Backups</Typography>
+        <Typography level="title-sm">{tr('bridges.backups.title')}</Typography>
         <Typography level="body-xs" textColor="text.tertiary">
-          Snapshots of this bridge’s identity and library files, saved to a folder on the bridge machine
-          so its files survive a wiped or reinstalled bridge.
+          {tr('bridges.backups.description')}
         </Typography>
       </Box>
       {!online ? (
         // The API's status mirror drops on disconnect, so an offline bridge's
         // backup state is genuinely unknown: say that, not "not set up".
         <Typography level="body-xs" textColor="text.tertiary">
-          Backup status is available while the bridge is online.
+          {tr('bridges.backups.offline')}
         </Typography>
       ) : backup.configured ? (
         <Typography level="body-xs">
-          {backup.running
-            ? 'Backing up now…'
-            : backup.lastBackupAt
-              ? `Last backup ${formatDateTime(backup.lastBackupAt)}.`
-              : 'No backups yet.'}
-          {' '}
-          {backup.snapshotCount === 1 ? '1 backup' : `${backup.snapshotCount} backups`} in {backup.directory}
-          {backup.intervalHours != null && backup.intervalHours > 0
-            ? `, running every ${backup.intervalHours === 24 ? 'day' : `${backup.intervalHours} hours`}.`
-            : ', run manually.'}
+          {joinSentences([
+            backup.running
+              ? tr('bridges.backups.running')
+              : backup.lastBackupAt
+                ? tr('bridges.backups.last', { when: formatDateTime(backup.lastBackupAt) })
+                : tr('bridges.backups.none'),
+            // One whole sentence per schedule, so the count, folder and schedule read as one.
+            backup.intervalHours != null && backup.intervalHours > 0
+              ? (backup.intervalHours === 24
+                  ? tr('bridges.backups.kept-daily', { count: backup.snapshotCount, directory: backup.directory ?? '' })
+                  : tr('bridges.backups.kept-hourly', { count: backup.snapshotCount, directory: backup.directory ?? '', hours: backup.intervalHours }))
+              : tr('bridges.backups.kept-manual', { count: backup.snapshotCount, directory: backup.directory ?? '' })
+          ])}
         </Typography>
       ) : (
         <Typography level="body-xs" textColor="text.tertiary">
-          Not set up on this bridge. Point <code>BRIDGE_BACKUP_DIR</code> at a folder outside the bridge’s
-          own data (the Docker setup mounts <code>./backups</code>) and restart the bridge to enable
-          daily backups.
+          <RichText i18nKey="bridges.backups.not-set-up" tags={{ code: (children) => <code>{children}</code> }} />
         </Typography>
       )}
       {backup.lastError && <Alert color="warning">{backup.lastError}</Alert>}
@@ -83,7 +86,7 @@ export function BridgeBackupsSection({ bridge, actionsDisabled }: { bridge: Brid
             runBackup.mutate()
           }}
         >
-          Back up now
+          {tr('bridges.backups.run')}
         </Button>
         <Button
           variant="outlined"
@@ -91,7 +94,7 @@ export function BridgeBackupsSection({ bridge, actionsDisabled }: { bridge: Brid
           disabled={!online || !backup.configured}
           onClick={() => setListOpen(true)}
         >
-          View backups
+          {tr('bridges.backups.view')}
         </Button>
       </Stack>
       {listOpen && <BridgeBackupsDialog bridge={bridge} onClose={() => setListOpen(false)} />}
@@ -101,6 +104,7 @@ export function BridgeBackupsSection({ bridge, actionsDisabled }: { bridge: Brid
 
 /** Snapshot list, fetched from the bridge on open (and after each completed run). */
 function BridgeBackupsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClose: () => void }) {
+  const { tr } = useTr()
   const backupsQuery = useQuery({
     queryKey: ['bridge-backups', bridge.id],
     queryFn: ({ signal }) => apiFetch<BridgeBackupListResponse>(`/api/bridges/${encodeURIComponent(bridge.id)}/backups`, { signal })
@@ -112,21 +116,21 @@ function BridgeBackupsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClo
     <BackAwareModal open onClose={onClose}>
       <ScrollableModalDialog sx={{ width: { xs: '100%', sm: 560 } }}>
         <ModalClose />
-        <DialogTitle>{bridge.name} backups</DialogTitle>
+        <DialogTitle>{tr('bridges.backups.dialog-title', { name: bridge.name })}</DialogTitle>
         <ScrollableDialogBody sx={{ mt: 1, p: 0 }}>
           <Stack spacing={1.25}>
             <Stack direction="row" spacing={1} justifyContent="space-between" alignItems="center">
               <Typography level="body-sm" textColor="text.tertiary">
-                Each backup is a complete, restorable copy in {backupsQuery.data?.status.directory ?? 'the backup folder'} on the bridge machine.
+                {tr('bridges.backups.dialog-intro', { directory: backupsQuery.data?.status.directory ?? tr('bridges.backups.default-folder') })}
               </Typography>
               <Button size="sm" variant="plain" loading={backupsQuery.isFetching} onClick={() => backupsQuery.refetch()}>
-                Refresh
+                {tr('printer.card.refresh')}
               </Button>
             </Stack>
             {loadError && <Alert color="danger">{loadError}</Alert>}
             {!loadError && snapshots.length === 0 && (
               <Alert color="neutral">
-                {backupsQuery.isLoading ? 'Loading backups…' : 'No backups yet. Use “Back up now” to take the first one.'}
+                {backupsQuery.isLoading ? tr('bridges.backups.loading') : tr('bridges.backups.empty')}
               </Alert>
             )}
             {snapshots.length > 0 && (
@@ -134,10 +138,10 @@ function BridgeBackupsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClo
                 <Table size="sm" borderAxis="xBetween" hoverRow>
                   <thead>
                     <tr>
-                      <th>Taken</th>
-                      <th style={{ width: 96 }}>Type</th>
-                      <th style={{ width: 72 }}>Files</th>
-                      <th style={{ width: 96 }}>Size</th>
+                      <th>{tr('bridges.backups.col-taken')}</th>
+                      <th style={{ width: 96 }}>{tr('bridges.backups.col-type')}</th>
+                      <th style={{ width: 72 }}>{tr('bridges.backups.col-files')}</th>
+                      <th style={{ width: 96 }}>{tr('bridges.backups.col-size')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -146,7 +150,7 @@ function BridgeBackupsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClo
                         <th scope="row">{formatDateTime(snapshot.createdAt)}</th>
                         <td>
                           <Chip size="sm" variant="soft" color={snapshot.trigger === 'manual' ? 'primary' : 'neutral'}>
-                            {snapshot.trigger === 'manual' ? 'Manual' : 'Scheduled'}
+                            {snapshot.trigger === 'manual' ? tr('bridges.backups.manual') : tr('bridges.backups.scheduled')}
                           </Chip>
                         </td>
                         <td>{snapshot.fileCount}</td>
@@ -160,7 +164,7 @@ function BridgeBackupsDialog({ bridge, onClose }: { bridge: BridgeSummary; onClo
           </Stack>
         </ScrollableDialogBody>
         <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1.5 }}>
-          <Button variant="plain" color="neutral" onClick={onClose}>Close</Button>
+          <Button variant="plain" color="neutral" onClick={onClose}>{tr('common.close')}</Button>
         </Stack>
       </ScrollableModalDialog>
     </BackAwareModal>

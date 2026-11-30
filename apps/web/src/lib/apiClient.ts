@@ -7,6 +7,7 @@ import { extractErrorMessage, WEB_BUILD_ID_HEADER } from '@printstream/shared'
 import { buildApiUrl } from './apiUrl'
 import { observeServedWebBuildId } from './appStaleness'
 import { readWorkspaceContextHeader } from './workspaceContext'
+import { tr, trText } from '../localization/i18n'
 
 export interface ApiClientOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
@@ -57,10 +58,12 @@ export function parseRetryAfterSeconds(response: Response): number | null {
   return Number.isFinite(seconds) && seconds >= 0 ? seconds : null
 }
 
+/**
+ * The message for a failed response that carried no error of its own. The server's status text
+ * ("Bad Gateway") is English from elsewhere, so only the status code is shown.
+ */
 function formatStatusFallback(response: Response): string {
-  return response.statusText
-    ? `Request failed: ${response.statusText} (${response.status})`
-    : `Request failed (${response.status})`
+  return tr('app.request.failed-with-status', { status: response.status })
 }
 
 async function parseResponsePayload(response: Response, tolerateInvalidJson: boolean): Promise<unknown> {
@@ -133,7 +136,7 @@ export async function apiFetch<T>(path: string, options: ApiClientOptions = {}):
     const payload = await parseResponsePayload(response, !response.ok)
 
     if (!response.ok) {
-      throw new ApiError(extractErrorMessage(payload, formatStatusFallback(response)), response.status, payload, parseRetryAfterSeconds(response))
+      throw new ApiError(extractErrorMessage(payload, formatStatusFallback(response), trText), response.status, payload, parseRetryAfterSeconds(response))
     }
     return payload as T
   } finally {

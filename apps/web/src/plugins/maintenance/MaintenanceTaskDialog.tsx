@@ -26,7 +26,8 @@ import { useMemo, useState } from 'react'
 import type { MaintenanceLubricant, MaintenanceTaskDto, MaintenanceTaskPatchRequest } from '@printstream/shared'
 import { DialogSection } from '../../components/DialogSection'
 import { FormDialog } from '../../components/FormDialog'
-import { formatDayInterval } from './maintenancePresentation'
+import { formatDayIntervalInline } from './maintenancePresentation'
+import { useTr } from '../../localization/i18n'
 
 interface IntervalFieldState {
   enabled: boolean
@@ -59,6 +60,7 @@ interface MaintenanceTaskDialogProps {
 }
 
 export function MaintenanceTaskDialog({ task, busy, error, onClose, onSave, onReset, onDelete }: MaintenanceTaskDialogProps) {
+  const { tr } = useTr()
   const [days, setDays] = useState(() => toFieldState(task.intervals.days))
   const [printHours, setPrintHours] = useState(() => toFieldState(task.intervals.printHours))
   const [filamentKilograms, setFilamentKilograms] = useState(() => toFieldState(task.intervals.filamentKilograms))
@@ -70,11 +72,14 @@ export function MaintenanceTaskDialog({ task, busy, error, onClose, onSave, onRe
   const recommended = useMemo(() => {
     if (isCustom) return null
     const parts: string[] = []
-    if (task.catalogIntervals.days != null) parts.push(formatDayInterval(task.catalogIntervals.days).toLowerCase())
-    if (task.catalogIntervals.printHours != null) parts.push(`every ${task.catalogIntervals.printHours} print hours`)
-    if (task.catalogIntervals.filamentKilograms != null) parts.push(`every ${task.catalogIntervals.filamentKilograms} kg of filament`)
-    return parts.length > 0 ? parts.join(', or ') : null
-  }, [isCustom, task.catalogIntervals])
+    const { days: catalogDays, printHours: catalogHours, filamentKilograms: catalogKilograms } = task.catalogIntervals
+    if (catalogDays != null) parts.push(formatDayIntervalInline(catalogDays))
+    if (catalogHours != null) parts.push(tr('maintenance.interval.every-print-hours-inline', { count: catalogHours, hours: catalogHours }))
+    if (catalogKilograms != null) parts.push(tr('maintenance.interval.every-kilograms-inline', { count: catalogKilograms, kilograms: catalogKilograms }))
+    return parts.length > 0
+      ? parts.reduce((joined, part) => tr('maintenance.interval.either', { first: joined, second: part }))
+      : null
+  }, [isCustom, task.catalogIntervals, tr])
 
   const handleSubmit = () => {
     onSave({
@@ -92,21 +97,21 @@ export function MaintenanceTaskDialog({ task, busy, error, onClose, onSave, onRe
       onClose={onClose}
       busy={busy}
       title={task.title}
-      description={recommended ? `Bambu recommends ${recommended} for this printer.` : undefined}
+      description={recommended ? tr('maintenance.dialog.recommended', { intervals: recommended }) : undefined}
       error={error}
-      submitLabel="Save"
+      submitLabel={tr('common.save')}
       onSubmit={handleSubmit}
     >
       <Stack spacing={2}>
         {isCustom && (
-          <DialogSection title="Task">
+          <DialogSection title={tr('maintenance.add.section-task')}>
             <Stack spacing={1.5}>
               <FormControl>
-                <FormLabel>Name</FormLabel>
+                <FormLabel>{tr('maintenance.add.name')}</FormLabel>
                 <Input value={title} onChange={(event) => setTitle(event.target.value)} disabled={busy} />
               </FormControl>
               <FormControl>
-                <FormLabel>Lubricant</FormLabel>
+                <FormLabel>{tr('maintenance.add.lubricant')}</FormLabel>
                 <Select
                   value={lubricant}
                   onChange={(_event, value) => {
@@ -115,9 +120,9 @@ export function MaintenanceTaskDialog({ task, busy, error, onClose, onSave, onRe
                   }}
                   disabled={busy}
                 >
-                  <Option value="none">None</Option>
-                  <Option value="oil">Oil</Option>
-                  <Option value="grease">Grease</Option>
+                  <Option value="none">{tr('maintenance.lubricant.none')}</Option>
+                  <Option value="oil">{tr('maintenance.lubricant.oil')}</Option>
+                  <Option value="grease">{tr('maintenance.lubricant.grease')}</Option>
                 </Select>
               </FormControl>
             </Stack>
@@ -125,27 +130,27 @@ export function MaintenanceTaskDialog({ task, busy, error, onClose, onSave, onRe
         )}
 
         <DialogSection
-          title="Remind me"
-          description="Whichever of these comes first makes the task due."
+          title={tr('maintenance.add.section-remind')}
+          description={tr('maintenance.dialog.remind-description')}
         >
           <Stack spacing={1.5}>
             <IntervalField
-              label="Every N days"
-              helper="Bambu writes its intervals in months: 30 days is monthly, 90 is quarterly."
+              label={tr('maintenance.add.every-days')}
+              helper={tr('maintenance.dialog.days-helper')}
               field={days}
               onChange={setDays}
               disabled={busy}
             />
             <IntervalField
-              label="Every N print hours"
-              helper="Counted from this printer's lifetime print hours."
+              label={tr('maintenance.add.every-print-hours')}
+              helper={tr('maintenance.dialog.print-hours-helper')}
               field={printHours}
               onChange={setPrintHours}
               disabled={busy}
             />
             <IntervalField
-              label="Every N kilograms of filament"
-              helper="One roll is one kilogram. Needs prints that recorded filament use."
+              label={tr('maintenance.add.every-kilograms')}
+              helper={tr('maintenance.dialog.kilograms-helper')}
               field={filamentKilograms}
               onChange={setFilamentKilograms}
               disabled={busy}
@@ -153,12 +158,12 @@ export function MaintenanceTaskDialog({ task, busy, error, onClose, onSave, onRe
           </Stack>
         </DialogSection>
 
-        <DialogSection title="Visibility">
+        <DialogSection title={tr('maintenance.dialog.section-visibility')}>
           <FormControl orientation="horizontal" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
-              <FormLabel>Track this task</FormLabel>
+              <FormLabel>{tr('maintenance.dialog.track')}</FormLabel>
               <FormHelperText sx={{ mt: 0 }}>
-                Switched off, it never reports due and is greyed out in the list.
+                {tr('maintenance.dialog.track-helper')}
               </FormHelperText>
             </div>
             <Switch checked={!disabled} onChange={(event) => setDisabled(!event.target.checked)} disabled={busy} />
@@ -168,12 +173,12 @@ export function MaintenanceTaskDialog({ task, busy, error, onClose, onSave, onRe
         <Stack direction="row" spacing={1} justifyContent="flex-start">
           {isCustom ? (
             <Button size="sm" variant="plain" color="danger" onClick={onDelete} disabled={busy}>
-              Delete task
+              {tr('maintenance.dialog.delete')}
             </Button>
           ) : (
             task.customized && (
               <Button size="sm" variant="plain" color="neutral" onClick={onReset} disabled={busy}>
-                Reset to recommended
+                {tr('maintenance.dialog.reset')}
               </Button>
             )
           )}

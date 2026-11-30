@@ -14,6 +14,7 @@ import {
   normalizeFilamentPalette,
   type FilamentColorSwatchOption
 } from '@printstream/shared'
+import { tr } from '../localization/i18n'
 
 // Canonical resolution lives in @printstream/shared: re-exported here for existing consumers.
 export {
@@ -59,13 +60,66 @@ export const COMMON_FILAMENT_TYPES = [
 ] as const
 
 /**
+ * Shown-language labels for the curated common colour names in `COMMON_FILAMENT_COLOR_SWATCHES`,
+ * keyed by the English name that the resolvers return and that identities and calibration results
+ * store. Those names are generic words, so they are translated for display; the stored value
+ * stays English. One literal key per name, so `check:l10n` sees every key.
+ */
+const COMMON_FILAMENT_COLOR_LABELS: Readonly<Record<string, () => string>> = {
+  White: () => tr('filament.colour-name.white'),
+  Black: () => tr('filament.colour-name.black'),
+  'Light Gray': () => tr('filament.colour-name.light-gray'),
+  Gray: () => tr('filament.colour-name.gray'),
+  Silver: () => tr('filament.colour-name.silver'),
+  Natural: () => tr('filament.colour-name.natural'),
+  Beige: () => tr('filament.colour-name.beige'),
+  Brown: () => tr('filament.colour-name.brown'),
+  Red: () => tr('filament.colour-name.red'),
+  Orange: () => tr('filament.colour-name.orange'),
+  Yellow: () => tr('filament.colour-name.yellow'),
+  Green: () => tr('filament.colour-name.green'),
+  Olive: () => tr('filament.colour-name.olive'),
+  Blue: () => tr('filament.colour-name.blue'),
+  Navy: () => tr('filament.colour-name.navy'),
+  Cyan: () => tr('filament.colour-name.cyan'),
+  Purple: () => tr('filament.colour-name.purple'),
+  Pink: () => tr('filament.colour-name.pink')
+}
+
+/**
+ * The colour name to SHOW for a stored or resolved one. A known English common name ("Black",
+ * "Light Gray") becomes its label in the shown language, whatever produced it: the common
+ * swatches, or a Bambu palette entry that uses the same plain word. Anything else passes through
+ * unchanged: Bambu marketing names ("Jade White"), names a user typed, hex codes. The match is
+ * exact, so a user's "black" is left as they wrote it.
+ *
+ * Display only. Never pass the result back into data, matching or comparisons: those keep the
+ * English value.
+ */
+export function filamentColorDisplayName(name: string): string
+export function filamentColorDisplayName(name: string | null | undefined): string | null
+export function filamentColorDisplayName(name: string | null | undefined): string | null {
+  if (!name) return name ?? null
+  const label = Object.hasOwn(COMMON_FILAMENT_COLOR_LABELS, name) ? COMMON_FILAMENT_COLOR_LABELS[name] : undefined
+  return label ? label() : name
+}
+
+/**
+ * Swatches with their names in the shown language, for a swatch picker's tooltips and accessible
+ * labels. The hex, and any other field (a Bambu swatch's material), is kept as is.
+ */
+export function filamentColorSwatchesForDisplay<T extends { name: string }>(swatches: readonly T[]): T[] {
+  return swatches.map((swatch) => ({ ...swatch, name: filamentColorDisplayName(swatch.name) }))
+}
+
+/**
  * Replace any `#RRGGBB` hex codes embedded in a human-facing string with a friendly
- * common colour name, leaving unrecognized colours (and the rest of the text) as-is.
- * For pre-built messages from the shared matcher (e.g. "Needs PLA #FFFFFF") that have no
- * material context to do a richer Bambu-swatch lookup.
+ * common colour name in the shown language, leaving unrecognized colours (and the rest of the
+ * text) as-is. For pre-built messages from the shared matcher (e.g. "Needs PLA #FFFFFF") that
+ * have no material context to do a richer Bambu-swatch lookup.
  */
 export function humanizeFilamentColorsInText(text: string): string {
-  return text.replace(/#[0-9a-fA-F]{6}\b/g, (hex) => commonFilamentColorName(hex) ?? hex)
+  return text.replace(/#[0-9a-fA-F]{6}\b/g, (hex) => filamentColorDisplayName(commonFilamentColorName(hex)) ?? hex)
 }
 
 export { colorDistance, deltaE2000, type Lab } from './colorDistance'
@@ -98,18 +152,22 @@ export function resolveFilamentColorSwatches(
  * the warning colour rather than the filament's. Shared so the tile agrees with the tooltip and the
  * edit dialog behind it, which say "Unknown filament" for the same slot.
  */
-export const UNKNOWN_FILAMENT_TYPE_LABEL = 'Unknown'
+export function unknownFilamentTypeLabel(): string {
+  return tr('filament.slot.unknown-type')
+}
 
 /**
  * What a slot tile says when nothing is loaded at all.
  *
- * Paired with {@link UNKNOWN_FILAMENT_TYPE_LABEL} because the two are easy to conflate and mean
+ * Paired with {@link unknownFilamentTypeLabel} because the two are easy to conflate and mean
  * opposite things to someone deciding whether they can print: EMPTY is a tray to put a spool in,
  * UNKNOWN is a tray with a spool whose material did not resolve. Shared so the AMS slot and the
  * external spool, which render the same state from different data, cannot drift apart -- they did,
  * and the empty external spool claimed "Unknown".
  */
-export const EMPTY_FILAMENT_SLOT_LABEL = 'Empty'
+export function emptyFilamentSlotLabel(): string {
+  return tr('filament.slot.empty')
+}
 
 export function resolveCompactFilamentTypeLabel(value: string | null | undefined): string | null {
   const trimmed = value?.trim() ?? ''

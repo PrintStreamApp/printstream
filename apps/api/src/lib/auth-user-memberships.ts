@@ -12,6 +12,7 @@ import type { RequestAuthContext } from './auth-context.js'
 import { conflict, forbidden } from './http-error.js'
 import { prisma } from './prisma.js'
 import { getCurrentWorkspace } from './workspace-context.js'
+import { text } from '@printstream/shared'
 
 export const NEVER_MATCH_WORKSPACE_ID = '__never_match_workspace__'
 
@@ -120,7 +121,7 @@ export function canManageScopedAuthUser(auth: RequestAuthContext, user: ScopedAu
  */
 export function assertCanManageScopedAuthUser(auth: RequestAuthContext, user: ScopedAuthUserRow): void {
   if (canManageScopedAuthUser(auth, user)) return
-  throw forbidden('You cannot manage a user with permissions you do not have.')
+  throw forbidden(text('error.auth.you-cannot-manage-user-permissions'))
 }
 
 export function buildEnabledWorkspaceMembershipWhere(workspaceId: string): Prisma.AuthWorkspaceMembershipWhereInput {
@@ -212,7 +213,7 @@ export async function createManagedAuthUser(input: {
       })
 
       if (existingUser?.isPlatformUser) {
-        throw conflict('An auth user with that email already exists.')
+        throw conflict(text('error.auth.auth-user-email-already-exists'))
       }
 
       const userId = existingUser
@@ -274,7 +275,7 @@ export async function createManagedAuthUser(input: {
     })
 
     if (existingMembership) {
-      throw conflict('An auth user with that email already exists in this workspace.')
+      throw conflict(text('error.auth.auth-user-email-already-exists-2'))
     }
 
     await tx.authWorkspaceMembership.create({

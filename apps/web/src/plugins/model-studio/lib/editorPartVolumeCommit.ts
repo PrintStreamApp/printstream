@@ -7,6 +7,7 @@ import { threeMfPartSubtypeCarriesFilament, type SceneEditPartSubtype } from '@p
 import { toast } from '../../../lib/toast'
 import { printableMeshBox, rotorOf } from '../editorGeometry'
 import {
+  ADDED_PART_ADDED_MESSAGES,
   addedPartDropPosition,
   addedPartLabel,
   soupSize,
@@ -14,6 +15,7 @@ import {
   type AddedPartSource
 } from './addedParts'
 import type { EditorImportStore } from './editorImportStore'
+import { tr } from '../../../localization/i18n'
 import { addedPartHostId, nextInstanceKey, type EditorAddedPart, type EditorState } from './editorModel'
 
 export interface PartVolumeCommitOptions {
@@ -46,7 +48,7 @@ export async function commitEditorPartVolume(options: PartVolumeCommitOptions): 
 
   const hostId = addedPartHostId(instance)
   if (hostId == null) {
-    toast.error('This model cannot take added parts yet.')
+    toast.error(tr('editor.added-part.unsupported-model'))
     return
   }
 
@@ -86,9 +88,9 @@ export async function commitEditorPartVolume(options: PartVolumeCommitOptions): 
     options.selectPart(hostId, part.key)
     options.setMoveMode()
     options.regenerateThumbnail()
-    toast.success(`Added a ${label.toLowerCase()}: drag it into position.`)
+    toast.success(ADDED_PART_ADDED_MESSAGES[options.subtype]())
   } catch (error) {
-    toast.error(error instanceof Error ? error.message : 'Unable to add the part.')
+    toast.error(error instanceof Error ? error.message : tr('editor.added-part.add-failed'))
   } finally {
     options.setImporting(false)
   }

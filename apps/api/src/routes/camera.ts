@@ -12,7 +12,7 @@
  *
  */
 import { Router } from 'express'
-import { CAMERA_VIEW_PERMISSION } from '@printstream/shared'
+import { CAMERA_VIEW_PERMISSION, text } from '@printstream/shared'
 import { requireRequestPermission } from '../lib/authorization.js'
 import { prisma } from '../lib/prisma.js'
 import { badRequest, notFound } from '../lib/http-error.js'
@@ -30,7 +30,7 @@ cameraRouter.use(requireRequestPermission(CAMERA_VIEW_PERMISSION))
 cameraRouter.get('/:printerId/snapshot', async (request, response) => {
   const printer = await loadPrinterRecord(request.params.printerId)
   if (!supportsChamberCamera(printer.model)) {
-    throw badRequest(`Camera not supported for model ${printer.model}`)
+    throw badRequest(text('error.camera.camera-not-supported-model', { model: printer.model }))
   }
   try {
     const frame = await getSharedCameraSnapshot(printer)
@@ -49,7 +49,7 @@ cameraRouter.get('/:printerId/snapshot', async (request, response) => {
 cameraRouter.get('/:printerId/stream', async (request, response) => {
   const printer = await loadPrinterRecord(request.params.printerId)
   if (!supportsChamberCamera(printer.model)) {
-    throw badRequest(`Camera not supported for model ${printer.model}`)
+    throw badRequest(text('error.camera.camera-not-supported-model', { model: printer.model }))
   }
 
   response.setHeader('Content-Type', `multipart/x-mixed-replace; boundary=${MJPEG_BOUNDARY}`)
@@ -83,6 +83,6 @@ cameraRouter.get('/:printerId/stream', async (request, response) => {
 
 async function loadPrinterRecord(id: string): Promise<Printer> {
   const row = await prisma.printer.findUnique({ where: { id } })
-  if (!row) throw notFound('Printer not found')
+  if (!row) throw notFound(text('error.camera.printer-not-found'))
   return toPrinterDto(row)
 }

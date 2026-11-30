@@ -12,6 +12,7 @@ import type { FilamentSpool } from '@printstream/shared'
 import { SpoolColorSwatch, SpoolRemaining } from './SpoolVisuals'
 import { SpoolActionsMenu } from './SpoolActionsMenu'
 import { STATUS_COLORS, STATUS_LABELS, formatLoadedLocation, spoolTitle } from './filters'
+import { useTr } from '../../localization/i18n'
 
 export function SpoolGrid({
   spools,
@@ -36,6 +37,7 @@ export function SpoolGrid({
   selectedIds?: Set<string>
   onToggleSelect?: (spool: FilamentSpool) => void
 }) {
+  const { tr } = useTr()
   const picking = onPick != null
   const canAct = !picking && !selectable && Boolean(onEdit && onAdjust && onUnassign && onRecycle)
   const cardClick = picking ? onPick : selectable ? onToggleSelect : undefined
@@ -73,7 +75,7 @@ export function SpoolGrid({
                   checked={selectedIds?.has(spool.id) ?? false}
                   onClick={(event) => event.stopPropagation()}
                   onChange={() => onToggleSelect?.(spool)}
-                  slotProps={{ input: { 'aria-label': `Select ${spoolTitle(spool)}` } }}
+                  slotProps={{ input: { 'aria-label': tr('spools.list.select-spool', { spool: spoolTitle(spool) }) } }}
                 />
               )}
               <SpoolColorSwatch colorHex={spool.colorHex} colors={spool.colors} size={36} />
@@ -82,7 +84,7 @@ export function SpoolGrid({
                     <EntityTagChips kind="spool" id={spool.id} />
                 <Stack direction="row" spacing={0.5} sx={{ mt: 0.25, flexWrap: 'wrap' }}>
                   <Chip size="sm" variant="soft">{spool.filamentType}</Chip>
-                  <Chip size="sm" variant="soft" color={STATUS_COLORS[spool.status]}>{STATUS_LABELS[spool.status]}</Chip>
+                  <Chip size="sm" variant="soft" color={STATUS_COLORS[spool.status]}>{STATUS_LABELS[spool.status]()}</Chip>
                 </Stack>
               </Box>
               {canAct && onEdit && onAdjust && onUnassign && onRecycle && (
@@ -98,7 +100,7 @@ export function SpoolGrid({
               />
             </CardContent>
             {loaded && (
-              <Typography level="body-xs" textColor="text.tertiary" noWrap>Loaded: {loaded}</Typography>
+              <Typography level="body-xs" textColor="text.tertiary" noWrap>{tr('spools.grid.loaded-at', { location: loaded })}</Typography>
             )}
           </Card>
         )

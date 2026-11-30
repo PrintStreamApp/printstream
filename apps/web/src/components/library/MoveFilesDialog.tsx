@@ -11,6 +11,7 @@ import type { LibraryFile, LibraryFolder } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
 import { formatLibraryFileName } from '../../lib/libraryDisplay'
 import { LibraryDestinationDialog } from '../LibraryDestinationDialog'
+import { useTr } from '../../localization/i18n'
 
 export function MoveFileModal({
   file,
@@ -29,6 +30,7 @@ export function MoveFileModal({
   onClose: () => void
   onSaved: () => void
 }) {
+  const { tr } = useTr()
   return (
     <MoveFilesDialog
       files={[file]}
@@ -36,7 +38,7 @@ export function MoveFileModal({
       bridgeId={bridgeId}
       bridgeName={bridgeName}
       showRoot={showRoot}
-      title="Move file"
+      title={tr('library.move.move-file')}
       onClose={onClose}
       onSaved={onSaved}
     />
@@ -62,6 +64,7 @@ export function MoveFilesDialog({
   onClose: () => void
   onSaved: () => void
 }) {
+  const { tr } = useTr()
   const initialFolderId = files.every((entry) => entry.folderId === (files[0]?.folderId ?? null))
     ? (files[0]?.folderId ?? null)
     : null
@@ -90,12 +93,12 @@ export function MoveFilesDialog({
   return (
     <LibraryDestinationDialog
       title={title}
-      description={`Browse folders and move the selected file${files.length === 1 ? '' : 's'} into the folder that is currently open.`}
+      description={tr('library.move.description', { count: files.length })}
       details={(
         <Typography level="body-sm" textColor="text.tertiary">
           {files.length === 1
             ? formatLibraryFileName(files[0]?.name ?? '')
-            : `${files.length} selected files`}
+            : tr('library.move.selected-files', { count: files.length })}
         </Typography>
       )}
       initialFolderId={initialFolderId}
@@ -106,10 +109,10 @@ export function MoveFilesDialog({
       submitting={submitting}
       error={error}
       confirmStartDecorator={<DriveFileMoveRoundedIcon />}
-      confirmActionLabel={({ outputFolderId, rootDestinationLabel: nextRootDestinationLabel }) => outputFolderId ? 'Move here' : `Move to ${nextRootDestinationLabel}`}
+      confirmActionLabel={({ outputFolderId, rootDestinationLabel: nextRootDestinationLabel }) => outputFolderId ? tr('library.move.move-here') : tr('library.move.move-to', { destination: nextRootDestinationLabel })}
       emptyStateDescription={({ outputFolderId, rootDestinationLabel: nextRootDestinationLabel }) => outputFolderId
-        ? 'Move here or choose another destination from the breadcrumb.'
-        : `Move the selected files to ${nextRootDestinationLabel}, or create folders from the main Library page.`}
+        ? tr('library.move.empty-in-folder')
+        : tr('library.move.empty-at-root', { destination: nextRootDestinationLabel })}
       onClose={onClose}
       onSubmit={({ outputFolderId }) => void submit(outputFolderId ?? null)}
     />
@@ -133,6 +136,7 @@ export function MoveFilesModal({
   onClose: () => void
   onSaved: () => void
 }) {
+  const { tr } = useTr()
   return (
     <MoveFilesDialog
       files={files}
@@ -140,7 +144,7 @@ export function MoveFilesModal({
       bridgeId={bridgeId}
       bridgeName={bridgeName}
       showRoot={showRoot}
-      title="Move files"
+      title={tr('library.move.move-files')}
       onClose={onClose}
       onSaved={onSaved}
     />

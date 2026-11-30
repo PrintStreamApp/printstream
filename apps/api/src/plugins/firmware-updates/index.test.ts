@@ -173,17 +173,22 @@ test('firmware-updates upload status becomes error when a requested version has 
 
     assert.equal(startResponse.status, 202)
 
-    let statusBody: { status: string; error: string | null } | null = null
+    type UploadStatusBody = { status: string; error: string | null; errorText: { key: string } | null; message: string; messageText: { key: string } | null }
+    let statusBody: UploadStatusBody | null = null
     for (let attempt = 0; attempt < 10; attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, 0))
       const response = await fetch(`${baseUrl}/api/plugins/firmware-updates/updates/${printer.id}/upload/status`)
-      statusBody = await response.json() as { status: string; error: string | null }
+      statusBody = await response.json() as UploadStatusBody
       if (statusBody.status === 'error') break
     }
 
     assert.ok(statusBody)
     assert.equal(statusBody.status, 'error')
     assert.match(statusBody.error ?? '', /no download is available yet/)
+    // The worded refusal travels as catalog text too, inside the translated failure line.
+    assert.equal(statusBody.errorText?.key, 'error.firmware-updates.announced-no-download')
+    assert.equal(statusBody.messageText?.key, 'firmware.upload.failed')
+    assert.match(statusBody.message, /^Firmware upload failed: .*no download is available yet/)
   })
 
   assert.equal(broadcasts.some((event) => event.event?.status === 'error'), true)
@@ -328,12 +333,17 @@ test('firmware-updates report surfaces the offline floor and stepping-stone prer
   const body = await response.json() as {
     updates: Array<{
       offlineUpdate: { minimumVersion: string | null; belowMinimum: boolean }
-      availableVersions: Array<{ version: string; prerequisite: { requiredVersion: string; label: string } | null }>
+      availableVersions: Array<{ version: string; prerequisite: { requiredVersion: string; label: string; labelText?: { key: string } } | null }>
     }>
   }
   assert.deepEqual(body.updates[0]?.offlineUpdate, { minimumVersion: '01.07.00.00', belowMinimum: false })
   const target = body.updates[0]?.availableVersions.find((v) => v.version === '01.10.00.00')
-  assert.deepEqual(target?.prerequisite, { requiredVersion: '01.09.01.00', label: 'Bridge Firmware' })
+  // English label kept for older clients, with catalog text beside it for the reader's language.
+  assert.deepEqual(target?.prerequisite, {
+    requiredVersion: '01.09.01.00',
+    label: 'Bridge Firmware',
+    labelText: { key: 'firmware.prerequisite.bridge-firmware' }
+  })
 })
 
 test('firmware-updates upload is rejected when installed firmware is below the offline floor', async () => {
@@ -386,6 +396,7 @@ test('firmware-updates upload errors with guidance when a stepping-stone version
     assert.ok(statusBody)
     assert.equal(statusBody.status, 'error')
     assert.match(statusBody.error ?? '', /can't be installed directly/)
+    assert.equal((statusBody as { errorText?: { key: string } | null }).errorText?.key, 'error.firmware-updates.needs-intermediate')
     assert.match(statusBody.error ?? '', /01\.09\.01\.00 \(Bridge Firmware\)/)
   })
 })

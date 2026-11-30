@@ -11,11 +11,13 @@ import { PrintModal } from '../../components/library/PrintModal'
 import { FromUrlImportDialog } from './FromUrlImportDialog'
 import { ImportSourceActions } from './ImportSourceActions'
 import type { RemoteImportsController } from './useRemoteImportsController'
+import { useTr } from '../../localization/i18n'
 
 const MAKERWORLD_BROWSE_URL = 'https://makerworld.com/en/3d-models'
 const PRINTABLES_BROWSE_URL = 'https://www.printables.com/model'
 
 export function RemoteImportsContent({ controller }: { controller: RemoteImportsController }) {
+  const { tr } = useTr()
   const {
     goToLibrary,
     showNoBridgesPlaceholder,
@@ -40,16 +42,16 @@ export function RemoteImportsContent({ controller }: { controller: RemoteImports
   return (
     <Stack spacing={2.5}>
       <NestedViewHeader
-        crumbs={[{ label: 'Library', onClick: goToLibrary }, { label: 'Import from web' }]}
-        description="Choose a model site, or paste a supported model or file URL."
+        crumbs={[{ label: tr('library.title'), onClick: goToLibrary }, { label: tr('remote-imports.page.title') }]}
+        description={tr('remote-imports.page.description')}
       />
 
       {showNoBridgesPlaceholder ? (
         <NoConnectedBridgesEmptyState
-          title="Connect a bridge to import files"
-          description="Imported files are stored on a bridge, so connect one in Settings before importing from a URL."
-          managedTitle="Your library is starting up"
-          managedDescription="Importing will be available once PrintStream's services are running."
+          title={tr('remote-imports.no-bridge.title')}
+          description={tr('remote-imports.no-bridge.description')}
+          managedTitle={tr('remote-imports.no-bridge.managed-title')}
+          managedDescription={tr('remote-imports.no-bridge.managed-description')}
         />
       ) : (
         <Card variant="outlined">
@@ -83,15 +85,15 @@ export function RemoteImportsContent({ controller }: { controller: RemoteImports
             {importedFile && (
               <Alert color="success" variant="soft">
                 <Stack spacing={0.75}>
-                  <Typography level="title-sm">Imported {importedFile.name}</Typography>
-                  <Typography level="body-sm">{`The file is now in ${importedDestinationLabel}.`}</Typography>
+                  <Typography level="title-sm">{tr('remote-imports.imported.title', { name: importedFile.name })}</Typography>
+                  <Typography level="body-sm">{tr('remote-imports.imported.location', { destination: importedDestinationLabel })}</Typography>
                   {printWasRequested && !importedPrintable && (
                     <Typography level="body-sm">
-                      It is not sliced yet, so it cannot go straight to a printer. Open it in the library to slice it first.
+                      {tr('remote-imports.imported.not-sliced')}
                     </Typography>
                   )}
                   <Button size="sm" onClick={goToImportedFolder} sx={{ alignSelf: 'flex-start' }}>
-                    {printWasRequested && !importedPrintable ? 'Open in library to slice' : 'Open Library'}
+                    {printWasRequested && !importedPrintable ? tr('remote-imports.imported.open-to-slice') : tr('remote-imports.imported.open-library')}
                   </Button>
                 </Stack>
               </Alert>

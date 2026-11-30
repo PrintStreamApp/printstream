@@ -11,7 +11,7 @@
  * Three uploads running with one already failed is an alert, and colouring the
  * toast "busy" would hide the only thing the user has to act on.
  */
-import { plural } from './plural'
+import { tr } from '../localization/i18n'
 
 export type StatusToastColor = 'neutral' | 'primary' | 'success' | 'warning' | 'danger'
 
@@ -57,14 +57,22 @@ export function summarizeStatusToastGroup(items: readonly StatusToastGroupMember
   }
 }
 
-/** Words a surface supplies so the shared headline reads in its own domain. */
+/**
+ * The sentences a surface supplies so the shared headline reads in its own domain. Each is a whole
+ * translated sentence (one catalog key per surface and case), never a verb and a noun joined here,
+ * because word order and plural forms differ between languages.
+ */
 export interface StatusToastGroupWording {
-  /** Present tense, for work in flight: `Sending`. */
-  activeVerb: string
-  /** Singular noun; counted through {@link plural}: `print`. */
-  noun: string
-  /** Past tense, for a settled batch: `sent`. */
-  doneWord: string
+  /** Every listed item is in flight: `Sending 2 prints`. */
+  running: (count: number) => string
+  /** Some listed items are in flight: `Sending 2 of 3 prints`. */
+  runningOf: (active: number, total: number) => string
+  /** A settled batch where everything failed: `2 prints failed`. */
+  allFailed: (count: number) => string
+  /** A settled batch where some failed: `1 of 3 prints failed`. */
+  someFailed: (failed: number, total: number) => string
+  /** A settled batch: `2 prints sent`. */
+  done: (count: number) => string
 }
 
 export function formatStatusToastGroupHeadline(
@@ -77,16 +85,16 @@ export function formatStatusToastGroupHeadline(
     // Name the total whenever finished items are still listed below: a headline
     // reading "Deleting 1 item" above two rows looks like a miscount.
     const running = activeCount === total
-      ? `${wording.activeVerb} ${plural(activeCount, wording.noun)}`
-      : `${wording.activeVerb} ${activeCount} of ${plural(total, wording.noun)}`
-    return failedCount > 0 ? `${running} - ${failedCount} failed` : running
+      ? wording.running(activeCount)
+      : wording.runningOf(activeCount, total)
+    return failedCount > 0 ? tr('toasts.group.running-with-failures', { running, count: failedCount }) : running
   }
   if (failedCount > 0) {
     return failedCount === total
-      ? `${plural(failedCount, wording.noun)} failed`
-      : `${failedCount} of ${plural(total, wording.noun)} failed`
+      ? wording.allFailed(failedCount)
+      : wording.someFailed(failedCount, total)
   }
-  return `${plural(total, wording.noun)} ${wording.doneWord}`
+  return wording.done(total)
 }
 
 function resolveGroupColor(

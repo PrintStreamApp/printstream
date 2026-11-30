@@ -6,7 +6,7 @@
  * app can restore named dashboard layouts from the database.
  */
 import { Router } from 'express'
-import { PRINTERS_VIEW_PERMISSION, printerViewInputSchema } from '@printstream/shared'
+import { PRINTERS_VIEW_PERMISSION, printerViewInputSchema, text } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
 import { requireRequestPermission } from '../lib/authorization.js'
 import { conflict, badRequest, notFound } from '../lib/http-error.js'
@@ -23,6 +23,7 @@ import {
 import { clearPrintersDefaultViewIdIfMatches } from '../lib/general-settings.js'
 import { requireRequestWorkspaceId } from '../lib/request-helpers.js'
 import { broadcastPrinterViewsChanged } from '../lib/ws-resource-events.js'
+import { invalidRequest } from '../lib/validation-error.js'
 
 export const printerViewsRouter = Router()
 
@@ -36,7 +37,7 @@ printerViewsRouter.get('/', async (_request, response) => {
 printerViewsRouter.post('/', async (request, response) => {
   const parsed = printerViewInputSchema.safeParse(request.body)
   if (!parsed.success) {
-    throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid printer view payload')
+    throw invalidRequest(parsed.error)
   }
   const workspaceId = requireRequestWorkspaceId(request)
 
@@ -71,7 +72,7 @@ printerViewsRouter.post('/', async (request, response) => {
     broadcastPrinterViewsChanged(workspaceId)
     response.status(201).json({ view: toPrinterViewDto(created) })
   } catch (error) {
-    if (isUniqueConstraintError(error)) throw conflict('A printer view with that name already exists')
+    if (isUniqueConstraintError(error)) throw conflict(text('error.printer-views.name-taken'))
     throw error
   }
 })
@@ -79,12 +80,12 @@ printerViewsRouter.post('/', async (request, response) => {
 printerViewsRouter.patch('/:id', async (request, response) => {
   const parsed = printerViewInputSchema.safeParse(request.body)
   if (!parsed.success) {
-    throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid printer view payload')
+    throw invalidRequest(parsed.error)
   }
   const workspaceId = requireRequestWorkspaceId(request)
 
   const existing = await prisma.printerView.findUnique({ where: { id: request.params.id } })
-  if (!existing) throw notFound('Printer view not found')
+  if (!existing) throw notFound(text('error.printer-views.not-found'))
 
   await assertKnownPrinterIds(parsed.data.printerIds)
 
@@ -120,7 +121,7 @@ printerViewsRouter.patch('/:id', async (request, response) => {
     broadcastPrinterViewsChanged(workspaceId)
     response.json({ view: toPrinterViewDto(updated) })
   } catch (error) {
-    if (isUniqueConstraintError(error)) throw conflict('A printer view with that name already exists')
+    if (isUniqueConstraintError(error)) throw conflict(text('error.printer-views.name-taken'))
     throw error
   }
 })
@@ -128,7 +129,7 @@ printerViewsRouter.patch('/:id', async (request, response) => {
 printerViewsRouter.delete('/:id', async (request, response) => {
   const workspaceId = requireRequestWorkspaceId(request)
   const existing = await prisma.printerView.findUnique({ where: { id: request.params.id } })
-  if (!existing) throw notFound('Printer view not found')
+  if (!existing) throw notFound(text('error.printer-views.not-found'))
   annotateRequestAuditLog(request, {
     action: 'delete-printer-view',
     resource: 'printer view',
@@ -154,7 +155,7 @@ async function assertKnownPrinterIds(printerIds: readonly string[]): Promise<voi
   const knownIds = new Set(rows.map((row) => row.id))
   const unknownId = printerIds.find((id) => !knownIds.has(id))
   if (unknownId) {
-    throw badRequest(`Unknown printer id: ${unknownId}`)
+    throw badRequest(text('error.printer-views.unknown-printer', { id: unknownId }))
   }
 }
 

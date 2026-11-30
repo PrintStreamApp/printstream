@@ -7,6 +7,7 @@
 import { IconButton, Link, Sheet, Stack, Typography } from '@mui/joy'
 import WarningRoundedIcon from '@mui/icons-material/WarningRounded'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
+import { useTr } from '../../localization/i18n'
 /**
  * One object's row. A `PlacementWarning` is one as it stands; other sources add a `fix` when the
  * editor can repair the problem in one step.
@@ -29,6 +30,7 @@ interface EditorPlacementWarningsProps {
 
 /** Render a dismissible warning summary anchored to the viewport's lower corner. */
 export function EditorPlacementWarnings({ warnings, onDismiss, onSelect }: EditorPlacementWarningsProps) {
+  const { tr } = useTr()
   return (
     <Sheet
       variant="soft"
@@ -42,14 +44,14 @@ export function EditorPlacementWarnings({ warnings, onDismiss, onSelect }: Edito
       <Stack direction="row" spacing={0.5} alignItems="center">
         <WarningRoundedIcon fontSize="small" />
         <Typography level="body-xs" fontWeight="lg" sx={{ color: 'inherit', flex: 1 }}>
-          {warnings.length} {warnings.length === 1 ? 'issue' : 'issues'}
+          {tr('editor.placement.issue-count', { count: warnings.length })}
         </Typography>
         <IconButton
           size="sm"
           variant="plain"
           color="danger"
           onClick={onDismiss}
-          aria-label="Dismiss plate issues"
+          aria-label={tr('editor.placement.dismiss')}
           sx={{ '--IconButton-size': '20px', minWidth: 20, minHeight: 20 }}
         >
           <CloseRoundedIcon fontSize="small" />
@@ -65,7 +67,7 @@ export function EditorPlacementWarnings({ warnings, onDismiss, onSelect }: Edito
             sx={{ display: 'block', textAlign: 'left' }}
             onClick={() => onSelect(warning.selectKey ?? warning.key)}
           >
-            {warning.name}: {warning.issues.join(', ')}
+            {tr('editor.placement.row', { name: warning.name, issues: warning.issues.join(', ') })}
           </Link>
           {warning.fix && (
             <Link
@@ -84,7 +86,7 @@ export function EditorPlacementWarnings({ warnings, onDismiss, onSelect }: Edito
       ))}
       {warnings.length > 3 && (
         <Typography level="body-xs" sx={{ color: 'inherit', opacity: 0.8 }}>
-          +{warnings.length - 3} more
+          {tr('editor.placement.more', { count: warnings.length - 3 })}
         </Typography>
       )}
     </Sheet>

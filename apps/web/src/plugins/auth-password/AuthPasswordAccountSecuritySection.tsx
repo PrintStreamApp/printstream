@@ -11,6 +11,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import React, { useState } from 'react'
 import { apiFetch } from '../../lib/apiClient'
+import { useTr } from '../../localization/i18n'
 
 const PASSWORD_STATUS_QUERY_KEY = ['auth-password-self-status'] as const
 
@@ -24,6 +25,7 @@ export function AuthPasswordAccountSecuritySection({
   authProviders?: AuthBootstrap['providers']
   authBootstrapReady?: boolean
 }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -66,17 +68,17 @@ export function AuthPasswordAccountSecuritySection({
     <Card variant="outlined">
       <CardContent>
         <Stack spacing={1.5}>
-          <Typography level="title-sm">Password</Typography>
+          <Typography level="title-sm">{tr('auth.password')}</Typography>
 
           {status?.mustChangePassword && (
             <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
-              An admin set your password. Choose a new one to continue securely.
+              {tr('auth-password.security.must-change')}
             </Alert>
           )}
 
           {changeMutation.isSuccess && (
             <Alert color="success" variant="soft" startDecorator={<CheckCircleOutlineRoundedIcon />}>
-              Your password has been changed.
+              {tr('auth-password.security.changed')}
             </Alert>
           )}
 
@@ -90,7 +92,7 @@ export function AuthPasswordAccountSecuritySection({
             }}
           >
             <FormControl required>
-              <FormLabel>Current password</FormLabel>
+              <FormLabel>{tr('auth-password.security.current-password')}</FormLabel>
               <Input
                 type="password"
                 autoComplete="current-password"
@@ -100,18 +102,18 @@ export function AuthPasswordAccountSecuritySection({
             </FormControl>
 
             <FormControl required error={newPassword.length > 0 && !passwordLongEnough}>
-              <FormLabel>New password</FormLabel>
+              <FormLabel>{tr('auth.new-password')}</FormLabel>
               <Input
                 type="password"
                 autoComplete="new-password"
                 value={newPassword}
                 onChange={(event) => setNewPassword(event.target.value)}
               />
-              <FormHelperText>Use at least {PASSWORD_MIN_LENGTH} characters.</FormHelperText>
+              <FormHelperText>{tr('auth.password-min-length', { count: PASSWORD_MIN_LENGTH })}</FormHelperText>
             </FormControl>
 
             <FormControl required error={confirmPassword.length > 0 && !passwordsMatch}>
-              <FormLabel>Confirm new password</FormLabel>
+              <FormLabel>{tr('auth.confirm-new-password')}</FormLabel>
               <Input
                 type="password"
                 autoComplete="new-password"
@@ -119,7 +121,7 @@ export function AuthPasswordAccountSecuritySection({
                 onChange={(event) => setConfirmPassword(event.target.value)}
               />
               {confirmPassword.length > 0 && !passwordsMatch && (
-                <FormHelperText>Passwords do not match.</FormHelperText>
+                <FormHelperText>{tr('auth.passwords-do-not-match')}</FormHelperText>
               )}
             </FormControl>
 
@@ -131,7 +133,7 @@ export function AuthPasswordAccountSecuritySection({
 
             <Stack direction="row" justifyContent="flex-end" spacing={1}>
               <Button type="submit" loading={changeMutation.isPending} disabled={!canSubmit}>
-                Change password
+                {tr('auth-password.security.change')}
               </Button>
             </Stack>
           </Stack>

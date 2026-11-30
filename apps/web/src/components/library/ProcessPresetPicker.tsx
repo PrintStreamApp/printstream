@@ -18,6 +18,7 @@ import type { ProcessConfigResolver } from '../ProcessSettingsDialog'
 import { resolveWorkspaceProcessConfig } from '../workspaceProcessResolver'
 import { FormDialog } from '../FormDialog'
 import { SlicingPresetAutocomplete } from './SlicingPresetAutocomplete'
+import { useTr } from '../../localization/i18n'
 
 type PendingSwitch = {
   id: string
@@ -39,6 +40,7 @@ export function ProcessPresetPicker(props: {
   resolveConfig?: ProcessConfigResolver
   onChange: (profileId: string, overrides: ProcessSettingOverrides) => void
 }) {
+  const { tr } = useTr()
   const sourceId = props.currentProfileId ?? props.value?.id
   const resolve: ProcessConfigResolver = props.resolveConfig ?? resolveWorkspaceProcessConfig
   const sourceFileId = props.sourceFileId ?? null
@@ -124,7 +126,7 @@ export function ProcessPresetPicker(props: {
       ])
       if (!isCurrent()) return
       if (destination.baselineOrigin?.kind === 'partial') {
-        throw new Error('The selected preset parent is unavailable. Resolve it before switching presets.')
+        throw new Error(tr('library.presets.parent-unavailable'))
       }
       if (sourceId && !source) {
         setPending({ id: profile.id, name: profile.name, overrides: null, unknownBaseline: true })
@@ -139,7 +141,7 @@ export function ProcessPresetPicker(props: {
         props.onChange(profile.id, overrides)
       }
     } catch (err) {
-      if (isCurrent()) setError(err instanceof Error ? err.message : 'Could not resolve the process preset')
+      if (isCurrent()) setError(err instanceof Error ? err.message : tr('library.presets.resolve-failed'))
     } finally {
       if (isCurrent()) setBusy(false)
     }
@@ -155,24 +157,24 @@ export function ProcessPresetPicker(props: {
   const switchDescription = (): string => {
     if (!pending) return ''
     if (pending.overrides === null) {
-      return `The previous preset settings could not be loaded. Discard changes uses ${pending.name}; Cancel keeps your current selection and edits.`
+      return tr('library.presets.switch-no-source', { name: pending.name })
     }
     if (pending.unknownBaseline) {
-      return `The original preset is unavailable. Keep changes retains the saved process settings when switching to ${pending.name}; Discard changes uses the new preset settings.`
+      return tr('library.presets.switch-no-baseline', { name: pending.name })
     }
-    return `Keep this project's setting changes when switching to ${pending.name}?`
+    return tr('library.presets.switch-keep', { name: pending.name })
   }
 
   return <>
     <SlicingPresetAutocomplete profiles={props.profiles} value={props.value}
-      placeholder={busy ? 'Resolving preset...' : 'Choose a process preset'} ariaLabel="Preset"
+      placeholder={busy ? tr('library.presets.resolving') : tr('library.presets.choose-process')} ariaLabel={tr('library.slice.preset')}
       modified={props.modified} disabled={props.disabled || busy}
       onChange={(profile) => { void select(profile) }} />
     {error && <Typography color="danger" level="body-sm" role="alert">{error}</Typography>}
-    {pending && <FormDialog title="Switch process preset?" submitLabel="Keep changes"
+    {pending && <FormDialog title={tr('library.presets.switch-title')} submitLabel={tr('library.presets.keep-changes')}
       submitDisabled={pending.overrides === null}
       onSubmit={() => commit(true)} onClose={() => setPending(null)}
-      secondaryActions={<Button variant="outlined" color="neutral" onClick={() => commit(false)}>Discard changes</Button>}>
+      secondaryActions={<Button variant="outlined" color="neutral" onClick={() => commit(false)}>{tr('library.presets.discard-changes')}</Button>}>
       <Typography>{switchDescription()}</Typography>
     </FormDialog>}
   </>

@@ -48,6 +48,7 @@ import {
 } from './lib/meshSimplify'
 import type { PartMember, PartRef } from './lib/selectionModel'
 import type { EditorPaint } from './useEditorPaint'
+import { tr } from '../../localization/i18n'
 
 interface SimplifyTarget {
   host: EditorInstance
@@ -349,7 +350,7 @@ export function useEditorSimplify(params: EditorSimplifyParams): EditorSimplify 
     if (extraSelectedKeys.length > 0) {
       setBusy(false)
       setTarget(null)
-      setError('Select exactly one volume to simplify.')
+      setError(tr('editor.simplify.select-one-volume'))
       return
     }
     const state = stateRef.current
@@ -359,13 +360,13 @@ export function useEditorSimplify(params: EditorSimplifyParams): EditorSimplify 
     if (!state || !host || !group) {
       setBusy(false)
       setTarget(null)
-      setError('The selected volume is still loading.')
+      setError(tr('editor.simplify.still-loading'))
       return
     }
     const hostId = addedPartHostId(host)
     if (hostId == null) {
       setBusy(false)
-      setError('This volume has no editable object identity.')
+      setError(tr('editor.simplify.no-identity'))
       setTarget(null)
       return
     }
@@ -374,14 +375,14 @@ export function useEditorSimplify(params: EditorSimplifyParams): EditorSimplify 
       : soleObjectMember(group)
     if (!member) {
       setBusy(false)
-      setError('Select one part of this multi-volume object to simplify.')
+      setError(tr('editor.simplify.select-one-part'))
       setTarget(null)
       return
     }
     const node = nodeForMember(group, member)
     if (!node) {
       setBusy(false)
-      setError('The selected volume is still loading.')
+      setError(tr('editor.simplify.still-loading'))
       setTarget(null)
       return
     }
@@ -391,7 +392,7 @@ export function useEditorSimplify(params: EditorSimplifyParams): EditorSimplify 
     }
     if (meshes.length !== 1) {
       setBusy(false)
-      setError('Select exactly one mesh volume to simplify.')
+      setError(tr('editor.simplify.select-one-mesh'))
       setTarget(null)
       return
     }
@@ -477,7 +478,7 @@ export function useEditorSimplify(params: EditorSimplifyParams): EditorSimplify 
         })
         .catch((reason) => {
           if (!(reason instanceof DOMException && reason.name === 'AbortError')) {
-            setError(reason instanceof Error ? reason.message : 'Unable to simplify this volume.')
+            setError(reason instanceof Error ? reason.message : tr('editor.simplify.failed'))
           }
         })
         .finally(() => {
@@ -534,11 +535,11 @@ export function useEditorSimplify(params: EditorSimplifyParams): EditorSimplify 
       const liveHost = current.plates.flatMap((plate) => plate.instances)
         .find((instance) => addedPartHostId(instance) === target.hostId)
       if (!liveHost) {
-        toast.error('The volume being simplified is no longer in this project.')
+        toast.error(tr('editor.simplify.volume-gone'))
         return
       }
       if (!targetStillExists(current, liveHost, target.member)) {
-        toast.error('The volume being simplified changed before the result could be applied.')
+        toast.error(tr('editor.simplify.volume-changed'))
         return
       }
 
@@ -633,9 +634,9 @@ export function useEditorSimplify(params: EditorSimplifyParams): EditorSimplify 
       setRebuildToken((token) => token + 1)
       regenerateActiveThumbnailRef.current?.()
       setGizmoMode(RESTING_GIZMO_MODE)
-      toast.success(`Simplified ${target.name} from ${(target.soup.length / 9).toLocaleString()} to ${result.triangleCount.toLocaleString()} triangles.`)
+      toast.success(tr('editor.simplify.done', { name: target.name, from: (target.soup.length / 9).toLocaleString(), count: result.triangleCount, to: result.triangleCount.toLocaleString() }))
     } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : 'Unable to simplify this volume.')
+      toast.error(reason instanceof Error ? reason.message : tr('editor.simplify.failed'))
     } finally {
       setBusy(false)
     }
@@ -644,7 +645,7 @@ export function useEditorSimplify(params: EditorSimplifyParams): EditorSimplify 
     regenerateActiveThumbnailRef, setGizmoMode])
 
   return {
-    name: target?.name ?? 'Selected volume',
+    name: target?.name ?? tr('editor.simplify.selected-volume'),
     sourceTriangles: target ? target.soup.length / 9 : 0,
     previewTriangles: preview?.triangleCount ?? null,
     mode,

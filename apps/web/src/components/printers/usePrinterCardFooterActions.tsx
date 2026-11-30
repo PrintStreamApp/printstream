@@ -20,6 +20,7 @@ import type { PrinterActionAvailability, PrinterCommand } from '@printstream/sha
 import { withDisabledActionReason } from './printerActionHelpers'
 import type { PrinterCardFooterAction } from './useFooterActionOverflow'
 import type { RegisteredWebPluginSlot } from '../../plugin/registry'
+import { useTr } from '../../localization/i18n'
 
 export interface UsePrinterCardFooterActionsOptions {
   footerPluginSlots: RegisteredWebPluginSlot[]
@@ -88,6 +89,7 @@ export function usePrinterCardFooterActions({
   onConfirmAmsFilamentExtruded,
   onStop
 }: UsePrinterCardFooterActionsOptions): PrinterCardFooterAction[] {
+  const { tr } = useTr()
   return useMemo<PrinterCardFooterAction[]>(() => {
     const actions: PrinterCardFooterAction[] = []
 
@@ -113,12 +115,12 @@ export function usePrinterCardFooterActions({
             disabled={submitting || !pauseAvailability.allowed}
             onClick={() => onCommand({ type: 'pause' })}
           >
-            Pause
+            {tr('printer.actions.pause')}
           </Button>,
           submitting ? null : pauseAvailability.reason,
           { fill: true }
         ),
-        overflow: <MenuItem disabled={submitting || !pauseAvailability.allowed} onClick={() => onCommand({ type: 'pause' })}>Pause</MenuItem>
+        overflow: <MenuItem disabled={submitting || !pauseAvailability.allowed} onClick={() => onCommand({ type: 'pause' })}>{tr('printer.actions.pause')}</MenuItem>
       })
     }
 
@@ -134,12 +136,12 @@ export function usePrinterCardFooterActions({
             disabled={submitting || !resumeAvailability.allowed}
             onClick={onResume}
           >
-            Resume
+            {tr('printer.actions.resume')}
           </Button>,
           submitting ? null : resumeAvailability.reason,
           { fill: true }
         ),
-        overflow: <MenuItem disabled={submitting || !resumeAvailability.allowed} onClick={onResume}>Resume</MenuItem>
+        overflow: <MenuItem disabled={submitting || !resumeAvailability.allowed} onClick={onResume}>{tr('printer.actions.resume')}</MenuItem>
       })
     }
 
@@ -156,12 +158,12 @@ export function usePrinterCardFooterActions({
             disabled={submitting || !loadFilamentAvailability.allowed}
             onClick={onLoadFilament}
           >
-            Load filament
+            {tr('printer.actions.load-filament')}
           </Button>,
           submitting ? null : loadFilamentAvailability.reason,
           { fill: true }
         ),
-        overflow: <MenuItem disabled={submitting || !loadFilamentAvailability.allowed} onClick={onLoadFilament}>Load filament</MenuItem>
+        overflow: <MenuItem disabled={submitting || !loadFilamentAvailability.allowed} onClick={onLoadFilament}>{tr('printer.actions.load-filament')}</MenuItem>
       })
     }
 
@@ -178,12 +180,12 @@ export function usePrinterCardFooterActions({
             disabled={submitting || !retryAmsFilamentChangeAvailability.allowed}
             onClick={onRetryAmsFilamentChange}
           >
-            Retry
+            {tr('common.retry')}
           </Button>,
           submitting ? null : retryAmsFilamentChangeAvailability.reason,
           { fill: true }
         ),
-        overflow: <MenuItem disabled={submitting || !retryAmsFilamentChangeAvailability.allowed} onClick={onRetryAmsFilamentChange}>Retry</MenuItem>
+        overflow: <MenuItem disabled={submitting || !retryAmsFilamentChangeAvailability.allowed} onClick={onRetryAmsFilamentChange}>{tr('common.retry')}</MenuItem>
       })
     }
 
@@ -200,12 +202,12 @@ export function usePrinterCardFooterActions({
             disabled={submitting || !ignoreHmsErrorAvailability.allowed}
             onClick={onIgnoreHmsError}
           >
-            Continue
+            {tr('printer.actions.continue')}
           </Button>,
           submitting ? null : ignoreHmsErrorAvailability.reason,
           { fill: true }
         ),
-        overflow: <MenuItem disabled={submitting || !ignoreHmsErrorAvailability.allowed} onClick={onIgnoreHmsError}>Continue</MenuItem>
+        overflow: <MenuItem disabled={submitting || !ignoreHmsErrorAvailability.allowed} onClick={onIgnoreHmsError}>{tr('printer.actions.continue')}</MenuItem>
       })
     }
 
@@ -221,11 +223,11 @@ export function usePrinterCardFooterActions({
             disabled={!checkAssistantAvailability.allowed}
             onClick={onCheckAssistant}
           >
-            Check assistant
+            {tr('printer.actions.check-assistant')}
           </Button>,
           checkAssistantAvailability.reason
         ),
-        overflow: <MenuItem disabled={!checkAssistantAvailability.allowed} onClick={onCheckAssistant}>Check assistant</MenuItem>
+        overflow: <MenuItem disabled={!checkAssistantAvailability.allowed} onClick={onCheckAssistant}>{tr('printer.actions.check-assistant')}</MenuItem>
       })
     }
 
@@ -241,12 +243,12 @@ export function usePrinterCardFooterActions({
             disabled={submitting || !confirmAmsFilamentExtrudedAvailability.allowed}
             onClick={onConfirmAmsFilamentExtruded}
           >
-            Continue
+            {tr('printer.actions.continue')}
           </Button>,
           submitting ? null : confirmAmsFilamentExtrudedAvailability.reason,
           { fill: true }
         ),
-        overflow: <MenuItem disabled={submitting || !confirmAmsFilamentExtrudedAvailability.allowed} onClick={onConfirmAmsFilamentExtruded}>Continue</MenuItem>
+        overflow: <MenuItem disabled={submitting || !confirmAmsFilamentExtrudedAvailability.allowed} onClick={onConfirmAmsFilamentExtruded}>{tr('printer.actions.continue')}</MenuItem>
       })
     }
 
@@ -254,8 +256,8 @@ export function usePrinterCardFooterActions({
       actions.push({
         key: 'skip-objects',
         fill: true,
-        inline: <Button size="sm" variant="soft" color="warning" startDecorator={<MoveUpRoundedIcon style={{ transform: 'rotate(90deg)' }} />} disabled={submitting} onClick={onSkipObjects}>Skip object</Button>,
-        overflow: <MenuItem disabled={submitting} onClick={onSkipObjects}>Skip object</MenuItem>
+        inline: <Button size="sm" variant="soft" color="warning" startDecorator={<MoveUpRoundedIcon style={{ transform: 'rotate(90deg)' }} />} disabled={submitting} onClick={onSkipObjects}>{tr('printer.actions.skip-object')}</Button>,
+        overflow: <MenuItem disabled={submitting} onClick={onSkipObjects}>{tr('printer.actions.skip-object')}</MenuItem>
       })
     }
 
@@ -272,17 +274,18 @@ export function usePrinterCardFooterActions({
             disabled={submitting || !stopAvailability.allowed}
             onClick={onStop}
           >
-            Stop
+            {tr('printer.actions.stop')}
           </Button>,
           submitting ? null : stopAvailability.reason,
           { fill: true }
         ),
-        overflow: <MenuItem disabled={submitting || !stopAvailability.allowed} onClick={onStop}>Stop</MenuItem>
+        overflow: <MenuItem disabled={submitting || !stopAvailability.allowed} onClick={onStop}>{tr('printer.actions.stop')}</MenuItem>
       })
     }
 
     return actions
   }, [
+    tr,
     canControlPrinter,
     canSkipObjects,
     checkAssistantAvailability.allowed,

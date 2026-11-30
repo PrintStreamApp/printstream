@@ -375,7 +375,7 @@ test('library folder creation requires an explicit bridge selection', async () =
     })
 
     assert.equal(response.status, 400)
-    assert.deepEqual(await response.json(), { error: 'Select a bridge before creating a folder' })
+    assert.deepEqual(await response.json(), { error: 'Select a bridge before creating a folder.' })
   })
 })
 
@@ -396,7 +396,7 @@ test('library upload requires an explicit bridge selection', async () => {
     })
 
     assert.equal(response.status, 400)
-    assert.deepEqual(await response.json(), { error: 'Select a bridge before uploading to the library' })
+    assert.deepEqual(await response.json(), { error: 'Select a bridge before uploading to the library.' })
   })
 })
 
@@ -450,7 +450,7 @@ test('chunked library upload assembles chunks before applying upload validation'
       body: JSON.stringify({})
     })
     assert.equal(completeResponse.status, 400)
-    assert.deepEqual(await completeResponse.json(), { error: 'Select a bridge before uploading to the library' })
+    assert.deepEqual(await completeResponse.json(), { error: 'Select a bridge before uploading to the library.' })
   })
 })
 
@@ -479,7 +479,7 @@ test('chunked library upload rejects out-of-order chunks and can be cancelled', 
       body: Buffer.from('bridge-backed file')
     })
     assert.equal(chunkResponse.status, 409)
-    assert.deepEqual(await chunkResponse.json(), { error: 'Upload offset mismatch. Resume at byte 0.' })
+    assert.deepEqual(await chunkResponse.json(), { error: 'The request was not valid.' })
 
     const cancelResponse = await fetch(`${baseUrl}/api/library/uploads/${beginBody.uploadId}`, { method: 'DELETE' })
     assert.equal(cancelResponse.status, 204)
@@ -606,7 +606,7 @@ test('archived version media checks permission before a workspace-scoped lookup'
   }, async (baseUrl) => {
     const response = await fetch(`${baseUrl}/api/library/versions/version-1/plates`)
     assert.equal(response.status, 404)
-    assert.deepEqual(await response.json(), { error: 'Version not found' })
+    assert.deepEqual(await response.json(), { error: 'Version not found.' })
     assert.deepEqual(capturedArgs, { where: { id: 'version-1' } })
   })
 })
@@ -640,7 +640,7 @@ test('archived version print keeps its static route and permission gate', async 
   }, async (baseUrl) => {
     const response = await fetch(`${baseUrl}/api/library/versions/version-1/print`, payload)
     assert.equal(response.status, 404)
-    assert.deepEqual(await response.json(), { error: 'Version not found' })
+    assert.deepEqual(await response.json(), { error: 'Version not found.' })
     assert.deepEqual(capturedArgs, { where: { id: 'version-1' } })
   })
 })
@@ -669,7 +669,7 @@ test('current-file media checks permission before a workspace-scoped lookup', as
   }, async (baseUrl) => {
     const response = await fetch(`${baseUrl}/api/library/file-1/plates`)
     assert.equal(response.status, 404)
-    assert.deepEqual(await response.json(), { error: 'File not found' })
+    assert.deepEqual(await response.json(), { error: 'File not found.' })
     assert.deepEqual(capturedArgs, { where: { id: 'file-1' } })
   })
 })
@@ -1047,7 +1047,7 @@ test('library reprint checks permission before looking up the current file', asy
   }, async (baseUrl) => {
     const response = await fetch(`${baseUrl}/api/library/file-1/reprint`, payload)
     assert.equal(response.status, 404)
-    assert.deepEqual(await response.json(), { error: 'File not found' })
+    assert.deepEqual(await response.json(), { error: 'File not found.' })
     assert.deepEqual(capturedArgs, { where: { id: 'file-1' } })
   })
 })
@@ -1252,7 +1252,7 @@ test('library plate gcode is unavailable for non-3mf library files', async () =>
     const response = await fetch(`${baseUrl}/api/library/file-1/plate-gcode?plate=1`)
 
     assert.equal(response.status, 404)
-    assert.deepEqual(await response.json(), { error: 'No plate preview available' })
+    assert.deepEqual(await response.json(), { error: 'No plate preview available.' })
   })
 })
 
@@ -1331,7 +1331,7 @@ test('library preview asset reports when a 3mf has no embedded STL or STEP sourc
     const response = await fetch(`${baseUrl}/api/library/file-1/preview-asset`)
 
     assert.equal(response.status, 404)
-    assert.deepEqual(await response.json(), { error: 'No embedded STL or STEP preview source found' })
+    assert.deepEqual(await response.json(), { error: 'No embedded STL or STEP preview source found.' })
   })
 })
 
@@ -1370,7 +1370,7 @@ test('mesh thumbnail upload keeps its viewer gate and PNG validation', async () 
   }, async (baseUrl) => {
     const response = await fetch(`${baseUrl}/api/library/file-1/thumbnail`, payload)
     assert.equal(response.status, 400)
-    assert.deepEqual(await response.json(), { error: 'Body is not a PNG' })
+    assert.deepEqual(await response.json(), { error: 'Body is not a PNG.' })
     assert.equal(lookups, 1)
   })
 })
@@ -2212,7 +2212,7 @@ test('library mesh is unavailable for non-mesh kinds', async () => {
     const response = await fetch(`${baseUrl}/api/library/file-1/mesh`)
 
     assert.equal(response.status, 404)
-    assert.deepEqual(await response.json(), { error: 'No mesh available' })
+    assert.deepEqual(await response.json(), { error: 'No mesh available.' })
   })
 })
 
@@ -2332,7 +2332,7 @@ test('download link fetch returns 404 for an expired token', async () => {
     const response = await fetch(`${baseUrl}/api/library/download-links/expiredtoken/Widget.3mf`)
 
     assert.equal(response.status, 404)
-    assert.deepEqual(await response.json(), { error: 'Download link not found or expired' })
+    assert.deepEqual(await response.json(), { error: 'Download link not found or expired.' })
   })
 })
 
@@ -2343,7 +2343,7 @@ test('download link fetch returns 404 for an unknown token', async () => {
     const response = await fetch(`${baseUrl}/api/library/download-links/bogus/Widget.3mf`)
 
     assert.equal(response.status, 404)
-    assert.deepEqual(await response.json(), { error: 'Download link not found or expired' })
+    assert.deepEqual(await response.json(), { error: 'Download link not found or expired.' })
   })
 })
 

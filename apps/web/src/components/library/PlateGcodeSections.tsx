@@ -28,6 +28,8 @@ import AddRoundedIcon from '@mui/icons-material/AddRounded'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import HelpOutlineRoundedIcon from '@mui/icons-material/HelpOutlineRounded'
 import { StickySectionHeader } from './StickySectionHeader'
+import { useTr } from '../../localization/i18n'
+import { filamentColorDisplayName } from '../../lib/filamentColor'
 
 /**
  * A selectable project material with its live colour + display labels. `id` is the 1-based
@@ -60,7 +62,7 @@ export function FilamentOptionContent({ option }: { option: FilamentOption }) {
       <Typography level="body-sm" noWrap>{option.label}</Typography>
       {option.colorName || option.color ? (
         <Typography level="body-xs" textColor="text.tertiary" noWrap sx={{ flexShrink: 1, minWidth: 0 }}>
-          {option.colorName ?? option.color}
+          {filamentColorDisplayName(option.colorName) ?? option.color}
         </Typography>
       ) : null}
     </Box>
@@ -107,26 +109,23 @@ export const PlatePausesSection = memo(function PlatePausesSection({ pauses, onC
   pauses: readonly PlatePause[]
   onChange: (pauses: PlatePause[]) => void
 }) {
+  const { tr } = useTr()
   return (
     <>
       <StickySectionHeader spacing={0.25}>
-        <Typography level="title-sm">Pauses</Typography>
-        <SectionHelpPopup ariaLabel="About pauses" title="Pauses">
+        <Typography level="title-sm">{tr('library.plates.pauses')}</Typography>
+        <SectionHelpPopup ariaLabel={tr('library.plates.pauses-about')} title={tr('library.plates.pauses')}>
           <Typography level="body-xs">
-            Stop the print at a height, e.g. to embed magnets or nuts, then resume from
-            the printer screen.
+            {tr('library.plates.pauses-help-1')}
           </Typography>
           <Typography level="body-xs">
-            The printer stops just before it prints the layer that ends at the height you
-            enter. With 0.2 mm layers, a pause at 5.0 mm stops once 4.8 mm has printed.
+            {tr('library.plates.pauses-help-2')}
           </Typography>
           <Typography level="body-xs">
-            Each pause shows as an amber line on the models, and the height keeps working
-            if you change the layer height later.
+            {tr('library.plates.pauses-help-3')}
           </Typography>
           <Typography level="body-xs">
-            Need an exact layer? Slice the plate, scrub the G-code preview to the layer you
-            want, and enter the height shown next to the layer number.
+            {tr('library.plates.exact-layer-help')}
           </Typography>
         </SectionHelpPopup>
         <Button
@@ -141,15 +140,15 @@ export const PlatePausesSection = memo(function PlatePausesSection({ pauses, onC
           // The section heading beside it already says "Pauses", so the label is just the verb, as
           // on the Materials section. The aria-label keeps what it adds, or the panel reads out
           // several identically-named "Add" buttons.
-          aria-label="Add pause"
+          aria-label={tr('library.plates.add-pause')}
         >
-          Add
+          {tr('common.add')}
         </Button>
       </StickySectionHeader>
       <Sheet variant="outlined" sx={{ p: 1, borderRadius: 'sm', minWidth: 0 }}>
         <Stack spacing={0.75}>
           {pauses.length === 0 && (
-            <Typography level="body-sm" textColor="text.tertiary">No pauses on this plate.</Typography>
+            <Typography level="body-sm" textColor="text.tertiary">{tr('library.plates.no-pauses')}</Typography>
           )}
           {pauses.map((pause, index) => (
             <Stack key={index} direction="row" spacing={0.75} alignItems="center">
@@ -158,7 +157,7 @@ export const PlatePausesSection = memo(function PlatePausesSection({ pauses, onC
                 type="number"
                 value={pause.z}
                 endDecorator="mm"
-                slotProps={{ input: { min: 0.2, step: 0.2, 'aria-label': 'Pause height' } }}
+                slotProps={{ input: { min: 0.2, step: 0.2, 'aria-label': tr('library.plates.pause-height') } }}
                 onChange={(event) => {
                   const next = Number.parseFloat(event.target.value)
                   if (!Number.isFinite(next) || next <= 0) return
@@ -170,7 +169,7 @@ export const PlatePausesSection = memo(function PlatePausesSection({ pauses, onC
                 size="sm"
                 variant="plain"
                 color="neutral"
-                aria-label="Remove pause"
+                aria-label={tr('library.plates.remove-pause')}
                 onClick={() => onChange(pauses.filter((_, i) => i !== index))}
               >
                 <CloseRoundedIcon />
@@ -197,18 +196,17 @@ export const PlateFilamentChangesSection = memo(function PlateFilamentChangesSec
   filamentOptions: FilamentOption[]
   onChange: (changes: PlateFilamentChange[]) => void
 }) {
+  const { tr } = useTr()
   return (
     <>
       <StickySectionHeader spacing={0.25}>
-        <Typography level="title-sm">Filament changes</Typography>
-        <SectionHelpPopup ariaLabel="About filament changes" title="Filament changes">
+        <Typography level="title-sm">{tr('library.plates.filament-changes')}</Typography>
+        <SectionHelpPopup ariaLabel={tr('library.plates.filament-changes-about')} title={tr('library.plates.filament-changes')}>
           <Typography level="body-xs">
-            Swap to another material at a print height. The whole plate changes colour
-            from that layer up.
+            {tr('library.plates.filament-changes-help')}
           </Typography>
           <Typography level="body-xs">
-            Need an exact layer? Slice the plate, scrub the G-code preview to the layer you
-            want, and enter the height shown next to the layer number.
+            {tr('library.plates.exact-layer-help')}
           </Typography>
         </SectionHelpPopup>
         <Button
@@ -225,15 +223,15 @@ export const PlateFilamentChangesSection = memo(function PlateFilamentChangesSec
             ])
           }}
           sx={{ ml: 'auto' }}
-          aria-label="Add filament change"
+          aria-label={tr('library.plates.add-filament-change')}
         >
-          Add
+          {tr('common.add')}
         </Button>
       </StickySectionHeader>
       <Sheet variant="outlined" sx={{ p: 1, borderRadius: 'sm', minWidth: 0 }}>
         <Stack spacing={0.75}>
           {changes.length === 0 && (
-            <Typography level="body-sm" textColor="text.tertiary">No filament changes on this plate.</Typography>
+            <Typography level="body-sm" textColor="text.tertiary">{tr('library.plates.no-filament-changes')}</Typography>
           )}
           {changes.map((change, index) => (
             <Stack key={index} direction="row" spacing={0.75} alignItems="center">
@@ -242,7 +240,7 @@ export const PlateFilamentChangesSection = memo(function PlateFilamentChangesSec
                 type="number"
                 value={change.z}
                 endDecorator="mm"
-                slotProps={{ input: { min: 0.2, step: 0.2, 'aria-label': 'Change height' } }}
+                slotProps={{ input: { min: 0.2, step: 0.2, 'aria-label': tr('library.plates.change-height') } }}
                 onChange={(event) => {
                   const next = Number.parseFloat(event.target.value)
                   if (!Number.isFinite(next) || next <= 0) return
@@ -267,7 +265,7 @@ export const PlateFilamentChangesSection = memo(function PlateFilamentChangesSec
                     </Stack>
                   )
                 }}
-                slotProps={{ button: { 'aria-label': 'Change to material' } }}
+                slotProps={{ button: { 'aria-label': tr('library.plates.change-to-material') } }}
                 sx={{ minWidth: 64, flexShrink: 0 }}
               >
                 {filamentOptions.map((option) => (
@@ -280,7 +278,7 @@ export const PlateFilamentChangesSection = memo(function PlateFilamentChangesSec
                 size="sm"
                 variant="plain"
                 color="neutral"
-                aria-label="Remove filament change"
+                aria-label={tr('library.plates.remove-filament-change')}
                 onClick={() => onChange(changes.filter((_, i) => i !== index))}
               >
                 <CloseRoundedIcon />

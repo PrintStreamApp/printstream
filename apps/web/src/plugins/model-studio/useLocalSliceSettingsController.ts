@@ -21,6 +21,7 @@
  *
  * Counterpart: `apps/web/src/components/library/SliceFileModal.tsx` (the workspace controller).
  */
+import { tr } from '../../localization/i18n'
 import { useProcessMaterialTransactions } from '../../components/library/useProcessMaterialTransactions'
 import { memoizeProcessPresetResolver } from '../../lib/projectProcessResolver'
 import { resolveSliceDisabledReason } from '../../lib/slicingPresetSelection'
@@ -467,7 +468,7 @@ export function useLocalSliceSettingsController(params: LocalSliceSettingsContro
     canSlice: slicingReady,
     configured: targetsQuery.data?.configured === true,
     selectedSlicerTargetId,
-    profilesError: profilesQuery.isError ? 'Failed to load slicing presets.' : null,
+    profilesError: profilesQuery.isError ? tr('editor.local-slice.presets-load-failed') : null,
     slicerDataReady,
     printerProfileId,
     processProfileId,
@@ -514,11 +515,11 @@ export function useLocalSliceSettingsController(params: LocalSliceSettingsContro
     slicerStatus: {
       capabilitiesLoading: targetsQuery.isLoading,
       hasCapabilities: Boolean(targetsQuery.data),
-      capabilitiesError: targetsQuery.isError ? 'Failed to load slicer versions.' : null,
+      capabilitiesError: targetsQuery.isError ? tr('editor.local-slice.versions-load-failed') : null,
       configured: targetsQuery.data?.configured ?? false,
       slicerRestarting: false,
       slicerDataReady,
-      profilesError: profilesQuery.isError ? 'Failed to load slicing presets.' : null
+      profilesError: profilesQuery.isError ? tr('editor.local-slice.presets-load-failed') : null
     },
     // Printer surface, inert (no LAN access from a browser). Every renderer of these is hidden.
     printers: [],

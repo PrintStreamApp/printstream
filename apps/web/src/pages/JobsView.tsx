@@ -72,8 +72,9 @@ import { formatLibraryFileName } from '../lib/libraryDisplay'
 import { formatPrinterJobDisplayName } from '../lib/printerJobName'
 import { buildPrintPauseMarkerView } from '../lib/printPauseMarkers'
 import { formatSecondaryStageLabel } from '../lib/printerProgressSummary'
-import { capitalize } from '../lib/printersViewHelpers'
+import { capitalize, formatRemaining } from '../lib/printersViewHelpers'
 import {
+  formatSlicingJobError,
   formatSlicingMetadataDisplay,
   formatSlicingProgress,
   getLatestSlicingProgressFrame,
@@ -83,7 +84,7 @@ import {
   slicingStatusColor
 } from '../lib/slicingJobPresentation'
 import { selectDispatchQueueWithPrintJobs } from '../lib/trackedPrintJobs'
-import { formatDateTime, formatEtaFromNow, formatMinutesDuration } from '../lib/time'
+import { formatDateTime, formatEtaFromNow } from '../lib/time'
 import { toast } from '../lib/toast'
 import { readCurrentWorkspaceScopeKey, workspaceQueryKeys } from '../lib/workspaceScope'
 import { buildWorkspacePath } from '../lib/workspaceRoute'
@@ -97,6 +98,7 @@ import { PrintModal } from '../components/library/PrintModal'
 import { SliceThenPrintFlow } from '../components/library/SliceThenPrintFlow'
 import { SplitButton } from '../components/SplitButton'
 import { ListSkeleton } from '../components/ListSkeleton'
+import { tr, useTr } from '../localization/i18n'
 import { jobHistoryKindFilterKey, jobHistoryPageSizeKey, jobHistoryPrinterFilterKey, jobHistoryResultFilterKey, jobHistorySortDirKey, jobHistorySortKey, jobHistoryViewModeKey } from '../lib/storageKeys'
 
 interface LiveJob {
@@ -124,14 +126,17 @@ const EMPTY_PRINTERS: Printer[] = []
 const DISPATCHED_START_WARNING_TIMEOUT_MS = 60_000
 const HISTORY_PAGE_SIZE_OPTIONS = [10, 25, 50] as const
 const HISTORY_RESULTS: PrintJob['result'][] = ['success', 'failed', 'cancelled', 'unknown']
-const HISTORY_SORT_OPTIONS = [
-  { value: 'ended', label: 'Ended' },
-  { value: 'started', label: 'Started' }
-] as const
+/** The history sort choices, labelled in the current language. */
+function historySortOptions() {
+  return [
+    { value: 'ended', label: tr('jobs.history.sort-ended') },
+    { value: 'started', label: tr('jobs.history.sort-started') }
+  ] as const
+}
 
-type HistorySortValue = (typeof HISTORY_SORT_OPTIONS)[number]['value']
+type HistorySortValue = ReturnType<typeof historySortOptions>[number]['value']
 
-const HISTORY_SORT_VALUES = new Set<string>(HISTORY_SORT_OPTIONS.map((option) => option.value))
+const HISTORY_SORT_VALUES = new Set<string>(['ended', 'started'] satisfies HistorySortValue[])
 const HISTORY_RESULT_VALUES = new Set<string>(HISTORY_RESULTS)
 
 // Coerce stored (or corrupt) preference blobs back into valid values, falling
@@ -197,26 +202,30 @@ function parseHistoryViewMode(raw: string): DirectoryViewMode | null {
 }
 
 function formatHistoryResultsSummary(results: ReadonlyArray<PrintJob['result']>): string {
-  if (results.length === 0) return 'No results'
-  if (results.length === HISTORY_RESULTS.length) return 'All results'
-  if (results.length === 1) return results[0] ? historyResultLabel(results[0]) : '1 result'
-  return `${results.length} results`
+  if (results.length === 0) return tr('printer.history.results-none')
+  if (results.length === HISTORY_RESULTS.length) return tr('printer.history.results-all')
+  if (results.length === 1) return results[0] ? historyResultLabel(results[0]) : tr('printer.history.results-count', { count: 1 })
+  return tr('printer.history.results-count', { count: results.length })
 }
 
 function historyResultLabel(result: PrintJob['result']): string {
   switch (result) {
     case 'success':
-      return 'Success'
+      return tr('jobs.result.success')
     case 'failed':
-      return 'Failed'
+      return tr('jobs.result.failed')
     case 'cancelled':
-      return 'Cancelled'
+      return tr('jobs.result.cancelled')
     case 'unknown':
-      return 'Unknown'
+      return tr('jobs.result.unknown')
   }
 }
 
 export function JobsView() {
+  const { tr } = useTr()
+  // Memoized on the language so the toolbar keeps a stable options identity between renders.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `tr` changes with the language; the labels built here read it.
+  const historySortOptionList = useMemo(() => historySortOptions(), [tr])
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const isMobileViewport = useMobileViewport()
@@ -318,7 +327,7 @@ export function JobsView() {
     mutationFn: (job: PrintDispatchJob) => apiFetch<{ job: PrintDispatchJob }>(`/api/print-dispatch/${job.id}/cancel`, { method: 'POST' }),
     onSuccess: (_data, job) => {
       if (job.status === 'failed') {
-        toast.success('Failed dispatch moved to history')
+        toast.success(tr('jobs.toast.dispatch-moved-to-history'))
       }
       void Promise.all([
         queryClient.invalidateQueries({ queryKey: ['print-dispatch'] }),
@@ -354,7 +363,7 @@ export function JobsView() {
   const deleteHistoryJob = useMutation({
     mutationFn: (jobId: string) => apiFetch<void>(`/api/jobs/${jobId}`, { method: 'DELETE' }),
     onSuccess: () => {
-      toast.success('History entry deleted')
+      toast.success(tr('jobs.toast.history-entry-deleted'))
       void queryClient.invalidateQueries({ queryKey: ['jobs'] })
       void queryClient.invalidateQueries({ queryKey: ['job-history'] })
     },
@@ -367,14 +376,14 @@ export function JobsView() {
   // dialogs so all three offer the same act (`hooks/useRetrySlicingJob.ts`).
   const retrySlicingJob = useRetrySlicingJob({
     onRetried: () => {
-      toast.success('Slicing again')
+      toast.success(tr('jobs.toast.slicing-again'))
       void queryClient.invalidateQueries({ queryKey: ['job-history'] })
     }
   })
   const deleteSlicingHistoryJob = useMutation({
     mutationFn: (jobId: string) => apiFetch<void>(`/api/slicing/jobs/${jobId}`, { method: 'DELETE' }),
     onSuccess: () => {
-      toast.success('Slicing history entry deleted')
+      toast.success(tr('jobs.toast.slicing-history-entry-deleted'))
       void queryClient.invalidateQueries({ queryKey: ['slicing-jobs'] })
       void queryClient.invalidateQueries({ queryKey: ['job-history'] })
     },
@@ -438,9 +447,9 @@ export function JobsView() {
           faults: persistedJob?.faults ?? [],
           jobId: persistedJob?.id ?? `live:${printerId}`,
           printerId,
-          printerName: printerNames.get(printerId) ?? persistedJob?.printerName ?? 'Unknown printer',
+          printerName: printerNames.get(printerId) ?? persistedJob?.printerName ?? tr('jobs.unknown-printer'),
           printerModel: printersById.get(printerId)?.model ?? null,
-          jobName: status?.jobName ?? persistedJob?.jobName ?? 'Active print',
+          jobName: status?.jobName ?? persistedJob?.jobName ?? tr('jobs.active-print'),
           projectFilamentChips: persistedJob?.projectFilamentChips ?? [],
           pauseSchedule: persistedJob?.pauseSchedule ?? null,
           startedAt: persistedJob?.startedAt ?? null,
@@ -453,7 +462,7 @@ export function JobsView() {
       })
       .filter((job): job is LiveJob => job != null)
       .sort((a, b) => a.printerName.localeCompare(b.printerName))
-  }, [printerNames, printersById, statusQuery.data, unfinishedJobs])
+  }, [printerNames, printersById, statusQuery.data, tr, unfinishedJobs])
   // The page the server returned (filter/sort/search already applied). The derived fields
   // (identity, result, sort keys) come from the same shared function the server filtered with.
   const historyTotal = historyQuery.data?.total ?? 0
@@ -513,13 +522,13 @@ export function JobsView() {
   })
   const sections: SectionNavEntry[] = [
     ...pluginSections,
-    { id: 'active', label: 'Active', desktopLabel: 'In progress', count: inProgressCount },
-    { id: 'history', label: 'History', desktopLabel: 'Job history', count: historyTotalUnfiltered }
+    { id: 'active', label: tr('jobs.nav.active'), desktopLabel: tr('jobs.active.title'), count: inProgressCount },
+    { id: 'history', label: tr('jobs.nav.history'), desktopLabel: tr('jobs.history.title'), count: historyTotalUnfiltered }
   ]
 
   return (
     <Stack spacing={pageSectionStackSpacing}>
-      {!showNoConnectedBridgesPlaceholder && <SectionNav aria-label="Jobs sections" sections={sections} mb={0} />}
+      {!showNoConnectedBridgesPlaceholder && <SectionNav aria-label={tr('jobs.sections-label')} sections={sections} mb={0} />}
       {/* Intentional page-heading exception: the queue, in-progress, and history headings already
           name every part of this page. A second "Jobs" label added whitespace without orientation. */}
       {authBootstrapQuery.isLoading && <ListSkeleton rows={3} />}
@@ -527,17 +536,17 @@ export function JobsView() {
         <EmptyState
           compact
           icon={<HistoryRoundedIcon />}
-          title="Job access required"
-          description="Your account can sign in, but it cannot view the jobs dashboard."
+          title={tr('jobs.access-required.title')}
+          description={tr('jobs.access-required.description')}
         />
       )}
       {authBootstrapQuery.isSuccess && canViewJobs && (
         showNoConnectedBridgesPlaceholder ? (
           <NoConnectedBridgesEmptyState
-            title="Connect a bridge to track jobs"
-            description="Connect a bridge in Settings to start tracking queued, active, and completed prints here."
-            managedTitle="Waiting for your printers"
-            managedDescription="Queued, active, and completed prints will appear here once PrintStream connects to your printers."
+            title={tr('jobs.no-bridges.title')}
+            description={tr('jobs.no-bridges.description')}
+            managedTitle={tr('jobs.no-bridges.managed-title')}
+            managedDescription={tr('jobs.no-bridges.managed-description')}
             canOpenBridgesSettings={canOpenBridgesSettings}
             onOpenBridgesSettings={() => navigate(workspacePath('/settings/bridges'))}
           />
@@ -551,16 +560,16 @@ export function JobsView() {
         <Stack spacing={1}>
           <PageSectionHeading
             icon={<PrintRoundedIcon />}
-            title="In progress"
-            description="Slicing, uploading, and printing right now."
+            title={tr('jobs.active.title')}
+            description={tr('jobs.active.description')}
             count={inProgressCount}
           />
           {inProgressCount === 0 && (
             <EmptyState
               compact
               icon={<PrintRoundedIcon />}
-              title="No jobs in progress"
-              description="Slicing and printing jobs will appear here."
+              title={tr('jobs.active.empty-title')}
+              description={tr('jobs.active.empty-description')}
             />
           )}
           {activeSlicingJobs.map((job) => (
@@ -612,7 +621,7 @@ export function JobsView() {
                           columnGap: 1
                         }}
                       >
-                        <Chip size="sm" variant="outlined" color="neutral">Print</Chip>
+                        <Chip size="sm" variant="outlined" color="neutral">{tr('jobs.kind.print')}</Chip>
                         <Chip size="sm" color={dispatchStatusColor(dispatchJob.status)} variant="soft">{statusLabel(dispatchJob.status)}</Chip>
                         {canDispatchPrints && cancellable && (
                           <Button
@@ -622,7 +631,7 @@ export function JobsView() {
                             loading={cancelDispatch.isPending && cancelDispatch.variables?.id === dispatchJob.id}
                             onClick={() => cancelDispatch.mutate(dispatchJob)}
                           >
-                            Cancel
+                            {tr('common.cancel')}
                           </Button>
                         )}
                         {canDispatchPrints && retryable && (
@@ -633,7 +642,7 @@ export function JobsView() {
                             loading={retryDispatch.isPending && retryDispatch.variables === dispatchJob.id}
                             onClick={() => retryDispatch.mutate(dispatchJob.id)}
                           >
-                            Retry
+                            {tr('common.retry')}
                           </Button>
                         )}
                       </Stack>
@@ -698,8 +707,8 @@ export function JobsView() {
         <Stack spacing={1}>
           <PageSectionHeading
             icon={<HistoryRoundedIcon />}
-            title="Job history"
-            description="Finished, failed, and cancelled jobs."
+            title={tr('jobs.history.title')}
+            description={tr('jobs.history.description')}
             count={historyTotalUnfiltered}
           />
           {historyQuery.isLoading && <ListSkeleton rows={3} />}
@@ -707,8 +716,8 @@ export function JobsView() {
             <EmptyState
               compact
               icon={<HistoryRoundedIcon />}
-              title="No job history yet"
-              description="Finished jobs will appear here."
+              title={tr('jobs.history.empty-title')}
+              description={tr('jobs.history.empty-description')}
             />
           )}
           {historyTotalUnfiltered > 0 && (
@@ -719,8 +728,8 @@ export function JobsView() {
                   setHistoryPage(0)
                   setHistorySearch(value)
                 }}
-                searchPlaceholder="Search file, printer, tags, result, slicer, or time"
-                searchAriaLabel="Search job history"
+                searchPlaceholder={tr('jobs.history.search-placeholder')}
+                searchAriaLabel={tr('jobs.history.search-label')}
                 filters={{
                   activeCount: activeHistoryFilterCount,
                   onClear: clearHistoryFilters,
@@ -729,7 +738,7 @@ export function JobsView() {
                     <>
                       <JobHistoryTagFilters filters={historyTags.filters} onChange={() => setHistoryPage(0)} />
                       <FormControl>
-                        <Typography level="body-sm" textColor="text.tertiary">Type</Typography>
+                        <Typography level="body-sm" textColor="text.tertiary">{tr('jobs.history.type-label')}</Typography>
                         <Select
                           size="sm"
                           multiple
@@ -738,21 +747,21 @@ export function JobsView() {
                             setHistoryPage(0)
                             setHistoryKinds(value ?? [])
                           }}
-                          placeholder="All types"
+                          placeholder={tr('jobs.history.types-all')}
                           renderValue={() => historyKinds.length === 0
                             ? null
                             : historyKinds.length === 1
-                              ? (historyKinds[0] === 'print' ? 'Print' : historyKinds[0] === 'slicing' ? 'Slicing' : 'Printer faults')
-                              : historyKinds.length === 3 ? 'All types' : `${historyKinds.length} types`}
+                              ? (historyKinds[0] === 'print' ? tr('jobs.kind.print') : historyKinds[0] === 'slicing' ? tr('jobs.kind.slicing') : tr('jobs.kind.printer-faults'))
+                              : historyKinds.length === 3 ? tr('jobs.history.types-all') : tr('jobs.history.types-count', { count: historyKinds.length })}
                           slotProps={{ listbox: { disablePortal: true } }}
                         >
-                          <MultiSelectOption value="print" selected={historyKinds.includes('print')}>Print</MultiSelectOption>
-                          <MultiSelectOption value="slicing" selected={historyKinds.includes('slicing')}>Slicing</MultiSelectOption>
-                          <MultiSelectOption value="printer-fault" selected={historyKinds.includes('printer-fault')}>Printer faults</MultiSelectOption>
+                          <MultiSelectOption value="print" selected={historyKinds.includes('print')}>{tr('jobs.kind.print')}</MultiSelectOption>
+                          <MultiSelectOption value="slicing" selected={historyKinds.includes('slicing')}>{tr('jobs.kind.slicing')}</MultiSelectOption>
+                          <MultiSelectOption value="printer-fault" selected={historyKinds.includes('printer-fault')}>{tr('jobs.kind.printer-faults')}</MultiSelectOption>
                         </Select>
                       </FormControl>
                       <FormControl>
-                        <Typography level="body-sm" textColor="text.tertiary">Printer</Typography>
+                        <Typography level="body-sm" textColor="text.tertiary">{tr('jobs.history.printer-label')}</Typography>
                         <Select
                           size="sm"
                           multiple
@@ -761,12 +770,12 @@ export function JobsView() {
                             setHistoryPage(0)
                             setHistoryPrinterIds(value ?? [])
                           }}
-                          placeholder="All printers"
+                          placeholder={tr('printer.filters.all-printers')}
                           renderValue={() => historyPrinterIds.length === 0
                             ? null
                             : historyPrinterIds.length === 1
-                              ? (historyPrinterOptions.find((printer) => printer.id === historyPrinterIds[0])?.name ?? '1 printer')
-                              : `${historyPrinterIds.length} printers`}
+                              ? (historyPrinterOptions.find((printer) => printer.id === historyPrinterIds[0])?.name ?? tr('jobs.history.printers-count', { count: 1 }))
+                              : tr('jobs.history.printers-count', { count: historyPrinterIds.length })}
                           slotProps={{ listbox: { disablePortal: true, sx: { maxHeight: 280 } } }}
                         >
                           {historyPrinterOptions.map((printer) => (
@@ -775,7 +784,7 @@ export function JobsView() {
                         </Select>
                       </FormControl>
                       <FormControl>
-                        <Typography level="body-sm" textColor="text.tertiary">Results</Typography>
+                        <Typography level="body-sm" textColor="text.tertiary">{tr('printer.history.results')}</Typography>
                         <Select
                           size="sm"
                           multiple
@@ -784,7 +793,7 @@ export function JobsView() {
                             setHistoryPage(0)
                             setHistoryResults(value ?? [])
                           }}
-                          placeholder="All results"
+                          placeholder={tr('printer.history.results-all')}
                           renderValue={() => historyResults.length === 0
                             ? null
                             : formatHistoryResultsSummary(historyResults)}
@@ -799,15 +808,15 @@ export function JobsView() {
                   )
                 }}
                 pageSizeValue={historyPageSize}
-                pageSizeOptions={HISTORY_PAGE_SIZE_OPTIONS.map((value) => ({ value, label: `${value} rows per page` }))}
+                pageSizeOptions={HISTORY_PAGE_SIZE_OPTIONS.map((value) => ({ value, label: tr('common.rows-per-page', { count: value }) }))}
                 onPageSizeChange={(value) => {
                   setHistoryPage(0)
                   setHistoryPageSize(value)
                 }}
-                pageSizeAriaLabel="History rows per page"
-                pageSizeRenderValue={(value) => `${value} per page`}
+                pageSizeAriaLabel={tr('jobs.history.rows-per-page-label')}
+                pageSizeRenderValue={(value) => tr('common.per-page', { count: value })}
                 sortValue={historySortValue}
-                sortOptions={HISTORY_SORT_OPTIONS}
+                sortOptions={historySortOptionList}
                 onSortValueChange={(value) => {
                   setHistoryPage(0)
                   setHistorySortValue(value as HistorySortValue)
@@ -817,7 +826,7 @@ export function JobsView() {
                   setHistoryPage(0)
                   setHistorySortDirection(direction)
                 }}
-                sortAriaLabel="Sort print history by"
+                sortAriaLabel={tr('jobs.history.sort-label')}
                 viewMode={effectiveHistoryViewMode}
                 onViewModeChange={setHistoryViewMode}
                 disableIconModeOnMobile
@@ -827,13 +836,13 @@ export function JobsView() {
             <EmptyState
               compact
               icon={<HistoryRoundedIcon />}
-              title="No matching job history"
-              description="Try a different search or clear the filters to see past jobs."
+              title={tr('jobs.history.no-match-title')}
+              description={tr('jobs.history.no-match-description')}
             />
           )}
           {historyTotal > 0 && (
             <PaginatedSection
-              showingLabel={`Showing ${safeHistoryPage * historyPageSize + 1}-${Math.min(historyTotal, (safeHistoryPage + 1) * historyPageSize)} of ${historyTotal}`}
+              showingLabel={tr('common.showing-range', { start: safeHistoryPage * historyPageSize + 1, end: Math.min(historyTotal, (safeHistoryPage + 1) * historyPageSize), total: historyTotal })}
               previousDisabled={safeHistoryPage === 0}
               nextDisabled={safeHistoryPage >= historyPageCount - 1}
               onPrevious={() => setHistoryPage((current) => Math.max(0, current - 1))}
@@ -863,7 +872,7 @@ export function JobsView() {
                         loading={deleteSlicingHistoryJob.isPending && deleteSlicingHistoryJob.variables === job.id}
                         onClick={() => setDeleteSlicingHistoryJobTarget(job)}
                       >
-                        Delete
+                        {tr('common.delete')}
                       </Button>
                     ) : undefined
                     // Where a failed slice ends up once its toast is gone, so it carries the same
@@ -877,7 +886,7 @@ export function JobsView() {
                         loading={retrySlicingJob.isPending && retrySlicingJob.variables === job.id}
                         onClick={() => retrySlicingJob.mutate(job.id)}
                       >
-                        Retry
+                        {tr('common.retry')}
                       </Button>
                     ) : undefined
                     return (
@@ -924,14 +933,14 @@ export function JobsView() {
                       size="sm"
                       variant="soft"
                       color="neutral"
-                      label="Reprint"
-                      ariaLabel={`Reprint ${job.jobName}`}
+                      label={tr('printer.history.reprint')}
+                      ariaLabel={tr('printer.history.reprint-named', { name: job.jobName })}
                       startDecorator={<ReplayRoundedIcon />}
                       onClick={() => setReprintJob(job)}
                     >
                       <MenuItem onClick={() => setResliceJob(job)}>
                         <ListItemDecorator><ContentCutRoundedIcon /></ListItemDecorator>
-                        Slice again
+                        {tr('printer.history.slice-again')}
                       </MenuItem>
                     </SplitButton>
                   ) : canRestartFile ? (
@@ -941,7 +950,7 @@ export function JobsView() {
                       startDecorator={<ReplayRoundedIcon />}
                       onClick={() => setReprintJob(job)}
                     >
-                      Reprint
+                      {tr('printer.history.reprint')}
                     </Button>
                   ) : canReslice ? (
                     // The G-code is gone (deleted, or never re-printable) but its project
@@ -953,7 +962,7 @@ export function JobsView() {
                       startDecorator={<ContentCutRoundedIcon />}
                       onClick={() => setResliceJob(job)}
                     >
-                      Slice again
+                      {tr('printer.history.slice-again')}
                     </Button>
                   ) : canRestartCalibration ? (
                     <Button
@@ -963,7 +972,7 @@ export function JobsView() {
                       loading={restartJob.isPending && restartingJobId === job.id}
                       onClick={() => restartJob.mutate({ jobId: job.id })}
                     >
-                      Reprint
+                      {tr('printer.history.reprint')}
                     </Button>
                   ) : undefined
                   const deleteAction = canDeleteJobs ? (
@@ -975,7 +984,7 @@ export function JobsView() {
                       loading={deleteHistoryJob.isPending && deleteHistoryJob.variables === job.id}
                       onClick={() => setDeleteHistoryJobTarget(job)}
                     >
-                      Delete
+                      {tr('common.delete')}
                     </Button>
                   ) : undefined
                   const action = restartAction || deleteAction ? (
@@ -1022,8 +1031,8 @@ export function JobsView() {
           defaultPlate={resliceJob.plate ?? 1}
           initialSlicerTargetId={resliceJob.sliceSettings?.slicerTargetId}
           flowCopy={{
-            title: `Slice ${formatLibraryFileName(resliceJob.sourceProjectFileName ?? resliceJob.jobName)} again`,
-            description: 'These are the settings this print was sliced with. Change anything you like, then continue to printer selection.'
+            title: tr('jobs.reslice.title', { name: formatLibraryFileName(resliceJob.sourceProjectFileName ?? resliceJob.jobName) }),
+            description: tr('jobs.reslice.description')
           }}
           onClose={() => setResliceJob(null)}
         />
@@ -1031,9 +1040,9 @@ export function JobsView() {
 
       <ConfirmActionDialog
         open={deleteHistoryJobTarget != null}
-        title="Delete history entry?"
-        description={deleteHistoryJobTarget ? `Delete "${deleteHistoryJobTarget.jobName}" from print history? This also removes any saved cover and snapshot images for this job. Printer fault history is preserved.` : ''}
-        confirmLabel="Delete history entry"
+        title={tr('printer.history.delete-title')}
+        description={deleteHistoryJobTarget ? tr('jobs.history.delete-description', { name: deleteHistoryJobTarget.jobName }) : ''}
+        confirmLabel={tr('printer.history.delete-confirm')}
         pending={deleteHistoryJob.isPending && deleteHistoryJob.variables === deleteHistoryJobTarget?.id}
         onClose={() => setDeleteHistoryJobTarget(null)}
         onConfirm={() => {
@@ -1046,11 +1055,11 @@ export function JobsView() {
 
       <ConfirmActionDialog
         open={deleteSlicingHistoryJobTarget != null}
-        title="Delete slicing history entry?"
+        title={tr('jobs.history.delete-slicing-title')}
         description={deleteSlicingHistoryJobTarget
-          ? `Delete slicing history for "${formatLibraryFileName(deleteSlicingHistoryJobTarget.outputFileName ?? deleteSlicingHistoryJobTarget.sourceFileName)}"?`
+          ? tr('jobs.history.delete-slicing-description', { name: formatLibraryFileName(deleteSlicingHistoryJobTarget.outputFileName ?? deleteSlicingHistoryJobTarget.sourceFileName) })
           : ''}
-        confirmLabel="Delete history entry"
+        confirmLabel={tr('printer.history.delete-confirm')}
         pending={deleteSlicingHistoryJob.isPending && deleteSlicingHistoryJob.variables === deleteSlicingHistoryJobTarget?.id}
         onClose={() => setDeleteSlicingHistoryJobTarget(null)}
         onConfirm={() => {
@@ -1076,6 +1085,7 @@ function ActiveSlicingJobCard({
   canCancel: boolean
   onCancel: (job: SlicingJob) => Promise<void>
 }) {
+  const { tr } = useTr()
   const [pending, setPending] = useState(false)
   const progressFrame = getLatestSlicingProgressFrame(job)
   const progressPercent = getSlicingProgressPercent(job, progressFrame)
@@ -1092,11 +1102,11 @@ function ActiveSlicingJobCard({
                 {displayName}
               </Typography>
               <Typography level="body-sm" textColor="text.tertiary" sx={{ overflowWrap: 'anywhere' }}>
-                {job.slicerName ?? 'Server slicer'} - {job.target.mode === 'realPrinter' ? `Printer-targeted slice` : 'Manual profile slice'}
+                {job.slicerName ?? tr('jobs.slicing.server-slicer')} - {job.target.mode === 'realPrinter' ? tr('jobs.slicing.printer-targeted') : tr('jobs.slicing.manual-profile')}
               </Typography>
             </Stack>
             <Stack direction="row" spacing={1} alignItems="center" sx={{ flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-              <Chip size="sm" variant="outlined" color="neutral">Slicing</Chip>
+              <Chip size="sm" variant="outlined" color="neutral">{tr('jobs.kind.slicing')}</Chip>
               <Chip size="sm" color={slicingStatusColor(job.status)} variant="soft">{getSlicingJobStatusLabel(job)}</Chip>
               {canCancel && (
                 <Button
@@ -1113,7 +1123,7 @@ function ActiveSlicingJobCard({
                     }
                   }}
                 >
-                  Cancel
+                  {tr('common.cancel')}
                 </Button>
               )}
             </Stack>
@@ -1156,7 +1166,7 @@ function ActiveSlicingJobCard({
               />
               {job.error && (
                 <Typography level="body-xs" color="danger" sx={{ overflowWrap: 'anywhere' }}>
-                  {job.error}
+                  {formatSlicingJobError(job)}
                 </Typography>
               )}
             </>
@@ -1168,17 +1178,18 @@ function ActiveSlicingJobCard({
 }
 
 function SlicingJobHistoryCard({ job, printerName, action }: { job: SlicingJob; printerName: string | null; action?: ReactNode }) {
+  const { tr } = useTr()
   const displayName = formatLibraryFileName(job.outputFileName ?? job.sourceFileName)
   const detail = [
-    job.slicerName ?? 'Server slicer',
+    job.slicerName ?? tr('jobs.slicing.server-slicer'),
     job.target.mode === 'realPrinter'
-      ? (printerName ? `Targeted at ${printerName}` : 'Printer-targeted slice')
-      : 'Manual profile slice'
+      ? (printerName ? tr('jobs.slicing.targeted-at', { printer: printerName }) : tr('jobs.slicing.printer-targeted'))
+      : tr('jobs.slicing.manual-profile')
   ].join(' - ')
   const startedAt = job.startedAt ?? job.createdAt
   const finishedAt = job.finishedAt ?? job.updatedAt
   const metadataLabel = formatSlicingMetadataDisplay(job.metadata)
-  const activityLine = job.error ?? formatSlicingProgress(job, getLatestSlicingProgressFrame(job))
+  const activityLine = formatSlicingJobError(job) ?? formatSlicingProgress(job, getLatestSlicingProgressFrame(job))
 
   return (
     <Card variant="outlined" sx={{ height: '100%', width: '100%', minWidth: 0 }}>
@@ -1209,7 +1220,7 @@ function SlicingJobHistoryCard({ job, printerName, action }: { job: SlicingJob; 
                   <Chip size="sm" variant="soft" color={slicingStatusColor(job.status)} sx={{ flexShrink: 0 }}>
                     {getSlicingJobStatusLabel(job)}
                   </Chip>
-                  <Chip size="sm" variant="outlined" color="neutral" sx={{ flexShrink: 0 }}>Slicing</Chip>
+                  <Chip size="sm" variant="outlined" color="neutral" sx={{ flexShrink: 0 }}>{tr('jobs.kind.slicing')}</Chip>
                 </Stack>
                 <Typography level="body-sm" textColor="text.tertiary" sx={{ textWrap: 'pretty', overflowWrap: 'anywhere' }}>
                   {detail}
@@ -1252,6 +1263,7 @@ function SlicingJobHistoryCard({ job, printerName, action }: { job: SlicingJob; 
 }
 
 function ActiveJobCard({ job, canViewCamera, workspaceSlug, canDeleteFaults }: { job: LiveJob; canViewCamera: boolean; workspaceSlug?: string; canDeleteFaults: boolean }) {
+  const { tr } = useTr()
   const navigate = useNavigate()
   const cameraSupported = job.printerModel ? getPrinterDisplayCapabilities(job.printerModel).camera : false
   const [pendingStartWarning, setPendingStartWarning] = useState(false)
@@ -1338,15 +1350,15 @@ function ActiveJobCard({ job, canViewCamera, workspaceSlug, canDeleteFaults }: {
               </Typography>
             </Stack>
             <Stack direction="row" spacing={1} alignItems="center" sx={{ flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-              <Chip size="sm" variant="outlined" color="neutral">Print</Chip>
+              <Chip size="sm" variant="outlined" color="neutral">{tr('jobs.kind.print')}</Chip>
               <Chip
                 size="sm"
                 variant="soft"
                 color={waitingForPrinterStart ? (pendingStartWarning ? 'warning' : 'success') : stageLabelColor(livePrinterStatus)}
               >
                 {waitingForPrinterStart
-                  ? (pendingStartWarning ? 'Start delayed' : 'Waiting to start')
-                  : (job.online ? capitalize(job.stage) : `${capitalize(job.stage)} offline`)}
+                  ? (pendingStartWarning ? tr('printer.dispatch.start-delayed') : tr('printer.dispatch.waiting-to-start'))
+                  : (job.online ? liveStageLabel(job.stage) : tr('jobs.active.stage-offline', { stage: liveStageLabel(job.stage) }))}
               </Chip>
             </Stack>
           </Stack>
@@ -1409,11 +1421,11 @@ function ActiveJobCard({ job, canViewCamera, workspaceSlug, canDeleteFaults }: {
                   >
                     {job.status && !waitingForPrinterStart ? (
                       <Typography level="body-xs" textColor="text.tertiary" sx={{ minWidth: 0, textAlign: 'left' }}>
-                        {job.remainingMinutes != null ? `${formatRemaining(job.remainingMinutes)} left` : ''}
+                        {job.remainingMinutes != null ? tr('printer.card.time-left', { time: formatRemaining(job.remainingMinutes) }) : ''}
                       </Typography>
                     ) : (
                       <Typography level="body-xs" textColor="text.tertiary" sx={{ minWidth: 0, flex: 1, whiteSpace: { xs: 'normal', sm: 'nowrap' }, overflowWrap: 'anywhere' }}>
-                        {activeJobSummaryDetail ?? (job.remainingMinutes != null ? `${formatRemaining(job.remainingMinutes)} left` : 'Awaiting printer status')}
+                        {activeJobSummaryDetail ?? (job.remainingMinutes != null ? tr('printer.card.time-left', { time: formatRemaining(job.remainingMinutes) }) : tr('jobs.active.awaiting-status'))}
                       </Typography>
                     )}
                     {job.status && !waitingForPrinterStart && (
@@ -1471,39 +1483,63 @@ function dispatchStatusColor(status: PrintDispatchJob['status']): 'neutral' | 'p
   }
 }
 
+/**
+ * The chip label for a live job's stage. A live job is only ever printing, preparing, heating or
+ * paused (`isLiveJobStage`); any other stage keeps the capitalized stage name it always showed.
+ */
+function liveStageLabel(stage: PrinterStatus['stage']): string {
+  switch (stage) {
+    case 'printing':
+      return tr('printer.stage.printing')
+    case 'preparing':
+      return tr('printer.stage.preparing')
+    case 'heating':
+      return tr('printer.stage.heating')
+    case 'paused':
+      return tr('printer.stage.paused')
+    default:
+      return capitalize(stage)
+  }
+}
+
 function statusLabel(status: PrintDispatchJob['status']): string {
   switch (status) {
     case 'queued':
-      return 'Queued'
+      return tr('printer.dispatch.status-queued')
     case 'uploading':
-      return 'Uploading'
+      return tr('jobs.dispatch.status-uploading')
     case 'starting':
-      return 'Starting'
+      return tr('printer.dispatch.status-starting')
     case 'sent':
-      return 'Sent'
+      return tr('printer.dispatch.status-sent')
     case 'cancelled':
-      return 'Cancelled'
+      return tr('printer.dispatch.status-cancelled')
     case 'failed':
-      return 'Failed'
+      return tr('printer.dispatch.status-failed')
   }
 }
 
 function formatPlateLabel(plate: number, plateName: string | null | undefined): string {
   const normalized = plateName?.trim()
-  return normalized || `Plate ${plate}`
+  return normalized || tr('library.plate.number', { number: plate })
 }
 
 function formatDispatchProgress(job: PrintDispatchJob): string {
   if (job.status === 'uploading' && job.uploadTotalBytes) {
-    const percent = job.uploadPercent != null ? ` (${Math.round(job.uploadPercent)}%)` : ''
-    const attempt = job.uploadAttempt > 1 && job.uploadMaxAttempts > 1 ? ` - attempt ${job.uploadAttempt} of ${job.uploadMaxAttempts}` : ''
-    return `${formatBytes(job.uploadBytesSent)} of ${formatBytes(job.uploadTotalBytes)}${percent}${attempt}`
+    const values = {
+      sent: formatBytes(job.uploadBytesSent),
+      total: formatBytes(job.uploadTotalBytes),
+      percent: job.uploadPercent != null ? Math.round(job.uploadPercent) : 0,
+      attempt: job.uploadAttempt,
+      attempts: job.uploadMaxAttempts
+    }
+    const retrying = job.uploadAttempt > 1 && job.uploadMaxAttempts > 1
+    if (job.uploadPercent != null) {
+      return retrying ? tr('printer.dispatch.progress-percent-attempt', values) : tr('printer.dispatch.progress-percent', values)
+    }
+    return retrying ? tr('printer.dispatch.progress-attempt', values) : tr('printer.dispatch.progress', values)
   }
   return job.progressMessage
-}
-
-function formatRemaining(minutes: number): string {
-  return formatMinutesDuration(minutes)
 }
 
 function formatLayerSummary(status: Pick<PrinterStatus, 'currentLayer' | 'totalLayers'>): string {
@@ -1519,11 +1555,11 @@ function formatActiveJobSummaryDetail(
 ): string | null {
   if (options.waitingForPrinterStart) {
     return options.pendingStartWarning
-      ? 'The job was dispatched, but the printer still has not reported activity. Check the printer for any prompt, error, or start failure.'
-      : 'Print dispatched. Waiting for printer...'
+      ? tr('printer.card.dispatched-no-activity')
+      : tr('printer.card.dispatched-waiting')
   }
 
-  if (!status) return 'Awaiting printer status'
+  if (!status) return tr('jobs.active.awaiting-status')
   return formatSecondaryStageLabel(status)
 }
 

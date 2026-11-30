@@ -36,9 +36,9 @@ test('a layer height outside the new machine envelope is reported in the offendi
   const tooThick = machineSwitchWarnings({ printerModel: 'A1 mini', layerHeight: 0.32, machineProfile: machine({ minLayerHeight: 0.08, maxLayerHeight: 0.28 }) })
   assert.equal(tooThick.length, 1)
   assert.equal(tooThick[0]?.key, 'layerHeight')
-  assert.match(tooThick[0]!.message, /above the A1 mini's maximum \(0\.28mm\)/)
+  assert.match(tooThick[0]!.message, /above the A1 mini's maximum \(0\.28 mm\)/)
   const tooThin = machineSwitchWarnings({ printerModel: 'A1 mini', layerHeight: 0.04, machineProfile: machine({ minLayerHeight: 0.08, maxLayerHeight: 0.28 }) })
-  assert.match(tooThin[0]!.message, /below the A1 mini's minimum \(0\.08mm\)/)
+  assert.match(tooThin[0]!.message, /below the A1 mini's minimum \(0\.08 mm\)/)
 })
 
 test('a layer height exactly on a bound is in range, and unknown bounds never invent a warning', () => {

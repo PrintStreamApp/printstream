@@ -5,13 +5,15 @@ import { devkitViteServer } from '@dynamic-solutions-canada/devkit/vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { devApiProxy } from './devApiProxy.ts'
+import { devJsonImportAttributes } from './devJsonImportAttributes.ts'
 import { webBuildIdPlugin } from './webBuildIdPlugin.ts'
-import { workboxConfig } from './serviceWorkerConfig.ts'
+import { chunkFileName, workboxConfig } from './serviceWorkerConfig.ts'
 
 const pwaIconVersion = '20260519a'
 const workspaceRoot = fileURLToPath(new URL('../..', import.meta.url))
 const sharedSourceEntry = fileURLToPath(new URL('../../packages/shared/src/index.ts', import.meta.url))
 const sharedThreeMfSourceEntry = fileURLToPath(new URL('../../packages/shared/src/three-mf/index.ts', import.meta.url))
+const sharedLocalizedTextSourceEntry = fileURLToPath(new URL('../../packages/shared/src/messages/localized-text.ts', import.meta.url))
 const sharedPrivateSourceEntry = fileURLToPath(new URL('../../packages/shared/src/private/index.ts', import.meta.url))
 const sharedPrivateExists = existsSync(sharedPrivateSourceEntry)
 
@@ -36,6 +38,9 @@ export default defineConfig(({ command, mode }) => {
   return {
     cacheDir: '.vite',
     envDir: '../..',
+    // Translated catalog chunks get a recognisable name for the service worker
+    // (`serviceWorkerConfig.ts`); every other chunk keeps the default.
+    build: { rolldownOptions: { output: { chunkFileNames: chunkFileName } } },
     optimizeDeps: {
       // The model-studio mesh-parse web worker imports three + three-stdlib. Without
       // pre-bundling, dev serves their raw ESM graph (hundreds of modules) into the
@@ -53,12 +58,15 @@ export default defineConfig(({ command, mode }) => {
           alias: {
             ...(sharedPrivateExists ? { '@printstream/shared/private': sharedPrivateSourceEntry } : {}),
             '@printstream/shared/three-mf': sharedThreeMfSourceEntry,
+            '@printstream/shared/localized-text': sharedLocalizedTextSourceEntry,
             '@printstream/shared': sharedSourceEntry
           }
         }
       : undefined,
     plugins: [
       devApiProxy(apiPort),
+      // Dev only: the translated catalogs' dynamic JSON imports (see the plugin's header).
+      devJsonImportAttributes(),
       react(),
       webBuildIdPlugin(),
       VitePWA({

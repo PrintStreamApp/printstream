@@ -8,6 +8,7 @@ import { visibleLibraryFilesWhere } from './library-visibility.js'
 import { prisma } from './prisma.js'
 import { badRequest, conflict, notFound } from './http-error.js'
 import { isUniqueConstraintError } from './prisma-errors.js'
+import { text } from '@printstream/shared'
 
 const relations = { printer: 'printers', file: 'files', spool: 'spools' } as const
 
@@ -38,12 +39,12 @@ export async function saveWorkspaceTag(workspaceId: string, kind: TagEntityKind,
   try {
     if (id) {
       const existing = await prisma.workspaceTag.findFirst({ where: { id, workspaceId, entityKind: kind } })
-      if (!existing) throw notFound('Tag not found')
+      if (!existing) throw notFound(text('error.tags.not-found'))
       return await prisma.workspaceTag.update({ where: { id, workspaceId, entityKind: kind }, data })
     }
     return await prisma.workspaceTag.create({ data: { ...data, workspaceId, entityKind: kind } })
   } catch (error) {
-    if (isUniqueConstraintError(error)) throw conflict('A tag with that name already exists')
+    if (isUniqueConstraintError(error)) throw conflict(text('error.tags.tag-name-already-exists'))
     throw error
   }
 }
@@ -61,10 +62,10 @@ export async function assignWorkspaceTags(workspaceId: string, kind: TagEntityKi
     } else {
       entities = await tx.filamentSpool.findMany({ where: { ...where, deletedAt: null }, select: { id: true } })
     }
-    if (entities.length !== ids.length) throw badRequest('One or more selected items are unavailable')
+    if (entities.length !== ids.length) throw badRequest(text('error.tags.one-more-selected-items-unavailable'))
     const tagIds = [...new Set([...input.add, ...input.remove])]
     const tags = await tx.workspaceTag.findMany({ where: { workspaceId, entityKind: kind, id: { in: tagIds } }, select: { id: true } })
-    if (tags.length !== tagIds.length) throw badRequest('One or more tags are unavailable')
+    if (tags.length !== tagIds.length) throw badRequest(text('error.tags.one-more-tags-unavailable'))
 
     for (const id of tagIds) {
       const operation = input.add.includes(id) ? { connect: entities } : { disconnect: entities }

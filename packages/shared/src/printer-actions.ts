@@ -11,10 +11,12 @@ import type { PrinterStage, PrinterStatus } from './printer-contracts.js'
 import { isPrinterActiveJobStage } from './printer-capabilities.js'
 import { hasPrinterErrorReport, isIntentionalPrintPause } from './printer-error-state.js'
 import { isFilamentTrackSwitchInstalled, isFilamentTrackSwitchReady } from './filament-track-switch.js'
+import { text, type LocalizedText } from './messages/catalogs.js'
 
 export type PrinterActionAvailability = {
   allowed: boolean
-  reason: string | null
+  /** Why the action is blocked, as catalog text (render with `trText` / `renderText`). */
+  reason: LocalizedText | null
 }
 
 type PrinterFilamentActionStatus = Pick<
@@ -61,7 +63,7 @@ function allowPrinterAction(): PrinterActionAvailability {
   return { allowed: true, reason: null }
 }
 
-function blockPrinterAction(reason: string): PrinterActionAvailability {
+function blockPrinterAction(reason: LocalizedText): PrinterActionAvailability {
   return { allowed: false, reason }
 }
 
@@ -71,9 +73,9 @@ function isStagePauseable(stage: PrinterStage | null | undefined): boolean {
 
 function filamentActionBusyReason(
   status: Pick<PrinterStatus, 'filamentChange'> | null | undefined
-): string | null {
+): LocalizedText | null {
   return status?.filamentChange.currentStepLabel != null || status?.filamentChange.currentStepIndex != null
-    ? 'Current extruder is busy changing filament'
+    ? text('printer.action-blocked.current-extruder-busy-changing-filament')
     : null
 }
 
@@ -128,12 +130,12 @@ export function isWaitingForFilamentExtrusionConfirmation(
 export function getLoadFilamentAvailability(
   status: Pick<PrinterStatus, 'online' | 'stage' | 'subStage' | 'ams' | 'externalSpools'> | null | undefined
 ): PrinterActionAvailability {
-  if (status?.online !== true) return blockPrinterAction('Load filament is only available while the printer is connected')
+  if (status?.online !== true) return blockPrinterAction(text('printer.action-blocked.load-filament-available-printer-connected'))
   if (!isPausedFilamentRunout(status)) {
-    return blockPrinterAction('Load filament is only available while the printer is paused on filament runout')
+    return blockPrinterAction(text('printer.action-blocked.load-filament-available-printer-paused-filament'))
   }
   if (!hasConfiguredFilamentRecoverySource(status)) {
-    return blockPrinterAction('No configured AMS slot or external spool is ready to load')
+    return blockPrinterAction(text('printer.action-blocked.no-configured-ams-slot-external-spool'))
   }
   return allowPrinterAction()
 }
@@ -146,12 +148,12 @@ export function getLoadFilamentAvailability(
 export function getCheckAssistantAvailability(
   status: Pick<PrinterStatus, 'online' | 'stage' | 'deviceError' | 'hmsErrors'> | null | undefined
 ): PrinterActionAvailability {
-  if (status?.online !== true) return blockPrinterAction('Check assistant is only available while the printer is connected')
+  if (status?.online !== true) return blockPrinterAction(text('printer.action-blocked.check-assistant-available-printer-connected'))
   if (status.stage !== 'paused' && status.stage !== 'failed') {
-    return blockPrinterAction('Check assistant is only available while the printer needs attention')
+    return blockPrinterAction(text('printer.action-blocked.check-assistant-available-printer-needs-attention'))
   }
   if (!hasPrinterErrorReport(status)) {
-    return blockPrinterAction('Check assistant is only available while the printer reports a warning or HMS alert')
+    return blockPrinterAction(text('printer.action-blocked.check-assistant-available-printer-reports-warning'))
   }
   return allowPrinterAction()
 }
@@ -159,12 +161,12 @@ export function getCheckAssistantAvailability(
 export function getJumpToLiveViewAvailability(
   status: Pick<PrinterStatus, 'online' | 'stage' | 'deviceError' | 'hmsErrors'> | null | undefined
 ): PrinterActionAvailability {
-  if (status?.online !== true) return blockPrinterAction('Live view is only available while the printer is connected')
+  if (status?.online !== true) return blockPrinterAction(text('printer.action-blocked.live-view-available-printer-connected'))
   if (status.stage !== 'paused' && status.stage !== 'failed') {
-    return blockPrinterAction('Live view is only available while the printer needs attention')
+    return blockPrinterAction(text('printer.action-blocked.live-view-available-printer-needs-attention'))
   }
   if (!hasPrinterErrorReport(status)) {
-    return blockPrinterAction('Live view is only available while the printer reports a warning or HMS alert')
+    return blockPrinterAction(text('printer.action-blocked.live-view-available-printer-reports-warning'))
   }
   return allowPrinterAction()
 }
@@ -240,8 +242,8 @@ function getVendorRecoveryActions(
 export function getPauseAvailability(
   status: Pick<PrinterStatus, 'online' | 'stage'> | null | undefined
 ): PrinterActionAvailability {
-  if (status?.online !== true) return blockPrinterAction('Pause is only available while the printer is connected')
-  if (!isStagePauseable(status.stage)) return blockPrinterAction('Pause is only available while a print is active')
+  if (status?.online !== true) return blockPrinterAction(text('printer.action-blocked.pause-available-printer-connected'))
+  if (!isStagePauseable(status.stage)) return blockPrinterAction(text('printer.action-blocked.pause-available-print-active'))
   return allowPrinterAction()
 }
 
@@ -265,26 +267,26 @@ export function getPauseAvailability(
 export function getResumeAvailability(
   status: Pick<PrinterStatus, 'online' | 'stage'> | null | undefined
 ): PrinterActionAvailability {
-  if (status?.online !== true) return blockPrinterAction('Resume is only available while the printer is connected')
-  if (status.stage !== 'paused') return blockPrinterAction('Resume is only available while the printer is paused')
+  if (status?.online !== true) return blockPrinterAction(text('printer.action-blocked.resume-available-printer-connected'))
+  if (status.stage !== 'paused') return blockPrinterAction(text('printer.action-blocked.resume-available-printer-paused'))
   return allowPrinterAction()
 }
 
 export function getIgnoreHmsErrorAvailability(
   status: Pick<PrinterStatus, 'online' | 'stage' | 'subStage' | 'deviceError' | 'hmsErrors' | 'filamentChange' | 'jobId'> | null | undefined
 ): PrinterActionAvailability {
-  if (status?.online !== true) return blockPrinterAction('Continue is only available while the printer is connected')
-  if (status.stage !== 'paused') return blockPrinterAction('Continue is only available while the printer is paused')
-  if (status.deviceError == null) return blockPrinterAction('Continue is only available while the printer is paused on a warning')
+  if (status?.online !== true) return blockPrinterAction(text('printer.action-blocked.continue-available-printer-connected'))
+  if (status.stage !== 'paused') return blockPrinterAction(text('printer.action-blocked.continue-available-printer-paused'))
+  if (status.deviceError == null) return blockPrinterAction(text('printer.action-blocked.continue-available-printer-paused-warning'))
   if (isIntentionalPrintPause(status.deviceError)) {
-    return blockPrinterAction('Use Resume to continue an intentional pause')
+    return blockPrinterAction(text('printer.action-blocked.use-resume-continue-intentional-pause'))
   }
   if (isPausedFilamentRunoutWarning(status)) {
-    return blockPrinterAction('Continue is not available while the printer is paused on filament runout')
+    return blockPrinterAction(text('printer.action-blocked.continue-not-available-paused-filament-runout'))
   }
-  if (!status.jobId) return blockPrinterAction('Continue is only available when the printer reports a resumable warning id')
+  if (!status.jobId) return blockPrinterAction(text('printer.action-blocked.continue-available-printer-reports-resumable-warning'))
   if (isWaitingForFilamentExtrusionConfirmation(status)) {
-    return blockPrinterAction('Continue is handled by the filament change confirmation controls')
+    return blockPrinterAction(text('printer.action-blocked.continue-handled-filament-change-confirmation-controls'))
   }
   const busyReason = filamentActionBusyReason(status)
   if (busyReason) return blockPrinterAction(busyReason)
@@ -294,10 +296,10 @@ export function getIgnoreHmsErrorAvailability(
 export function getRetryAmsFilamentChangeAvailability(
   status: Pick<PrinterStatus, 'online' | 'stage' | 'filamentChange'> | null | undefined
 ): PrinterActionAvailability {
-  if (status?.online !== true) return blockPrinterAction('Retry is only available while the printer is connected')
-  if (status.stage !== 'paused') return blockPrinterAction('Retry is only available while the printer is paused')
+  if (status?.online !== true) return blockPrinterAction(text('printer.action-blocked.retry-available-printer-connected'))
+  if (status.stage !== 'paused') return blockPrinterAction(text('printer.action-blocked.retry-available-printer-paused'))
   if (!isWaitingForFilamentExtrusionConfirmation(status)) {
-    return blockPrinterAction('Retry is only available while the printer is waiting for extrusion confirmation')
+    return blockPrinterAction(text('printer.action-blocked.retry-available-printer-waiting-extrusion-confirmation'))
   }
   return allowPrinterAction()
 }
@@ -305,10 +307,10 @@ export function getRetryAmsFilamentChangeAvailability(
 export function getConfirmAmsFilamentExtrudedAvailability(
   status: Pick<PrinterStatus, 'online' | 'stage' | 'filamentChange'> | null | undefined
 ): PrinterActionAvailability {
-  if (status?.online !== true) return blockPrinterAction('Continue is only available while the printer is connected')
-  if (status.stage !== 'paused') return blockPrinterAction('Continue is only available while the printer is paused')
+  if (status?.online !== true) return blockPrinterAction(text('printer.action-blocked.continue-available-printer-connected'))
+  if (status.stage !== 'paused') return blockPrinterAction(text('printer.action-blocked.continue-available-printer-paused'))
   if (!isWaitingForFilamentExtrusionConfirmation(status)) {
-    return blockPrinterAction('Continue is only available while the printer is waiting for extrusion confirmation')
+    return blockPrinterAction(text('printer.action-blocked.continue-available-printer-waiting-extrusion-confirmation'))
   }
   return allowPrinterAction()
 }
@@ -333,8 +335,8 @@ export function getPausedPrinterActions(
 export function getStopAvailability(
   status: Pick<PrinterStatus, 'online' | 'stage'> | null | undefined
 ): PrinterActionAvailability {
-  if (status?.online !== true) return blockPrinterAction('Stop is only available while the printer is connected')
-  if (!isPrinterActiveJobStage(status.stage)) return blockPrinterAction('Stop is only available while a print is active')
+  if (status?.online !== true) return blockPrinterAction(text('printer.action-blocked.stop-available-printer-connected'))
+  if (!isPrinterActiveJobStage(status.stage)) return blockPrinterAction(text('printer.action-blocked.stop-available-print-active'))
   return allowPrinterAction()
 }
 
@@ -346,11 +348,11 @@ export function getStopAvailability(
 export function getNozzleRackControlAvailability(
   status: Pick<PrinterStatus, 'online' | 'stage' | 'filamentChange' | 'nozzleRack'> | null | undefined
 ): PrinterActionAvailability {
-  if (status?.online !== true) return blockPrinterAction('Nozzle rack control is only available while the printer is connected')
-  if (!status.nozzleRack) return blockPrinterAction('This printer does not report a controllable nozzle rack')
-  if (isPrinterActiveJobStage(status.stage)) return blockPrinterAction('Finish or stop the print before moving the nozzle rack')
-  if (filamentActionBusyReason(status)) return blockPrinterAction('Finish the filament change before moving the nozzle rack')
-  if (status.nozzleRack.status !== 'idle') return blockPrinterAction('Wait for the nozzle rack to finish its current operation')
+  if (status?.online !== true) return blockPrinterAction(text('printer.action-blocked.nozzle-rack-control-available-printer-connected'))
+  if (!status.nozzleRack) return blockPrinterAction(text('printer.action-blocked.no-controllable-nozzle-rack'))
+  if (isPrinterActiveJobStage(status.stage)) return blockPrinterAction(text('printer.action-blocked.finish-stop-print-moving-nozzle-rack'))
+  if (filamentActionBusyReason(status)) return blockPrinterAction(text('printer.action-blocked.finish-filament-change-moving-nozzle-rack'))
+  if (status.nozzleRack.status !== 'idle') return blockPrinterAction(text('printer.action-blocked.wait-nozzle-rack-finish-current-operation'))
   return allowPrinterAction()
 }
 
@@ -361,7 +363,7 @@ export function getNozzleRackControlAvailability(
  * clear once the switch is calibrated (BambuStudio blocks it the same way).
  */
 const EXTERNAL_SPOOL_TRACK_SWITCH_REASON =
-  'Loading and unloading the external spool is not supported while a Filament Track Switch is fitted.'
+  text('printer.action-blocked.loading-unloading-external-spool-supported-filament')
 
 /**
  * A Filament Track Switch that is fitted but not set up routes nothing, so the
@@ -369,10 +371,10 @@ const EXTERNAL_SPOOL_TRACK_SWITCH_REASON =
  * refuses both actions with the same guidance (`StatusPanel::sGetSwitchInfo`).
  * Returns `null` when there is nothing to block on.
  */
-function filamentTrackSwitchNotReadyReason(status: PrinterFilamentActionStatus): string | null {
+function filamentTrackSwitchNotReadyReason(status: PrinterFilamentActionStatus): LocalizedText | null {
   if (!isFilamentTrackSwitchInstalled(status)) return null
   if (isFilamentTrackSwitchReady(status)) return null
-  return 'The Filament Track Switch has not been set up. Finish setup on the printer first.'
+  return text('printer.action-blocked.filament-track-switch-set-up-finish')
 }
 
 export function getAmsLoadFilamentAvailability(
@@ -380,10 +382,10 @@ export function getAmsLoadFilamentAvailability(
   amsId: number,
   slotId: number
 ): PrinterActionAvailability {
-  if (status?.online !== true) return blockPrinterAction('Load filament is only available while the printer is connected')
+  if (status?.online !== true) return blockPrinterAction(text('printer.action-blocked.load-filament-available-printer-connected'))
 
   const slot = status.ams.find((unit) => unit.unitId === amsId)?.slots.find((entry) => entry.slot === slotId)
-  if (!slot) return blockPrinterAction('Selected AMS slot is unavailable')
+  if (!slot) return blockPrinterAction(text('printer.action-blocked.selected-ams-slot-unavailable'))
 
   const switchReason = filamentTrackSwitchNotReadyReason(status)
   if (switchReason) return blockPrinterAction(switchReason)
@@ -391,9 +393,9 @@ export function getAmsLoadFilamentAvailability(
   const busyReason = isPausedFilamentRunout(status) ? null : filamentActionBusyReason(status)
   if (busyReason) return blockPrinterAction(busyReason)
   if (!hasConfiguredFilamentDetails(slot)) {
-    return blockPrinterAction('Filament type is unknown. Set the slot filament details before loading.')
+    return blockPrinterAction(text('printer.action-blocked.filament-type-unknown-set-slot-filament'))
   }
-  if (slot.active) return blockPrinterAction('Selected filament source is already loaded')
+  if (slot.active) return blockPrinterAction(text('printer.action-blocked.selected-filament-source-already-loaded'))
 
   return allowPrinterAction()
 }
@@ -403,10 +405,10 @@ export function getAmsUnloadFilamentAvailability(
   amsId: number,
   slotId: number
 ): PrinterActionAvailability {
-  if (status?.online !== true) return blockPrinterAction('Unload filament is only available while the printer is connected')
+  if (status?.online !== true) return blockPrinterAction(text('printer.action-blocked.unload-filament-available-printer-connected'))
 
   const slot = status.ams.find((unit) => unit.unitId === amsId)?.slots.find((entry) => entry.slot === slotId)
-  if (!slot) return blockPrinterAction('Selected AMS slot is unavailable')
+  if (!slot) return blockPrinterAction(text('printer.action-blocked.selected-ams-slot-unavailable'))
 
   const switchReason = filamentTrackSwitchNotReadyReason(status)
   if (switchReason) return blockPrinterAction(switchReason)
@@ -434,11 +436,11 @@ export function getAmsRescanAvailability(
   amsId: number,
   slotId: number
 ): PrinterActionAvailability {
-  if (status?.online !== true) return blockPrinterAction('Rescan is only available while the printer is connected')
+  if (status?.online !== true) return blockPrinterAction(text('printer.action-blocked.rescan-available-printer-connected'))
 
   const unit = status.ams.find((entry) => entry.unitId === amsId)
   const slot = unit?.slots.find((entry) => entry.slot === slotId)
-  if (!unit || !slot) return blockPrinterAction('Selected AMS slot is unavailable')
+  if (!unit || !slot) return blockPrinterAction(text('printer.action-blocked.selected-ams-slot-unavailable'))
 
   const busyReason = filamentActionBusyReason(status)
   if (busyReason) return blockPrinterAction(busyReason)
@@ -454,7 +456,7 @@ export function getAmsRescanAvailability(
     status.ams.some((entry) => feedsSameToolhead(entry.nozzleId) && entry.slots.some((entrySlot) => entrySlot.active))
     || status.externalSpools.some((spool) => feedsSameToolhead(spool.nozzleId) && spool.active)
   if (filamentLoadedToToolhead) {
-    return blockPrinterAction('Filament is loaded to the toolhead and blocks the tag reader. Unload it first, then rescan.')
+    return blockPrinterAction(text('printer.action-blocked.filament-loaded-toolhead-blocks-tag-reader'))
   }
 
   return allowPrinterAction()
@@ -464,19 +466,19 @@ export function getExternalSpoolLoadAvailability(
   status: PrinterFilamentActionStatus | null | undefined,
   amsId: number
 ): PrinterActionAvailability {
-  if (status?.online !== true) return blockPrinterAction('Load filament is only available while the printer is connected')
+  if (status?.online !== true) return blockPrinterAction(text('printer.action-blocked.load-filament-available-printer-connected'))
 
   const spool = status.externalSpools.find((entry) => entry.amsId === amsId)
-  if (!spool) return blockPrinterAction('Selected external spool is unavailable')
+  if (!spool) return blockPrinterAction(text('printer.action-blocked.selected-external-spool-unavailable'))
 
   if (isFilamentTrackSwitchInstalled(status)) return blockPrinterAction(EXTERNAL_SPOOL_TRACK_SWITCH_REASON)
 
   const busyReason = isPausedFilamentRunout(status) ? null : filamentActionBusyReason(status)
   if (busyReason) return blockPrinterAction(busyReason)
   if (!hasConfiguredFilamentDetails(spool)) {
-    return blockPrinterAction('Filament type is unknown. Set the slot filament details before loading.')
+    return blockPrinterAction(text('printer.action-blocked.filament-type-unknown-set-slot-filament'))
   }
-  if (spool.active) return blockPrinterAction('Selected filament source is already loaded')
+  if (spool.active) return blockPrinterAction(text('printer.action-blocked.selected-filament-source-already-loaded'))
 
   return allowPrinterAction()
 }
@@ -485,10 +487,10 @@ export function getExternalSpoolUnloadAvailability(
   status: PrinterFilamentActionStatus | null | undefined,
   amsId: number
 ): PrinterActionAvailability {
-  if (status?.online !== true) return blockPrinterAction('Unload filament is only available while the printer is connected')
+  if (status?.online !== true) return blockPrinterAction(text('printer.action-blocked.unload-filament-available-printer-connected'))
 
   const spool = status.externalSpools.find((entry) => entry.amsId === amsId)
-  if (!spool) return blockPrinterAction('Selected external spool is unavailable')
+  if (!spool) return blockPrinterAction(text('printer.action-blocked.selected-external-spool-unavailable'))
 
   if (isFilamentTrackSwitchInstalled(status)) return blockPrinterAction(EXTERNAL_SPOOL_TRACK_SWITCH_REASON)
 

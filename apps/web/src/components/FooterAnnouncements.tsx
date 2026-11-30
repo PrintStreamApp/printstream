@@ -8,9 +8,11 @@ import { getBrowserEnv } from '../lib/browserEnv'
 import { HOSTED_ANNOUNCEMENTS_FEED_URL } from '../lib/productAnnouncementsFeed'
 import { FooterUnreadButton } from './FooterUnreadButton'
 import { ProductAnnouncementsDialog } from './ProductAnnouncementsDialog'
+import { useTr } from '../localization/i18n'
 
 /** Counts only online-fetched or cached articles, never an invented or bundled announcement list. */
 export function FooterAnnouncements({ deployment }: { deployment: 'cloud' | 'self-hosted' }) {
+  const { tr } = useTr()
   const [open, setOpen] = useState(false)
   const feedUrl = deployment === 'cloud'
     ? buildApiUrlWithContext('/announcements.json', getBrowserEnv().apiBaseUrl, null)
@@ -23,12 +25,12 @@ export function FooterAnnouncements({ deployment }: { deployment: 'cloud' | 'sel
     <>
       <FooterUnreadButton
         unreadCount={unreadCount}
-        tooltip={unreadCount > 0 ? `${unreadCount} unread announcements` : 'View announcements'}
-        ariaLabel="View announcements"
+        tooltip={unreadCount > 0 ? tr('announcements.unread', { count: unreadCount }) : tr('announcements.view')}
+        ariaLabel={tr('announcements.view')}
         monospace
         onClick={() => setOpen(true)}
       >
-        Announcements
+        {tr('announcements.title')}
       </FooterUnreadButton>
       <ProductAnnouncementsDialog open={open} feedUrl={feedUrl} onClose={() => setOpen(false)} onRead={markRead} />
     </>

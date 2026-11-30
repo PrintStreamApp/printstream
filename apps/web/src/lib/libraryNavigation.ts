@@ -1,5 +1,6 @@
 import type { LibraryFolder } from '@printstream/shared'
 import { buildWorkspacePath } from './workspaceRoute'
+import { tr } from '../localization/i18n'
 
 const LIBRARY_ROUTE = '/library'
 
@@ -39,7 +40,7 @@ export function buildLibraryBreadcrumb(
   if (showRoot) {
     crumbs.push({
       id: null,
-      name: 'Root',
+      name: tr('library.breadcrumb.root'),
       navigable: rootNavigable,
       dropTarget: 'none'
     })
@@ -59,7 +60,7 @@ export function buildLibraryBreadcrumb(
   if (crumbs.length === 0) {
     return [{
       id: null,
-      name: 'Root',
+      name: tr('library.breadcrumb.root'),
       navigable: rootNavigable,
       dropTarget: 'none'
     }]
@@ -132,7 +133,7 @@ export function buildLibraryModelStudioImportHandoffRoute(input: {
   return buildWorkspacePath(input.workspaceSlug, `${base}?${params.toString()}`)
 }
 
-/** Static path segment for the "Favorite Files" view (its own route, so it is bookmarkable + in history). */
+/** Static path segment for the "Favorite files" view (its own route, so it is bookmarkable + in history). */
 export const LIBRARY_FAVORITES_SEGMENT = 'favorites'
 
 /** Route for the favorites view, a flat, cross-folder list of the user's starred files. */

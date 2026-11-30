@@ -6,20 +6,15 @@
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import {
   Button,
-  Chip,
   DialogActions,
   DialogTitle,
-  Divider,
-  ModalClose,
-  Stack,
-  Typography
+  ModalClose
 } from '@mui/joy'
 import { BackAwareModal } from './BackAwareModal'
+import { ReleaseHistory } from './ReleaseHistory'
 import { ScrollableDialogBody, ScrollableModalDialog } from './ScrollableDialog'
-import {
-  formatProductReleaseDate,
-  productReleases
-} from '../lib/productChangelog'
+import { useTr } from '../localization/i18n'
+import { productReleases } from '../lib/productChangelog'
 
 export function ProductChangelogDialog({
   currentVersion,
@@ -28,42 +23,18 @@ export function ProductChangelogDialog({
   currentVersion: string
   onClose: () => void
 }) {
+  const { tr } = useTr()
   return (
     <BackAwareModal open onClose={onClose}>
       <ScrollableModalDialog sx={{ maxWidth: 600 }}>
         <ModalClose />
-        <DialogTitle>What&apos;s new in PrintStream</DialogTitle>
+        <DialogTitle>{tr('changelog.product.title')}</DialogTitle>
         <ScrollableDialogBody>
-          {productReleases.length === 0 ? (
-            <Typography level="body-sm" textColor="text.tertiary">
-              Release notes will appear here with the next published version.
-            </Typography>
-          ) : (
-            <Stack spacing={2} divider={<Divider />}>
-              {productReleases.map((release) => (
-                <Stack key={release.version} spacing={1}>
-                  <Stack direction="row" spacing={1} alignItems="center" useFlexGap sx={{ flexWrap: 'wrap' }}>
-                    <Typography level="title-md" sx={{ fontFamily: 'code' }}>
-                      v{release.version}
-                    </Typography>
-                    {release.version === currentVersion && (
-                      <Chip size="sm" variant="soft" color="primary">Current</Chip>
-                    )}
-                    <Typography level="body-xs" textColor="text.tertiary">
-                      {formatProductReleaseDate(release.releasedOn)}
-                    </Typography>
-                  </Stack>
-                  <Stack component="ul" spacing={0.75} sx={{ m: 0, pl: 2.5 }}>
-                    {release.changes.map((change, index) => (
-                      <Typography key={`${release.version}-${index}`} component="li" level="body-sm">
-                        {change}
-                      </Typography>
-                    ))}
-                  </Stack>
-                </Stack>
-              ))}
-            </Stack>
-          )}
+          <ReleaseHistory
+            releases={productReleases}
+            currentVersion={currentVersion}
+            emptyText={tr('changelog.product.empty')}
+          />
         </ScrollableDialogBody>
         <DialogActions>
           <Button
@@ -73,7 +44,7 @@ export function ProductChangelogDialog({
             startDecorator={<CloseRoundedIcon />}
             onClick={onClose}
           >
-            Close
+            {tr('common.close')}
           </Button>
         </DialogActions>
       </ScrollableModalDialog>

@@ -10,12 +10,14 @@ import ForumRoundedIcon from '@mui/icons-material/ForumRounded'
 import HelpOutlineRoundedIcon from '@mui/icons-material/HelpOutlineRounded'
 import MailOutlineRoundedIcon from '@mui/icons-material/MailOutlineRounded'
 import type { SupportConversationKind } from '@printstream/shared'
+import { tr } from '../../localization/i18n'
 
-export const SUPPORT_KIND_META: Record<SupportConversationKind, { label: string; color: ColorPaletteProp; icon: ReactNode }> = {
-  feedback: { label: 'Feedback', color: 'primary', icon: <ForumRoundedIcon /> },
-  bug: { label: 'Bug report', color: 'danger', icon: <BugReportRoundedIcon /> },
-  question: { label: 'Question', color: 'neutral', icon: <HelpOutlineRoundedIcon /> },
-  message: { label: 'Message', color: 'neutral', icon: <MailOutlineRoundedIcon /> }
+// `label` is a getter so every read is in the current language.
+export const SUPPORT_KIND_META: Record<SupportConversationKind, { readonly label: string; color: ColorPaletteProp; icon: ReactNode }> = {
+  feedback: { get label() { return tr('support.kind.feedback') }, color: 'primary', icon: <ForumRoundedIcon /> },
+  bug: { get label() { return tr('support.kind.bug') }, color: 'danger', icon: <BugReportRoundedIcon /> },
+  question: { get label() { return tr('support.kind.question') }, color: 'neutral', icon: <HelpOutlineRoundedIcon /> },
+  message: { get label() { return tr('support.kind.message') }, color: 'neutral', icon: <MailOutlineRoundedIcon /> }
 }
 
 export function formatMessageTime(iso: string): string {

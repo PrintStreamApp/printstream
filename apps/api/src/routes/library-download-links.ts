@@ -8,7 +8,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto'
 import type { Response, Router } from 'express'
-import { LIBRARY_DOWNLOAD_PERMISSION, type LibraryDownloadLinkResponse } from '@printstream/shared'
+import { LIBRARY_DOWNLOAD_PERMISSION, type LibraryDownloadLinkResponse, text } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
 import { requireRequestPermission } from '../lib/authorization.js'
 import { env } from '../lib/env.js'
@@ -41,7 +41,7 @@ export function registerLibraryDownloadLinkRoutes(
   router.post('/:id/download-link', requireRequestPermission(LIBRARY_DOWNLOAD_PERMISSION), async (request, response) => {
     const fileId = requireRouteParam(request.params.id, 'File id')
     const row = await prisma.libraryFile.findUnique({ where: { id: fileId } }) as DownloadableLibraryFile | null
-    if (!row) throw notFound('File not found')
+    if (!row) throw notFound(text('error.library.file-not-found'))
 
     const now = Date.now()
     // Best-effort pruning must never prevent a valid link from being issued.
@@ -82,11 +82,11 @@ export function registerLibraryDownloadLinkRoutes(
     const link = await rootPrisma.libraryDownloadLink.findUnique({
       where: { tokenHash: hashDownloadLinkToken(token) }
     })
-    if (!link || link.expiresAt.getTime() <= Date.now()) throw notFound('Download link not found or expired')
+    if (!link || link.expiresAt.getTime() <= Date.now()) throw notFound(text('error.library.download-link-expired'))
     const row = await rootPrisma.libraryFile.findFirst({
       where: { id: link.libraryFileId, workspaceId: link.workspaceId }
     }) as DownloadableLibraryFile | null
-    if (!row) throw notFound('File not found')
+    if (!row) throw notFound(text('error.library.file-not-found'))
     await sendDownload(response, row)
   })
 }

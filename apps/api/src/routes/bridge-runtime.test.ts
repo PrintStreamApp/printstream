@@ -48,6 +48,7 @@ const currentBridgeUpdate = {
   runnerAbiVersion: 'node22-ffmpeg7-v1',
   lastCheckedAt: '2026-05-08T21:45:00.000Z',
   lastError: null,
+  lastErrorText: null,
   manualUpdateCommand: null
 }
 

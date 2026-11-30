@@ -1,5 +1,6 @@
 /** Date-only UTC window accepted by workspace and printer Stats endpoints. */
 import { z } from 'zod'
+import { validationMessage } from './messages/validation.js'
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 
@@ -15,6 +16,6 @@ export const statsDateRangeQuerySchema = z.object({
     && new Date(toTime).toISOString().slice(0, 10) === to
     && toTime >= fromTime
     && toTime - fromTime <= 365 * 24 * 60 * 60 * 1000
-}, 'Choose a valid date range of up to 366 days')
+}, validationMessage('validation.stats.date-range'))
 
 export type StatsDateRangeQuery = z.infer<typeof statsDateRangeQuerySchema>

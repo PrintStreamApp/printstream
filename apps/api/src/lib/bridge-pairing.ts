@@ -19,6 +19,7 @@ import { recoverBridgeLibraryAssignments, recoveredBridgeLibraryAssignmentCount 
 import { recoverBridgePrinterAssignments } from './bridge-assignment-recovery.js'
 import { syncBridgePrinterConfig } from './bridge-printer-config.js'
 import { bridgeSessionManager } from './bridge-session-manager.js'
+import { welcomeWorkspaceLanguage } from './general-settings.js'
 import { rootPrisma } from './prisma.js'
 import { broadcastBridgesChanged, broadcastLibraryChanged, broadcastPrinterViewsChanged } from './ws-resource-events.js'
 
@@ -44,6 +45,7 @@ const PAIRED_BRIDGE_SELECT = {
   latestAvailableVersion: true,
   lastUpdateCheckAt: true,
   lastUpdateError: true,
+  lastUpdateErrorText: true,
   lastSeenAt: true,
   lastCrashAt: true,
   lastCrashReason: true,
@@ -87,7 +89,8 @@ export async function pairBridgeToWorkspace(options: {
       bridgeId,
       connected: true,
       workspaceId,
-      heartbeatIntervalSeconds: BRIDGE_HEARTBEAT_INTERVAL_SECONDS
+      heartbeatIntervalSeconds: BRIDGE_HEARTBEAT_INTERVAL_SECONDS,
+      workspaceLanguage: await welcomeWorkspaceLanguage(workspaceId)
     })
     await syncBridgePrinterConfig(bridgeId)
   }

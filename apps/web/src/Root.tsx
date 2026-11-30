@@ -17,12 +17,15 @@ import { useLocation } from 'react-router-dom'
 import { marketingRoutePaths, isMarketingPath } from './lib/marketingManifest'
 import { isPublicToolPath } from './lib/publicToolManifest'
 import { showSplashScreen } from './lib/splashScreen'
+import { BootErrorBoundary, watchBootLoad } from './lib/bootRecovery'
 import { isNativeApp } from './native/bridge'
 import { rememberNativeReturnPath } from './native/navigation'
 
-const App = lazy(() => import('./App').then((module) => ({ default: module.App })))
-const MarketingApp = lazy(() => import('./MarketingApp'))
-const PublicToolApp = lazy(() => import('./PublicToolApp'))
+// Each branch's load is watched so a failed or stalled chunk ends in a reload offer on the splash,
+// not a splash frozen on its last status (see `bootRecovery`).
+const App = lazy(() => watchBootLoad(import('./App').then((module) => ({ default: module.App }))))
+const MarketingApp = lazy(() => watchBootLoad(import('./MarketingApp')))
+const PublicToolApp = lazy(() => watchBootLoad(import('./PublicToolApp')))
 
 /**
  * Suspense fallback for the app branch: re-show the boot splash while the heavy app chunk loads. This
@@ -60,8 +63,10 @@ export function Root() {
   // App branch: show the boot splash while its heavy chunk loads. Marketing branch: no splash (main.tsx
   // dismissed it for the cold load), so the tiny marketing chunk loads against the dark background.
   return (
-    <Suspense fallback={enteredApp ? <AppLoadingSplash /> : null}>
-      {enteredApp ? <App /> : onPublicTool ? <PublicToolApp /> : <MarketingApp />}
-    </Suspense>
+    <BootErrorBoundary>
+      <Suspense fallback={enteredApp ? <AppLoadingSplash /> : null}>
+        {enteredApp ? <App /> : onPublicTool ? <PublicToolApp /> : <MarketingApp />}
+      </Suspense>
+    </BootErrorBoundary>
   )
 }

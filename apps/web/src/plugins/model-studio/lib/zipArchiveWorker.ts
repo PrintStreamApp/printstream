@@ -14,7 +14,9 @@
  */
 /// <reference lib="webworker" />
 import { zipSync } from 'fflate'
+import type { LocalizedText } from '@printstream/shared'
 import { boundedUnzipArchive, type ZipInflationLimits } from './boundedZipArchive'
+import { errorWire } from '../../../localization/textError'
 
 /** fflate's compression-level range. */
 export type ZipCompressionLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
@@ -26,7 +28,8 @@ export type ZipArchiveRequest =
 export type ZipArchiveResponse =
   | { ok: true; entries: Record<string, Uint8Array> }
   | { ok: true; bytes: Uint8Array }
-  | { ok: false; error: string }
+  /** `error` is the message for logs; `text`, when present, is what the page shows (`textError.ts`). */
+  | { ok: false; error: string; text?: LocalizedText }
 
 const ctx = self as unknown as DedicatedWorkerGlobalScope
 
@@ -48,6 +51,8 @@ ctx.onmessage = (event: MessageEvent<ZipArchiveRequest>) => {
   } catch (error) {
     // A thrown codec error is a DATA problem (corrupt zip, bad entry): report it as a result so
     // the client rejects with the real message instead of falling back to re-fail on the main thread.
-    ctx.postMessage({ ok: false, error: error instanceof Error ? error.message : String(error) } satisfies ZipArchiveResponse)
+    // Sent as plain fields: an Error's attached catalog text would not survive the structured clone.
+    const wire = errorWire(error, String(error))
+    ctx.postMessage({ ok: false, error: wire.message, text: wire.text } satisfies ZipArchiveResponse)
   }
 }

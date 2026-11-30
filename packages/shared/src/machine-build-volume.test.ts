@@ -146,13 +146,13 @@ test('validates build-volume limits and keeps a valid negative origin offset', (
     originY: 0,
     height: 250
   }), null)
-  assert.match(validateRectangularMachineBuildVolume({
+  assert.equal(validateRectangularMachineBuildVolume({
     width: 200,
     depth: 200,
     originX: 200,
     originY: 0,
     height: 250
-  }) ?? '', /origin/i)
+  })?.key, 'machine.build-volume.origin-outside-bed')
   assert.throws(() => applyRectangularMachineBuildVolume({}, {
     width: 0,
     depth: 200,
@@ -173,13 +173,13 @@ test('accepts large-format beds and origins when their coordinates remain serial
 })
 
 test('rejects dimensions whose derived bed coordinates overflow', () => {
-  assert.equal(validateRectangularMachineBuildVolume({
+  assert.deepEqual(validateRectangularMachineBuildVolume({
     width: Number.MAX_VALUE,
     depth: 1600,
     height: 900,
     originX: -Number.MAX_VALUE,
     originY: 0
-  }), 'The bed size and origin are too large to serialize safely.')
+  }), { key: 'machine.build-volume.too-large-to-serialize' })
 })
 
 test('serializes small decimal coordinates without exponent notation', () => {

@@ -12,6 +12,7 @@ import {
   permissionValues,
   selectWorkspaceContextRequestSchema,
   switchWorkspaceRequestSchema,
+  text
 } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
 import { buildAuthBootstrapCapabilities } from '../lib/auth-capabilities.js'
@@ -20,7 +21,7 @@ import { authProviderRegistry } from '../lib/auth-registry.js'
 import { clearAuthSessionCookie, readRequestAuthSessionSecretHash, revokeRequestAuthSession } from '../lib/auth-session.js'
 import { listCustomersForUser } from '../lib/billing-scope.js'
 import { listWorkspaces } from '../lib/workspace-resolution.js'
-import { badRequest, forbidden, notFound, unauthorized } from '../lib/http-error.js'
+import { forbidden, notFound, unauthorized } from '../lib/http-error.js'
 import { prisma } from '../lib/prisma.js'
 import { rootPrisma } from '../lib/prisma.js'
 import { hasSupportAccessBypass, isSupportAccessAllowed, listSupportAccessibleWorkspaces } from '../lib/support-access.js'
@@ -29,6 +30,7 @@ import { clearWorkspaceContextCookie, setWorkspaceContextCookie, withWorkspaceRe
 import { isPublicDemoWorkspace } from '../lib/public-demo-policy.js'
 import { authManagementRouter } from './auth-management.js'
 import { visibleWorkspacesWhere } from '../lib/workspace-visibility.js'
+import { invalidRequest } from '../lib/validation-error.js'
 
 export const authRouter = Router()
 
@@ -81,12 +83,12 @@ authRouter.get('/bootstrap', async (request, response) => {
 
 authRouter.post('/switch-workspace', async (request, response) => {
   if (request.auth.actor.type !== 'user') {
-    throw unauthorized('Sign in to switch workspaces.')
+    throw unauthorized(text('error.auth.sign-switch-workspaces'))
   }
 
   const parsed = switchWorkspaceRequestSchema.safeParse(request.body)
   if (!parsed.success) {
-    throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid workspace switch payload.')
+    throw invalidRequest(parsed.error)
   }
 
   annotateRequestAuditLog(request, {
@@ -107,7 +109,7 @@ authRouter.post('/switch-workspace', async (request, response) => {
 authRouter.post('/workspace-context', async (request, response) => {
   const parsed = selectWorkspaceContextRequestSchema.safeParse(request.body)
   if (!parsed.success) {
-    throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid workspace context payload.')
+    throw invalidRequest(parsed.error)
   }
 
   annotateRequestAuditLog(request, {
@@ -184,11 +186,11 @@ authRouter.post('/sessions/:sessionId/revoke', async (request, response) => {
   })
 
   if (!session) {
-    throw forbidden('Session not found or no longer active.')
+    throw forbidden(text('error.auth.session-not-found-no-longer'))
   }
 
   if (currentSessionSecretHash != null && session.secretHash === currentSessionSecretHash) {
-    throw forbidden('Use sign out to revoke the current browser session.')
+    throw forbidden(text('error.auth.use-sign-out-revoke-current'))
   }
 
   annotateRequestAuditLog(request, {
@@ -213,11 +215,11 @@ authRouter.post('/sessions/:sessionId/revoke', async (request, response) => {
 
 function requireCurrentUserId(request: Parameters<typeof authRouter.get>[0] extends never ? never : import('express').Request): string {
   if (request.auth.actor.type === 'anonymous') {
-    throw unauthorized('Sign in to manage sessions.')
+    throw unauthorized(text('error.auth.sign-manage-sessions'))
   }
 
   if (request.auth.actor.type !== 'user') {
-    throw forbidden('Only signed-in users can manage browser sessions.')
+    throw forbidden(text('error.auth.only-signed-users-can-manage'))
   }
 
   return request.auth.actor.userId
@@ -395,7 +397,7 @@ async function selectWorkspaceContext(
   workspaceId: string | null
 ) {
   if (request.auth.actor.type !== 'user') {
-    throw unauthorized('Sign in to change workspace context.')
+    throw unauthorized(text('error.auth.sign-change-workspace-context'))
   }
 
   if (!request.auth.authEnabled) {
@@ -410,10 +412,10 @@ async function selectWorkspaceContext(
       select: { id: true }
     })
     if (!workspace) {
-      throw notFound('Workspace not found.')
+      throw notFound(text('error.auth.workspace-not-found'))
     }
     if (await isWorkspaceDisabled({ workspaceId })) {
-      throw forbidden('This workspace is disabled.')
+      throw forbidden(text('error.auth.workspace-disabled'))
     }
 
     setWorkspaceContextCookie(response, workspace.id)
@@ -429,7 +431,7 @@ async function selectWorkspaceContext(
 
   if (request.auth.actor.isPlatformUser) {
     if (await isWorkspaceDisabled({ workspaceId })) {
-      throw forbidden('This workspace is disabled.')
+      throw forbidden(text('error.auth.workspace-disabled'))
     }
 
     const workspace = await rootPrisma.workspace.findMany({
@@ -437,7 +439,7 @@ async function selectWorkspaceContext(
       select: { id: true }
     })
     if (workspace.length === 0) {
-      throw notFound('Workspace not found.')
+      throw notFound(text('error.auth.workspace-not-found'))
     }
 
     const memberships = await rootPrisma.authWorkspaceMembership.findMany({
@@ -454,7 +456,7 @@ async function selectWorkspaceContext(
       bypassSupportAccess: hasSupportAccessBypass(request.auth.platformPermissions ?? request.auth.permissions)
     })
     if (memberships.length === 0 && !supportAccessAllowed) {
-      throw forbidden('You do not have access to this workspace.')
+      throw forbidden(text('error.auth.you-do-not-have-access'))
     }
 
     setWorkspaceContextCookie(response, workspaceId)
@@ -474,7 +476,7 @@ async function selectWorkspaceContext(
   })
 
   if (!membership || await isWorkspaceDisabled({ workspaceId })) {
-    throw forbidden('You do not have access to this workspace.')
+    throw forbidden(text('error.auth.you-do-not-have-access'))
   }
 
   setWorkspaceContextCookie(response, workspaceId)

@@ -4,6 +4,7 @@ import { nativeNotificationAccount } from '@printstream/shared'
 import { Button, Checkbox, Stack, Typography } from '@mui/joy'
 import { FormDialog } from '../../components/FormDialog'
 import { useAuthBootstrapQuery } from '../../lib/authQuery'
+import { useTr } from '../../localization/i18n'
 import { desktopRequest, supportsDesktopNotifications } from '../../native/desktopBridge'
 import { notificationScopes } from '../../native/notificationScopes'
 import { finishAppNotificationSettings, hasAppNotificationSettingsRequest, subscribeAppNotificationSettings, takeAppNotificationSettingsRequest } from '../../native/appSettings'
@@ -12,6 +13,7 @@ interface Preferences { enabled: string[]; asked: boolean }
 
 /** Explicit consent is per origin/account/scope; bootstrap changes never enable new scopes. */
 export function DesktopNotificationSettings() {
+  const { tr } = useTr()
   const settingsEntry = useRef(hasAppNotificationSettingsRequest())
   const bootstrap = useAuthBootstrapQuery().data
   const [open, setOpen] = useState(false)
@@ -63,7 +65,7 @@ export function DesktopNotificationSettings() {
           if (requested || !preferences.asked) setOpen(true)
         }
       } catch {
-        if (active) setError('Could not read desktop notification settings.')
+        if (active) setError(tr('notifications.desktop.read-failed'))
       } finally {
         if (active) setLoading(false)
       }
@@ -71,7 +73,7 @@ export function DesktopNotificationSettings() {
 
     void loadPreferences()
     return () => { active = false }
-  }, [account, scopeKey, hasBootstrap, revision])
+  }, [account, scopeKey, hasBootstrap, revision, tr])
 
   if (!supportsDesktopNotifications() || !account || (!scopes.length && !settingsEntry.current)) return null
 
@@ -89,7 +91,7 @@ export function DesktopNotificationSettings() {
       setOpen(false)
     } catch {
       if (currentContext.current === contextKey) {
-        setError('Could not save desktop notification settings. Please try again.')
+        setError(tr('notifications.desktop.save-failed'))
       }
     } finally {
       if (currentContext.current === contextKey) setBusy(false)
@@ -101,23 +103,23 @@ export function DesktopNotificationSettings() {
     try {
       await desktopRequest('notifications.test')
     } catch {
-      if (currentContext.current === contextKey) setError('This computer could not display a test notification.')
+      if (currentContext.current === contextKey) setError(tr('notifications.desktop.test-failed'))
     }
   }
 
-  return <FormDialog open={open} title="App settings: Notifications"
-    description="Choose which workspaces send alerts to this computer."
-    submitLabel="Save" cancelLabel="Not now" busy={busy || loading} error={error}
+  return <FormDialog open={open} title={tr('notifications.desktop.dialog-title')}
+    description={tr('notifications.desktop.dialog-description')}
+    submitLabel={tr('common.save')} cancelLabel={tr('notifications.desktop.not-now')} busy={busy || loading} error={error}
     onClose={() => { void save(saved) }} onSubmit={() => { void save(selected) }}>
     <Stack spacing={2}>
-      {scopes.length === 0 && <Typography>No notification workspaces are available for this account.</Typography>}
+      {scopes.length === 0 && <Typography>{tr('notifications.desktop.no-scopes')}</Typography>}
       {scopes.map((scope) => <Checkbox key={scope.id} label={scope.name}
         checked={selected.includes(scope.id)} disabled={busy || loading}
         onChange={(event) => setSelected((previous) => event.target.checked
           ? [...previous, scope.id] : previous.filter((id) => id !== scope.id))} />)}
-      <Typography level="body-sm">Alerts arrive directly from your servers while PrintStream runs in the background. Quitting PrintStream stops alerts. Offline alerts are retained for up to one hour, subject to server capacity; restarting the server clears pending alerts.</Typography>
+      <Typography level="body-sm">{tr('notifications.desktop.delivery-note')}</Typography>
       <Button size="sm" variant="plain" disabled={busy || loading}
-        onClick={() => { void testNotifications() }}>Test desktop notifications</Button>
+        onClick={() => { void testNotifications() }}>{tr('notifications.desktop.test')}</Button>
     </Stack>
   </FormDialog>
 }

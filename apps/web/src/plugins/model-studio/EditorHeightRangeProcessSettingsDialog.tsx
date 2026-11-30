@@ -7,6 +7,7 @@ import { PER_OBJECT_PROCESS_KEYS } from '@printstream/shared'
 import type { ProcessSettingsDialogProps } from '../../components/ProcessSettingsDialog'
 import type { SliceSettingsController } from '../../components/library/SliceSettingsPanel'
 import { LazyProcessSettingsDialog } from './LazyProcessSettingsDialog'
+import { useTr } from '../../localization/i18n'
 import { applyEditorHeightRangeSettings } from './lib/editorHeightRangeSettings'
 import { effectiveHeightRanges, type EditorHeightRange, type EditorState } from './lib/editorModel'
 
@@ -30,6 +31,7 @@ interface EditorHeightRangeProcessSettingsDialogProps {
 
 /** Render a range's process settings when its source object and band still exist. */
 export function EditorHeightRangeProcessSettingsDialog(props: EditorHeightRangeProcessSettingsDialogProps) {
+  const { tr } = useTr()
   const {
     target, rangeIndex, perObject, stateRef, defaultLayerHeightMm,
     setObjectHeightRanges, resolveConfig, onClose
@@ -57,7 +59,7 @@ export function EditorHeightRangeProcessSettingsDialog(props: EditorHeightRangeP
       allowedKeys={HEIGHT_RANGE_TUNABLE_KEYS}
       baseOverlay={{ ...perObject.globalOverrides, ...objectOverrides }}
       resolveConfig={resolveConfig}
-      titlePrefix="Range settings"
+      titlePrefix={tr('editor.dialogs.process-settings.range-title')}
       onApply={(overrides) => {
         setObjectHeightRanges(target.objectId, applyEditorHeightRangeSettings(
           ranges, rangeIndex, overrides, defaultLayerHeightMm

@@ -62,6 +62,14 @@ import {
 } from './lib/meshBoolean'
 import type { EditorImportStore } from './lib/editorImportStore'
 import type { PartRef } from './lib/selectionModel'
+import { joinSentences, tr } from '../../localization/i18n'
+
+/** "Applied the union.", one sentence per operation. */
+const APPLIED_MESSAGES: Record<MeshBooleanOperation, () => string> = {
+  union: () => tr('editor.boolean.applied-union'),
+  difference: () => tr('editor.boolean.applied-difference'),
+  intersection: () => tr('editor.boolean.applied-intersection')
+}
 
 /** Everything the boolean reads from, or writes back into, the editor it runs inside. */
 export interface EditorMeshBooleanParams {
@@ -420,7 +428,7 @@ export function useEditorMeshBoolean({
       : before
     if (!withRemovals) {
       // Nothing changed, so nothing claims to have, and no history entry is recorded for a no-op.
-      toast.error('The object this boolean was working on is no longer on this plate.')
+      toast.error(tr('editor.boolean.host-gone'))
       return
     }
     // The result becomes the object's geometry on EVERY copy of it, not just the one that was
@@ -494,8 +502,10 @@ export function useEditorMeshBoolean({
       regenerateActiveThumbnailRef.current?.()
       setGizmoMode(RESTING_GIZMO_MODE)
       const keptHelperVolumes = solidPartsOnly ? excludedHelperOperands.length : 0
-      toast.success(`Applied the ${booleanOperation}.`
-        + (keptHelperVolumes > 0 ? ` ${keptHelperVolumes} helper volume${keptHelperVolumes === 1 ? '' : 's'} left in place.` : ''))
+      toast.success(joinSentences([
+        APPLIED_MESSAGES[booleanOperation](),
+        keptHelperVolumes > 0 && tr('editor.boolean.helpers-left-in-place', { count: keptHelperVolumes })
+      ]))
       return
     }
     recordHistoryRef.current?.()
@@ -510,8 +520,10 @@ export function useEditorMeshBoolean({
     // an operand like any other and has just been consumed, so counting it here would report the
     // opposite of what happened.
     const keptHelpers = solidPartsOnly ? excludedHelperOperands.length : 0
-    toast.success(`Applied the ${booleanOperation}.`
-      + (keptHelpers > 0 ? ` ${keptHelpers} helper volume${keptHelpers === 1 ? '' : 's'} left in place.` : ''))
+    toast.success(joinSentences([
+      APPLIED_MESSAGES[booleanOperation](),
+      keptHelpers > 0 && tr('editor.boolean.helpers-left-in-place', { count: keptHelpers })
+    ]))
   }, [booleanOperation, booleanNameFor, importStore, setPartSelection,
     setGizmoPart, nextInstanceKey, recordHistoryRef, regenerateActiveThumbnailRef, rotorOf,
     setAddedPartMeshVersion, setGizmoMode, setRebuildToken, setSelectedKey,
@@ -598,13 +610,13 @@ export function useEditorMeshBoolean({
       working: listA.length, listA: listA.length, listB: listB.length
     })
     if (shortfall) {
-      toast.error(`${shortfall} Its helper volumes are excluded by "Solid parts only"; turn that off to use their shapes.`)
+      toast.error(tr('editor.boolean.shortfall-solid-only', { reason: shortfall }))
       return
     }
     const soupsA = listA.map(soupFor)
     const soupsB = listB.map(soupFor)
     if (soupsA.some((soup) => !soup) || soupsB.some((soup) => !soup)) {
-      toast.error('Some of the selected models are still loading.')
+      toast.error(tr('editor.boolean.still-loading'))
       return
     }
     // An operand can be present and rendered yet contribute NO triangles: an object whose only
@@ -617,7 +629,7 @@ export function useEditorMeshBoolean({
       return soup != null && soup.length === 0
     })
     if (emptyOperand) {
-      toast.error(`${booleanNameFor(emptyOperand)} has no printed geometry to combine.`)
+      toast.error(tr('editor.boolean.no-geometry', { name: booleanNameFor(emptyOperand) }))
       return
     }
     const plan = planMeshBooleanConsumption(
@@ -651,7 +663,7 @@ export function useEditorMeshBoolean({
       if (result.length === 0) {
         // A real answer, not a failure: two shapes that do not touch have no intersection. Saying so
         // is the difference between "nothing happened" and "the tool broke".
-        toast.warn('The result is empty: the shapes do not overlap.')
+        toast.warn(tr('editor.boolean.empty-result'))
         return
       }
       if (isPartMode && host && hostGroup) {
@@ -731,22 +743,23 @@ export function useEditorMeshBoolean({
       setGizmoMode('translate')
       // Studio says nothing about either count. Volumes going missing is the user's work going away,
       // and this editor's rule (see the split tool) is to say so rather than drop them silently.
-      toast.success(`Applied the ${booleanOperation}.`
-        + (carried.length > 0 ? ` Kept ${carried.length} helper volume${carried.length === 1 ? '' : 's'}.` : '')
-        + (droppedCount > 0
-          ? ` ${droppedCount} helper volume${droppedCount === 1 ? '' : 's'} on the subtracted shape${droppedCount === 1 ? '' : 's'} could not be carried over: undo to get ${droppedCount === 1 ? 'it' : 'them'} back.`
-          : ''))
+      toast.success(joinSentences([
+        APPLIED_MESSAGES[booleanOperation](),
+        carried.length > 0 && tr('editor.boolean.helpers-kept', { count: carried.length }),
+        droppedCount > 0 && tr('editor.boolean.helpers-dropped', { count: droppedCount })
+      ]))
     } catch (error) {
       // THE closed-solid gate's refusal, raised inside the evaluation (on the worker thread when
       // there is one) because it costs about a second on a dense operand. It knows the operand's
       // POSITION only, so naming it happens here, along with the repair that fixes it.
       if (error instanceof MeshBooleanOpenOperandError) {
         const key = [...listA, ...listB][error.operandIndex]
-        toast.error(`${key ? booleanNameFor(key) : 'An operand'} is not a closed solid.`
-          + ' Repair it first (right-click the object, Repair mesh).')
+        toast.error(key
+          ? tr('editor.boolean.not-closed-named', { name: booleanNameFor(key) })
+          : tr('editor.boolean.not-closed'))
         return
       }
-      toast.error(error instanceof Error ? error.message : 'Unable to run the boolean.')
+      toast.error(error instanceof Error ? error.message : tr('editor.boolean.failed'))
     } finally {
       setBooleanBusy(false)
     }

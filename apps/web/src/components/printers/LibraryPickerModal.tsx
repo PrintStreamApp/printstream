@@ -30,10 +30,11 @@ import { PaginatedLibraryBrowser } from '../../components/library/PaginatedLibra
 import { LibraryBrowser, type LibrarySort, type LibraryViewMode } from '../../components/LibraryBrowser'
 import { libraryFacetsEmpty, useLibraryFilters } from '../../hooks/useLibraryFilters'
 import { useLocalStorageState } from '../../hooks/useLocalStorageState'
-import { LIBRARY_GROUP_OPTIONS, type LibraryGroupBy } from '../../lib/libraryDirectory'
+import { libraryGroupOptions, type LibraryGroupBy } from '../../lib/libraryDirectory'
 import { parseLibraryViewMode, parseLibrarySort } from '../../lib/printersViewHelpers'
-import { LIBRARY_PAGE_SIZE_OPTIONS, LIBRARY_SORT_OPTIONS, parseLibraryGroup } from '../../lib/libraryViewHelpers'
+import { LIBRARY_PAGE_SIZE_OPTIONS, librarySortOptions, parseLibraryGroup } from '../../lib/libraryViewHelpers'
 import { libraryGroupKey, librarySortKey, libraryViewModeKey } from '../../lib/storageKeys'
+import { useTr } from '../../localization/i18n'
 
 export function LibraryPickerModal({
   printerName,
@@ -53,6 +54,7 @@ export function LibraryPickerModal({
   // can fit more thumbnails per row (the grid auto-fills columns to the width).
   const PICKER_LIST_DIALOG_MAX_WIDTH = 640
   const PICKER_ICON_DIALOG_MAX_WIDTH = 'min(960px, 96vw)'
+  const { tr } = useTr()
   const [folderId, setFolderId] = useState<string | null>(null)
   const [bridgeId, setBridgeId] = useState<string | null>(null)
   const [search, setSearch] = useState('')
@@ -157,13 +159,13 @@ export function LibraryPickerModal({
       : (
           <EmptyState
             icon={<Inventory2RoundedIcon />}
-            title={bridgeRootMode ? 'No bridges connected' : 'No files here'}
+            title={bridgeRootMode ? tr('printer.picker.no-bridges-title') : tr('printer.picker.no-files-title')}
             description={
               filters.activeMetadataFilterCount > 0
-                ? 'No files match the current filters.'
+                ? tr('printer.picker.no-files-match-filters')
                 : bridgeRootMode
-                  ? 'Connect a bridge to browse its files.'
-                  : canSlice ? 'No printable or slicable files to pick here.' : 'No printable files to pick here.'
+                  ? tr('printer.picker.connect-bridge-to-browse')
+                  : canSlice ? tr('printer.picker.no-printable-or-slicable-files') : tr('printer.picker.no-printable-files')
             }
           />
         )
@@ -189,7 +191,7 @@ export function LibraryPickerModal({
         getFileDisabledReason={(file) => {
           if (isDirectPrintableFileName(file.name)) return null
           if (isUnslicedThreeMfFile(file) && !canSlice) {
-            return 'You need Library Upload permission to slice 3MF files before printing.'
+            return tr('printer.picker.slice-permission-needed')
           }
           return null
         }}
@@ -206,14 +208,14 @@ export function LibraryPickerModal({
         }}
       >
         <ModalClose />
-        <Typography level="h4">{printerName ? `Print on ${printerName}` : 'Print from library'}</Typography>
+        <Typography level="h4">{printerName ? tr('printer.picker.print-on', { name: printerName }) : tr('printer.picker.print-from-library')}</Typography>
         <ScrollableDialogBody sx={{ mt: 1.5, p: 0 }}>
         <Typography level="body-sm" textColor="text.tertiary" sx={{ mb: 1 }}>
-          Choose a file from your library.
+          {tr('printer.picker.choose-file')}
         </Typography>
 
         <Stack spacing={2} sx={{ width: '100%', minWidth: 0 }}>
-          <DialogSection title="Location">
+          <DialogSection title={tr('printer.picker.location')}>
               <LibraryBreadcrumbRow favoritesOnly={favoritesOnly} onFavoritesOnlyChange={setFavoritesOnly}>
                 <LibraryBreadcrumb
                   crumbs={breadcrumb}
@@ -222,15 +224,15 @@ export function LibraryPickerModal({
               </LibraryBreadcrumbRow>
           </DialogSection>
 
-          <DialogSection title="Files">
+          <DialogSection title={tr('printer.picker.files')}>
               <Stack spacing={1}>
                 <DirectoryPrimaryToolbar
                   pinnable={false}
                   searchValue={search}
                   onSearchChange={setSearch}
-                  searchPlaceholder="Search files and folders"
-                  searchAriaLabel="Search print library"
-                  searchEndDecorator={<SearchScopeToggle allFolders={searchAllFolders} onChange={setSearchAllFolders} />}
+                  searchPlaceholder={tr('printer.picker.search-placeholder')}
+                  searchAriaLabel={tr('printer.picker.search-label')}
+                  searchEndDecorator={(fit) => <SearchScopeToggle allFolders={searchAllFolders} onChange={setSearchAllFolders} fit={fit} />}
                   filters={{
                     activeCount: filters.activeMetadataFilterCount,
                     onClear: filters.clearMetadataFilters,
@@ -238,18 +240,18 @@ export function LibraryPickerModal({
                     disabled: libraryFacetsEmpty(filters),
                     children: <LibraryMetadataFilters filters={filters} />
                   }}
-                  grouping={{ value: group, options: LIBRARY_GROUP_OPTIONS, onChange: setGroup }}
+                  grouping={{ value: group, options: libraryGroupOptions(), onChange: setGroup }}
                   pageSizeValue={filters.pageSize}
-                  pageSizeOptions={LIBRARY_PAGE_SIZE_OPTIONS.map((value) => ({ value, label: `${value} per page` }))}
+                  pageSizeOptions={LIBRARY_PAGE_SIZE_OPTIONS.map((value) => ({ value, label: tr('printer.picker.per-page', { count: value }) }))}
                   onPageSizeChange={(value) => filters.setPageSize(value as (typeof LIBRARY_PAGE_SIZE_OPTIONS)[number])}
-                  pageSizeAriaLabel="Items per page"
-                  pageSizeRenderValue={(value) => `${value} per page`}
+                  pageSizeAriaLabel={tr('printer.picker.items-per-page')}
+                  pageSizeRenderValue={(value) => tr('printer.picker.per-page', { count: Number(value) })}
                   sortValue={sort.key}
-                  sortOptions={LIBRARY_SORT_OPTIONS}
+                  sortOptions={librarySortOptions()}
                   onSortValueChange={(key) => setSort({ ...sort, key })}
                   sortDirection={sort.dir}
                   onSortDirectionChange={(dir) => setSort({ ...sort, dir })}
-                  sortAriaLabel="Sort library by"
+                  sortAriaLabel={tr('printer.picker.sort-label')}
                   viewMode={viewMode}
                   onViewModeChange={setViewMode}
                   compactControls
@@ -261,7 +263,7 @@ export function LibraryPickerModal({
                     loadingNode={
                       <Stack spacing={1} alignItems="center" sx={{ py: 4 }}>
                         <CircularProgress size="sm" />
-                        <Typography level="body-sm" textColor="text.tertiary">Loading library…</Typography>
+                        <Typography level="body-sm" textColor="text.tertiary">{tr('printer.picker.loading-library')}</Typography>
                       </Stack>
                     }
                     group={group}
@@ -287,7 +289,7 @@ export function LibraryPickerModal({
         </ScrollableDialogBody>
 
         <Stack direction="row" justifyContent="flex-end" sx={{ pt: 1 }}>
-          <Button variant="plain" onClick={onClose}>Cancel</Button>
+          <Button variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
         </Stack>
       </ScrollableModalDialog>
     </Modal>

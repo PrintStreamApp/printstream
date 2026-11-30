@@ -18,6 +18,7 @@ import CloseFullscreenRoundedIcon from '@mui/icons-material/CloseFullscreenRound
 import FullscreenExitRoundedIcon from '@mui/icons-material/FullscreenExitRounded'
 import FullscreenRoundedIcon from '@mui/icons-material/FullscreenRounded'
 import OpenInFullRoundedIcon from '@mui/icons-material/OpenInFullRounded'
+import { useTr } from '../localization/i18n'
 
 type ToggleButtonProps = Pick<IconButtonProps, 'variant' | 'color' | 'size' | 'sx'> & {
   active: boolean
@@ -26,7 +27,8 @@ type ToggleButtonProps = Pick<IconButtonProps, 'variant' | 'color' | 'size' | 's
 
 /** Grow the dialog to the screen bar a gutter, and back to its normal footprint. */
 export function MaximizeDialogButton({ active, onToggle, size = 'sm', variant = 'plain', color = 'neutral', sx }: ToggleButtonProps) {
-  const label = active ? 'Shrink dialog' : 'Maximize dialog'
+  const { tr } = useTr()
+  const label = active ? tr('dialogs.presentation.shrink') : tr('dialogs.presentation.maximize')
   return (
     <Tooltip title={label}>
       <IconButton
@@ -57,9 +59,10 @@ export function FullScreenDialogButton({
   color = 'neutral',
   sx
 }: ToggleButtonProps & { contentLabel?: string }) {
+  const { tr } = useTr()
   const label = active
-    ? 'Exit full screen'
-    : contentLabel ? `Full screen (${contentLabel})` : 'Full screen'
+    ? tr('dialogs.presentation.exit-full-screen')
+    : contentLabel ? tr('dialogs.presentation.full-screen-content', { content: contentLabel }) : tr('dialogs.presentation.full-screen')
   return (
     <Tooltip title={label}>
       <IconButton

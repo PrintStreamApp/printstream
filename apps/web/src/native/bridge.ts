@@ -3,7 +3,8 @@
  * native capabilities declared here so browser code can detect the host without
  * reaching into Capacitor globals or learning implementation details.
  */
-import { buildModelImportFileName } from '@printstream/shared'
+import { buildModelImportFileName, type NativeLocale } from '@printstream/shared'
+import { tr } from '../localization/i18n'
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import {
   desktopPlatform,
@@ -28,6 +29,8 @@ export interface PrintStreamInstancePlugin {
     destinations: Array<{ name: string; path: string }>
   }): Promise<void>
   menu(options: { view: 'switcher' | 'startup' | 'settings' | 'billing' }): Promise<void>
+  /** Tells the host the language the web shows (`nativeLocaleSchema`), for its own menus and dialogs. */
+  setNativeLocale(options: NativeLocale): Promise<void>
 }
 
 export interface NativeModelDestination {
@@ -83,7 +86,8 @@ export const PrintStreamInstance: PrintStreamInstancePlugin = {
   setConnectionName: (options) => isNativeDesktop() ? desktopRequest('setConnectionName', options) : androidInstance.setConnectionName(options),
   signedOut: () => isNativeDesktop() ? desktopRequest('signedOut') : androidInstance.signedOut(),
   navigation: (options) => isNativeDesktop() ? desktopRequest('navigation', options) : androidInstance.navigation(options),
-  menu: (options) => isNativeDesktop() ? desktopRequest('menu', options) : androidInstance.menu(options)
+  menu: (options) => isNativeDesktop() ? desktopRequest('menu', options) : androidInstance.menu(options),
+  setNativeLocale: (options) => isNativeDesktop() ? desktopRequest('nativeLocale.set', options) : androidInstance.setNativeLocale(options)
 }
 
 export function isNativeApp(): boolean {
@@ -103,15 +107,15 @@ export async function nativeAppBuild(): Promise<NativeAppBuild | null> {
   }
   if (isNativeAndroid()) {
     const { version } = await androidApp.getInfo()
-    return { label: 'Android app', version }
+    return { label: tr('native.app-label.android'), version }
   }
   return null
 }
 
 function desktopAppLabel(platform: ReturnType<typeof desktopPlatform>): string {
-  if (platform === 'win32') return 'Windows app'
-  if (platform === 'darwin') return 'macOS app'
-  return 'Linux app'
+  if (platform === 'win32') return tr('native.app-label.windows')
+  if (platform === 'darwin') return tr('native.app-label.macos')
+  return tr('native.app-label.linux')
 }
 
 /** Discover only providers implemented by this installed native wrapper version. */
@@ -144,7 +148,7 @@ export async function downloadAndImportFromModelProvider(
   | { cancelled: true }
 > {
   let listener: PluginListenerHandle | null = null
-  if (window.__printstreamChooseModelDestination) throw new Error('A model browser is already open.')
+  if (window.__printstreamChooseModelDestination) throw new Error(tr('native.model-browser.already-open'))
   const chooseCapturedDestination = async (fileName: string) => {
     const destination = await chooseDestination(fileName)
     if (!destination) return null
@@ -154,7 +158,7 @@ export async function downloadAndImportFromModelProvider(
   try {
     if (isNativeDesktop()) return await desktopRequest('modelBrowser.downloadAndImport', options)
     if (!isNativeAndroid() || !Capacitor.isPluginAvailable('PrintStreamModelBrowser')) {
-      throw new Error('This installed app does not support model-site browsing.')
+      throw new Error(tr('native.model-browsing-unsupported'))
     }
     listener = await androidModelBrowser.addListener('destinationRequested', (event) => {
       void (async () => {
@@ -171,13 +175,21 @@ export async function downloadAndImportFromModelProvider(
     })
     return await androidModelBrowser.downloadAndImport(options)
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    if (/The (MakerWorld|Printables) download was cancelled\./.test(message)) {
-      return { cancelled: true }
-    }
+    if (isModelBrowserCancellation(error)) return { cancelled: true }
     throw error
   } finally {
     delete window.__printstreamChooseModelDestination
     await listener?.remove()
   }
+}
+
+/**
+ * Whether the Android model browser was closed without an import. Current builds reject with the
+ * stable `CANCELLED` code, whatever language the message is in; an older build only sends the
+ * English sentence, which is still matched.
+ */
+export function isModelBrowserCancellation(error: unknown): boolean {
+  if (error && typeof error === 'object' && (error as { code?: unknown }).code === 'CANCELLED') return true
+  const message = error instanceof Error ? error.message : String(error)
+  return /The (MakerWorld|Printables) download was cancelled\./.test(message)
 }

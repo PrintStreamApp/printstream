@@ -33,6 +33,7 @@ import { PublicSlicingDialog } from './PublicSlicingDialog'
 import { submitPublicSlice, type PublicSlicingSession } from './lib/publicSlicingClient'
 import { usePromptDialog } from '../../components/PromptDialogProvider'
 import { hasPostProcessingScripts, hasPostProcessingValue } from './lib/projectScriptSafety'
+import { useTr } from '../../localization/i18n'
 
 // Global process + per-material "tune" dialogs. The library host renders these from its
 // still-mounted slice dialog; a workspace-less host has no such wrapper, so it renders them here,
@@ -55,6 +56,7 @@ export interface LocalEditorSurfaceProps {
 }
 
 export function LocalEditorSurface({ project, projectFile, importStore, archiveRef, onProjectFileChanged, onClose }: LocalEditorSurfaceProps) {
+  const { tr } = useTr()
   const isMobileViewport = useMobileViewport()
   const { confirm } = usePromptDialog()
   const projectSource = useMemo(() => createLocalProjectSource(project), [project])
@@ -83,9 +85,9 @@ export function LocalEditorSurface({ project, projectFile, importStore, archiveR
       || hasPostProcessingValue(target.processSettingOverrides?.post_process)
     if (carriesHostScripts) {
       const accepted = await confirm({
-        title: 'Post-processing scripts will not run',
-        description: 'This project contains commands intended to run on the slicer computer. Public slicing removes those commands before upload. Printer G-code in the project is preserved.',
-        confirmLabel: 'Slice without scripts',
+        title: tr('editor.dialogs.local-project.scripts-title'),
+        description: tr('editor.dialogs.local-project.scripts-description'),
+        confirmLabel: tr('editor.dialogs.local-project.scripts-confirm'),
         color: 'warning'
       })
       if (!accepted) return
@@ -99,7 +101,7 @@ export function LocalEditorSurface({ project, projectFile, importStore, archiveR
     try {
       const prepared = await options.stageSnapshot(safeTarget, controller.selectedSlicerTargetId, options.signal)
       if (!(prepared instanceof Uint8Array)) {
-        throw new Error('The browser could not prepare this project for public slicing.')
+        throw new Error(tr('editor.dialogs.local-project.prepare-failed'))
       }
       const session = await submitPublicSlice(
         prepared,
@@ -119,7 +121,7 @@ export function LocalEditorSurface({ project, projectFile, importStore, archiveR
     } finally {
       setSubmittingPublicSlice(false)
     }
-  }, [confirm, controller, project.archive, project.fileName, slicingAvailable, slicingReady])
+  }, [confirm, controller, project.archive, project.fileName, slicingAvailable, slicingReady, tr])
 
   // Read through a ref so the catalogue settling does not rebuild the save target (which would
   // otherwise be a new object on every catalogue update, for a value only a save ever reads).
@@ -148,12 +150,12 @@ export function LocalEditorSurface({ project, projectFile, importStore, archiveR
       // `PreviewOverlay`, gate the same way.
       if (!managerProps.open) return null
       return (
-        <LazyDialogBoundary label="presets" onClose={managerProps.onClose}>
+        <LazyDialogBoundary name="local presets" pendingLabel={tr('editor.dialogs.local-project.lazy-opening-presets')} failureTitle={tr('editor.dialogs.local-project.lazy-failed-presets')} onClose={managerProps.onClose}>
           <LocalSlicingPresetsDialog {...managerProps} />
         </LazyDialogBoundary>
       )
     },
-    []
+    [tr]
   )
 
   return (
@@ -165,7 +167,7 @@ export function LocalEditorSurface({ project, projectFile, importStore, archiveR
         saveTarget={saveTarget}
         sliceConfig={controller}
         canSlice={slicingAvailable && slicingReady}
-        sliceDisabledReason={!slicingAvailable ? 'Public slicing capacity is unavailable on this server.' : sliceDisabledReason ?? undefined}
+        sliceDisabledReason={!slicingAvailable ? tr('editor.dialogs.local-project.slicing-unavailable') : sliceDisabledReason ?? undefined}
         slicing={submittingPublicSlice}
         onSlice={slicePublicProject}
         // Drives the bed + zones and follows a model switch, exactly as the library host does; and
@@ -193,7 +195,7 @@ export function LocalEditorSurface({ project, projectFile, importStore, archiveR
         />
       )}
       {processSettingsDialogOpen && controller.selectedProcessProfile && (
-        <LazyDialogBoundary label="settings" onClose={() => { controller.setProcessSettingsDialogOpen(false); controller.setSettingsSearchKey(null) }}>
+        <LazyDialogBoundary name="settings" pendingLabel={tr('library.slice.lazy.opening-settings')} failureTitle={tr('library.slice.lazy.failed-settings')} onClose={() => { controller.setProcessSettingsDialogOpen(false); controller.setSettingsSearchKey(null) }}>
           <ProcessSettingsDialog
             open
             initialQuery={controller.settingsSearchKey ?? undefined}
@@ -232,14 +234,14 @@ export function LocalEditorSurface({ project, projectFile, importStore, archiveR
           ?? (option?.id.startsWith('profile:') ? option.id.slice('profile:'.length) : null)
         if (!profileId) return null
         return (
-          <LazyDialogBoundary label="settings" onClose={() => { setFilamentSettingsFilamentId(null); controller.setSettingsSearchKey(null) }}>
+          <LazyDialogBoundary name="settings" pendingLabel={tr('library.slice.lazy.opening-settings')} failureTitle={tr('library.slice.lazy.failed-settings')} onClose={() => { setFilamentSettingsFilamentId(null); controller.setSettingsSearchKey(null) }}>
             <FilamentSettingsDialog
               open
               initialQuery={controller.settingsSearchKey ?? undefined}
               onClose={() => { setFilamentSettingsFilamentId(null); controller.setSettingsSearchKey(null) }}
               slicerTargetId={controller.selectedSlicerTargetId}
               filamentProfileId={profileId}
-              filamentProfileName={option?.presetLabel ?? option?.material ?? option?.label ?? `Material ${filamentSettingsFilamentId}`}
+              filamentProfileName={option?.presetLabel ?? option?.material ?? option?.label ?? tr('editor.plate.material-number', { id: filamentSettingsFilamentId })}
               filamentPresetFullName={option?.profileId ? option.material : null}
               // Project filaments resolve from the in-tab 3MF via resolveConfig, so no server file id.
               sourceFileId={null}

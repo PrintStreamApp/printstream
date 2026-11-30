@@ -1,4 +1,5 @@
 import type { ProcessSettingOption } from '@printstream/shared'
+import { tr } from '../../localization/i18n'
 
 /**
  * Display form of a SERIALIZED setting value.
@@ -35,8 +36,8 @@ export function formatSettingValueForDisplay(
   if (!option) return value
   if (option.type === 'bool') {
     const on = value === '1'
-    if (opts?.sentenceCase) return on ? 'On' : 'Off'
-    return on ? 'on' : 'off'
+    if (opts?.sentenceCase) return on ? tr('settings.value.on') : tr('settings.value.off')
+    return on ? tr('settings.value.on-inline') : tr('settings.value.off-inline')
   }
   if (option.type === 'enum') {
     const index = option.enumValues?.indexOf(value) ?? -1

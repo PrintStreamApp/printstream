@@ -10,6 +10,7 @@ import { extractErrorMessage, type PrintDispatchJob } from '@printstream/shared'
 import { apiFetch } from '../lib/apiClient'
 import { toast } from '../lib/toast'
 import { workspaceQueryKeys } from '../lib/workspaceScope'
+import { tr } from '../localization/i18n'
 
 /** Keep job actions and their cache effects together for the active workspace. */
 export function usePrinterJobMutations(workspaceScopeKey: string) {
@@ -39,7 +40,7 @@ export function usePrinterJobMutations(workspaceScopeKey: string) {
   const deleteHistoryJob = useMutation({
     mutationFn: (jobId: string) => apiFetch<void>(`/api/jobs/${jobId}`, { method: 'DELETE' }),
     onSuccess: () => {
-      toast.success('History entry deleted')
+      toast.success(tr('jobs.history.toast-deleted'))
       void queryClient.invalidateQueries({ queryKey: ['jobs'] })
     },
     onError: (error) => {

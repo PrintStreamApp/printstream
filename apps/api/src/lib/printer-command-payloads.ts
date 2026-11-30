@@ -27,7 +27,8 @@ import {
   printerModelSchema,
   supportsPrinterSecondaryChamberLight,
   usesCoreXyMotionSystem,
-  type Printer
+  type Printer,
+  text
 } from '@printstream/shared'
 import { badRequest } from './http-error.js'
 import { printerManager } from './printer-manager.js'
@@ -101,7 +102,7 @@ export function commandToMqttPayloads(
           }
         }]
       }
-      throw badRequest('Printer warning could not be ignored because the printer did not report a resumable warning id')
+      throw badRequest(text('error.printer-commands.printer-warning-could-not-ignored'))
     }
     case 'retryAmsFilamentChange':
       return [{ print: { command: 'ams_control', param: 'resume' } }]
@@ -272,7 +273,7 @@ export function commandToMqttPayloads(
       }]
     case 'calibrate': {
       const option = calibrationOption(command)
-      if (option === 0) throw badRequest('At least one calibration option must be selected')
+      if (option === 0) throw badRequest(text('error.printer-commands.at-least-one-calibration-option'))
       return []
     }
     case 'clearHmsErrors':
@@ -558,7 +559,7 @@ function requireDetectionSensitivity(
   command: Extract<ReturnType<typeof printerCommandSchema.parse>, { type: 'setPrintOption' }>
 ): 'low' | 'medium' | 'high' {
   if (!command.sensitivity || command.sensitivity === 'never_halt') {
-    throw badRequest(`${command.option} requires a sensitivity of low, medium, or high`)
+    throw badRequest(text('error.printer-commands.requires-sensitivity-low-medium-high', { option: command.option }))
   }
   return command.sensitivity
 }

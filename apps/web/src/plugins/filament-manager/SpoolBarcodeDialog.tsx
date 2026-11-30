@@ -11,6 +11,7 @@ import type { IScannerControls } from '@zxing/browser'
 import { extractErrorMessage } from '@printstream/shared'
 import { FormDialog } from '../../components/FormDialog'
 import { lookupFilamentBarcode } from './api'
+import { useTr } from '../../localization/i18n'
 
 export function SpoolBarcodeDialog({
   open,
@@ -21,6 +22,7 @@ export function SpoolBarcodeDialog({
   onClose: () => void
   onResolved: (product: FilamentBarcodeProduct) => void
 }) {
+  const { tr } = useTr()
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const controlsRef = useRef<IScannerControls | null>(null)
   const lastCameraCodeRef = useRef<string | null>(null)
@@ -39,19 +41,19 @@ export function SpoolBarcodeDialog({
     try {
       const result = await lookupFilamentBarcode(trimmed)
       if (!result.product) {
-        setLookupError('This barcode does not identify one filament product in the catalog. Try the retail UPC/EAN or the five-digit Bambu filament code.')
+        setLookupError(tr('spools.barcode.not-found'))
         return
       }
       controlsRef.current?.stop()
       onResolved(result.product)
       onClose()
     } catch (error) {
-      setLookupError(extractErrorMessage(error, 'Could not look up this barcode.'))
+      setLookupError(extractErrorMessage(error, tr('spools.barcode.lookup-failed')))
     } finally {
       lookingUpRef.current = false
       setLookingUp(false)
     }
-  }, [onClose, onResolved])
+  }, [onClose, onResolved, tr])
 
   useEffect(() => {
     if (!open) return
@@ -63,7 +65,7 @@ export function SpoolBarcodeDialog({
     let cancelled = false
     const startCamera = async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
-        setCameraNotice('Camera scanning is unavailable in this browser. Enter the number printed under the barcode instead.')
+        setCameraNotice(tr('spools.barcode.camera-unsupported'))
         return
       }
       try {
@@ -91,7 +93,7 @@ export function SpoolBarcodeDialog({
         controlsRef.current = controls
       } catch {
         if (!cancelled) {
-          setCameraNotice('Camera access was unavailable. Enter the number printed under the barcode instead.')
+          setCameraNotice(tr('spools.barcode.camera-unavailable'))
         }
       }
     }
@@ -102,17 +104,17 @@ export function SpoolBarcodeDialog({
       controlsRef.current?.stop()
       controlsRef.current = null
     }
-  }, [open, resolveCode])
+  }, [open, resolveCode, tr])
 
   return (
     <FormDialog
       open={open}
       onClose={onClose}
       busy={lookingUp}
-      title="Scan filament"
-      description="Scan a retail UPC/EAN or five-digit Bambu filament code. PrintStream identifies the product and prefills its spool details for review."
+      title={tr('spools.barcode.title')}
+      description={tr('spools.barcode.description')}
       error={lookupError}
-      submitLabel="Look up code"
+      submitLabel={tr('spools.barcode.submit')}
       submitDisabled={!code.trim()}
       onSubmit={() => void resolveCode(code)}
       width="min(560px, 100%)"
@@ -125,14 +127,14 @@ export function SpoolBarcodeDialog({
           ref={videoRef}
           muted
           playsInline
-          aria-label="Barcode camera preview"
+          aria-label={tr('spools.barcode.camera-preview')}
           style={{ display: 'block', width: '100%', height: '100%', objectFit: 'cover' }}
         />
       </Sheet>
       {cameraNotice ? <Alert variant="soft">{cameraNotice}</Alert> : null}
       <Stack spacing={0.5}>
         <FormControl>
-          <FormLabel>Barcode or product code</FormLabel>
+          <FormLabel>{tr('spools.barcode.code-label')}</FormLabel>
           <Input
             value={code}
             onChange={(event) => setCode(event.target.value)}
@@ -143,11 +145,11 @@ export function SpoolBarcodeDialog({
               }
             }}
             startDecorator={<CameraAltRoundedIcon />}
-            placeholder="Scan or enter the printed code"
+            placeholder={tr('spools.barcode.code-placeholder')}
           />
         </FormControl>
         <Typography level="body-xs" textColor="text.tertiary">
-          USB and Bluetooth barcode readers can type into this field directly.
+          {tr('spools.barcode.reader-hint')}
         </Typography>
       </Stack>
     </FormDialog>

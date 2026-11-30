@@ -13,6 +13,7 @@ import EjectRoundedIcon from '@mui/icons-material/EjectRounded'
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded'
 import { Dropdown, IconButton, ListDivider, ListItemDecorator, Menu, MenuButton, MenuItem } from '@mui/joy'
 import type { FilamentSpool } from '@printstream/shared'
+import { useTr } from '../../localization/i18n'
 
 export function SpoolActionsMenu({
   spool,
@@ -27,35 +28,36 @@ export function SpoolActionsMenu({
   onUnassign: (spool: FilamentSpool) => void
   onRecycle: (spool: FilamentSpool) => void
 }) {
+  const { tr } = useTr()
   const { openTags, tagDialog } = useTagAssignment('spool')
   const { canAssign } = useEntityTags('spool')
   return (
     <>
     {tagDialog}
     <Dropdown>
-      <MenuButton slots={{ root: IconButton }} slotProps={{ root: { size: 'sm', variant: 'plain', color: 'neutral', 'aria-label': 'Spool actions' } }}>
+      <MenuButton slots={{ root: IconButton }} slotProps={{ root: { size: 'sm', variant: 'plain', color: 'neutral', 'aria-label': tr('spools.actions.label') } }}>
         <MoreVertRoundedIcon />
       </MenuButton>
       <Menu size="sm" placement="bottom-end">
-        {canAssign && <MenuItem onClick={() => openTags([spool.id])}><ListItemDecorator><LabelIcon /></ListItemDecorator>Assign tags</MenuItem>}
+        {canAssign && <MenuItem onClick={() => openTags([spool.id])}><ListItemDecorator><LabelIcon /></ListItemDecorator>{tr('spools.actions.assign-tags')}</MenuItem>}
         <MenuItem onClick={() => onEdit(spool)}>
           <ListItemDecorator><EditRoundedIcon /></ListItemDecorator>
-          Edit
+          {tr('common.edit')}
         </MenuItem>
         <MenuItem onClick={() => onAdjust(spool)}>
           <ListItemDecorator><StraightenRoundedIcon /></ListItemDecorator>
-          Adjust remaining
+          {tr('spools.actions.adjust-remaining')}
         </MenuItem>
         {spool.loadedPrinterId && (
           <MenuItem onClick={() => onUnassign(spool)}>
             <ListItemDecorator><EjectRoundedIcon /></ListItemDecorator>
-            Unload from printer
+            {tr('spools.actions.unload')}
           </MenuItem>
         )}
         <ListDivider />
         <MenuItem color="danger" onClick={() => onRecycle(spool)}>
           <ListItemDecorator><DeleteOutlineRoundedIcon /></ListItemDecorator>
-          Move to recycle bin
+          {tr('spools.recycle.confirm')}
         </MenuItem>
       </Menu>
     </Dropdown>

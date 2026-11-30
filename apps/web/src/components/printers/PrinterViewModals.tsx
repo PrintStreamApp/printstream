@@ -8,6 +8,7 @@ import { BackAwareModal as Modal } from '../../components/BackAwareModal'
 import { DialogSection } from '../../components/DialogSection'
 import { DefaultPrinterViewCard } from '../settings/DefaultPrinterViewCard'
 import { PrinterCardContentSettingsFields } from './PrinterCardContentSettingsFields'
+import { useTr } from '../../localization/i18n'
 import { CARDS_PER_ROW_OPTIONS, moveListItem, updateViewCardContentSetting, clonePrinterViewInput, resetPrinterViewInput, normalizePrinterViewInput } from '../../lib/printersViewHelpers'
 
 /**
@@ -29,6 +30,7 @@ export function PrinterSortModal({
   onCancel: () => void
   onSubmit: (orderedIds: string[]) => void
 }) {
+  const { tr } = useTr()
   const [orderedPrinters, setOrderedPrinters] = useState(printers)
   const [dropTargetId, setDropTargetId] = useState<string | null>(null)
   const draggedPrinterIdRef = useRef<string | null>(null)
@@ -60,9 +62,9 @@ export function PrinterSortModal({
     <Modal open onClose={onCancel}>
       <ScrollableModalDialog sx={{ width: { xs: '100%', sm: 560 } }}>
         <ModalClose />
-        <Typography level="h4">Sort printers</Typography>
+        <Typography level="h4">{tr('printer.view.sort-title')}</Typography>
         <Typography level="body-sm" textColor="text.tertiary" sx={{ mt: 0.5 }}>
-          Drag printers into the order you want on the dashboard.
+          {tr('printer.view.sort-description')}
         </Typography>
         <ScrollableDialogBody sx={{ mt: 1.5, p: 0 }}>
           <Stack spacing={1}>
@@ -132,14 +134,14 @@ export function PrinterSortModal({
           </Stack>
         </ScrollableDialogBody>
         <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
-          <Button variant="plain" onClick={onCancel}>Cancel</Button>
+          <Button variant="plain" onClick={onCancel}>{tr('common.cancel')}</Button>
           <Button
             startDecorator={<SaveRoundedIcon />}
             loading={submitting}
             disabled={!hasChanges}
             onClick={() => onSubmit(orderedPrinters.map((printer) => printer.id))}
           >
-            Save order
+            {tr('printer.view.save-order')}
           </Button>
         </Stack>
       </ScrollableModalDialog>
@@ -172,6 +174,7 @@ export function PrinterViewsModal({
   onUpdate: (id: string, input: PrinterViewInput) => void
   onDelete: (id: string) => void
 }) {
+  const { tr } = useTr()
   const [formValues, setFormValues] = useState<PrinterViewInput>(() => clonePrinterViewInput(currentState))
   const editingView = mode === 'settings' ? activeView : null
   const isDefaultView = mode === 'settings' && editingView == null
@@ -200,22 +203,22 @@ export function PrinterViewsModal({
         }}
       >
         <ModalClose />
-        <Typography level="h4">{isCreatingView ? 'New view' : 'View settings'}</Typography>
+        <Typography level="h4">{isCreatingView ? tr('printer.view.new-view-title') : tr('printer.view.settings-title')}</Typography>
         <Typography level="body-sm" textColor="text.tertiary">
           {isCreatingView
-            ? 'Save the current dashboard view, its sort, grouping, filters, layout, and card content, as a named view.'
-            : `Configure ${currentViewLabel}: layout and card content. Sort, grouping, and filters are set from the toolbar.`}
+            ? tr('printer.view.new-view-description')
+            : tr('printer.view.settings-description', { name: currentViewLabel })}
         </Typography>
 
         <ScrollableDialogBody sx={{ mt: 1.5 }}>
           <Stack spacing={2}>
             <DialogSection
-              title={isCreatingView ? 'View' : 'View details'}
-              description={isDefaultView ? 'Overview only persists on this device.' : undefined}
+              title={isCreatingView ? tr('printer.view.view-section') : tr('printer.view.details-section')}
+              description={isDefaultView ? tr('printer.view.overview-device-only') : undefined}
             >
               {isCreatingView || !isDefaultView ? (
                 <FormControl>
-                  <FormLabel>Name</FormLabel>
+                  <FormLabel>{tr('printer.view.name')}</FormLabel>
                   <Input
                     value={formValues.name}
                     onChange={(event) => setFormValues((current) => ({ ...current, name: event.target.value }))}
@@ -223,28 +226,28 @@ export function PrinterViewsModal({
                 </FormControl>
               ) : (
                 <Typography level="body-sm">
-                  Changes to Overview only persist on this device.
+                  {tr('printer.view.overview-changes-device-only')}
                 </Typography>
               )}
             </DialogSection>
 
-            <DialogSection title="Layout">
+            <DialogSection title={tr('printer.view.layout-section')}>
               <FormControl sx={{ maxWidth: 280 }}>
-                <FormLabel>Cards per row</FormLabel>
+                <FormLabel>{tr('printer.view.cards-per-row')}</FormLabel>
                 <Select
                   value={formValues.cardsPerRow}
                   onChange={(_event, value) => value && setFormValues((current) => ({ ...current, cardsPerRow: value }))}
                 >
                   {CARDS_PER_ROW_OPTIONS.map((value) => (
-                    <Option key={`view-cards-${value}`} value={value}>{value} per row</Option>
+                    <Option key={`view-cards-${value}`} value={value}>{tr('printer.view.per-row', { count: value })}</Option>
                   ))}
                 </Select>
               </FormControl>
             </DialogSection>
 
             <DialogSection
-              title="Card content"
-              description="Choose which status blocks appear on each printer card."
+              title={tr('printer.view.card-content-section')}
+              description={tr('printer.view.card-content-description')}
             >
               <PrinterCardContentSettingsFields
                 value={formValues.cardContentSettings}
@@ -255,8 +258,8 @@ export function PrinterViewsModal({
             {error && <Typography color="danger" level="body-sm">{error}</Typography>}
 
             <DialogSection
-              title="Defaults"
-              description="Reset the layout and card content to the standard."
+              title={tr('printer.view.defaults-section')}
+              description={tr('printer.view.defaults-description')}
             >
               <Stack
                 direction="row"
@@ -275,7 +278,7 @@ export function PrinterViewsModal({
                     return { ...current, cardsPerRow: defaults.cardsPerRow, cardContentSettings: defaults.cardContentSettings }
                   })}
                 >
-                  Reset to defaults
+                  {tr('printer.view.reset-to-defaults')}
                 </Button>
               </Stack>
             </DialogSection>
@@ -294,7 +297,7 @@ export function PrinterViewsModal({
                 loading={submitting}
                 onClick={() => onDelete(editingView.id)}
               >
-                Delete
+                {tr('common.delete')}
               </Button>
             ) : (
               <Box />
@@ -305,7 +308,7 @@ export function PrinterViewsModal({
               useFlexGap
               sx={{ flexWrap: 'wrap', justifyContent: 'flex-end', ml: 'auto' }}
             >
-              <Button type="button" variant="plain" color="neutral" onClick={onClose}>Cancel</Button>
+              <Button type="button" variant="plain" color="neutral" onClick={onClose}>{tr('common.cancel')}</Button>
               {isDefaultView && (
                 <Button
                   type="button"
@@ -313,7 +316,7 @@ export function PrinterViewsModal({
                   color="neutral"
                   onClick={() => onApplyDefault(normalizePrinterViewInput(formValues))}
                 >
-                  Apply
+                  {tr('common.apply')}
                 </Button>
               )}
               {(editingView || isCreatingView) && (
@@ -322,7 +325,7 @@ export function PrinterViewsModal({
                   loading={submitting}
                   disabled={!canSubmitView}
                 >
-                  {editingView ? 'Save view' : 'Create view'}
+                  {editingView ? tr('printer.view.save-view') : tr('printer.view.create-view')}
                 </Button>
               )}
             </Stack>

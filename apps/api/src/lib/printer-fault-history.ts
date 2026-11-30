@@ -4,7 +4,7 @@
  * Counterparts: shared printer-faults contract and web PrinterFaultDetails.
  */
 import type { Prisma } from '@prisma/client'
-import { printerFaultSchema, type PrinterFault, type PrinterFaultHistory } from '@printstream/shared'
+import { printerFaultSchema, type PrinterFault, type PrinterFaultHistory, text } from '@printstream/shared'
 import { visibleFaultIdlePeriods } from './printer-fault-periods.js'
 import { prisma } from './prisma.js'
 import { badRequest, notFound } from './http-error.js'
@@ -72,9 +72,9 @@ export async function readStandaloneFaultHistory(workspaceId: string): Promise<P
 /** Delete only a cleared occurrence atomically; this never sends a printer command. */
 export async function deleteClearedPrinterFault(workspaceId: string, id: string): Promise<void> {
   const fault = await prisma.printerFault.findFirst({ where: { workspaceId, id }, select: { id: true } })
-  if (!fault) throw notFound('Printer fault not found')
+  if (!fault) throw notFound(text('error.printers.printer-fault-not-found'))
   const deleted = await prisma.printerFault.deleteMany({ where: {
     workspaceId, id, observedClearedAt: { not: null }, gaps: { none: { endedAt: null } }
   } })
-  if (!deleted.count) throw badRequest('Only cleared printer faults can be deleted. Active or uncertain occurrences must be retained.')
+  if (!deleted.count) throw badRequest(text('error.printers.only-cleared-printer-faults-can'))
 }

@@ -14,6 +14,7 @@ import { Button, Chip, CircularProgress, Stack, Typography } from '@mui/joy'
 import { toast, type ToastEntry } from '../lib/toast'
 import { StatusToast } from './StatusToast'
 import { ProgressBar } from './ProgressBar'
+import { useTr } from '../localization/i18n'
 
 const MAX_VISIBLE = 5
 
@@ -24,6 +25,7 @@ interface ToastTimeout {
 }
 
 export function Toaster() {
+  const { tr } = useTr()
   const [entries, setEntries] = useState<ToastEntry[]>([])
   const timeoutsRef = useRef(new Map<number, ToastTimeout>())
 
@@ -94,7 +96,7 @@ export function Toaster() {
                 onClick={() => toast.dismiss(entry.id, 'dismiss')}
                 sx={{ minWidth: 'auto', px: 0.5, flexShrink: 0 }}
               >
-                Dismiss
+                {tr('toasts.dismiss')}
               </Button>
             </Stack>
           }

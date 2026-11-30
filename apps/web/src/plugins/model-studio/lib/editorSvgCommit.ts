@@ -3,8 +3,9 @@
  * before a history checkpoint or live state mutation. EditorView supplies its current scene and
  * UI callbacks; this module owns the three artwork paths: re-edit, hosted part, standalone object.
  */
+import { tr, trText } from '../../../localization/i18n'
 import * as THREE from 'three'
-import { extractErrorMessage } from '@printstream/shared'
+import { extractErrorMessage, text, type LocalizedText } from '@printstream/shared'
 import type { SvgToolValue } from '../SvgToolPanel'
 import { printableMeshBox, rotorOf } from '../editorGeometry'
 import { toast } from '../../../lib/toast'
@@ -98,7 +99,7 @@ export async function commitEditorSvgArtwork(options: EditorSvgCommitOptions): P
     await addStandaloneArtwork(options, prepared)
   } catch (error) {
     console.warn('[editor] could not add SVG artwork', extractErrorMessage(error))
-    toast.error(extractErrorMessage(error) || 'That artwork could not be added.')
+    toast.error(extractErrorMessage(error) || tr('editor.svg.add-failed'))
   } finally {
     options.setImporting(false)
   }
@@ -128,7 +129,7 @@ async function reextrudeArtwork(
   const plan = planSvgReextrude(survivors, soups.map((piece) => piece.index), split)
   const safety = prepareSvgReextrudeSafety(state, reedit.hostId, options.settings.operation, plan)
   if (safety.refused) {
-    toast.error('This object would have nothing left to print. Keep a printed part before replacing the artwork.')
+    toast.error(tr('editor.svg.nothing-left'))
     return
   }
 
@@ -149,11 +150,19 @@ async function reextrudeArtwork(
   options.refreshAddedPartMeshes()
   options.regenerateThumbnail()
   options.closeTool()
-  toast.success([
-    result.replacedCount > 0 ? `Updated ${result.replacedCount} part${result.replacedCount === 1 ? '' : 's'}` : null,
-    result.addedCount > 0 ? `added ${result.addedCount}` : null,
-    result.removedCount > 0 ? `removed ${result.removedCount}` : null
-  ].filter(Boolean).join(', ') + ' of the artwork.')
+  toast.success(trText(svgUpdateSummaryText(result)))
+}
+
+/**
+ * The toast after re-extruding artwork: what was updated, added and removed, each part only when
+ * it happened. The parts go in as a list, so the shown language joins them its own way.
+ */
+export function svgUpdateSummaryText(result: { replacedCount: number; addedCount: number; removedCount: number }): LocalizedText {
+  const changes: LocalizedText[] = []
+  if (result.replacedCount > 0) changes.push(text('editor.svg.summary-updated', { count: result.replacedCount }))
+  if (result.addedCount > 0) changes.push(text('editor.svg.summary-added', { count: result.addedCount }))
+  if (result.removedCount > 0) changes.push(text('editor.svg.summary-removed', { count: result.removedCount }))
+  return text('editor.svg.update-summary', { changes })
 }
 
 /** Add every SVG shape beside one selected model at a shared artwork origin. */
@@ -183,7 +192,7 @@ async function addHostedArtwork(
   options.refreshAddedPartMeshes()
   options.regenerateThumbnail()
   options.closeTool()
-  toast.success(split ? `Added ${soups.length} parts from the artwork.` : 'Added the artwork as a part.')
+  toast.success(split ? tr('editor.svg.added-parts', { count: soups.length }) : tr('editor.svg.added-as-part'))
 }
 
 /** Make the largest SVG shape the body and attach the remaining shapes after all staging. */
@@ -201,7 +210,7 @@ async function addStandaloneArtwork(
   // All geometry must be ready before the first session mutation, or a failed piece leaves a body.
   const stagedRest = await stageEditorSvgPieces(options.importStore, ordered.slice(1), prepared.partName)
   if (options.projectFilamentCount() === 0) {
-    toast.error('Add a material to the project before adding objects.')
+    toast.error(tr('editor.objects.add-material-to-project-first'))
     return
   }
 
@@ -216,8 +225,8 @@ async function addStandaloneArtwork(
   if (!options.addInstance(created, stagedFootprint(stagedBody), { recordHistory: false })) return
   options.closeTool()
   toast.success(ordered.length > 1
-    ? `Added the artwork. Its ${ordered.length - 1} other shapes are parts of it.`
-    : 'Added the artwork.')
+    ? tr('editor.svg.added-with-shapes', { count: ordered.length - 1 })
+    : tr('editor.svg.added'))
 
   const restHostId = addedPartHostId(created)
   const live = options.stateRef.current

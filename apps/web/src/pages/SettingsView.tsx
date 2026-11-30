@@ -22,11 +22,12 @@ import { NavTabOrderEditor } from '../components/settings/NavTabOrderEditor'
 import { PluginManagerSection } from '../components/PluginManagerSection'
 import { apiFetch } from '../lib/apiClient'
 import { authQueryKeys, resolveAuthScope, useAuthBootstrapQuery } from '../lib/authQuery'
-import { CORE_LANDING_PAGE_OPTIONS, withPrinterViewLandingPageOptions, type LandingPageOption } from '../lib/landingPageOptions'
+import { coreLandingPageOptions, withPrinterViewLandingPageOptions, type LandingPageOption } from '../lib/landingPageOptions'
 import { isPrinterViewPath } from '../lib/printerViewRoutes'
 import { usePrinterViewsQuery } from '../lib/printerViewsQuery'
 import { DeviceOverrideNotice, GeneralSettingCard, GeneralSettingSelectRow } from '../components/settings/GeneralSettingControls'
 import { ThemeSettingCard } from '../components/settings/ThemeSettingCard'
+import { LanguageSettingCard } from '../components/settings/LanguageSettingCard'
 import { resolveSettingsAuthState } from '../lib/settingsAuth'
 import { useRuntimePolicy } from '../lib/runtimePolicy'
 import { buildWorkspacePath, parseWorkspacePathname } from '../lib/workspaceRoute'
@@ -38,6 +39,7 @@ import { SlicerEngineVisibilityCard } from './SlicerEngineVisibilityCard'
 import { SlicerEnginesSection } from './SlicerEnginesSection'
 import { LogsPanel } from './LogsView'
 import { SettingsOverviewCard } from '../components/settings/SettingsOverviewCard'
+import { tr, useTr } from '../localization/i18n'
 
 type LandingPageSettingSelectValue = AppLandingPageSetting
 type DeviceLandingPageSettingSelectValue = 'follow-default' | LandingPageSettingSelectValue
@@ -56,7 +58,7 @@ export function SettingsView({
   deviceAppThemeOverride,
   deviceUnconstrainedWidthOverride,
   deviceLandingPageOverride,
-  landingPageOptions = CORE_LANDING_PAGE_OPTIONS,
+  landingPageOptions = coreLandingPageOptions(),
   sharedSettingsError,
   sharedSettingsSaving,
   sharedSettingsSaveError,
@@ -103,6 +105,7 @@ export function SettingsView({
   onSetDeviceNavTabOrder?: (order: string[]) => void
   onClearDeviceNavTabOrderOverride?: () => void
 }) {
+  const { tr } = useTr()
   const location = useLocation()
   const navigate = useNavigate()
   const authBootstrapQuery = useAuthBootstrapQuery()
@@ -187,10 +190,10 @@ export function SettingsView({
   )
   return (
     <Stack spacing={2}>
-      {visibleSubview === 'root' && <Typography level="h3" startDecorator={<SettingsRoundedIcon />}>Settings</Typography>}
+      {visibleSubview === 'root' && <Typography level="h3" startDecorator={<SettingsRoundedIcon />}>{tr('settings.title')}</Typography>}
       {demoSettingsLocked && (
         <Alert color="warning" variant="soft">
-          This is the public demo. Settings and authentication changes you make here will not take effect.
+          {tr('settings.demo-locked')}
         </Alert>
       )}
 
@@ -198,8 +201,8 @@ export function SettingsView({
         <Stack spacing={1.5}>
           <NativeAppSettingsButton />
           <SettingsOverviewCard
-            title="General"
-            description="App appearance and layout."
+            title={tr('settings.general.title')}
+            description={tr('settings.general.description')}
             onAction={() => navigate(settingsPath('/settings/general'))}
           />
 
@@ -207,18 +210,18 @@ export function SettingsView({
 
           {showsWorkspaceAuthenticationSection && (
             <SettingsOverviewCard
-              title="Authentication"
+              title={tr('settings.auth.title')}
               description={selfHosted
-                ? 'Authentication setup, sessions, and user or role management.'
-                : 'Authentication setup, support access, sessions, and user or role management.'}
+                ? tr('settings.auth.overview-self-hosted')
+                : tr('settings.auth.overview-cloud')}
               onAction={() => navigate(settingsPath('/settings/authentication'))}
             />
           )}
 
           {showsWorkspacePluginManager && (
             <SettingsOverviewCard
-              title="Plugins"
-              description="Plugins available for printers, notifications, integrations, and workflow tools."
+              title={tr('settings.plugins.title')}
+              description={tr('settings.plugins.description')}
               onAction={() => navigate(settingsPath('/settings/plugins'))}
             />
           )}
@@ -227,40 +230,40 @@ export function SettingsView({
 
           {showsWorkspaceNotifications && (
             <SettingsOverviewCard
-              title="Notifications"
-              description="Notification channels and message templates for print activity."
+              title={tr('settings.notifications.title')}
+              description={tr('settings.notifications.description')}
               onAction={() => navigate(settingsPath('/settings/notifications'))}
             />
           )}
 
           {showsWorkspaceBridges && (
             <SettingsOverviewCard
-              title="Bridges"
-              description="Set up bridges, rename them, and review which bridge owns active printers."
+              title={tr('settings.bridges.title')}
+              description={tr('settings.bridges.overview')}
               onAction={() => navigate(settingsPath('/settings/bridges'))}
             />
           )}
 
           {showsSlicerEngines && (
             <SettingsOverviewCard
-              title="Slicing"
-              description="Bambu Studio versions this workspace slices with, and the printer, process and material presets it has uploaded."
+              title={tr('settings.slicing.title')}
+              description={tr('settings.slicing.overview')}
               onAction={() => navigate(settingsPath('/settings/slicing'))}
             />
           )}
 
           {showsServerBackups && (
             <SettingsOverviewCard
-              title="Backups"
-              description="Automatic whole-install backups, manual backups, and restore."
+              title={tr('settings.backups.title')}
+              description={tr('settings.backups.description')}
               onAction={() => navigate(settingsPath('/settings/backups'))}
             />
           )}
 
           {showsWorkspaceLogs && (
             <SettingsOverviewCard
-              title="Logs"
-              description="Diagnostic output for bridges, printers, plugins, and background work."
+              title={tr('settings.logs.title')}
+              description={tr('settings.logs.description')}
               onAction={() => navigate(settingsPath('/settings/logs'))}
             />
           )}
@@ -269,13 +272,13 @@ export function SettingsView({
         <Stack spacing={pageSectionStackSpacing}>
           <NestedViewHeader
             crumbs={[
-              { label: 'Settings', onClick: () => navigate(settingsPath()) },
-              { label: 'Authentication', onClick: () => navigate(settingsPath('/settings/authentication')) },
-              { label: visibleSubview === 'auth-users' ? 'Users' : 'Roles' }
+              { label: tr('settings.title'), onClick: () => navigate(settingsPath()) },
+              { label: tr('settings.auth.title'), onClick: () => navigate(settingsPath('/settings/authentication')) },
+              { label: visibleSubview === 'auth-users' ? tr('settings.auth.users') : tr('settings.auth.roles') }
             ]}
             description={visibleSubview === 'auth-users'
-              ? 'Manage user accounts, role assignments, and sign-in access.'
-              : 'Review permissions across roles and open any role to edit its access policy.'}
+              ? tr('settings.auth.users-description')
+              : tr('settings.auth.roles-description')}
           />
 
           <AuthAccessSection
@@ -295,10 +298,10 @@ export function SettingsView({
         <Stack spacing={1.5}>
           <NestedViewHeader
             crumbs={[
-              { label: 'Settings', onClick: () => navigate(settingsPath()) },
-              { label: 'General' }
+              { label: tr('settings.title'), onClick: () => navigate(settingsPath()) },
+              { label: tr('settings.general.title') }
             ]}
-            description="App appearance and layout."
+            description={tr('settings.general.description')}
           />
 
           {(sharedSettingsError || sharedSettingsSaveError) && (
@@ -306,6 +309,8 @@ export function SettingsView({
               {sharedSettingsSaveError ?? sharedSettingsError}
             </Alert>
           )}
+
+          <LanguageSettingCard />
 
           <ThemeSettingCard
             sharedAppTheme={sharedAppTheme}
@@ -326,15 +331,15 @@ export function SettingsView({
           */}
           {landingPageOptions.length > 0 && (
           <GeneralSettingCard
-            title="Default page"
-            description="Choose the page that opens first."
+            title={tr('settings.general.default-page')}
+            description={tr('settings.general.default-page-description')}
             resetDisabled={deviceLandingPageOverride == null && !(canManageSettings && sharedLandingPage !== DEFAULT_APP_LANDING_PAGE)}
             onReset={() => {
               if (canManageSettings) onSetSharedLandingPage(DEFAULT_APP_LANDING_PAGE)
               onClearDeviceLandingPageOverride()
             }}
           >
-            <GeneralSettingSelectRow label="Default setting">
+            <GeneralSettingSelectRow label={tr('settings.general.default-setting')}>
               <Select<LandingPageSettingSelectValue>
                 value={sharedLandingPageSelectValue}
                 disabled={sharedSettingsSaving}
@@ -347,7 +352,7 @@ export function SettingsView({
               </Select>
             </GeneralSettingSelectRow>
 
-            <GeneralSettingSelectRow label="This device">
+            <GeneralSettingSelectRow label={tr('settings.general.this-device')}>
               <Select<DeviceLandingPageSettingSelectValue>
                 value={deviceLandingPageSelectValue}
                 onChange={(_event, value) => {
@@ -359,16 +364,16 @@ export function SettingsView({
                   onSetDeviceLandingPage(value)
                 }}
               >
-                <Option value="follow-default">Follow default setting</Option>
+                <Option value="follow-default">{tr('settings.general.follow-default')}</Option>
                 {resolvedLandingPageOptions.map((option) => (
-                  <Option key={option.value} value={option.value}>{option.label} on this device</Option>
+                  <Option key={option.value} value={option.value}>{tr('settings.printer-view.on-this-device', { name: option.label })}</Option>
                 ))}
               </Select>
             </GeneralSettingSelectRow>
 
             {deviceLandingPageOverride != null && (
               <DeviceOverrideNotice
-                message="This device is currently opening its own page instead of the shared default."
+                message={tr('settings.general.landing-override')}
                 onClear={onClearDeviceLandingPageOverride}
               />
             )}
@@ -376,15 +381,15 @@ export function SettingsView({
           )}
 
           <GeneralSettingCard
-            title="Full-width layout"
-            description="Choose whether the app fills wide screens."
+            title={tr('settings.general.width')}
+            description={tr('settings.general.width-description')}
             resetDisabled={deviceUnconstrainedWidthOverride == null && !(canManageSettings && sharedUnconstrainedWidth)}
             onReset={() => {
               if (canManageSettings) onSetSharedUnconstrainedWidth(false)
               onClearDeviceUnconstrainedWidthOverride()
             }}
           >
-            <GeneralSettingSelectRow label="Default setting">
+            <GeneralSettingSelectRow label={tr('settings.general.default-setting')}>
               <Select<WidthSettingSelectValue>
                 value={sharedWidthSelectValue}
                 disabled={sharedSettingsSaving}
@@ -393,12 +398,12 @@ export function SettingsView({
                   onSetSharedUnconstrainedWidth(value === 'full-width')
                 }}
               >
-                <Option value="centered">Centered width</Option>
-                <Option value="full-width">Full-width layout</Option>
+                <Option value="centered">{tr('settings.general.width-centered')}</Option>
+                <Option value="full-width">{tr('settings.general.width')}</Option>
               </Select>
             </GeneralSettingSelectRow>
 
-            <GeneralSettingSelectRow label="This device">
+            <GeneralSettingSelectRow label={tr('settings.general.this-device')}>
               <Select<DeviceWidthSettingSelectValue>
                 value={deviceWidthSelectValue}
                 onChange={(_event, value) => {
@@ -410,15 +415,15 @@ export function SettingsView({
                   onSetDeviceUnconstrainedWidth(value === 'full-width')
                 }}
               >
-                <Option value="follow-default">Follow default setting</Option>
-                <Option value="centered">Centered width on this device</Option>
-                <Option value="full-width">Full-width on this device</Option>
+                <Option value="follow-default">{tr('settings.general.follow-default')}</Option>
+                <Option value="centered">{tr('settings.general.width-centered-device')}</Option>
+                <Option value="full-width">{tr('settings.general.width-full-device')}</Option>
               </Select>
             </GeneralSettingSelectRow>
 
             {deviceUnconstrainedWidthOverride != null && (
               <DeviceOverrideNotice
-                message="This device is currently using its own width setting instead of the shared default."
+                message={tr('settings.general.width-override')}
                 onClear={onClearDeviceUnconstrainedWidthOverride}
               />
             )}
@@ -426,8 +431,8 @@ export function SettingsView({
 
           {onSetSharedNavTabOrder && onSetDeviceNavTabOrder && onClearDeviceNavTabOrderOverride && navTabOptions.length > 0 && (
             <GeneralSettingCard
-              title="Navigation order"
-              description="Reorder the main navigation tabs."
+              title={tr('settings.general.nav-order')}
+              description={tr('settings.general.nav-order-description')}
               resetDisabled={deviceNavTabOrder == null && !(canManageSettings && sharedNavTabOrder.length > 0)}
               onReset={() => {
                 if (canManageSettings) onSetSharedNavTabOrder?.([])
@@ -435,7 +440,7 @@ export function SettingsView({
               }}
             >
               <Stack spacing={0.5}>
-                <FormLabel>Default order</FormLabel>
+                <FormLabel>{tr('settings.general.default-order')}</FormLabel>
                 <NavTabOrderEditor
                   options={navTabOptions}
                   order={sharedNavTabOrder}
@@ -445,7 +450,7 @@ export function SettingsView({
               </Stack>
 
               <Stack spacing={0.5}>
-                <FormLabel>This device</FormLabel>
+                <FormLabel>{tr('settings.general.this-device')}</FormLabel>
                 <NavTabOrderEditor
                   options={navTabOptions}
                   order={deviceNavTabOrder ?? sharedNavTabOrder}
@@ -455,7 +460,7 @@ export function SettingsView({
 
               {deviceNavTabOrder != null && (
                 <DeviceOverrideNotice
-                  message="This device is currently using its own navigation order instead of the shared default."
+                  message={tr('settings.general.nav-order-override')}
                   onClear={onClearDeviceNavTabOrderOverride}
                 />
               )}
@@ -468,12 +473,12 @@ export function SettingsView({
         <Stack spacing={pageSectionStackSpacing}>
           <NestedViewHeader
             crumbs={[
-              { label: 'Settings', onClick: () => navigate(settingsPath()) },
-              { label: 'Authentication' }
+              { label: tr('settings.title'), onClick: () => navigate(settingsPath()) },
+              { label: tr('settings.auth.title') }
             ]}
             description={selfHosted
-              ? 'Authentication setup, sessions, and shortcuts into user and role management.'
-              : 'Authentication setup, support access, sessions, and shortcuts into user and role management.'}
+              ? tr('settings.auth.page-self-hosted')
+              : tr('settings.auth.page-cloud')}
           />
 
           {/* The provider panels are a CARD LIST, so they keep card spacing among themselves; the
@@ -525,10 +530,10 @@ export function SettingsView({
         <Stack spacing={1.5}>
           <NestedViewHeader
             crumbs={[
-              { label: 'Settings', onClick: () => navigate(settingsPath()) },
-              { label: 'Plugins' }
+              { label: tr('settings.title'), onClick: () => navigate(settingsPath()) },
+              { label: tr('settings.plugins.title') }
             ]}
-            description="Plugins available for printers, notifications, integrations, and workflow tools."
+            description={tr('settings.plugins.description')}
           />
           <PluginManagerSection surface="workspace" />
         </Stack>
@@ -536,10 +541,10 @@ export function SettingsView({
         <Stack spacing={1.5}>
           <NestedViewHeader
             crumbs={[
-              { label: 'Settings', onClick: () => navigate(settingsPath()) },
-              { label: 'Bridges' }
+              { label: tr('settings.title'), onClick: () => navigate(settingsPath()) },
+              { label: tr('settings.bridges.title') }
             ]}
-            description="Set up bridges and keep their names organized."
+            description={tr('settings.bridges.page')}
           />
           <BridgeSettingsSection />
         </Stack>
@@ -547,10 +552,10 @@ export function SettingsView({
         <Stack spacing={1.5}>
           <NestedViewHeader
             crumbs={[
-              { label: 'Settings', onClick: () => navigate(settingsPath()) },
-              { label: 'Slicing' }
+              { label: tr('settings.title'), onClick: () => navigate(settingsPath()) },
+              { label: tr('settings.slicing.title') }
             ]}
-            description="Bambu Studio versions and presets used for server-side slicing."
+            description={tr('settings.slicing.page')}
           />
           <SlicerEngineVisibilityCard canManage={canManageSettings} />
           {/* Installing and removing stays self-hosted: the slicer is shared by
@@ -566,17 +571,17 @@ export function SettingsView({
               is the right surface for the first. */}
           {/* Heading only: the section carries its own explanation, and two
               descriptions stacked read as a rendering fault. */}
-          <Typography level="title-sm">Slicing presets</Typography>
+          <Typography level="title-sm">{tr('settings.slicing.presets')}</Typography>
           <SlicingPresetsSettingsSection />
         </Stack>
       ) : visibleSubview === 'backups' ? (
         <Stack spacing={1.5}>
           <NestedViewHeader
             crumbs={[
-              { label: 'Settings', onClick: () => navigate(settingsPath()) },
-              { label: 'Backups' }
+              { label: tr('settings.title'), onClick: () => navigate(settingsPath()) },
+              { label: tr('settings.backups.title') }
             ]}
-            description="Automatic whole-install backups, manual backups, and restore."
+            description={tr('settings.backups.description')}
           />
           <ServerBackupsSection canManage={canManageSettings} />
         </Stack>
@@ -584,25 +589,25 @@ export function SettingsView({
         <Stack spacing={1.5}>
           <NestedViewHeader
             crumbs={[
-              { label: 'Settings', onClick: () => navigate(settingsPath()) },
-              { label: 'Notifications' }
+              { label: tr('settings.title'), onClick: () => navigate(settingsPath()) },
+              { label: tr('settings.notifications.title') }
             ]}
-            description="Notification channels and message templates for print activity."
+            description={tr('settings.notifications.description')}
           />
           {/* Says the scope, as the platform side already does. The same panel
               configures two different stores depending on where it is opened,
               and only one of them said which. */}
-          <NotificationChannelsPanel description="Configure how this workspace's print alerts reach you. Each channel delivers through this workspace's own configuration, separate from other workspaces and from the platform's." />
+          <NotificationChannelsPanel description={tr('settings.notifications.channels-scope')} />
           <NotificationTemplatesPanel />
         </Stack>
       ) : (
         <Stack spacing={1.5}>
           <NestedViewHeader
             crumbs={[
-              { label: 'Settings', onClick: () => navigate(settingsPath()) },
-              { label: 'Logs' }
+              { label: tr('settings.title'), onClick: () => navigate(settingsPath()) },
+              { label: tr('settings.logs.title') }
             ]}
-            description="Diagnostic output for bridges, printers, plugins, and background work."
+            description={tr('settings.logs.description')}
           />
           <LogsPanel embedded surface="workspace" />
         </Stack>
@@ -664,7 +669,7 @@ function ensureLandingPageOptions(
     }
     result.push({
       value,
-      label: `${formatLandingPageLabel(value)} (currently unavailable)`
+      label: tr('settings.general.landing-unavailable', { label: formatLandingPageLabel(value) })
     })
     seen.add(value)
   }
@@ -675,7 +680,7 @@ function ensureLandingPageOptions(
 function formatLandingPageLabel(value: string): string {
   // A stored view address whose view has not loaded (or was deleted): the raw
   // path would render as a meaningless id, so name the kind instead.
-  if (isPrinterViewPath(value)) return 'Printers view'
+  if (isPrinterViewPath(value)) return tr('settings.general.printers-view')
   return value
     .replace(/^\//, '')
     .split('/')

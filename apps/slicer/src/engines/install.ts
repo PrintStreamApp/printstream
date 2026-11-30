@@ -27,6 +27,8 @@ import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { Readable } from 'node:stream'
 import { promisify } from 'node:util'
+import { renderText, text, type LocalizedText } from '@printstream/shared'
+import { SliceFailure } from '../slice-failure.js'
 import { generateFullProfiles } from '../../docker/generate-bambustudio-full-profiles.mjs'
 import { pruneDebugFiles } from './prune-debug-files.js'
 import { configuredSharedRuntime, engineLaunchStrategy, findCatalogueEngine, needsSharedSysroot, type CatalogueEngine, type EngineAsset } from './catalogue.js'
@@ -40,7 +42,10 @@ const run = promisify(execFile)
 
 export interface EngineInstallProgress {
   phase: 'checking' | 'downloading' | 'extracting' | 'profiles' | 'done'
+  /** English, for the boot log. */
   label: string
+  /** The step as catalog text. */
+  labelText: LocalizedText
   receivedBytes?: number
   totalBytes?: number
 }
@@ -52,13 +57,17 @@ export interface InstallEngineOptions {
 }
 
 export async function installEngine(options: InstallEngineOptions): Promise<void> {
-  const report = options.onProgress ?? (() => undefined)
+  const onProgress = options.onProgress ?? (() => undefined)
+  /** Reports a step worded as catalog text, with its English for the log. */
+  const report = (progress: Omit<EngineInstallProgress, 'label'>) => {
+    onProgress({ ...progress, label: renderText('en-US', progress.labelText) })
+  }
   const engine = findCatalogueEngine(options.id)
-  if (!engine) throw new Error(`No installable engine named ${options.id} on this platform.`)
+  if (!engine) throw new SliceFailure(text('slicer.engine-install.unknown-engine', { id: options.id }))
 
   const manifest = await readManifest()
   if (manifest.targets.some((target) => target.id === engine.id)) {
-    report({ phase: 'done', label: `${engine.label} is already installed.` })
+    report({ phase: 'done', labelText: text('slicer.engine-install.already-installed', { engine: engine.label }) })
     return
   }
 
@@ -68,10 +77,10 @@ export async function installEngine(options: InstallEngineOptions): Promise<void
   // libraries, so a caller-chosen archive would be arbitrary code.
   const sharedRuntime = configuredSharedRuntime()
   if (wantsSysroot && !sysrootInstalled && !sharedRuntime) {
-    throw new Error('This engine needs the Linux runtime libraries, and this deployment is not configured to fetch them.')
+    throw new SliceFailure(text('slicer.engine-install.runtime-not-configured'))
   }
 
-  report({ phase: 'checking', label: 'Checking available disk space' })
+  report({ phase: 'checking', labelText: text('slicer.engine-install.checking-space') })
   const runtimeBytes = wantsSysroot && !sysrootInstalled && sharedRuntime
     ? sharedRuntime.bytes + 320_000_000
     : 0
@@ -84,9 +93,9 @@ export async function installEngine(options: InstallEngineOptions): Promise<void
     if (wantsSysroot && !sysrootInstalled && sharedRuntime) {
       const archive = path.join(scratch, 'runtime.tar.gz')
       await downloadPinned(sharedRuntime, archive, options.signal, (received, total) => {
-        report({ phase: 'downloading', label: 'Downloading the Linux runtime libraries', receivedBytes: received, totalBytes: total })
+        report({ phase: 'downloading', labelText: text('slicer.engine-install.downloading-runtime'), receivedBytes: received, totalBytes: total })
       })
-      report({ phase: 'extracting', label: 'Unpacking the runtime libraries' })
+      report({ phase: 'extracting', labelText: text('slicer.engine-install.unpacking-runtime') })
       await mkdir(sharedSysrootDir(), { recursive: true })
       // `--strip-components=1` drops the wrapper directory the packer adds.
       await run('tar', ['-xzf', archive, '-C', sharedSysrootDir(), '--strip-components=1'])
@@ -101,10 +110,10 @@ export async function installEngine(options: InstallEngineOptions): Promise<void
 
     const archive = path.join(scratch, `${engine.id}${engine.asset.url.endsWith('.zip') ? '.zip' : '.AppImage'}`)
     await downloadPinned(engine.asset, archive, options.signal, (received, total) => {
-      report({ phase: 'downloading', label: `Downloading ${engine.label}`, receivedBytes: received, totalBytes: total })
+      report({ phase: 'downloading', labelText: text('slicer.engine-install.downloading-engine', { engine: engine.label }), receivedBytes: received, totalBytes: total })
     })
 
-    report({ phase: 'extracting', label: `Unpacking ${engine.label}` })
+    report({ phase: 'extracting', labelText: text('slicer.engine-install.unpacking-engine', { engine: engine.label }) })
     if (archive.endsWith('.zip')) await extractZip(archive, engineAppDir(engine.id))
     else await extractAppImage(archive, engineAppDir(engine.id))
     await rm(archive, { force: true })
@@ -118,7 +127,7 @@ export async function installEngine(options: InstallEngineOptions): Promise<void
         + `${Math.round(pruned.bytes / 1_000_000)} MB from ${engine.label}`)
     }
 
-    report({ phase: 'profiles', label: 'Preparing printer profiles' })
+    report({ phase: 'profiles', labelText: text('slicer.engine-install.preparing-profiles') })
     await generateFullProfiles(path.join(engineAppDir(engine.id), 'resources', 'profiles'), engineProfileDir(engine.id))
     await linkGeneratedProfiles(engineAppDir(engine.id), engineProfileDir(engine.id))
 
@@ -128,7 +137,7 @@ export async function installEngine(options: InstallEngineOptions): Promise<void
     await makeEngineTreeReadOnlyToRunner(target)
 
     await registerEngine(engine)
-    report({ phase: 'done', label: `${engine.label} is ready.` })
+    report({ phase: 'done', labelText: text('slicer.engine-install.ready', { engine: engine.label }) })
   } catch (error) {
     // Nothing half-installed is left registered; the directory is swept so a
     // retry starts clean rather than resuming an unknown state.
@@ -208,7 +217,14 @@ async function assertFreeSpace(requiredBytes: number): Promise<void> {
   }
   if (available >= requiredBytes) return
   const gb = (value: number) => `${(value / 1_000_000_000).toFixed(1)} GB`
-  throw new Error(`This engine needs about ${gb(requiredBytes)} free, and ${gb(available)} is available.`)
+  // The sizes go as bytes too, so the web can write them in the reader's number format; the
+  // formatted values are the English for logs and older clients.
+  throw new SliceFailure(text('slicer.engine-install.not-enough-space', {
+    required: gb(requiredBytes),
+    available: gb(available),
+    requiredBytes,
+    availableBytes: available
+  }))
 }
 
 /** Stream to disk, hashing as it goes; a mismatch removes the file. */

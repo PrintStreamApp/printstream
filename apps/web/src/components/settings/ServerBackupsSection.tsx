@@ -17,6 +17,7 @@ import { PageSectionHeading } from '../dashboard/PageSectionHeading'
 import { apiFetch } from '../../lib/apiClient'
 import { formatDateTime } from '../../lib/time'
 import { usePromptDialog } from '../PromptDialogProvider'
+import { joinSentences, tr, useTr } from '../../localization/i18n'
 
 /**
  * Server backups (issue #78): status of the install's scheduled whole-install
@@ -28,7 +29,15 @@ import { usePromptDialog } from '../PromptDialogProvider'
  * app reopens the database, so a successful restore looks like a short
  * outage. API counterpart: `apps/api/src/routes/server-backups.ts`.
  */
+
+/**
+ * The word typed to confirm a restore. It stays this English word in every language, so the
+ * catalog sentences take it as a value (a translation keeps `{{word}}` and cannot change it).
+ */
+const RESTORE_WORD = 'restore'
+
 export function ServerBackupsSection({ canManage }: { canManage: boolean }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const { confirm, promptText } = usePromptDialog()
   const [restoreStaged, setRestoreStaged] = React.useState<string | null>(null)
@@ -69,24 +78,21 @@ export function ServerBackupsSection({ canManage }: { canManage: boolean }) {
 
   async function confirmRestore(snapshot: ServerBackupSnapshot) {
     const typed = await promptText({
-      title: `Restore the backup from ${formatDateTime(snapshot.createdAt)}?`,
-      description:
-        'Restoring replaces EVERYTHING on this install (every workspace, printer, job, user, and library file) '
-        + 'with the state in this backup. A safety backup of the current state is taken first, then the app '
-        + 'restarts to apply the restore, which looks like a short outage.',
-      label: 'Type restore to confirm',
-      confirmLabel: 'Restore backup',
+      title: tr('settings.backups.restore-title', { when: formatDateTime(snapshot.createdAt) }),
+      description: tr('settings.backups.restore-description'),
+      label: tr('settings.backups.restore-label', { word: RESTORE_WORD }),
+      confirmLabel: tr('settings.backups.restore-confirm'),
       color: 'danger',
-      validateValue: (value) => (value.trim().toLowerCase() === 'restore' ? null : 'Type the word restore to confirm.')
+      validateValue: (value) => (value.trim().toLowerCase() === RESTORE_WORD ? null : tr('settings.backups.restore-validation', { word: RESTORE_WORD }))
     })
     if (typed !== null) restoreBackup.mutate(snapshot.name)
   }
 
   async function confirmDelete(snapshot: ServerBackupSnapshot) {
     const confirmed = await confirm({
-      title: `Delete the backup from ${formatDateTime(snapshot.createdAt)}?`,
-      description: 'This backup is removed from disk permanently.',
-      confirmLabel: 'Delete backup',
+      title: tr('settings.backups.delete-title', { when: formatDateTime(snapshot.createdAt) }),
+      description: tr('settings.backups.delete-description'),
+      confirmLabel: tr('settings.backups.delete-confirm'),
       color: 'danger'
     })
     if (confirmed) deleteBackup.mutate(snapshot.name)
@@ -103,17 +109,17 @@ export function ServerBackupsSection({ canManage }: { canManage: boolean }) {
   const intervalLabel = status == null
     ? null
     : status.intervalHours <= 0
-      ? 'Manual backups only'
+      ? tr('settings.backups.schedule-manual')
       : status.intervalHours === 24
-        ? 'Automatic, daily'
-        : `Automatic, every ${status.intervalHours} hours`
+        ? tr('settings.backups.schedule-daily')
+        : tr('settings.backups.schedule-hours', { hours: status.intervalHours })
 
   return (
     <Stack spacing={1.25}>
       <PageSectionHeading
         icon={<BackupRoundedIcon />}
-        title="Backups"
-        description="Automatic backups of everything on this install (the database and all stored files) kept on this machine's disk with smart retention."
+        title={tr('settings.backups.title')}
+        description={tr('settings.backups.heading-description')}
         count={snapshots.length}
         actions={(
           <Button
@@ -126,7 +132,7 @@ export function ServerBackupsSection({ canManage }: { canManage: boolean }) {
               runBackup.mutate()
             }}
           >
-            Back up now
+            {tr('bridges.backups.run')}
           </Button>
         )}
       />
@@ -139,7 +145,7 @@ export function ServerBackupsSection({ canManage }: { canManage: boolean }) {
       )}
       {(restoreStaged || status?.restorePending) && (
         <Alert color="primary" variant="soft">
-          {restoreStaged ?? 'A restore is staged; the app is restarting to apply it. This page will reconnect when it is back.'}
+          {restoreStaged ?? tr('settings.backups.restore-staged')}
         </Alert>
       )}
       {status?.lastError && <Alert color="warning">{status.lastError}</Alert>}
@@ -149,23 +155,25 @@ export function ServerBackupsSection({ canManage }: { canManage: boolean }) {
         <Card variant="outlined">
           <CardContent>
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, 1fr)' }, columnGap: 2, rowGap: 1 }}>
-              <BackupDetail label="Schedule" value={intervalLabel ?? 'Unknown'} />
+              <BackupDetail label={tr('settings.backups.schedule')} value={intervalLabel ?? tr('bridges.details.unknown')} />
               <BackupDetail
-                label="Last backup"
-                value={status.running ? 'Backing up now…' : status.lastBackupAt ? formatDateTime(status.lastBackupAt) : 'Never'}
+                label={tr('settings.backups.last')}
+                value={status.running ? tr('bridges.backups.running') : status.lastBackupAt ? formatDateTime(status.lastBackupAt) : tr('settings.backups.never')}
               />
               {status.intervalHours > 0 && (
-                <BackupDetail label="Next backup" value={status.nextDueAt ? formatDateTime(status.nextDueAt) : 'Unknown'} />
+                <BackupDetail label={tr('settings.backups.next')} value={status.nextDueAt ? formatDateTime(status.nextDueAt) : tr('bridges.details.unknown')} />
               )}
-              <BackupDetail label="Backups kept" value={`${status.snapshotCount} (${formatBytes(status.totalBytes)})`} />
-              {status.freeBytes != null && <BackupDetail label="Free space" value={formatBytes(status.freeBytes)} />}
-              <BackupDetail label="Folder" value={status.directory ?? 'Unknown'} />
+              <BackupDetail label={tr('settings.backups.kept')} value={tr('settings.backups.kept-value', { count: status.snapshotCount, size: formatBytes(status.totalBytes) })} />
+              {status.freeBytes != null && <BackupDetail label={tr('settings.backups.free-space')} value={formatBytes(status.freeBytes)} />}
+              <BackupDetail label={tr('settings.backups.folder')} value={status.directory ?? tr('bridges.details.unknown')} />
             </Box>
             <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 1 }}>
-              {status.maxAgeDays != null
-                ? `All backups, including manual and pre-restore snapshots, expire after ${status.maxAgeDays} days. Any off-machine copies must follow the same limit.`
-                : 'Retention keeps every scheduled backup for a week, then one per week for a month, then one per month for a year. Manual backups are kept until you delete them.'}
-              {' '}Backups on the same disk do not protect against disk failure, so keep an off-machine copy subject to the same retention policy.
+              {joinSentences([
+                status.maxAgeDays != null
+                  ? tr('settings.backups.max-age', { days: status.maxAgeDays })
+                  : tr('settings.backups.retention'),
+                tr('settings.backups.same-disk')
+              ])}
             </Typography>
           </CardContent>
         </Card>
@@ -174,21 +182,21 @@ export function ServerBackupsSection({ canManage }: { canManage: boolean }) {
       {!loadError && snapshots.length === 0 ? (
         <Alert color="neutral">
           {backupsQuery.isLoading
-            ? 'Loading backups…'
+            ? tr('bridges.backups.loading')
             : status?.available
-              ? 'No backups yet. The first scheduled backup runs shortly, or use “Back up now”.'
-              : 'No backups yet.'}
+              ? tr('settings.backups.empty-scheduled')
+              : tr('bridges.backups.none')}
         </Alert>
       ) : snapshots.length > 0 && (
         <Sheet variant="outlined" sx={{ borderRadius: 'md', overflow: 'auto' }}>
           <Table size="sm" borderAxis="xBetween" hoverRow>
             <thead>
               <tr>
-                <th>Taken</th>
-                <th style={{ width: 110 }}>Type</th>
-                <th style={{ width: 110 }}>Size</th>
-                <th style={{ width: 96 }}>App build</th>
-                <th style={{ width: 170 }} aria-label="Actions" />
+                <th>{tr('bridges.backups.col-taken')}</th>
+                <th style={{ width: 110 }}>{tr('bridges.backups.col-type')}</th>
+                <th style={{ width: 110 }}>{tr('bridges.backups.col-size')}</th>
+                <th style={{ width: 96 }}>{tr('settings.backups.col-app-build')}</th>
+                <th style={{ width: 170 }} aria-label={tr('settings.backups.col-actions')} />
               </tr>
             </thead>
             <tbody>
@@ -220,9 +228,9 @@ function BackupDetail({ label, value }: { label: string; value: React.ReactNode 
 }
 
 function backupTriggerChip(trigger: ServerBackupSnapshot['trigger']): { label: string; color: 'neutral' | 'primary' | 'warning' } {
-  if (trigger === 'manual') return { label: 'Manual', color: 'primary' }
-  if (trigger === 'pre-restore') return { label: 'Pre-restore', color: 'warning' }
-  return { label: 'Scheduled', color: 'neutral' }
+  if (trigger === 'manual') return { label: tr('bridges.backups.manual'), color: 'primary' }
+  if (trigger === 'pre-restore') return { label: tr('settings.backups.pre-restore'), color: 'warning' }
+  return { label: tr('bridges.backups.scheduled'), color: 'neutral' }
 }
 
 function BackupRow({
@@ -238,6 +246,7 @@ function BackupRow({
   onRestore: () => void
   onDelete: () => void
 }) {
+  const { tr } = useTr()
   const chip = backupTriggerChip(snapshot.trigger)
   const restoreButton = (
     <Button
@@ -248,7 +257,7 @@ function BackupRow({
       disabled={!canManage || busy || snapshot.restoreBlockedReason != null}
       onClick={onRestore}
     >
-      Restore
+      {tr('settings.backups.restore')}
     </Button>
   )
   return (
@@ -256,7 +265,7 @@ function BackupRow({
       <th scope="row">{formatDateTime(snapshot.createdAt)}</th>
       <td><Chip size="sm" variant="soft" color={chip.color}>{chip.label}</Chip></td>
       <td>{formatBytes(snapshot.dbDumpBytes + snapshot.dataTotalBytes)}</td>
-      <td>{snapshot.appRevision ? snapshot.appRevision.slice(0, 8) : 'Unknown'}</td>
+      <td>{snapshot.appRevision ? snapshot.appRevision.slice(0, 8) : tr('bridges.details.unknown')}</td>
       <td>
         <Stack direction="row" spacing={0.5} justifyContent="flex-end">
           {snapshot.restoreBlockedReason ? (
@@ -268,7 +277,7 @@ function BackupRow({
             size="sm"
             variant="plain"
             color="danger"
-            aria-label={`Delete the backup from ${formatDateTime(snapshot.createdAt)}`}
+            aria-label={tr('settings.backups.delete-label', { when: formatDateTime(snapshot.createdAt) })}
             disabled={!canManage || busy}
             onClick={onDelete}
           >

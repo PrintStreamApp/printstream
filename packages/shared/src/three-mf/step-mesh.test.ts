@@ -51,11 +51,11 @@ test('an unnamed solid still gets a stable positional name', () => {
 })
 
 test('a failed or empty read is refused rather than yielding an empty import', () => {
-  assert.throws(() => stepMeshFromOcctResult({ success: false, meshes: [solid('Body')] }), /could not be tessellated/)
-  assert.throws(() => stepMeshFromOcctResult({ success: true, meshes: [] }), /could not be tessellated/)
+  assert.throws(() => stepMeshFromOcctResult({ success: false, meshes: [solid('Body')] }), { text: { key: 'editor.import.step-not-tessellated' } })
+  assert.throws(() => stepMeshFromOcctResult({ success: true, meshes: [] }), { text: { key: 'editor.import.step-not-tessellated' } })
   // Succeeded, but every solid was degenerate: distinct message, because the file DID read.
   const degenerate = { ...solid('Body'), index: { array: [] } }
-  assert.throws(() => stepMeshFromOcctResult({ success: true, meshes: [degenerate] }), /produced no geometry/)
+  assert.throws(() => stepMeshFromOcctResult({ success: true, meshes: [degenerate] }), { text: { key: 'editor.import.step-no-geometry' } })
 })
 
 test('typed arrays from the WASM heap are accepted, not just plain arrays', () => {

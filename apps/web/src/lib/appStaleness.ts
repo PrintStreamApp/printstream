@@ -49,6 +49,7 @@ import { isAppBusy, subscribeAppBusy } from './appBusy'
 import { toast } from './toast'
 import { readLocalWebBuildId } from './webBuildId'
 import { staleReloadTargetKey } from './storageKeys'
+import { tr } from '../localization/i18n'
 
 
 /**
@@ -183,11 +184,11 @@ function showUpdateNotice(manualOnly: boolean): void {
   if (noticeToastId !== null) return
   noticeToastId = toast.show({
     message: manualOnly
-      ? 'A new version of PrintStream is ready, but this tab could not switch to it automatically.'
-      : 'A new version of PrintStream is ready. It will load once your current work finishes.',
+      ? tr('app.update.ready-manual')
+      : tr('app.update.ready-deferred'),
     tone: manualOnly ? 'warning' : 'neutral',
     durationMs: 0,
-    ...(manualOnly ? { action: { label: 'Reload now', onClick: () => reloadPage() } } : {}),
+    ...(manualOnly ? { action: { label: tr('app.update.reload-now'), onClick: () => reloadPage() } } : {}),
     // Without this the id outlives the toast, and since `showUpdateNotice` early-returns
     // while it is set, a user dismissing the warning (or any `toast.clear()`, which a
     // workspace switch performs) would permanently silence the only signal the manual-only

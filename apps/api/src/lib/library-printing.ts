@@ -8,7 +8,7 @@
  * keeps new print entrypoints aligned with the existing library route.
  */
 import type { PrintDispatchJob, PrintFromLibrary } from '@printstream/shared'
-import { printerModelSchema } from '@printstream/shared'
+import { printerModelSchema, text } from '@printstream/shared'
 import { getPrintSourceKind, printDispatcher } from './print-dispatcher.js'
 import { badRequest, conflict, HttpError, notFound } from './http-error.js'
 import { isDirectPrintableFileName } from '@printstream/shared'
@@ -62,7 +62,7 @@ export async function enqueueLibraryPrint(
  *  owning bridge is offline), or throw 'File not found'. Shared by real dispatch and dry-run validation. */
 async function resolveLibraryPrintSource(fileId: string, workspaceId: string): Promise<LibraryPrintSource> {
   const file = await prisma.libraryFile.findFirst({ where: { id: fileId, workspaceId } })
-  if (!file) throw notFound('File not found')
+  if (!file) throw notFound(text('error.library.file-not-found'))
   return toLibraryPrintSource(await resolveConnectedLibrarySource(file))
 }
 
@@ -181,7 +181,7 @@ export async function enqueueLibraryPrintSource(
       `[dispatch] enqueue rejected for printer ${input.printerId} (${source.name}): ${(error as Error).message}`
     )
     if (error instanceof HttpError) throw error
-    throw badRequest((error as Error).message || 'Failed to enqueue print')
+    throw badRequest((error as Error).message || text('error.library.failed-enqueue-print'))
   }
 }
 
@@ -193,22 +193,22 @@ export async function enqueueLibraryPrintSource(
  */
 async function assertLibraryPrintSourceReady(input: PrintFromLibrary, source: LibraryPrintSource) {
   if (!isDirectPrintableFileName(source.name)) {
-    throw badRequest('Only .gcode or .gcode.3mf files can be printed directly')
+    throw badRequest(text('error.library.only-gcode-gcode-3mf-files'))
   }
 
   const printer = await prisma.printer.findFirst({ where: { id: input.printerId, workspaceId: source.workspaceId } })
-  if (!printer) throw notFound('Printer not found')
-  if (!printerManager.getPrinter(printer.id)) throw notFound('Printer not found or not connected')
+  if (!printer) throw notFound(text('error.library.printer-not-found'))
+  if (!printerManager.getPrinter(printer.id)) throw notFound(text('error.library.printer-not-found-not-connected'))
 
   const blocked = printGuards.evaluate({ printerId: printer.id, source: 'dispatch' })
-  if (blocked) throw conflict(blocked.reason ?? 'Print blocked by a plugin')
+  if (blocked) throw conflict(blocked.reason ?? text('error.library.print-blocked-by-plugin'))
 
   let index: Awaited<ReturnType<typeof readLibraryThreeMfIndex>> | null = null
   if (getPrintSourceKind(source.name) === '3mf') {
     try {
       index = await readLibraryThreeMfIndex(source)
     } catch {
-      throw notFound('File missing on bridge')
+      throw notFound(text('error.library.file-missing-on-bridge'))
     }
 
     const printerModel = printerModelSchema.safeParse(printer.model)

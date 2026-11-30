@@ -45,7 +45,8 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import yazl from 'yazl'
 import { type Entry } from 'yauzl'
-import { machinePresetSlotIndexFor } from '@printstream/shared'
+import { machinePresetSlotIndexFor, text, type LocalizedText } from '@printstream/shared'
+import { SliceFailure } from './slice-failure.js'
 import { sanitizeProfileFileName } from './profile-file-name.js'
 import { openZip, readZipEntryBuffer, readZipEntryText } from './zip-io.js'
 
@@ -96,20 +97,53 @@ function firstStringValue(value: unknown): string | null {
 }
 
 /**
+ * The refusal for a settings export that produced nothing, as catalog text. A non-zero exit keeps
+ * the `Slicer CLI exited with code N` shape the API's crash classifier keys on; the detail is the CLI's
+ * own last words, or PrintStream's note that the export wrote no settings.
+ */
+function settingsExportFailure(exitCode: number | null, failureDetail: string | null): LocalizedText {
+  if (exitCode === 0) {
+    return text('slicer.error.settings-export-empty-detail', { detail: text('slicer.error.settings-export-no-settings') })
+  }
+  if (exitCode === null) {
+    return failureDetail
+      ? text('slicer.error.settings-export-exited-unknown-detail', { detail: failureDetail })
+      : text('slicer.error.settings-export-exited-unknown')
+  }
+  return failureDetail
+    ? text('slicer.error.settings-export-exited-detail', { code: exitCode, detail: failureDetail })
+    : text('slicer.error.settings-export-exited', { code: exitCode })
+}
+
+/**
  * The preset names an embedded config claims, for an error message that tells the user WHICH
  * presets could not be resolved (typically a project-only custom process such as
- * "0.24mm Standard @BBL H2D - Ryan" that exists nowhere but inside the 3MF). Returns null when
- * the config names nothing at all.
+ * "0.24mm Standard @BBL H2D - Ryan" that exists nowhere but inside the 3MF), as catalog text
+ * ("it names printer "X", process "Y""). Returns null when the config names nothing at all. The
+ * preset names are the project's own and are inserted as written.
  */
-function describeEmbeddedPresetNames(embedded: Record<string, unknown>): string | null {
-  const parts: string[] = []
+function describeEmbeddedPresetNames(embedded: Record<string, unknown>): LocalizedText | null {
+  const parts: LocalizedText[] = []
   const machine = firstStringValue(embedded.printer_settings_id)
   const process = firstStringValue(embedded.print_settings_id)
   const filament = firstStringValue(embedded.filament_settings_id)
-  if (machine) parts.push(`printer "${machine}"`)
-  if (process) parts.push(`process "${process}"`)
-  if (filament) parts.push(`filament "${filament}"`)
-  return parts.length > 0 ? `it names ${parts.join(', ')}` : null
+  if (machine) parts.push(text('slicer.error.embedded-preset-printer', { name: machine }))
+  if (process) parts.push(text('slicer.error.embedded-preset-process', { name: process }))
+  if (filament) parts.push(text('slicer.error.embedded-preset-filament', { name: filament }))
+  if (parts.length === 0) return null
+  return text('slicer.error.embedded-preset-names', { names: joinedTexts(parts, text('slicer.error.embedded-preset-names-separator')) })
+}
+
+/**
+ * Catalog texts joined by a catalog separator, as one value: `separator`, then each part, as
+ * alternating values of a template built here. English keeps its ", " join, which is not the
+ * locale's "and" list.
+ */
+function joinedTexts(parts: readonly LocalizedText[], separator: LocalizedText): LocalizedText {
+  return parts.slice(1).reduce<LocalizedText>(
+    (joined, part) => text('slicer.error.embedded-preset-names-joined', { first: joined, separator, next: part }),
+    parts[0]!
+  )
 }
 
 async function builtinProfilePathForName(profileDir: string, kind: 'machine' | 'process' | 'filament', name: string | null): Promise<string | null> {
@@ -528,10 +562,11 @@ export async function ensureEmbeddedProjectSettings(input: {
       // slicing-jobs) the way the export-failure branch deliberately does.
       if (embedded !== null) {
         const named = describeEmbeddedPresetNames(embedded)
-        throw new Error(
-          `This project's embedded settings are incomplete (missing ${missingSentinels.join(', ')}) and name no presets this slicer can resolve${named ? ` (${named})` : ''}. `
-          + 'Pick a process and filament profile for the slice, or re-save the project so it embeds complete settings.'
-        )
+        // The missing keys are setting names, inserted as written.
+        const missing = missingSentinels.join(', ')
+        throw new SliceFailure(named
+          ? text('slicer.error.embedded-settings-incomplete-named', { missing, presets: named })
+          : text('slicer.error.embedded-settings-incomplete', { missing }))
       }
       return input.inputPath
     }
@@ -570,9 +605,7 @@ export async function ensureEmbeddedProjectSettings(input: {
     // profiles, so the slice recovers onto the project's own presets instead of failing.
     const detail = exported.failureDetail ? ` (${exported.failureDetail})` : ''
     input.log(`Could not export merged project settings${detail}`)
-    throw new Error(exported.exitCode === 0
-      ? `Slicer settings export produced no output while merging project settings for slicing${detail}`
-      : `Slicer CLI exited with code ${exported.exitCode ?? 'unknown'} while merging project settings for slicing${detail}`)
+    throw new SliceFailure(settingsExportFailure(exported.exitCode, exported.failureDetail))
   }
   let embeddableSettings = projectSettings
   if (embedded !== null) {

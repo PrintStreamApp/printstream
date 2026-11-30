@@ -626,7 +626,7 @@ test('printer validation requires a bridge selection', async () => {
     })
 
     assert.equal(response.status, 400)
-    assert.deepEqual(await response.json(), { error: 'Bridge assignment is required' })
+    assert.deepEqual(await response.json(), { error: 'Bridge assignment is required.' })
   }, TEST_WORKSPACE)
 })
 
@@ -769,7 +769,7 @@ test('printer storage download keeps its permission and rejects the root path', 
   }, async (baseUrl) => {
     const response = await fetch(`${baseUrl}/api/printers/${printer.id}/storage/download?path=/`)
     assert.equal(response.status, 400)
-    assert.deepEqual(await response.json(), { error: 'Invalid path' })
+    assert.deepEqual(await response.json(), { error: 'This folder path is not valid.' })
   }, TEST_WORKSPACE)
 })
 
@@ -801,7 +801,7 @@ test('printer storage delete keeps its edit scope and protects the root', async 
       method: 'DELETE'
     })
     assert.equal(response.status, 400)
-    assert.deepEqual(await response.json(), { error: 'Cannot delete root' })
+    assert.deepEqual(await response.json(), { error: "You cannot delete the top folder of the printer's storage." })
   }, TEST_WORKSPACE)
 })
 

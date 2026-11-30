@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { completeSplashScreen, resetSplashScreenStateForTests } from './splashScreen.js'
+import { completeSplashScreen, refreshSplashScreenText, resetSplashScreenStateForTests, setSplashScreenProgress, showSplashScreen } from './splashScreen.js'
 
 function createFakeElement() {
   const classNames = new Set<string>()
@@ -11,6 +11,9 @@ function createFakeElement() {
     classList: {
       add: (name: string) => {
         classNames.add(name)
+      },
+      remove: (...names: string[]) => {
+        for (const name of names) classNames.delete(name)
       },
       contains: (name: string) => classNames.has(name)
     },
@@ -168,5 +171,53 @@ test('completeSplashScreen only shows 100% when completion begins', (t) => {
       writable: true
     })
     resetSplashScreenStateForTests()
+  }
+})
+
+test('the splash words its title and current status again when the language changes', () => {
+  const nodes: Record<string, ReturnType<typeof createFakeElement>> = {
+    'app-splash': createFakeElement(),
+    'app-splash-percent': createFakeElement(),
+    'app-splash-status': createFakeElement(),
+    'app-splash-title': createFakeElement(),
+    'app-splash-subtitle': createFakeElement()
+  }
+  const originalDocument = globalThis.document
+  Object.defineProperty(globalThis, 'document', {
+    value: {
+      getElementById: (id: string) => nodes[id] ?? null,
+      body: createFakeElement(),
+      documentElement: createFakeElement()
+    },
+    configurable: true,
+    writable: true
+  })
+  resetSplashScreenStateForTests()
+
+  try {
+    // Before any status, a refresh shows the first status line from the catalog.
+    refreshSplashScreenText()
+    assert.equal(nodes['app-splash-title']!.textContent, 'Getting ready…')
+    assert.equal(nodes['app-splash-subtitle']!.textContent, 'Loading the app and connecting to the API')
+    assert.equal(nodes['app-splash-status']!.textContent, 'Starting up')
+
+    // A status is worded by its function, now and again on every refresh.
+    let language = 'first'
+    setSplashScreenProgress(40, () => `status in ${language}`)
+    assert.equal(nodes['app-splash-status']!.textContent, 'status in first')
+    language = 'second'
+    refreshSplashScreenText()
+    assert.equal(nodes['app-splash-status']!.textContent, 'status in second')
+
+    // A splash shown again (entering the app from a marketing page) starts over from the catalog,
+    // not from index.html's English or the last status.
+    nodes['app-splash-title']!.textContent = 'Getting ready… (index.html)'
+    nodes['app-splash']!.classList.add('is-hidden')
+    showSplashScreen()
+    assert.equal(nodes['app-splash-title']!.textContent, 'Getting ready…')
+    assert.equal(nodes['app-splash-status']!.textContent, 'Starting up')
+  } finally {
+    resetSplashScreenStateForTests()
+    Object.defineProperty(globalThis, 'document', { value: originalDocument, configurable: true, writable: true })
   }
 })

@@ -11,6 +11,7 @@ import { extractErrorMessage, type LibraryFile } from '@printstream/shared'
 import { ApiError, apiFetch, parseRetryAfterSeconds } from './apiClient'
 import { buildApiUrl } from './apiUrl'
 import { readWorkspaceContextHeader } from './workspaceContext'
+import { tr, trText } from '../localization/i18n'
 
 /**
  * Client-side chunk size. Deliberately smaller than the API's per-request
@@ -453,7 +454,7 @@ async function reconcileUploadCompletion(
         if (error.status === 404) {
           await waitForReconciliationRetry(
             options,
-            'The server no longer has this upload result. Check the Library, or retry the status check.',
+            tr('library.upload.reconcile-gone'),
             stopWaiting
           )
           startedAt = Date.now()
@@ -467,7 +468,7 @@ async function reconcileUploadCompletion(
     if (uploadReconciliationDeadlineReached(startedAt, Date.now())) {
       await waitForReconciliationRetry(
         options,
-        'The server did not confirm the upload result in time. Check the Library, or retry the status check.',
+        tr('library.upload.reconcile-timeout'),
         stopWaiting
       )
       startedAt = Date.now()
@@ -645,7 +646,7 @@ async function uploadChunkWithResume(params: ChunkResumeParams): Promise<number>
       }
     }
   }
-  throw new Error(`Upload was interrupted and could not resume: ${extractErrorMessage(lastError, 'connection lost')}`)
+  throw new Error(tr('uploads.interrupted', { reason: extractErrorMessage(lastError, tr('uploads.connection-lost'), trText) }))
 }
 
 /** Reads the server's authoritative received byte count for resume, or null if unreachable. */
@@ -682,7 +683,7 @@ async function uploadChunk(uploadId: string, offset: number, chunk: Blob, signal
   const payload = await parsePayload(response)
   if (!response.ok) {
     throw new ChunkUploadError(
-      extractErrorMessage(payload, `Upload failed (${response.status})`),
+      extractErrorMessage(payload, tr('uploads.failed-status', { status: response.status }), trText),
       response.status,
       parseRetryAfterSeconds(response)
     )

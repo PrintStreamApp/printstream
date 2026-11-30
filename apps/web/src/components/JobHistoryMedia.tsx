@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import type { PrintJob } from '@printstream/shared'
 import { buildApiUrl } from '../lib/apiUrl'
 import { ImageLightbox } from './ImageLightbox'
+import { useTr } from '../localization/i18n'
 
 export function JobHistoryMedia({
   job,
@@ -12,6 +13,7 @@ export function JobHistoryMedia({
   job: PrintJob
   size?: 'default' | 'compact'
 }) {
+  const { tr } = useTr()
   const tileWidth = size === 'compact' ? 56 : 72
   const coverUrl = useBufferedImage(buildApiUrl(`/api/jobs/${job.id}/thumbnail`))
   const snapshotUrl = useBufferedImage(job.snapshotPath ? buildApiUrl(`/api/jobs/${job.id}/snapshot`) : null)
@@ -32,16 +34,18 @@ export function JobHistoryMedia({
       }}
     >
       <HistoryMediaTile
-        label="Cover"
-        alt={`Cover for ${job.jobName}`}
+        label={tr('jobs.media.cover')}
+        openLabel={tr('jobs.media.open-cover')}
+        alt={tr('jobs.media.cover-alt', { name: job.jobName })}
         imageUrl={coverUrl}
         objectFit="contain"
         width={tileWidth}
         placeholder={<PlaceholderImageIcon />}
       />
       <HistoryMediaTile
-        label="Final"
-        alt={`Final frame for ${job.jobName}`}
+        label={tr('jobs.media.final')}
+        openLabel={tr('jobs.media.open-final')}
+        alt={tr('jobs.media.final-alt', { name: job.jobName })}
         imageUrl={snapshotUrl}
         objectFit="cover"
         width={tileWidth}
@@ -53,6 +57,7 @@ export function JobHistoryMedia({
 
 function HistoryMediaTile({
   label,
+  openLabel,
   alt,
   imageUrl,
   objectFit,
@@ -60,6 +65,8 @@ function HistoryMediaTile({
   placeholder
 }: {
   label: string
+  /** The open action's accessible name ("Open cover image"), a sentence of its own per tile. */
+  openLabel: string
   alt: string
   imageUrl: string | null
   objectFit: 'contain' | 'cover'
@@ -84,7 +91,7 @@ function HistoryMediaTile({
           <Box
             role={canOpen ? 'button' : undefined}
             tabIndex={canOpen ? 0 : undefined}
-            aria-label={canOpen ? `Open ${label.toLowerCase()} image` : undefined}
+            aria-label={canOpen ? openLabel : undefined}
             onClick={() => canOpen && setDialogOpen(true)}
             onKeyDown={(event) => {
               if ((event.key === 'Enter' || event.key === ' ') && canOpen) {
@@ -138,6 +145,7 @@ function HistoryMediaTile({
 }
 
 function ImagePreview({ src, alt }: { src: string; alt: string }) {
+  const { tr } = useTr()
   const [displaySrc, setDisplaySrc] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
 
@@ -194,8 +202,8 @@ function ImagePreview({ src, alt }: { src: string; alt: string }) {
           objectFit: 'contain'
         }}
       />
-      {!showImage && !failed && <PreviewPlaceholder label="Loading preview..." />}
-      {failed && <PreviewPlaceholder label="Preview unavailable" />}
+      {!showImage && !failed && <PreviewPlaceholder label={tr('jobs.media.loading-preview')} />}
+      {failed && <PreviewPlaceholder label={tr('jobs.media.preview-unavailable')} />}
     </Box>
   )
 }

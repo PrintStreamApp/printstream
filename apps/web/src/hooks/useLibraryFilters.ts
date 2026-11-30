@@ -18,6 +18,7 @@ import {
   LIBRARY_PAGE_SIZE_OPTIONS,
   } from '../lib/libraryViewHelpers'
 import { usePersistentState } from './usePersistentState'
+import { useTr } from '../localization/i18n'
 import type { LibrarySort } from '../components/LibraryBrowser'
 import type { LibraryFile, LibraryFolder } from '@printstream/shared'
 import { libraryFileTypeFiltersKey, libraryNozzleSizeFiltersKey, libraryPageSizeKey, libraryPlateTypeFiltersKey, libraryPrinterModelFiltersKey } from '../lib/storageKeys'
@@ -103,6 +104,7 @@ export function libraryFacetsEmpty(filters: Pick<LibraryFilters,
 }
 
 export function useLibraryFilters(params: LibraryFiltersParams): LibraryFilters {
+  const { tr } = useTr()
   const { tagFilter, visibleFiles, childFolders, currentFolderId, requestedBridgeId, deferredSearch, sort, favoritesOnly } = params
   const { matches: matchesTags, searchText: tagSearchText } = tagFilter
   const [fileTypeFilters, setFileTypeFilters] = usePersistentState<string[]>(libraryFileTypeFiltersKey, EMPTY_FILTER_VALUES, sanitizeFilterValues)
@@ -165,8 +167,12 @@ export function useLibraryFilters(params: LibraryFiltersParams): LibraryFilters 
   const pagedFolders = pagedEntries.folders
   const pagedFiles = pagedEntries.files
   const showingLabel = filteredItemCount === 0
-    ? 'Showing 0 of 0 items'
-    : `Showing ${((currentPage - 1) * pageSize) + 1}-${Math.min(currentPage * pageSize, filteredItemCount)} of ${filteredItemCount} items`
+    ? tr('library.showing-none')
+    : tr('library.showing-range', {
+        start: ((currentPage - 1) * pageSize) + 1,
+        end: Math.min(currentPage * pageSize, filteredItemCount),
+        count: filteredItemCount
+      })
 
   useEffect(() => {
     setPage(1)

@@ -21,6 +21,7 @@ import { formatLibraryFileName } from '../../lib/libraryDisplay'
 import { buildLibraryFileMetaTags, isUnslicedThreeMfFile } from '../../lib/libraryFileTags'
 import { invalidateLibraryQueries } from '../../lib/libraryQueryInvalidation'
 import { toast } from '../../lib/toast'
+import { useTr } from '../../localization/i18n'
 import { BackAwareModal as Modal } from '../BackAwareModal'
 import { DialogFileTitle } from '../DialogFileTitle'
 import { usePromptDialog } from '../PromptDialogProvider'
@@ -72,6 +73,7 @@ export function FileHistoryDialog({
   onPreviewVersion: (version: LibraryFileVersion) => void
   onRestored: () => void
 }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const { confirm } = usePromptDialog()
   const historyQuery = useQuery({
@@ -85,10 +87,10 @@ export function FileHistoryDialog({
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['library-file-versions', file.id] })
       await invalidateLibraryQueries(queryClient)
-      toast.success('Version deleted')
+      toast.success(tr('library.history.version-deleted'))
     },
     onError: (error: Error) => {
-      toast.error(error.message || 'Failed to delete version')
+      toast.error(error.message || tr('library.history.delete-version-failed'))
     }
   })
   const restoreVersion = useMutation({
@@ -99,10 +101,10 @@ export function FileHistoryDialog({
       await invalidateLibraryQueries(queryClient)
       await queryClient.invalidateQueries({ queryKey: ['library-file-versions', file.id] })
       onRestored()
-      toast.success('Version restored')
+      toast.success(tr('library.history.version-restored'))
     },
     onError: (error: Error) => {
-      toast.error(error.message || 'Failed to restore version')
+      toast.error(error.message || tr('library.history.restore-version-failed'))
     }
   })
   // Deleting the current version reverts the file to the most recent prior version, which
@@ -115,10 +117,10 @@ export function FileHistoryDialog({
       await invalidateLibraryQueries(queryClient)
       await queryClient.invalidateQueries({ queryKey: ['library-file-versions', file.id] })
       onRestored()
-      toast.success('Current version deleted')
+      toast.success(tr('library.history.current-version-deleted'))
     },
     onError: (error: Error) => {
-      toast.error(error.message || 'Failed to delete current version')
+      toast.error(error.message || tr('library.history.delete-current-version-failed'))
     }
   })
 
@@ -126,7 +128,7 @@ export function FileHistoryDialog({
     <Modal open onClose={onClose}>
       <ScrollableModalDialog sx={{ maxWidth: 720, width: '100%' }}>
         <ModalClose />
-        <DialogFileTitle title="Version history" fileName={formatLibraryFileName(file.name)} />
+        <DialogFileTitle title={tr('library.history.title')} fileName={formatLibraryFileName(file.name)} />
         <ScrollableDialogBody sx={{ px: 0 }}>
           {historyQuery.isLoading && (
             <Stack alignItems="center" justifyContent="center" sx={{ py: 4 }}>
@@ -135,7 +137,7 @@ export function FileHistoryDialog({
           )}
           {historyQuery.isError && (
             <Alert color="danger" variant="soft">
-              {(historyQuery.error as Error).message || 'Failed to load version history'}
+              {(historyQuery.error as Error).message || tr('library.history.load-failed')}
             </Alert>
           )}
           {historyQuery.data && (
@@ -155,18 +157,18 @@ export function FileHistoryDialog({
                         <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between" sx={{ flexWrap: 'wrap', gap: 1 }}>
                           <Stack spacing={0.25} sx={{ minWidth: 0 }}>
                             <Stack direction="row" spacing={0.75} alignItems="center" sx={{ flexWrap: 'wrap', gap: 0.75 }}>
-                              <Typography level="title-sm">Version {version.versionNumber}</Typography>
-                              {version.isCurrent && <Chip size="sm" color="primary" variant="soft">Current</Chip>}
+                              <Typography level="title-sm">{tr('library.history.version-number', { number: version.versionNumber })}</Typography>
+                              {version.isCurrent && <Chip size="sm" color="primary" variant="soft">{tr('library.history.current')}</Chip>}
                               {version.restoredFromVersionNumber != null && (
                                 <Chip size="sm" color="neutral" variant="soft">
-                                  Restored from v{version.restoredFromVersionNumber}
+                                  {tr('library.history.restored-from', { number: version.restoredFromVersionNumber })}
                                 </Chip>
                               )}
                             </Stack>
                             <Typography level="body-sm" textColor="text.tertiary">
                               {formatVersionTimestamp(version.uploadedAt)}
                               {version.createdByName
-                                ? ` · ${version.restoredFromVersionNumber != null ? 'Restored by' : 'Added by'} ${version.createdByName}`
+                                ? ` · ${version.restoredFromVersionNumber != null ? tr('library.history.restored-by', { name: version.createdByName }) : tr('library.history.added-by', { name: version.createdByName })}`
                                 : ''}
                             </Typography>
                           </Stack>
@@ -188,22 +190,22 @@ export function FileHistoryDialog({
                         <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                           {printable && (
                             <Button size="sm" variant="soft" startDecorator={<PrintRoundedIcon />} onClick={() => onPrintVersion(version)}>
-                              Print
+                              {tr('library.actions.print')}
                             </Button>
                           )}
                           {sliceable && (
                             <Button size="sm" variant="soft" startDecorator={<DesignServicesRoundedIcon />} onClick={() => onSliceVersion(version)}>
-                              Edit
+                              {tr('common.edit')}
                             </Button>
                           )}
                           {projectPrintable && (
                             <Button size="sm" variant="soft" startDecorator={<PrintRoundedIcon />} onClick={() => onPrintProjectVersion(version)}>
-                              Print
+                              {tr('library.actions.print')}
                             </Button>
                           )}
                           {previewable && (
                             <Button size="sm" variant="soft" startDecorator={<VisibilityRoundedIcon />} onClick={() => onPreviewVersion(version)}>
-                              Preview
+                              {tr('library.actions.preview')}
                             </Button>
                           )}
                           <Button
@@ -214,7 +216,7 @@ export function FileHistoryDialog({
                             download={version.name}
                             startDecorator={<DownloadRoundedIcon />}
                           >
-                            Download
+                            {tr('library.actions.download')}
                           </Button>
                           {canManageLibrary && !version.isCurrent && version.versionId && (
                             <Button
@@ -224,7 +226,7 @@ export function FileHistoryDialog({
                               startDecorator={<RestoreRoundedIcon />}
                               onClick={() => restoreVersion.mutate(version.versionId!)}
                             >
-                              Restore current
+                              {tr('library.history.restore-current')}
                             </Button>
                           )}
                           {canManageLibrary && !version.isCurrent && version.versionId && (
@@ -236,15 +238,15 @@ export function FileHistoryDialog({
                               startDecorator={<DeleteOutlineRoundedIcon />}
                               onClick={async () => {
                                 const confirmed = await confirm({
-                                  title: 'Delete version?',
-                                  description: `Permanently delete version ${version.versionNumber} of “${formatLibraryFileName(file.name)}”? This cannot be undone.`,
-                                  confirmLabel: 'Delete version',
+                                  title: tr('library.history.delete-version-title'),
+                                  description: tr('library.history.delete-version-description', { number: version.versionNumber, name: formatLibraryFileName(file.name) }),
+                                  confirmLabel: tr('library.history.delete-version'),
                                   color: 'danger'
                                 })
                                 if (confirmed) deleteVersion.mutate(version.versionId!)
                               }}
                             >
-                              Delete
+                              {tr('common.delete')}
                             </Button>
                           )}
                           {/* Deleting the current version reverts to the most recent prior
@@ -261,15 +263,15 @@ export function FileHistoryDialog({
                                   ...historyQuery.data.versions.filter((entry) => !entry.isCurrent).map((entry) => entry.versionNumber)
                                 )
                                 const confirmed = await confirm({
-                                  title: 'Delete current version?',
-                                  description: `Delete the current version (${version.versionNumber}) of “${formatLibraryFileName(file.name)}”? The file will revert to version ${fallback}. This cannot be undone.`,
-                                  confirmLabel: 'Delete current version',
+                                  title: tr('library.history.delete-current-version-title'),
+                                  description: tr('library.history.delete-current-version-description', { number: version.versionNumber, name: formatLibraryFileName(file.name), fallback }),
+                                  confirmLabel: tr('library.history.delete-current-version'),
                                   color: 'danger'
                                 })
                                 if (confirmed) deleteCurrentVersion.mutate()
                               }}
                             >
-                              Delete
+                              {tr('common.delete')}
                             </Button>
                           )}
                         </Stack>
@@ -282,7 +284,7 @@ export function FileHistoryDialog({
           )}
         </ScrollableDialogBody>
         <DialogActions>
-          <Button variant="plain" onClick={onClose}>Close</Button>
+          <Button variant="plain" onClick={onClose}>{tr('common.close')}</Button>
         </DialogActions>
       </ScrollableModalDialog>
     </Modal>

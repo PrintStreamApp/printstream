@@ -10,6 +10,7 @@ import {
 import { useMutation } from '@tanstack/react-query'
 import React, { useState } from 'react'
 import { apiFetch } from '../../lib/apiClient'
+import { useTr } from '../../localization/i18n'
 
 /**
  * Email password-reset flow (request a code, then set a new password). Rendered
@@ -24,6 +25,7 @@ export function AuthPasswordResetFlow({
   onCancel: () => void
   onSuccess: () => Promise<void> | void
 }) {
+  const { tr } = useTr()
   const [email, setEmail] = useState(initialEmail)
   const [code, setCode] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -57,13 +59,13 @@ export function AuthPasswordResetFlow({
       <Stack spacing={1.5}>
         <Typography level="body-sm" textColor="text.tertiary">
           {sent
-            ? 'Enter the code we emailed you and choose a new password.'
-            : 'Enter your email and we’ll send a password reset code.'}
+            ? tr('auth-password.reset.intro-sent')
+            : tr('auth-password.reset.intro')}
         </Typography>
 
         {sent && !requestError && (
           <Alert color="success" variant="soft" startDecorator={<CheckCircleOutlineRoundedIcon />}>
-            If that email matches an account, a reset code is on its way.
+            {tr('auth-password.reset.sent')}
           </Alert>
         )}
         {requestError && (
@@ -71,25 +73,25 @@ export function AuthPasswordResetFlow({
         )}
 
         <FormControl required>
-          <FormLabel>Email</FormLabel>
+          <FormLabel>{tr('access.users.email')}</FormLabel>
           <Input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="admin@example.com" />
         </FormControl>
 
         {sent && (
           <>
             <FormControl required>
-              <FormLabel>Reset code</FormLabel>
-              <Input autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value)} placeholder="Paste the code from your email" />
+              <FormLabel>{tr('auth-password.reset.code')}</FormLabel>
+              <Input autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value)} placeholder={tr('auth-password.reset.code-placeholder')} />
             </FormControl>
             <FormControl required error={newPassword.length > 0 && !passwordLongEnough}>
-              <FormLabel>New password</FormLabel>
+              <FormLabel>{tr('auth.new-password')}</FormLabel>
               <Input type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
-              <FormHelperText>Use at least {PASSWORD_MIN_LENGTH} characters.</FormHelperText>
+              <FormHelperText>{tr('auth.password-min-length', { count: PASSWORD_MIN_LENGTH })}</FormHelperText>
             </FormControl>
             <FormControl required error={confirmPassword.length > 0 && !passwordsMatch}>
-              <FormLabel>Confirm new password</FormLabel>
+              <FormLabel>{tr('auth.confirm-new-password')}</FormLabel>
               <Input type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
-              {confirmPassword.length > 0 && !passwordsMatch && <FormHelperText>Passwords do not match.</FormHelperText>}
+              {confirmPassword.length > 0 && !passwordsMatch && <FormHelperText>{tr('auth.passwords-do-not-match')}</FormHelperText>}
             </FormControl>
             {verifyError && (
               <Alert color="danger" variant="soft" startDecorator={<ErrorOutlineRoundedIcon />}>{verifyError}</Alert>
@@ -99,19 +101,19 @@ export function AuthPasswordResetFlow({
 
         {sent ? (
           <Button type="submit" loading={verify.isPending} disabled={!canVerify} sx={{ width: '100%' }}>
-            Reset password
+            {tr('auth-password.reset.submit')}
           </Button>
         ) : (
           <Button type="submit" loading={requestCode.isPending} disabled={!email.trim()} sx={{ width: '100%' }}>
-            Send reset code
+            {tr('auth-password.reset.send-code')}
           </Button>
         )}
 
         <Stack direction="row" justifyContent="space-between">
-          <Button variant="plain" color="neutral" size="sm" onClick={onCancel}>Back to sign in</Button>
+          <Button variant="plain" color="neutral" size="sm" onClick={onCancel}>{tr('auth-password.reset.back')}</Button>
           {sent && (
             <Button variant="plain" color="neutral" size="sm" loading={requestCode.isPending} onClick={() => requestCode.mutate()}>
-              Resend code
+              {tr('auth-password.reset.resend')}
             </Button>
           )}
         </Stack>

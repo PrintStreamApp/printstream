@@ -13,6 +13,13 @@ import {
 import { applyRectangularMachineBuildVolume } from './machine-build-volume.js'
 import { clearPortableMachineBedAsset, setPortableMachineBedAsset } from './machine-bed-assets.js'
 import type { ProcessConfig } from './process-settings.js'
+import { renderText } from './messages/catalogs.js'
+import type { MachineSettingColumn } from './machine-settings.js'
+
+/** Columns with their labels rendered in English, as the user reads them. */
+function inEnglish(columns: readonly MachineSettingColumn[]): Array<{ index: number; label?: string }> {
+  return columns.map((column) => (column.label ? { index: column.index, label: renderText('en-US', column.label) } : { index: column.index }))
+}
 
 /** A two-extruder printer, as an H2D preset resolves. */
 function dualExtruderConfig(extra: ProcessConfig = {}): ProcessConfig {
@@ -47,7 +54,7 @@ test('extruder count comes from nozzle_diameter, defaulting to one', () => {
 
 test('the extruder page gives one labelled column per extruder', () => {
   const columns = machineColumnsForPage('retraction_length', 'extruder', dualExtruderConfig())
-  assert.deepEqual(columns, [
+  assert.deepEqual(inEnglish(columns), [
     { index: 0, label: 'Extruder 1' },
     { index: 1, label: 'Extruder 2' }
   ])
@@ -63,7 +70,7 @@ test('a single-extruder printer gets one unlabelled column', () => {
 test('motion limits are Normal/Silent columns, and Silent only when the machine has it', () => {
   const quiet = { ...dualExtruderConfig(), silent_mode: '1' }
   assert.equal(machineSupportsSilentMode(quiet), true)
-  assert.deepEqual(machineColumnsForPage('machine_max_speed_x', 'motion-ability', quiet), [
+  assert.deepEqual(inEnglish(machineColumnsForPage('machine_max_speed_x', 'motion-ability', quiet)), [
     { index: 0, label: 'Normal' },
     { index: 1, label: 'Silent' }
   ])

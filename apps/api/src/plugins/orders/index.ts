@@ -25,7 +25,9 @@
 import {
   JOBS_VIEW_PERMISSION,
   PRINTS_DISPATCH_PERMISSION,
-  isDirectPrintableFileName
+  isDirectPrintableFileName,
+  text,
+  type LocalizedText
 } from '@printstream/shared'
 import {
   orderCreateSchema,
@@ -53,6 +55,7 @@ import type { AnyPrismaClient } from '../../lib/prisma.js'
 import { getCurrentWorkspace } from '../../lib/workspace-context.js'
 import { readPlateIndex, type ThreeMfIndex } from '../../lib/three-mf.js'
 import { createOrderQueueLinkHandlers } from './queue-link.js'
+import { invalidRequest } from '../../lib/validation-error.js'
 
 type OrdersPluginDeps = {
   enqueueLibraryPrint: typeof enqueueLibraryPrint
@@ -133,10 +136,11 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
 
       context.router.post('/templates', requireRequestPermission(PRINTS_DISPATCH_PERMISSION), async (request, response) => {
         const parsed = orderTemplateCreateSchema.safeParse(request.body)
-        if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid template payload')
+        if (!parsed.success) throw invalidRequest(parsed.error)
 
+        const defaultFlags = resolveDefaultVariantFlags(parsed.data.variants)
         const variants = await Promise.all(
-          parsed.data.variants.map((variant, position) => resolveTemplateVariant(context.prisma, services, variant, position, context.logger))
+          parsed.data.variants.map((variant, position) => resolveTemplateVariant(context.prisma, services, variant, position, defaultFlags[position] ?? false, context.logger))
         )
         const workspaceId = requireWorkspaceId()
 
@@ -152,6 +156,7 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
                 workspaceId,
                 name: variant.name,
                 position: variant.position,
+                isDefault: variant.isDefault,
                 items: {
                   create: variant.items.map((item) => ({
                     workspaceId,
@@ -180,14 +185,23 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
       context.router.patch('/templates/:templateId', requireRequestPermission(PRINTS_DISPATCH_PERMISSION), async (request, response) => {
         const templateId = requireRouteParam(request.params.templateId, 'templateId')
         const parsed = orderTemplateUpdateSchema.safeParse(request.body)
-        if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid template payload')
+        if (!parsed.success) throw invalidRequest(parsed.error)
 
         const existing = await context.prisma.orderTemplate.findUnique({ where: { id: templateId } })
-        if (!existing) throw notFound('Order template not found')
+        if (!existing) throw notFound(text('error.orders.order-template-not-found'))
 
-        const variants = parsed.data.variants
+        const requestedVariants = parsed.data.variants
+        // An older client sends no default flag; the stored default's name lets it keep that default.
+        const storedDefault = requestedVariants
+          ? await context.prisma.orderTemplateVariant.findFirst({
+            where: { templateId: existing.id, isDefault: true },
+            select: { name: true }
+          })
+          : null
+        const defaultFlags = requestedVariants ? resolveDefaultVariantFlags(requestedVariants, storedDefault?.name ?? null) : []
+        const variants = requestedVariants
           ? await Promise.all(
-            parsed.data.variants.map((variant, position) => resolveTemplateVariant(context.prisma, services, variant, position, context.logger))
+            requestedVariants.map((variant, position) => resolveTemplateVariant(context.prisma, services, variant, position, defaultFlags[position] ?? false, context.logger))
           )
           : null
 
@@ -213,6 +227,7 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
                     workspaceId,
                     name: variant.name,
                     position: variant.position,
+                    isDefault: variant.isDefault,
                     items: {
                       create: variant.items.map((item) => ({
                         workspaceId,
@@ -230,7 +245,7 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
           where: { id: existing.id },
           include: templateInclude
         })
-        if (!updated) throw notFound('Order template not found')
+        if (!updated) throw notFound(text('error.orders.order-template-not-found'))
 
         annotateRequestAuditLog(request, {
           action: 'update-order-template',
@@ -248,7 +263,7 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
       context.router.delete('/templates/:templateId', requireRequestPermission(PRINTS_DISPATCH_PERMISSION), async (request, response) => {
         const templateId = requireRouteParam(request.params.templateId, 'templateId')
         const existing = await context.prisma.orderTemplate.findUnique({ where: { id: templateId } })
-        if (!existing) throw notFound('Order template not found')
+        if (!existing) throw notFound(text('error.orders.order-template-not-found'))
 
         await context.prisma.orderTemplate.delete({ where: { id: existing.id } })
         annotateRequestAuditLog(request, {
@@ -270,7 +285,7 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
 
       context.router.post('/orders', requireRequestPermission(PRINTS_DISPATCH_PERMISSION), async (request, response) => {
         const parsed = orderCreateSchema.safeParse(request.body)
-        if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid order payload')
+        if (!parsed.success) throw invalidRequest(parsed.error)
 
         const template = await context.prisma.orderTemplate.findUnique({
           where: { id: parsed.data.templateId },
@@ -285,7 +300,7 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
             }
           }
         })
-        if (!template) throw notFound('Order template not found')
+        if (!template) throw notFound(text('error.orders.order-template-not-found'))
         const selectedVariants = normalizeSelectedTemplateVariants(template, parsed.data.variants)
         const printFilamentOverridesByTemplatePrintId = buildTemplatePrintFilamentOverrideMap(
           selectedVariants,
@@ -309,6 +324,7 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
                 workspaceId,
                 templateVariantId: variant.id,
                 templateVariantName: variant.name,
+                templateVariantIsDefault: variant.isDefault ?? false,
                 quantity,
                 position
               }))
@@ -341,10 +357,10 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
       context.router.patch('/orders/:orderId', requireRequestPermission(PRINTS_DISPATCH_PERMISSION), async (request, response) => {
         const orderId = requireRouteParam(request.params.orderId, 'orderId')
         const parsed = orderUpdateSchema.safeParse(request.body)
-        if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid order payload')
+        if (!parsed.success) throw invalidRequest(parsed.error)
 
         const existing = await context.prisma.order.findUnique({ where: { id: orderId } })
-        if (!existing) throw notFound('Order not found')
+        if (!existing) throw notFound(text('error.orders.order-not-found'))
 
         await context.prisma.order.update({
           where: { id: existing.id },
@@ -377,7 +393,7 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
       context.router.delete('/orders/:orderId', requireRequestPermission(PRINTS_DISPATCH_PERMISSION), async (request, response) => {
         const orderId = requireRouteParam(request.params.orderId, 'orderId')
         const existing = await context.prisma.order.findUnique({ where: { id: orderId } })
-        if (!existing) throw notFound('Order not found')
+        if (!existing) throw notFound(text('error.orders.order-not-found'))
 
         await context.prisma.order.delete({ where: { id: existing.id } })
         annotateRequestAuditLog(request, {
@@ -397,12 +413,12 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
         const orderId = requireRouteParam(request.params.orderId, 'orderId')
         const printId = requireRouteParam(request.params.printId, 'printId')
         const parsed = startOrderPrintSchema.safeParse(request.body)
-        if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid print payload')
+        if (!parsed.success) throw invalidRequest(parsed.error)
 
         const order = await context.prisma.order.findUnique({ where: { id: orderId } })
-        if (!order) throw notFound('Order not found')
+        if (!order) throw notFound(text('error.orders.order-not-found'))
         if (order.status === orderStatusSchema.enum.completed) {
-          throw conflict('Completed orders cannot start new prints')
+          throw conflict(text('error.orders.completed-orders-cannot-start'))
         }
 
         const target = await context.prisma.orderPrint.findFirst({
@@ -411,24 +427,24 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
             orderId: order.id
           }
         })
-        if (!target) throw notFound('Order print not found')
+        if (!target) throw notFound(text('error.orders.order-print-not-found'))
 
         const synced = await syncOrderPrintState(context.prisma, target.id)
         if (synced.status === 'completed') {
-          throw conflict('This order print is already completed')
+          throw conflict(text('error.orders.order-print-already-completed'))
         }
 
         const activityState = deriveActivityState(synced)
         if (activityState === 'queued' || activityState === 'printing') {
-          throw conflict('This order print is already in progress')
+          throw conflict(text('error.orders.order-print-already-progress'))
         }
         if (activityState === 'awaiting-confirmation') {
-          throw conflict('Confirm the finished print before starting it again')
+          throw conflict(text('error.orders.confirm-finished-print-before'))
         }
 
-        if (!synced.libraryFileId) throw notFound('The library file for this order print is no longer available')
+        if (!synced.libraryFileId) throw notFound(text('error.orders.library-file-order-print'))
         const libraryFile = await context.prisma.libraryFile.findUnique({ where: { id: synced.libraryFileId } })
-        if (!libraryFile) throw notFound('The library file for this order print is no longer available')
+        if (!libraryFile) throw notFound(text('error.orders.library-file-order-print'))
 
         const workspaceId = requireRequestWorkspaceId(request)
         // Unsliced project 3MF items dispatch a sliced output produced by the
@@ -440,14 +456,14 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
         if (slicedFileId) {
           const sliced = await context.prisma.libraryFile.findUnique({ where: { id: slicedFileId } })
           if (!sliced || sliced.workspaceId !== workspaceId) {
-            throw notFound('The sliced file for this order print is no longer available')
+            throw notFound(text('error.orders.sliced-file-order-print'))
           }
           if (!isDirectPrintableFileName(sliced.name)) {
-            throw badRequest('The sliced file is not directly printable')
+            throw badRequest(text('error.orders.sliced-file-not-directly'))
           }
           dispatchFile = sliced
         } else if (!isDirectPrintableFileName(libraryFile.name)) {
-          throw badRequest('This order item is an unsliced 3MF. Slice it first, then start the print from the sliced output.')
+          throw badRequest(text('error.orders.order-item-unsliced-3mf'))
         }
 
         const job = await services.enqueueLibraryPrint({
@@ -501,7 +517,7 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
         const orderId = requireRouteParam(request.params.orderId, 'orderId')
         const printId = requireRouteParam(request.params.printId, 'printId')
         const order = await context.prisma.order.findUnique({ where: { id: orderId } })
-        if (!order) throw notFound('Order not found')
+        if (!order) throw notFound(text('error.orders.order-not-found'))
 
         const target = await context.prisma.orderPrint.findFirst({
           where: {
@@ -509,7 +525,7 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
             orderId: order.id
           }
         })
-        if (!target) throw notFound('Order print not found')
+        if (!target) throw notFound(text('error.orders.order-print-not-found'))
 
         const synced = await syncOrderPrintState(context.prisma, target.id)
         if (synced.status === 'completed') {
@@ -554,7 +570,7 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
         const orderId = requireRouteParam(request.params.orderId, 'orderId')
         const printId = requireRouteParam(request.params.printId, 'printId')
         const order = await context.prisma.order.findUnique({ where: { id: orderId } })
-        if (!order) throw notFound('Order not found')
+        if (!order) throw notFound(text('error.orders.order-not-found'))
 
         const target = await context.prisma.orderPrint.findFirst({
           where: {
@@ -562,7 +578,7 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
             orderId: order.id
           }
         })
-        if (!target) throw notFound('Order print not found')
+        if (!target) throw notFound(text('error.orders.order-print-not-found'))
 
         await context.prisma.orderPrint.update({
           where: { id: target.id },
@@ -597,7 +613,7 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
         const orderId = requireRouteParam(request.params.orderId, 'orderId')
         const printId = requireRouteParam(request.params.printId, 'printId')
         const order = await context.prisma.order.findUnique({ where: { id: orderId } })
-        if (!order) throw notFound('Order not found')
+        if (!order) throw notFound(text('error.orders.order-not-found'))
 
         const target = await context.prisma.orderPrint.findFirst({
           where: {
@@ -605,11 +621,11 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
             orderId: order.id
           }
         })
-        if (!target) throw notFound('Order print not found')
+        if (!target) throw notFound(text('error.orders.order-print-not-found'))
 
         const synced = await syncOrderPrintState(context.prisma, target.id)
         if (synced.status !== 'completed') {
-          throw conflict('Only completed order prints can be unmarked')
+          throw conflict(text('error.orders.only-completed-order-prints'))
         }
 
         await context.prisma.orderPrint.update({
@@ -680,7 +696,7 @@ async function readOrder(prismaClient: AnyPrismaClient, orderId: string) {
     where: { id: orderId },
     include: orderInclude
   })
-  if (!row) throw notFound('Order not found')
+  if (!row) throw notFound(text('error.orders.order-not-found'))
   return toOrderDto(row)
 }
 
@@ -689,6 +705,7 @@ async function resolveTemplateVariant(
   deps: OrdersPluginDeps,
   variant: { name: string; items: Array<{ libraryFileId: string; plate: number; quantity: number; notes?: string | null }> },
   position: number,
+  isDefault: boolean,
   logger: PluginLogger
 ) {
   const items = await Promise.all(
@@ -698,8 +715,59 @@ async function resolveTemplateVariant(
   return {
     name: variant.name.trim(),
     position,
+    isDefault,
     items
   }
+}
+
+/**
+ * Decides which of a template request's variants is the default, in request order.
+ *
+ * A client that knows the flag sends it, and at most one variant may carry it. A request in which
+ * no variant sends the flag comes from a client older than it, which cannot say which variant is
+ * the default, so the template keeps the one it has:
+ * - editing a template that has a default: the variant with the stored default's name stays it,
+ *   whatever language that name is in (a newer client may have named it "Standard"), so saving from
+ *   an older client never drops it;
+ * - otherwise: older clients always named the first variant of a new template "Default", so a first
+ *   variant with exactly that name is the default.
+ *
+ * @param variants the request's variants, in order
+ * @param storedDefaultName the name of the edited template's current default variant, or null when
+ *   creating a template or editing one without a default
+ * @returns one flag per variant, at most one of them true
+ * @throws a 400 when more than one variant is marked default
+ */
+export function resolveDefaultVariantFlags(
+  variants: ReadonlyArray<{ name: string; isDefault?: boolean }>,
+  storedDefaultName: string | null = null
+): boolean[] {
+  const flagKnown = variants.some((variant) => variant.isDefault !== undefined)
+  if (!flagKnown) {
+    return defaultFlagsForOlderClient(variants, storedDefaultName)
+  }
+
+  const flags = variants.map((variant) => variant.isDefault === true)
+  if (flags.filter(Boolean).length > 1) {
+    throw badRequest(text('error.orders.template-one-default-variant'))
+  }
+  return flags
+}
+
+/**
+ * The default flags for a request with none: the first variant carrying the stored default's name,
+ * else the legacy first variant named exactly "Default". Names are compared trimmed, as stored.
+ */
+function defaultFlagsForOlderClient(
+  variants: ReadonlyArray<{ name: string }>,
+  storedDefaultName: string | null
+): boolean[] {
+  const storedName = storedDefaultName?.trim()
+  const kept = storedName ? variants.findIndex((variant) => variant.name.trim() === storedName) : -1
+  if (kept >= 0) {
+    return variants.map((_variant, position) => position === kept)
+  }
+  return variants.map((variant, position) => position === 0 && variant.name.trim() === 'Default')
 }
 
 function normalizeSelectedTemplateVariants(
@@ -708,6 +776,7 @@ function normalizeSelectedTemplateVariants(
       id: string
       name: string
       position: number
+      isDefault?: boolean
       items: Array<{
         id: string
         libraryFileId: string | null
@@ -722,18 +791,18 @@ function normalizeSelectedTemplateVariants(
   selections: Array<{ variantId: string; quantity: number }> | undefined
 ) {
   if (template.variants.length === 0) {
-    throw conflict('Order template has no variants')
+    throw conflict(text('error.orders.order-template-no-variants'))
   }
 
   if (!selections || selections.length === 0) {
     if (template.variants.length === 1) {
       const [onlyVariant] = template.variants
       if (!onlyVariant || onlyVariant.items.length === 0) {
-        throw conflict('Order template has no required prints')
+        throw conflict(text('error.orders.order-template-no-required'))
       }
       return [{ variant: onlyVariant, quantity: 1 }]
     }
-    throw conflict('Choose at least one template variant')
+    throw conflict(text('error.orders.choose-at-least-one'))
   }
 
   const quantityByVariantId = new Map<string, number>()
@@ -745,17 +814,17 @@ function normalizeSelectedTemplateVariants(
     .map(([variantId, quantity]) => {
       const variant = template.variants.find((entry) => entry.id === variantId)
       if (!variant) {
-        throw badRequest('Order template variant not found')
+        throw badRequest(text('error.orders.order-template-variant-not'))
       }
       if (variant.items.length === 0) {
-        throw conflict(`Template variant "${variant.name}" has no required prints`)
+        throw conflict(text('error.orders.template-variant-no-required-prints', { variant: variant.name }))
       }
       return { variant, quantity }
     })
     .sort((left, right) => left.variant.position - right.variant.position)
 
   if (selectedVariants.length === 0) {
-    throw conflict('Choose at least one template variant')
+    throw conflict(text('error.orders.choose-at-least-one'))
   }
 
   return selectedVariants
@@ -836,14 +905,14 @@ function buildTemplatePrintFilamentOverrideMap(
   for (const override of overrides ?? []) {
     const selectedQuantity = selectedTemplatePrintQuantities.get(override.templatePrintId)
     if (selectedQuantity == null) {
-      throw badRequest('Order print filament override target not found')
+      throw badRequest(text('error.orders.order-print-filament-override'))
     }
     if (override.variantCopyIndex >= selectedQuantity) {
-      throw badRequest('Order print filament override copy index is out of range')
+      throw badRequest(text('error.orders.order-print-filament-override-copy'))
     }
     const overrideKey = buildTemplatePrintVariantCopyKey(override.templatePrintId, override.variantCopyIndex)
     if (next.has(overrideKey)) {
-      throw badRequest('Duplicate order print filament overrides are not allowed')
+      throw badRequest(text('error.orders.duplicate-order-print-filament'))
     }
     next.set(overrideKey, normalizeProjectFilaments(override.projectFilaments))
   }
@@ -871,16 +940,16 @@ async function resolveTemplateItem(
       storedPath: true
     }
   })
-  if (!file) throw notFound('Library file not found')
+  if (!file) throw notFound(text('error.orders.library-file-not-found'))
   // Sliced gcode files print directly; plain project 3MFs are sliced when an
   // order print is started, so both are valid template items.
   const isThreeMf = file.name.toLowerCase().endsWith('.3mf')
   if (!isDirectPrintableFileName(file.name) && !isThreeMf) {
-    throw badRequest('Only .gcode, .gcode.3mf, or .3mf library files can be used in order templates')
+    throw badRequest(text('error.orders.only-gcode-gcode-3mf'))
   }
 
   if (!isThreeMf && item.plate !== 1) {
-    throw badRequest('Plain G-code files only support plate 1')
+    throw badRequest(text('error.orders.plain-g-code-files'))
   }
   if (isThreeMf) {
     let inspectionFailed = false
@@ -899,8 +968,8 @@ async function resolveTemplateItem(
     if (!index?.plates.some((plate) => plate.index === item.plate)) {
       throw badRequest(
         inspectionFailed
-          ? `Could not read ${file.name} to verify plate ${item.plate}. The file may be unavailable or unreadable.`
-          : `Plate ${item.plate} does not exist in ${file.name}`
+          ? text('error.orders.plate-unverifiable', { file: file.name, plate: item.plate })
+          : text('error.orders.plate-missing', { file: file.name, plate: item.plate })
       )
     }
   }
@@ -943,7 +1012,7 @@ async function readTemplateItemIndex(
  */
 async function syncOrderPrintState(prismaClient: AnyPrismaClient, orderPrintId: string) {
   const existing = await prismaClient.orderPrint.findUnique({ where: { id: orderPrintId } })
-  if (!existing) throw notFound('Order print not found')
+  if (!existing) throw notFound(text('error.orders.order-print-not-found'))
   if (existing.status !== 'started' || !existing.startedAt || !existing.startedPrinterId) return existing
 
   const latestJob = await prismaClient.printJob.findFirst({
@@ -1015,7 +1084,7 @@ async function syncOrderStatus(prismaClient: AnyPrismaClient, orderId: string): 
       }
     })
   ])
-  if (!order) throw notFound('Order not found')
+  if (!order) throw notFound(text('error.orders.order-not-found'))
   if (incompleteCount > 0 || order.status === 'completed') return
 
   await prismaClient.order.update({
@@ -1039,6 +1108,7 @@ function toTemplateDto(row: {
     id: string
     name: string
     position: number
+    isDefault?: boolean
     items: Array<{
       id: string
       libraryFileId: string | null
@@ -1054,6 +1124,7 @@ function toTemplateDto(row: {
   const variants = row.variants.map((variant) => ({
     id: variant.id,
     name: variant.name,
+    isDefault: variant.isDefault ?? false,
     position: variant.position,
     items: variant.items.map((item) => ({
       id: item.id,
@@ -1096,6 +1167,7 @@ function toOrderDto(row: {
     id: string
     templateVariantId: string | null
     templateVariantName: string
+    templateVariantIsDefault?: boolean
     quantity: number
     position: number
   }>
@@ -1171,6 +1243,7 @@ function toOrderDto(row: {
       id: variant.id,
       templateVariantId: variant.templateVariantId,
       templateVariantName: variant.templateVariantName,
+      templateVariantIsDefault: variant.templateVariantIsDefault ?? false,
       quantity: variant.quantity,
       position: variant.position
     })),
@@ -1205,23 +1278,23 @@ function deriveActivityState(print: {
   return 'pending'
 }
 
-function confirmBlockMessage(activityState: OrderPrintActivityState): string {
+function confirmBlockMessage(activityState: OrderPrintActivityState): LocalizedText {
   switch (activityState) {
     case 'queued':
-      return 'This print has been queued but has not started on the printer yet'
+      return text('error.orders.confirm-blocked.print-queued-not-started')
     case 'printing':
-      return 'Wait for the print to finish before confirming it'
+      return text('error.orders.confirm-blocked.print-still-printing')
     case 'failed':
-      return 'The last print attempt failed; start it again or mark it manually complete'
+      return text('error.orders.confirm-blocked.print-last-attempt-failed')
     case 'cancelled':
-      return 'The last print attempt was cancelled; start it again or mark it manually complete'
+      return text('error.orders.confirm-blocked.print-last-attempt-cancelled')
     case 'pending':
-      return 'Start this print from the order before confirming it'
+      return text('error.orders.confirm-blocked.print-not-started')
     case 'completed':
-      return 'This print is already completed'
+      return text('error.orders.confirm-blocked.print-already-completed')
     case 'awaiting-confirmation':
     default:
-      return 'This print is not ready to be confirmed'
+      return text('error.orders.confirm-blocked.print-not-ready-to-confirm')
   }
 }
 
@@ -1258,7 +1331,7 @@ function requireWorkspaceId(): string {
     return workspaceId
   }
 
-  throw badRequest('Workspace context is required.')
+  throw badRequest(text('error.orders.workspace-context-required'))
 }
 
 function normalizePrintResult(value: string | null): 'success' | 'failed' | 'cancelled' | null {

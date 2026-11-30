@@ -4,6 +4,7 @@ import {
   filamentTrackSwitchArrangement,
   filamentTrackSwitchMoveSentence
 } from './filament-track-switch-arrangement.js'
+import { renderText } from './messages/catalogs.js'
 import type { PrinterStatus } from './printer-contracts.js'
 
 /**
@@ -158,8 +159,10 @@ test('an empty moves list is not the same as no suggestion', () => {
 test('a move sentence names the slot the caller gave it', () => {
   const sentence = filamentTrackSwitchMoveSentence(
     { filamentId: 3, trayIndex: 2, currentInlet: 'A', suggestedInlet: 'B' },
-    'AMS A Slot 3'
+    'AMS A slot 3'
   )
-  assert.match(sentence, /Filament 3 is in AMS A Slot 3, behind inlet A\./)
-  assert.match(sentence, /an AMS on inlet B/)
+  assert.equal(
+    renderText('en-US', sentence),
+    'Filament 3 is in AMS A slot 3, behind inlet A. Moving it to an AMS on inlet B would cut filament changes.'
+  )
 })

@@ -1,15 +1,16 @@
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import { Alert, Box, Button, DialogTitle, ModalClose, Stack, Typography } from '@mui/joy'
 import {
-  LAN_ONLY_MODE_TRADEOFF,
-  MANAGED_BRIDGE_STEP,
-  PRINTER_CONNECTIVITY_INTRO,
-  PRINTER_CONNECTIVITY_STEPS,
-  PRINTER_CONNECTIVITY_STEPS_LEAD
+  lanOnlyModeTradeoff,
+  managedBridgeStep,
+  printerConnectivityIntro,
+  printerConnectivitySteps,
+  printerConnectivityStepsLead
 } from '../lib/printerConnectivityGuide'
 import { useRuntimePolicy } from '../lib/runtimePolicy'
 import { BackAwareModal } from './BackAwareModal'
 import { ScrollableDialogBody, ScrollableModalDialog } from './ScrollableDialog'
+import { useTr } from '../localization/i18n'
 
 /**
  * "How printers connect" explainer dialog: local bridge, LAN Only Mode +
@@ -19,20 +20,21 @@ import { ScrollableDialogBody, ScrollableModalDialog } from './ScrollableDialog'
  * wording, matching the rest of the app's managed-bridge voice.
  */
 export function ConnectivityGuideDialog({ onClose }: { onClose: () => void }) {
+  const { tr } = useTr()
   const { managedBridge } = useRuntimePolicy()
   const steps = managedBridge
-    ? [MANAGED_BRIDGE_STEP, ...PRINTER_CONNECTIVITY_STEPS.filter((step) => step.id !== 'bridge')]
-    : PRINTER_CONNECTIVITY_STEPS
+    ? [managedBridgeStep(), ...printerConnectivitySteps().filter((step) => step.id !== 'bridge')]
+    : printerConnectivitySteps()
 
   return (
     <BackAwareModal open onClose={onClose}>
       <ScrollableModalDialog sx={{ width: { xs: '100%', sm: 520 } }}>
         <ModalClose />
-        <DialogTitle>How printers connect</DialogTitle>
+        <DialogTitle>{tr('printer.connectivity.title')}</DialogTitle>
         <ScrollableDialogBody sx={{ mt: 1, p: 0 }}>
           <Stack spacing={1.5}>
             <Typography level="body-sm" textColor="text.tertiary">
-              {PRINTER_CONNECTIVITY_INTRO} {PRINTER_CONNECTIVITY_STEPS_LEAD}
+              {printerConnectivityIntro()} {printerConnectivityStepsLead()}
             </Typography>
             <Stack spacing={1.25}>
               {steps.map((step, index) => (
@@ -62,12 +64,12 @@ export function ConnectivityGuideDialog({ onClose }: { onClose: () => void }) {
               ))}
             </Stack>
             <Alert color="neutral" variant="soft" startDecorator={<InfoOutlinedIcon />}>
-              <Typography level="body-sm">{LAN_ONLY_MODE_TRADEOFF}</Typography>
+              <Typography level="body-sm">{lanOnlyModeTradeoff()}</Typography>
             </Alert>
           </Stack>
         </ScrollableDialogBody>
         <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1.5 }}>
-          <Button variant="plain" color="neutral" onClick={onClose}>Close</Button>
+          <Button variant="plain" color="neutral" onClick={onClose}>{tr('common.close')}</Button>
         </Stack>
       </ScrollableModalDialog>
     </BackAwareModal>

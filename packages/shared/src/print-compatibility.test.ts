@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  amsSlotLabelText,
   areFilamentTypesCompatible,
+  externalSpoolLabelText,
   buildRequiredNozzleDiametersByExtruder,
   findFilamentCompatibilityIssues,
   findNozzleDiameterCompatibilityIssues,
@@ -13,6 +15,7 @@ import {
   resolvePrinterNozzleSizeLabels,
   trayCanSatisfyRequirement
 } from './print-compatibility.js'
+import { renderText } from './messages/catalogs.js'
 
 test('normalizeFilamentFamily groups common material aliases into the same family', () => {
   assert.equal(normalizeFilamentFamily('PLA-CF'), 'PLA')
@@ -104,11 +107,33 @@ test('nozzle size labels fall back to saved selections and go empty when nothing
   assert.equal(formatPrinterNozzleSizesLabel(undefined, null), null)
 })
 
+/** A nozzle label rendered in English, or null when there is none. */
+function englishNozzleLabel(...args: Parameters<typeof formatNozzleLabel>): string | null {
+  const label = formatNozzleLabel(...args)
+  return label ? renderText('en-US', label) : null
+}
+
 test('formatNozzleLabel uses generic wording for single-nozzle printers', () => {
-  assert.equal(formatNozzleLabel(0, 'short', 1), 'Nozzle')
-  assert.equal(formatNozzleLabel(0, 'long', 1), 'nozzle')
-  assert.equal(formatNozzleLabel(0, 'long', 2), 'Right nozzle')
-  assert.equal(formatNozzleLabel(1, 'long', 2), 'Left nozzle')
+  assert.equal(englishNozzleLabel(0, 'short', 1), 'Nozzle')
+  assert.equal(englishNozzleLabel(0, 'long', 1), 'nozzle')
+  assert.equal(englishNozzleLabel(0, 'long', 2), 'Right nozzle')
+  assert.equal(englishNozzleLabel(1, 'long', 2), 'Left nozzle')
+})
+
+test('formatNozzleLabel returns catalog text for every nozzle, so sentences translate it', () => {
+  assert.equal(englishNozzleLabel(0, 'short'), 'Nozzle R')
+  assert.equal(englishNozzleLabel(1, 'short'), 'Nozzle L')
+  assert.equal(englishNozzleLabel(2, 'long'), 'Nozzle 2')
+  assert.equal(englishNozzleLabel(null), null)
+  assert.equal(formatNozzleLabel(1, 'long')?.key, 'printer.controls.left-nozzle')
+})
+
+test('tray labels for refusals are catalog text with the existing English', () => {
+  assert.equal(renderText('en-US', amsSlotLabelText(0, 0)), 'AMS A slot 1')
+  assert.equal(renderText('en-US', amsSlotLabelText(1, 3)), 'AMS B slot 4')
+  assert.equal(renderText('en-US', externalSpoolLabelText(255, 2)), 'Ext-R')
+  assert.equal(renderText('en-US', externalSpoolLabelText(254, 2)), 'Ext-L')
+  assert.equal(renderText('en-US', externalSpoolLabelText(255, 1)), 'Ext')
 })
 
 test('printer model compatibility honors verified cross-model families', () => {

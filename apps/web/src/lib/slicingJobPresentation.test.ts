@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { SlicingJob } from '@printstream/shared'
 import {
+  formatSlicingJobError,
   formatSlicingMetadataDisplay,
   formatSlicingProgress,
   getLatestSlicingProgressFrame,
@@ -69,10 +70,10 @@ test('formatSlicingProgress names the phase when no structured or system output 
   // Preparation (baking the project, authoring the machine) is its own phase and is the slow
   // part of a large project, so it must not claim the slicer is already running.
   const preparing = buildJob({ status: 'preparing', output: noisyOutput })
-  assert.equal(formatSlicingProgress(preparing, getLatestSlicingProgressFrame(preparing)), 'Starting the slice...')
+  assert.equal(formatSlicingProgress(preparing, getLatestSlicingProgressFrame(preparing)), 'Starting the slice…')
 
   const slicing = buildJob({ status: 'slicing', output: noisyOutput })
-  assert.equal(formatSlicingProgress(slicing, getLatestSlicingProgressFrame(slicing)), 'Slicing...')
+  assert.equal(formatSlicingProgress(slicing, getLatestSlicingProgressFrame(slicing)), 'Slicing…')
 })
 
 test('a finished job reports its outcome, not the progress frame it stopped on', () => {
@@ -135,6 +136,58 @@ test('the fallback slicer keeps its plate in the chip through progress and heart
   })
 
   assert.equal(getSlicingJobStatusLabel(job), 'Slicing 3 of 4')
+})
+
+test('plate and heartbeat lines are classified by their catalog keys, not their English', () => {
+  const job = buildJob({
+    output: [
+      // The English here deliberately matches neither fallback pattern: only the keys can classify.
+      { stream: 'system', text: 'plate line', messageText: { key: 'slicing.progress.plate', params: { index: 2, count: 3 } }, createdAt: '2026-05-24T00:00:01.000Z' },
+      { stream: 'system', text: 'heartbeat line', messageText: { key: 'slicing.progress.heartbeat-unreachable', params: { seconds: 7, elapsed: '2m' } }, createdAt: '2026-05-24T00:00:02.000Z' }
+    ]
+  })
+
+  assert.equal(getSlicingJobStatusLabel(job), 'Slicing 2 of 3')
+  // The newest status line renders from its catalog text, in the shown language.
+  assert.equal(formatSlicingProgress(job, getLatestSlicingProgressFrame(job)), 'Lost contact with the slicer (7 s). 2m elapsed')
+})
+
+test('a heartbeat writes its elapsed time from the seconds it carries, else from the English label', () => {
+  const heartbeat = (params: Record<string, string | number>): SlicingJob => buildJob({
+    output: [
+      { stream: 'system', text: 'Slicing... 8m 20s elapsed', messageText: { key: 'slicing.progress.heartbeat', params }, createdAt: '2026-05-24T00:00:02.000Z' }
+    ]
+  })
+
+  // The seconds win over the English label, so the label below can be anything.
+  const withSeconds = heartbeat({ elapsed: 'label', elapsedSeconds: 500 })
+  assert.doesNotMatch(formatSlicingProgress(withSeconds, null), /label/)
+  assert.match(formatSlicingProgress(withSeconds, null), /8\D+20/)
+
+  // An older server sends only the English label, which is shown as it came.
+  const labelOnly = heartbeat({ elapsed: '8m 20s' })
+  assert.equal(formatSlicingProgress(labelOnly, null), 'Slicing\u2026 8m 20s elapsed')
+})
+
+test('a keyed line that is not a heartbeat clears the plate even if its English looks like one', () => {
+  const job = buildJob({
+    output: [
+      { stream: 'system', text: 'Slicing plate 4 of 4', messageText: { key: 'slicing.progress.plate', params: { index: 4, count: 4 } }, createdAt: '2026-05-24T00:00:01.000Z' },
+      { stream: 'system', text: 'Slicing... 2m elapsed', messageText: { key: 'slicing.progress.combining-plates' }, createdAt: '2026-05-24T00:00:02.000Z' }
+    ]
+  })
+
+  assert.equal(getSlicingJobStatusLabel(job), 'Slicing')
+})
+
+test('a failed job shows its catalog error text, else its English error', () => {
+  assert.equal(
+    formatSlicingJobError({ error: 'old English', errorText: { key: 'slicing.progress.interrupted' } }),
+    'Slicing was interrupted by a server restart. Slice again to retry.'
+  )
+  assert.equal(formatSlicingJobError({ error: 'Engine said no', errorText: null }), 'Engine said no')
+  assert.equal(formatSlicingJobError({ error: 'Engine said no', errorText: { key: 'not.a.real.key' } }), 'Engine said no')
+  assert.equal(formatSlicingJobError({ error: null }), null)
 })
 
 test('a post-slice system phase removes stale plate context from the chip', () => {

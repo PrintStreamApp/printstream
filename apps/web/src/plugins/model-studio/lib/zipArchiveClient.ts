@@ -19,6 +19,7 @@
 import { zipSync } from 'fflate'
 import { boundedUnzipArchive, type ZipInflationLimits } from './boundedZipArchive'
 import type { ZipArchiveRequest, ZipArchiveResponse, ZipCompressionLevel } from './zipArchiveWorker'
+import { errorFromWire, errorWire, text, withText } from '../../../localization/textError'
 
 /** Browser-wide defaults for archives held completely in memory. */
 export const CLIENT_ZIP_INFLATION_LIMITS: ZipInflationLimits = {
@@ -75,7 +76,7 @@ async function runViaWorker(
       }
       const timer = setTimeout(() => {
         cleanup()
-        reject(new Error(`zip archive worker made no progress within ${deadlineMs}ms`))
+        reject(withText(new Error(), text('editor.archive.worker-stalled', { deadline: deadlineMs })))
       }, deadlineMs)
       worker.onmessage = (event: MessageEvent<ZipArchiveResponse>) => {
         cleanup()
@@ -83,7 +84,8 @@ async function runViaWorker(
       }
       worker.onerror = (event) => {
         cleanup()
-        reject(new Error(event.message || 'zip archive worker failed to load'))
+        // The browser's own description, when it gives one, is passed through as it is.
+        reject(event.message ? new Error(event.message) : withText(new Error(), text('editor.archive.worker-failed')))
       }
       signal?.addEventListener('abort', onAbort, { once: true })
       if (signal?.aborted) {
@@ -92,11 +94,19 @@ async function runViaWorker(
       }
       worker.postMessage(request)
     })
-    if (!response.ok) throw new ZipArchiveDataError(response.error)
+    if (!response.ok) throw errorFromWire({ message: response.error, text: response.text }, (message) => new ZipArchiveDataError(message))
     return response
   } finally {
     worker.terminate()
   }
+}
+
+/**
+ * The failure as a plain `Error`, so callers never depend on this module's private classes, keeping
+ * any catalog text the original carried (its message renders in the shown language).
+ */
+function plainError(error: unknown): Error {
+  return errorFromWire(errorWire(error, String(error)), (message) => new Error(message))
 }
 
 function shouldFallBack(error: unknown): boolean {
@@ -121,9 +131,7 @@ export async function unzipArchiveBytes(
   } catch (error) {
     // Retrying a stalled or failed inflate on the UI thread turns an isolated worker failure into
     // a tab-wide freeze. Only environments with no Worker at all take the synchronous path.
-    if (!(error instanceof WorkerUnavailableError)) {
-      throw new Error(error instanceof Error ? error.message : String(error))
-    }
+    if (!(error instanceof WorkerUnavailableError)) throw plainError(error)
     return boundedUnzipArchive(bytes, limits)
   }
 }
@@ -143,7 +151,7 @@ export async function zipArchiveEntries(
   } catch (error) {
     signal?.throwIfAborted()
     if (error instanceof Error && error.name === 'AbortError') throw error
-    if (!shouldFallBack(error)) throw new Error(error instanceof Error ? error.message : String(error))
+    if (!shouldFallBack(error)) throw plainError(error)
     return zipSync(entries, { level })
   }
 }

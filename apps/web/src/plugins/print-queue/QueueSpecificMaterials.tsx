@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button, Stack, ToggleButtonGroup, Typography } from '@mui/joy'
 import { queueRequiredFilamentFromPlate, type Printer, type PrinterStatus, type QueueRequiredFilament, type ThreeMfProjectFilament } from '@printstream/shared'
 import { PrinterMapping } from '../../components/library/PrinterMapping'
+import { useTr } from '../../localization/i18n'
 import { QueueMaterialRow } from './QueueMaterialRow'
 import { materialKey, useFilamentLibrary } from './useFilamentLibrary'
 
@@ -42,6 +43,7 @@ export function QueueSpecificMaterials({
   onMappingChange: (next: number[]) => void
   onMaterialsChange: (next: QueueRequiredFilament[]) => void
 }) {
+  const { tr } = useTr()
   const { materials: libraryMaterials } = useFilamentLibrary()
   const fileById = useMemo(() => new Map(fileFilaments.map((entry) => [entry.id, entry] as const)), [fileFilaments])
   const materialById = useMemo(() => new Map(materials.map((entry) => [entry.id, entry] as const)), [materials])
@@ -96,7 +98,7 @@ export function QueueSpecificMaterials({
   if (filaments.length === 0) {
     return (
       <Typography level="body-xs" textColor="text.tertiary">
-        This file reports no filaments to map.
+        {tr('queue.material.no-filaments-short')}
       </Typography>
     )
   }
@@ -115,8 +117,8 @@ export function QueueSpecificMaterials({
               onChange={(_event, next) => next && switchMode(filament.id, next)}
               sx={{ alignSelf: 'flex-start' }}
             >
-              <Button value="slot">Loaded slot</Button>
-              <Button value="material">Material</Button>
+              <Button value="slot">{tr('queue.material.mode-slot')}</Button>
+              <Button value="material">{tr('queue.material.mode-material')}</Button>
             </ToggleButtonGroup>
             {mode === 'slot' ? (
               <PrinterMapping

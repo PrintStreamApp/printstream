@@ -18,6 +18,7 @@
  * toolkit. A plugin must not import another plugin, so this module lives inside the
  * `model-studio` plugin directory.
  */
+import { tr } from '../../../localization/i18n'
 import * as THREE from 'three'
 import { disposeMeshBvh } from './meshBvh'
 import {
@@ -29,6 +30,7 @@ import {
   type TrianglePaintUserDataKey
 } from './meshParseCore'
 import type { LibraryThreeMfScene } from '@printstream/shared'
+import { LEFT_NOZZLE_ONLY_ZONE_LABEL, RIGHT_NOZZLE_ONLY_ZONE_LABEL } from '@printstream/shared/three-mf'
 import { buildApiUrl } from '../../../lib/apiUrl'
 import { helperVolumeSpec } from './helperVolumes'
 import { fetchModelText } from './modelFetch'
@@ -109,7 +111,7 @@ export function parseThreeMfModelEntry(xmlText: string): Map<number, THREE.Buffe
   const parser = new DOMParser()
   const document = parser.parseFromString(xmlText, 'application/xml')
   if (document.querySelector('parsererror')) {
-    throw new Error('Invalid 3MF model data.')
+    throw new Error(tr('editor.project.invalid-model-data'))
   }
 
   const geometries = new Map<number, THREE.BufferGeometry>()
@@ -285,7 +287,7 @@ export function createPreviewPlateSurface({
         minX = Math.min(minX, point.x); maxX = Math.max(maxX, point.x)
         minY = Math.min(minY, point.y); maxY = Math.max(maxY, point.y)
       }
-      const label = createZoneLabel(zone.label, (minX + maxX) / 2, (minY + maxY) / 2, maxX - minX, maxY - minY)
+      const label = createZoneLabel(excludeZoneDisplayLabel(zone.label), (minX + maxX) / 2, (minY + maxY) / 2, maxX - minX, maxY - minY)
       if (label) plateGroup.add(label)
     }
   }
@@ -411,6 +413,21 @@ function createAxisTickLabel(text: string, heightMm: number): THREE.Object3D | n
   // Draw over the bed/grid rather than z-fighting with them (the caller lifts it to z=0.02).
   label.renderOrder = 4
   return label
+}
+
+/** The catalog label for each exclude-zone label the scene parser knows, keyed by its raw value. */
+const EXCLUDE_ZONE_LABELS: Record<string, () => string> = {
+  [LEFT_NOZZLE_ONLY_ZONE_LABEL]: () => tr('editor.bed.left-nozzle-only-area'),
+  [RIGHT_NOZZLE_ONLY_ZONE_LABEL]: () => tr('editor.bed.right-nozzle-only-area')
+}
+
+/**
+ * The text drawn on the bed for an exclude zone: the shown language's label for a zone the parser
+ * names (the raw value stays the zone's identity, which nozzle matching reads), else the label as
+ * the file gave it.
+ */
+export function excludeZoneDisplayLabel(label: string): string {
+  return Object.hasOwn(EXCLUDE_ZONE_LABELS, label) ? EXCLUDE_ZONE_LABELS[label]!() : label
 }
 
 /** A zone's label: the shared fitter, in the exclusion-zone palette. */
@@ -741,7 +758,7 @@ export async function buildThreeMfMeshGroup(
   }
   if (placedPartCount === 0) {
     disposeObject3D(group)
-    throw new Error('This plate does not include previewable mesh geometry.')
+    throw new Error(tr('editor.viewport.no-mesh-geometry'))
   }
   return group
 }

@@ -30,6 +30,7 @@
  * colours to the bead mesh) and `GcodeToolpathPanel.tsx` (which draws the legend from the same
  * numbers, so a swatch cannot disagree with the geometry beside it).
  */
+import { tr } from '../../../localization/i18n'
 
 /**
  * BambuStudio's `Range_Colors` (`BaseRenderer.cpp:157-169`): magenta -> yellow -> green.
@@ -90,8 +91,10 @@ export const GCODE_MARKER_COLORS: ReadonlyArray<number> = [
   0xe6e6e6  // 2 Seam (near-white)
 ]
 
-/** Labels parallel to {@link GCODE_MARKER_COLORS}, matching BambuStudio's legend rows. */
-export const GCODE_MARKER_NAMES: ReadonlyArray<string> = ['Retract', 'Unretract', 'Seam']
+/** Labels parallel to {@link GCODE_MARKER_COLORS}, matching BambuStudio's legend rows, in the shown language. */
+export function gcodeMarkerNames(): ReadonlyArray<string> {
+  return [tr('editor.preview.toolpath.marker.retract'), tr('editor.preview.toolpath.marker.unretract'), tr('editor.preview.toolpath.marker.seam')]
+}
 
 /** BambuStudio's `Wipe_Color` (`BaseRenderer.cpp:197`). Wipe is a path, not a point marker. */
 export const GCODE_WIPE_COLOR = 0xffff00
@@ -289,14 +292,50 @@ export interface GcodeViewModeInfo {
  * `featureSeconds`), so renaming one control would leave the panel beneath it speaking the other
  * language.
  */
+// `label` and `legendTitle` are getters so each read follows the shown language.
 export const GCODE_VIEW_MODES: ReadonlyArray<GcodeViewModeInfo> = [
-  { mode: 'feature', label: 'Feature type', legendTitle: 'Feature type', metric: null, decimals: 0 },
-  { mode: 'speed', label: 'Speed', legendTitle: 'Speed (mm/s)', metric: 'feedrate', decimals: 0 },
-  { mode: 'layerHeight', label: 'Layer height', legendTitle: 'Layer height (mm)', metric: 'layerHeight', decimals: 2 },
-  { mode: 'lineWidth', label: 'Line width', legendTitle: 'Line width (mm)', metric: 'lineWidth', decimals: 2 },
-  { mode: 'flow', label: 'Flow', legendTitle: 'Volumetric flow rate (mm³/s)', metric: 'volumetric', decimals: 2 },
-  { mode: 'fanSpeed', label: 'Fan speed', legendTitle: 'Fan speed (%)', metric: 'fanSpeed', decimals: 0 },
-  { mode: 'temperature', label: 'Temperature', legendTitle: 'Temperature (°C)', metric: 'temperature', decimals: 0 }
+  {
+    mode: 'feature',
+    get label() { return tr('editor.preview.toolpath.mode.feature-type') },
+    get legendTitle() { return tr('editor.preview.toolpath.mode.feature-type-legend') },
+    metric: null, decimals: 0
+  },
+  {
+    mode: 'speed',
+    get label() { return tr('editor.preview.toolpath.mode.speed') },
+    get legendTitle() { return tr('editor.preview.toolpath.mode.speed-legend') },
+    metric: 'feedrate', decimals: 0
+  },
+  {
+    mode: 'layerHeight',
+    get label() { return tr('editor.preview.toolpath.mode.layer-height') },
+    get legendTitle() { return tr('editor.preview.toolpath.mode.layer-height-legend') },
+    metric: 'layerHeight', decimals: 2
+  },
+  {
+    mode: 'lineWidth',
+    get label() { return tr('editor.preview.toolpath.mode.line-width') },
+    get legendTitle() { return tr('editor.preview.toolpath.mode.line-width-legend') },
+    metric: 'lineWidth', decimals: 2
+  },
+  {
+    mode: 'flow',
+    get label() { return tr('editor.preview.toolpath.mode.flow') },
+    get legendTitle() { return tr('editor.preview.toolpath.mode.flow-legend') },
+    metric: 'volumetric', decimals: 2
+  },
+  {
+    mode: 'fanSpeed',
+    get label() { return tr('editor.preview.toolpath.mode.fan-speed') },
+    get legendTitle() { return tr('editor.preview.toolpath.mode.fan-speed-legend') },
+    metric: 'fanSpeed', decimals: 0
+  },
+  {
+    mode: 'temperature',
+    get label() { return tr('editor.preview.toolpath.mode.temperature') },
+    get legendTitle() { return tr('editor.preview.toolpath.mode.temperature-legend') },
+    metric: 'temperature', decimals: 0
+  }
 ]
 
 /** Look up a mode's metadata; unknown names fall back to the feature view. */

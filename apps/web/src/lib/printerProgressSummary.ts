@@ -12,6 +12,7 @@ import {
   isPrinterIdleCompatibleStage,
   type PrinterStatus
 } from '@printstream/shared'
+import { tr } from '../localization/i18n'
 
 type ProgressSummaryStatus = Pick<PrinterStatus, 'stage' | 'currentLayer' | 'remainingMinutes'>
 type SecondaryStageStatus = Pick<PrinterStatus, 'stage' | 'subStage'>
@@ -56,14 +57,14 @@ const BAMBU_STUDIO_SUB_STAGE_LABELS: Record<number, string> = {
   27: 'Pause (low speed of the heatbreak fan)',
   28: 'Pause (chamber temperature control problem)',
   29: 'Cooling chamber',
-  30: 'Pause (Gcode inserted by user)',
+  30: 'Pause (G-code inserted by user)',
   31: 'Motor noise showoff',
   32: 'Pause (nozzle clumping)',
   33: 'Pause (cutter error)',
   34: 'Pause (first layer error)',
   35: 'Pause (nozzle clog)',
-  36: 'Measuring motion percision',
-  37: 'Enhancing motion percision',
+  36: 'Measuring motion precision',
+  37: 'Enhancing motion precision',
   38: 'Measure motion accuracy',
   39: 'Nozzle offset calibration',
   40: 'high temperature auto bed levelling',
@@ -106,6 +107,98 @@ const BAMBU_STUDIO_SUB_STAGE_LABELS: Record<number, string> = {
   77: 'Preparing AMS'
 }
 
+/**
+ * The same sub-stages in the current language, for display. The English table above stays the
+ * one the logic reads (`PREPARATION_STAGE_LABEL_PATTERN`, the stage comparison), so behavior does
+ * not depend on the language.
+ */
+const SUB_STAGE_DISPLAY_LABELS: Record<number, () => string> = {
+  1: () => tr('printer.sub-stage.1'),
+  2: () => tr('printer.sub-stage.2'),
+  3: () => tr('printer.sub-stage.3'),
+  4: () => tr('printer.sub-stage.4'),
+  5: () => tr('printer.sub-stage.5'),
+  6: () => tr('printer.sub-stage.6'),
+  7: () => tr('printer.sub-stage.7'),
+  8: () => tr('printer.sub-stage.8'),
+  9: () => tr('printer.sub-stage.9'),
+  10: () => tr('printer.sub-stage.10'),
+  11: () => tr('printer.sub-stage.11'),
+  12: () => tr('printer.sub-stage.12'),
+  13: () => tr('printer.sub-stage.13'),
+  14: () => tr('printer.sub-stage.14'),
+  15: () => tr('printer.sub-stage.15'),
+  16: () => tr('printer.sub-stage.16'),
+  17: () => tr('printer.sub-stage.17'),
+  18: () => tr('printer.sub-stage.18'),
+  19: () => tr('printer.sub-stage.19'),
+  20: () => tr('printer.sub-stage.20'),
+  21: () => tr('printer.sub-stage.21'),
+  22: () => tr('printer.sub-stage.22'),
+  23: () => tr('printer.sub-stage.23'),
+  24: () => tr('printer.sub-stage.24'),
+  25: () => tr('printer.sub-stage.25'),
+  26: () => tr('printer.sub-stage.26'),
+  27: () => tr('printer.sub-stage.27'),
+  28: () => tr('printer.sub-stage.28'),
+  29: () => tr('printer.sub-stage.29'),
+  30: () => tr('printer.sub-stage.30'),
+  31: () => tr('printer.sub-stage.31'),
+  32: () => tr('printer.sub-stage.32'),
+  33: () => tr('printer.sub-stage.33'),
+  34: () => tr('printer.sub-stage.34'),
+  35: () => tr('printer.sub-stage.35'),
+  36: () => tr('printer.sub-stage.36'),
+  37: () => tr('printer.sub-stage.37'),
+  38: () => tr('printer.sub-stage.38'),
+  39: () => tr('printer.sub-stage.39'),
+  40: () => tr('printer.sub-stage.40'),
+  41: () => tr('printer.sub-stage.41'),
+  42: () => tr('printer.sub-stage.42'),
+  43: () => tr('printer.sub-stage.43'),
+  44: () => tr('printer.sub-stage.44'),
+  45: () => tr('printer.sub-stage.45'),
+  46: () => tr('printer.sub-stage.46'),
+  47: () => tr('printer.sub-stage.47'),
+  48: () => tr('printer.sub-stage.48'),
+  49: () => tr('printer.sub-stage.49'),
+  50: () => tr('printer.sub-stage.50'),
+  51: () => tr('printer.sub-stage.51'),
+  52: () => tr('printer.sub-stage.52'),
+  53: () => tr('printer.sub-stage.53'),
+  54: () => tr('printer.sub-stage.54'),
+  55: () => tr('printer.sub-stage.55'),
+  56: () => tr('printer.sub-stage.56'),
+  57: () => tr('printer.sub-stage.57'),
+  58: () => tr('printer.sub-stage.58'),
+  59: () => tr('printer.sub-stage.59'),
+  60: () => tr('printer.sub-stage.60'),
+  61: () => tr('printer.sub-stage.61'),
+  62: () => tr('printer.sub-stage.62'),
+  63: () => tr('printer.sub-stage.63'),
+  64: () => tr('printer.sub-stage.64'),
+  65: () => tr('printer.sub-stage.65'),
+  66: () => tr('printer.sub-stage.66'),
+  67: () => tr('printer.sub-stage.67'),
+  68: () => tr('printer.sub-stage.68'),
+  69: () => tr('printer.sub-stage.69'),
+  70: () => tr('printer.sub-stage.70'),
+  71: () => tr('printer.sub-stage.71'),
+  72: () => tr('printer.sub-stage.72'),
+  73: () => tr('printer.sub-stage.73'),
+  74: () => tr('printer.sub-stage.74'),
+  75: () => tr('printer.sub-stage.75'),
+  76: () => tr('printer.sub-stage.76'),
+  77: () => tr('printer.sub-stage.77')
+}
+
+/**
+ * Each displayed sub-stage label mapped back to its English label, so callers that pass the
+ * displayed label to `shouldPreferSecondaryStageLabel` get the same answer in every language.
+ */
+const ENGLISH_SUB_STAGE_BY_DISPLAYED = new Map<string, string>()
+
+
 const PREPARATION_STAGE_LABEL_PATTERN = /\b(auto bed leveling|bed levelling|calibrat(?:e|ing|ion)|preheat(?:ing)?|heat(?:ing)?(?: nozzle| chamber| bed| heatbed)?|scann(?:ing)?|inspect(?:ing)?|identif(?:y|ying)|hom(?:e|ing)|clean(?:ing)?|check(?:ing)?|wait(?:ing)?|prepar(?:e|ing)|measur(?:e|ing)|cool(?:ing)? chamber|chang(?:e|ing) filament|filament (?:load|unload)(?:ing)?|motor noise|thermal preconditioning|pre extrusion|pre-extrusion|foreign object detection|build plate alignment|nozzle offset|purifying the chamber air|preparing ams)\b/i
 const LAYER_SUB_STAGE_PATTERN = /^layer\s+\d+\s*\/\s*\d+$/i
 
@@ -144,7 +237,10 @@ export function formatSecondaryStageLabel(status: SecondaryStageStatus | undefin
   if (numericCode === 0 || numericCode === -1 || numericCode === 255) return null
   if (normalizeStageComparison(label) === normalizeStageComparison(status.stage)) return null
 
-  return label
+  // A known code shows in the current language; text the printer sent shows as sent.
+  const displayed = numericCode != null ? SUB_STAGE_DISPLAY_LABELS[numericCode]?.() ?? label : label
+  if (displayed !== label) ENGLISH_SUB_STAGE_BY_DISPLAYED.set(displayed, label)
+  return displayed
 }
 
 export function shouldPreferSecondaryStageLabel(
@@ -159,7 +255,7 @@ export function shouldPreferSecondaryStageLabel(
     return true
   }
 
-  if (PREPARATION_STAGE_LABEL_PATTERN.test(secondaryStageLabel)) {
+  if (PREPARATION_STAGE_LABEL_PATTERN.test(ENGLISH_SUB_STAGE_BY_DISPLAYED.get(secondaryStageLabel) ?? secondaryStageLabel)) {
     return true
   }
 

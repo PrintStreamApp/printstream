@@ -35,6 +35,7 @@ import { slicingPresetsQueryOptions } from '../../lib/slicingPresetsQuery'
 import {
   BAMBU_STUDIO_PLATE_TYPES,
   formatPlateTypeLabel,
+  plateTypeDisplayLabel,
   buildSliceMaterialOptions,
   isFilamentProfileCompatible,
   isMachineProfileCompatible,
@@ -52,20 +53,21 @@ import { SlicingPresetAutocomplete } from '../../components/library/SlicingPrese
 import { resolveWorkspaceFilamentConfig } from '../../components/library/workspaceFilamentResolver'
 import { buildPrinterTrayGroups, resolvePrinterNozzleCount } from '../../lib/libraryViewHelpers'
 import { pickSlicingPresetByDeclaredName, pickStandardProcessProfile } from '../../lib/slicingPresetSelection'
+import { tr, useTr } from '../../localization/i18n'
 import { NumberField } from './NumberField'
 import { calibrationKeys, startCalibrationRun } from './api'
 import { CalibrationSlicePrintModal } from './CalibrationSlicePrintModal'
 
 type TestKind = 'pressureAdvance' | 'flowPass1' | 'flowPass2' | 'temperature' | 'maxVolumetricSpeed' | 'vfa' | 'retraction'
 
-const TEST_LABELS: Record<TestKind, string> = {
-  pressureAdvance: 'Pressure advance tower',
-  flowPass1: 'Flow ratio: coarse (pass 1)',
-  flowPass2: 'Flow ratio: fine (pass 2)',
-  temperature: 'Temperature tower',
-  maxVolumetricSpeed: 'Max volumetric speed',
-  vfa: 'VFA tower',
-  retraction: 'Retraction tower'
+const TEST_LABELS: Record<TestKind, () => string> = {
+  pressureAdvance: () => tr('calibration.test.pressure-advance'),
+  flowPass1: () => tr('calibration.test.flow-pass-1'),
+  flowPass2: () => tr('calibration.test.flow-pass-2'),
+  temperature: () => tr('calibration.test.temperature'),
+  maxVolumetricSpeed: () => tr('calibration.test.max-volumetric-speed'),
+  vfa: () => tr('calibration.test.vfa'),
+  retraction: () => tr('calibration.test.retraction')
 }
 
 /**
@@ -91,6 +93,7 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
   lockedTarget?: CalibrationLockedTarget
   lockedTest?: TestKind
 }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const scopeKey = readCurrentWorkspaceScopeKey()
 
@@ -162,7 +165,9 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
         return {
           amsId: tray.amsUnitId!,
           slotId: tray.amsSlotId!,
-          label: `${tray.groupLabel} · slot ${tray.amsSlotId! + 1}${tray.filamentType ? ` (${tray.filamentType})` : ''}`,
+          label: tray.filamentType
+            ? tr('calibration.new.slot-label-with-type', { group: tray.groupLabel ?? '', slot: tray.amsSlotId! + 1, type: tray.filamentType })
+            : tr('calibration.new.slot-label', { group: tray.groupLabel ?? '', slot: tray.amsSlotId! + 1 }),
           ...calibrationFilamentIdentityFromTray(rawTray, spool),
           tray
         }
@@ -331,8 +336,8 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
 
   const start = useMutation({
     mutationFn: () => {
-      if (!selectedPrinter || !selectedSlot) throw new Error('Pick a printer and the AMS slot with your test filament')
-      if (!resolvedFilament || (!automatic && (!resolvedMachine || !resolvedProcess))) throw new Error('Slicing presets are still loading')
+      if (!selectedPrinter || !selectedSlot) throw new Error(tr('calibration.new.error-pick-slot'))
+      if (!resolvedFilament || (!automatic && (!resolvedMachine || !resolvedProcess))) throw new Error(tr('calibration.new.error-presets-loading'))
       let parameters: CreateCalibrationRun['parameters']
       switch (test) {
         case 'pressureAdvance': parameters = { kind: 'pressureAdvance', startK, endK, step, method: paMethod }; break
@@ -375,22 +380,22 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
     <BackAwareModal open onClose={onClose}>
       <ScrollableModalDialog aria-labelledby="new-calibration-title" sx={{ maxWidth: 520 }}>
         <Typography id="new-calibration-title" level="h4" startDecorator={<ScienceRoundedIcon />}>
-          {lockedTest === 'pressureAdvance' ? 'Pressure advance calibration' : 'New calibration'}
+          {lockedTest === 'pressureAdvance' ? tr('calibration.new.title-pressure-advance') : tr('calibration.new.title')}
         </Typography>
         <ModalClose />
         <ScrollableDialogBody>
           <Stack spacing={2}>
             {lockedTarget ? (
-              <DialogSection title="Filament" description="Calibrating the filament loaded in this slot.">
+              <DialogSection title={tr('calibration.new.section-filament')} description={tr('calibration.new.section-filament-locked-description')}>
                 <Typography level="body-sm">
-                  {selectedPrinter?.name ?? 'Printer'} · {selectedSlot?.label || `AMS ${amsUnitLetter(lockedTarget.amsId)} · slot ${lockedTarget.slotId + 1}`}
+                  {selectedPrinter?.name ?? tr('calibration.new.printer-fallback')} · {selectedSlot?.label || tr('calibration.new.locked-slot-label', { unit: amsUnitLetter(lockedTarget.amsId), slot: lockedTarget.slotId + 1 })}
                 </Typography>
               </DialogSection>
             ) : (
-              <DialogSection title="Printer and filament" description="Load the filament you want to calibrate into an AMS slot first.">
+              <DialogSection title={tr('calibration.new.section-printer-filament')} description={tr('calibration.new.section-printer-filament-description')}>
                 <Stack spacing={1.5}>
                   <FormControl>
-                    <FormLabel>Printer</FormLabel>
+                    <FormLabel>{tr('calibration.new.printer')}</FormLabel>
                     {/* The shared picker, so a farm is searched and filtered here exactly as it is
                         in the slice settings and the queue. */}
                     <Button
@@ -400,7 +405,7 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
                       onClick={() => setPrinterPickerOpen(true)}
                       sx={{ justifyContent: 'flex-start', fontWeight: 'normal' }}
                     >
-                      {selectedPrinter?.name ?? 'Choose a printer'}
+                      {selectedPrinter?.name ?? tr('calibration.new.choose-printer')}
                     </Button>
                   </FormControl>
                   {printerPickerOpen && (
@@ -421,10 +426,10 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
                     />
                   )}
                   <FormControl>
-                    <FormLabel>AMS slot</FormLabel>
+                    <FormLabel>{tr('calibration.new.ams-slot')}</FormLabel>
                     <Select
                       value={slotKey || null}
-                      placeholder={slots.length ? 'Select a slot' : slotsQuery.data?.status ? 'No AMS slots reported' : 'Waiting for printer status…'}
+                      placeholder={slots.length ? tr('calibration.new.select-slot') : slotsQuery.data?.status ? tr('calibration.new.no-ams-slots') : tr('calibration.new.waiting-for-status')}
                       disabled={slots.length === 0}
                       onChange={(_event, value) => {
                         setSlotKey(value ?? '')
@@ -432,7 +437,7 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
                       }}
                       renderValue={(option) => {
                         const slot = option ? slots.find((candidate) => `${candidate.amsId}:${candidate.slotId}` === option.value) : null
-                        if (!slot) return <Typography level="body-sm">Select a slot</Typography>
+                        if (!slot) return <Typography level="body-sm">{tr('calibration.new.select-slot')}</Typography>
                         return (
                           <SlotOptionLabel
                             tray={slot.tray}
@@ -458,16 +463,16 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
               </DialogSection>
             )}
 
-            <DialogSection title="Filament preset" description="Choose the exact preset whose current values you want to calibrate.">
+            <DialogSection title={tr('calibration.new.section-filament-preset')} description={tr('calibration.new.section-filament-preset-description')}>
               {!profilesUsable ? (
-                <Alert color="warning" size="sm">Loading slicing presets…</Alert>
+                <Alert color="warning" size="sm">{tr('calibration.new.loading-presets')}</Alert>
               ) : (
                 <FormControl required>
-                  <FormLabel>Preset</FormLabel>
+                  <FormLabel>{tr('calibration.new.preset')}</FormLabel>
                   <MaterialPresetAutocomplete
                     options={filamentOptions}
                     value={selectedFilamentOption}
-                    placeholder={selectedSlot?.filamentType ? `Choose a ${selectedSlot.filamentType} preset` : 'Choose a filament preset'}
+                    placeholder={selectedSlot?.filamentType ? tr('calibration.new.choose-type-preset', { type: selectedSlot.filamentType }) : tr('calibration.new.choose-filament-preset')}
                     onChange={(option) => {
                       // Clear the previous baseline immediately. The newly selected preset's
                       // resolved value becomes authoritative when its config request completes.
@@ -479,91 +484,91 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
               )}
             </DialogSection>
 
-            <DialogSection title="Test">
+            <DialogSection title={tr('calibration.new.section-test')}>
               <Stack spacing={1.5}>
                 {lockedTest ? null : (
                   <FormControl>
-                    <FormLabel>Calibration</FormLabel>
+                    <FormLabel>{tr('calibration.new.calibration')}</FormLabel>
                     <Select value={test} onChange={(_event, value) => value && setTest(value)}>
-                      {(Object.keys(TEST_LABELS) as TestKind[]).map((key) => <Option key={key} value={key}>{TEST_LABELS[key]}</Option>)}
+                      {(Object.keys(TEST_LABELS) as TestKind[]).map((key) => <Option key={key} value={key}>{TEST_LABELS[key]()}</Option>)}
                     </Select>
                   </FormControl>
                 )}
                 {test === 'pressureAdvance' && supportsAutomaticPressureAdvance(selectedPrinter?.model ?? '') ? (
                   <FormControl>
-                    <FormLabel>Method</FormLabel>
+                    <FormLabel>{tr('calibration.new.method')}</FormLabel>
                     <Select value={paMethod} onChange={(_event, value) => value && setPaMethod(value)}>
-                      <Option value="tower">Print and measure a tower</Option>
-                      <Option value="automatic">Automatic (Micro Lidar)</Option>
+                      <Option value="tower">{tr('calibration.new.method-tower')}</Option>
+                      <Option value="automatic">{tr('calibration.new.method-automatic')}</Option>
                     </Select>
                   </FormControl>
                 ) : null}
                 {test === 'pressureAdvance' && paMethod === 'automatic' ? (
-                  <Alert color="neutral">The printer prints and scans its own pattern. Review the measured value, then save it in PrintStream. PrintStream does not write a printer calibration profile.</Alert>
+                  <Alert color="neutral">{tr('calibration.new.automatic-explainer')}</Alert>
                 ) : test === 'pressureAdvance' ? (
                   <Stack direction="row" spacing={1}>
-                    <NumberField label="Start K" value={startK} step={0.001} min={0} max={2} onChange={setStartK} />
-                    <NumberField label="End K" value={endK} step={0.001} min={0} max={2} onChange={setEndK} />
-                    <NumberField label="Step" value={step} step={0.001} min={0.001} max={2} onChange={setStep} />
+                    <NumberField label={tr('calibration.new.start-k')} value={startK} step={0.001} min={0} max={2} onChange={setStartK} />
+                    <NumberField label={tr('calibration.new.end-k')} value={endK} step={0.001} min={0} max={2} onChange={setEndK} />
+                    <NumberField label={tr('calibration.new.step')} value={step} step={0.001} min={0.001} max={2} onChange={setStep} />
                   </Stack>
                 ) : (test === 'flowPass1' || test === 'flowPass2') && !resolvedFilament ? (
-                  <Alert color="neutral" size="sm">Choose the filament preset above to load its current flow ratio.</Alert>
+                  <Alert color="neutral" size="sm">{tr('calibration.new.flow-choose-preset')}</Alert>
                 ) : (test === 'flowPass1' || test === 'flowPass2') && filamentConfigQuery.isPending ? (
-                  <Alert color="neutral" size="sm">Loading the preset’s current flow ratio…</Alert>
+                  <Alert color="neutral" size="sm">{tr('calibration.new.flow-loading')}</Alert>
                 ) : (test === 'flowPass1' || test === 'flowPass2') && filamentConfigQuery.isError ? (
-                  <Alert color="danger" size="sm">Could not load the selected preset’s flow ratio.</Alert>
+                  <Alert color="danger" size="sm">{tr('calibration.new.flow-load-failed')}</Alert>
                 ) : (test === 'flowPass1' || test === 'flowPass2') && !Number.isFinite(currentFlowRatio) ? (
-                  <Alert color="warning" size="sm">The selected preset does not provide a valid flow ratio.</Alert>
+                  <Alert color="warning" size="sm">{tr('calibration.new.flow-invalid')}</Alert>
                 ) : test === 'flowPass1' || test === 'flowPass2' ? (
-                  <NumberField label="Current flow ratio" value={currentFlowRatio} step={0.01} min={0.5} max={1.5} onChange={setCurrentFlowRatio} helperText="From the material preset you are tuning; each patch prints relative to this." />
+                  <NumberField label={tr('calibration.new.current-flow-ratio')} value={currentFlowRatio} step={0.01} min={0.5} max={1.5} onChange={setCurrentFlowRatio} helperText={tr('calibration.new.current-flow-ratio-helper')} />
                 ) : test === 'temperature' ? (
                   <Stack direction="row" spacing={1}>
-                    <NumberField label="Start" value={startTemperature} step={5} min={180} max={350} endDecorator="C" onChange={setStartTemperature} />
-                    <NumberField label="End" value={endTemperature} step={5} min={180} max={350} endDecorator="C" onChange={setEndTemperature} />
+                    <NumberField label={tr('calibration.new.start')} value={startTemperature} step={5} min={180} max={350} endDecorator="C" onChange={setStartTemperature} />
+                    <NumberField label={tr('calibration.new.end')} value={endTemperature} step={5} min={180} max={350} endDecorator="C" onChange={setEndTemperature} />
                   </Stack>
                 ) : test === 'maxVolumetricSpeed' ? (
                   <Stack direction="row" spacing={1}>
-                    <NumberField label="Start" value={startVolumetricSpeed} step={1} min={0} max={60} onChange={setStartVolumetricSpeed} />
-                    <NumberField label="End" value={endVolumetricSpeed} step={1} min={0} max={60} onChange={setEndVolumetricSpeed} />
-                    <NumberField label="Step" value={volumetricSpeedStep} step={1} min={0.1} max={60} onChange={setVolumetricSpeedStep} />
+                    <NumberField label={tr('calibration.new.start')} value={startVolumetricSpeed} step={1} min={0} max={60} onChange={setStartVolumetricSpeed} />
+                    <NumberField label={tr('calibration.new.end')} value={endVolumetricSpeed} step={1} min={0} max={60} onChange={setEndVolumetricSpeed} />
+                    <NumberField label={tr('calibration.new.step')} value={volumetricSpeedStep} step={1} min={0.1} max={60} onChange={setVolumetricSpeedStep} />
                   </Stack>
                 ) : test === 'retraction' ? (
                   <Stack direction="row" spacing={1}>
-                    <NumberField label="Start" value={startRetraction} step={0.1} min={0} max={10} endDecorator="mm" onChange={setStartRetraction} />
-                    <NumberField label="End" value={endRetraction} step={0.1} min={0} max={10} endDecorator="mm" onChange={setEndRetraction} />
-                    <NumberField label="Step" value={retractionStep} step={0.1} min={0.01} max={2} endDecorator="mm" onChange={setRetractionStep} />
+                    <NumberField label={tr('calibration.new.start')} value={startRetraction} step={0.1} min={0} max={10} endDecorator="mm" onChange={setStartRetraction} />
+                    <NumberField label={tr('calibration.new.end')} value={endRetraction} step={0.1} min={0} max={10} endDecorator="mm" onChange={setEndRetraction} />
+                    <NumberField label={tr('calibration.new.step')} value={retractionStep} step={0.1} min={0.01} max={2} endDecorator="mm" onChange={setRetractionStep} />
                   </Stack>
                 ) : (
                   <Stack direction="row" spacing={1}>
-                    <NumberField label="Start" value={startVfaSpeed} step={10} min={10} max={300} onChange={setStartVfaSpeed} />
-                    <NumberField label="End" value={endVfaSpeed} step={10} min={10} max={300} onChange={setEndVfaSpeed} />
-                    <NumberField label="Step" value={vfaSpeedStep} step={10} min={1} max={100} onChange={setVfaSpeedStep} />
+                    <NumberField label={tr('calibration.new.start')} value={startVfaSpeed} step={10} min={10} max={300} onChange={setStartVfaSpeed} />
+                    <NumberField label={tr('calibration.new.end')} value={endVfaSpeed} step={10} min={10} max={300} onChange={setEndVfaSpeed} />
+                    <NumberField label={tr('calibration.new.step')} value={vfaSpeedStep} step={10} min={1} max={100} onChange={setVfaSpeedStep} />
                   </Stack>
                 )}
               </Stack>
             </DialogSection>
 
-            <DialogSection title="Print setup" description={automatic ? 'The selected plate determines the calibration bed temperature.' : 'Printer and process are matched to the hardware; review them when using a custom setup.'}>
+            <DialogSection title={tr('calibration.new.section-print-setup')} description={automatic ? tr('calibration.new.print-setup-automatic-description') : tr('calibration.new.print-setup-description')}>
               {automatic ? (
                 <FormControl>
-                  <FormLabel>Plate</FormLabel>
+                  <FormLabel>{tr('calibration.new.plate')}</FormLabel>
                   <Select value={resolvedPlate ?? ''} onChange={(_event, value) => setPlateTypeOverride(value ?? undefined)}>
-                    {plateOptions.map((plate) => <Option key={plate} value={plate}>{plate}</Option>)}
+                    {plateOptions.map((plate) => <Option key={plate} value={plate}>{plateTypeDisplayLabel(plate)}</Option>)}
                   </Select>
                 </FormControl>
               ) : !profilesUsable ? (
-                <Alert color="warning" size="sm">Loading slicing presets…</Alert>
+                <Alert color="warning" size="sm">{tr('calibration.new.loading-presets')}</Alert>
               ) : showProfiles ? (
                 // Rendered only on demand: each Joy Select mounts its full option list into the DOM,
                 // so keeping the machine/process lists out of the default flow keeps the dialog snappy.
                 <Stack spacing={1.5}>
                   <FormControl>
-                    <FormLabel>Printer preset</FormLabel>
+                    <FormLabel>{tr('calibration.new.printer-preset')}</FormLabel>
                     <SlicingPresetAutocomplete
                       profiles={machineProfiles}
                       value={selectedMachineProfile}
-                      placeholder="Choose a printer preset"
-                      ariaLabel="Printer preset"
+                      placeholder={tr('calibration.new.choose-printer-preset')}
+                      ariaLabel={tr('calibration.new.printer-preset')}
                       onChange={(profile) => {
                         setMachineId(profile?.id)
                         setProcessId(undefined)
@@ -572,12 +577,12 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
                     />
                   </FormControl>
                   <FormControl>
-                    <FormLabel>Process preset</FormLabel>
+                    <FormLabel>{tr('calibration.new.process-preset')}</FormLabel>
                     <SlicingPresetAutocomplete
                       profiles={processProfiles}
                       value={selectedProcessProfile}
-                      placeholder="Choose a process preset"
-                      ariaLabel="Process preset"
+                      placeholder={tr('calibration.new.choose-process-preset')}
+                      ariaLabel={tr('calibration.new.process-preset')}
                       onChange={(profile) => {
                         setProcessId(profile?.id)
                         clearFilamentPreset()
@@ -585,25 +590,25 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
                     />
                   </FormControl>
                   <FormControl>
-                    <FormLabel>Plate</FormLabel>
+                    <FormLabel>{tr('calibration.new.plate')}</FormLabel>
                     <Select value={resolvedPlate ?? ''} onChange={(_event, value) => setPlateTypeOverride(value ?? undefined)}>
-                      {plateOptions.map((plate) => <Option key={plate} value={plate}>{plate}</Option>)}
+                      {plateOptions.map((plate) => <Option key={plate} value={plate}>{plateTypeDisplayLabel(plate)}</Option>)}
                     </Select>
                   </FormControl>
                 </Stack>
               ) : (
                 <Stack direction="row" spacing={1} justifyContent="space-between" alignItems="center" sx={{ flexWrap: 'wrap' }}>
                   <Typography level="body-sm" textColor="text.tertiary" sx={{ minWidth: 0, flex: 1 }}>
-                    {[selectedMachineProfile?.name, selectedProcessProfile?.name, resolvedPlate].filter(Boolean).join(' · ') || 'Using defaults'}
+                    {[selectedMachineProfile?.name, selectedProcessProfile?.name, resolvedPlate].filter(Boolean).join(' · ') || tr('calibration.new.using-defaults')}
                   </Typography>
-                  <Button size="sm" variant="plain" onClick={() => setShowProfiles(true)}>Customize</Button>
+                  <Button size="sm" variant="plain" onClick={() => setShowProfiles(true)}>{tr('calibration.new.customize')}</Button>
                 </Stack>
               )}
             </DialogSection>
           </Stack>
         </ScrollableDialogBody>
         <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
-          <Button variant="plain" color="neutral" onClick={onClose}>Cancel</Button>
+          <Button variant="plain" color="neutral" onClick={onClose}>{tr('common.cancel')}</Button>
           <Button
             onClick={() => start.mutate()}
             loading={start.isPending}
@@ -617,7 +622,7 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
                 && !Number.isFinite(currentFlowRatio))
             }
           >
-            Start calibration
+            {tr('calibration.new.start-calibration')}
           </Button>
         </Stack>
       </ScrollableModalDialog>

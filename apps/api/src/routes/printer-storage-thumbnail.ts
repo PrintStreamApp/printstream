@@ -10,7 +10,8 @@ import type { Router } from 'express'
 import {
   PRINTER_STORAGE_VIEW_MODELS_SCOPE,
   PRINTER_STORAGE_VIEW_TIMELAPSES_SCOPE,
-  type Printer
+  type Printer,
+  text
 } from '@printstream/shared'
 import { assertRequestPermission } from '../lib/authorization.js'
 import { env } from '../lib/env.js'
@@ -58,7 +59,7 @@ export function registerPrinterStorageThumbnailRoute(router: Router): void {
   /** Best-effort preview image for a printer-stored model or timelapse file. */
   router.get('/:id/storage/thumbnail', async (request, response) => {
     const printer = await requireWorkspaceOwnedConnectedPrinter(requireRouteParam(request.params.id, 'Printer id'))
-    if (!printer) throw notFound('Printer not found or not connected')
+    if (!printer) throw notFound(text('error.printers.not-found-or-offline'))
     const filePath = normalizePrinterPath(request.query.path)
     const extension = path.extname(filePath).toLowerCase()
     assertRequestPermission(
@@ -75,7 +76,7 @@ export function registerPrinterStorageThumbnailRoute(router: Router): void {
         outcome: png ? 'hit' : 'miss',
         mimeType: png ? 'image/png' : undefined
       })
-      if (!png) throw notFound('Thumbnail unavailable')
+      if (!png) throw notFound(text('error.printer-storage.thumbnail-unavailable'))
       response.setHeader('Content-Type', 'image/png')
       response.setHeader('Cache-Control', 'private, max-age=300')
       response.send(png)
@@ -90,13 +91,13 @@ export function registerPrinterStorageThumbnailRoute(router: Router): void {
         outcome: image ? 'hit' : 'miss',
         mimeType: image?.mimeType
       })
-      if (!image) throw notFound('Thumbnail unavailable')
+      if (!image) throw notFound(text('error.printer-storage.thumbnail-unavailable'))
       response.setHeader('Content-Type', image.mimeType)
       response.setHeader('Cache-Control', 'private, max-age=300')
       response.send(image.buffer)
       return
     }
 
-    throw notFound('Thumbnail unavailable')
+    throw notFound(text('error.printer-storage.thumbnail-unavailable'))
   })
 }

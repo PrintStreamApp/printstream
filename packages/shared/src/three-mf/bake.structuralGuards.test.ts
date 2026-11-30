@@ -12,6 +12,14 @@ import { test } from 'node:test'
 import { planEditedThreeMf, type ThreeMfBakeSource } from './bake.js'
 import { sceneEditAddedPartSchema } from '../slicing.js'
 import type { SceneEdit } from '../slicing.js'
+import type { ZodIssue } from 'zod'
+import { renderText } from '../messages/catalogs.js'
+import { zodIssueText } from '../messages/validation.js'
+
+/** The issues' messages in English, as the API and the editor show them. */
+function renderedIssues(issues: readonly ZodIssue[] | undefined): string {
+  return (issues ?? []).map((issue) => renderText('en-US', zodIssueText(issue))).join(' | ')
+}
 
 const MODEL_XML = [
   '<?xml version="1.0" encoding="UTF-8"?>',
@@ -93,7 +101,7 @@ test('an added part cannot name its own host as its geometry', () => {
   }
   const result = sceneEditAddedPartSchema.safeParse(selfHosted)
   assert.equal(result.success, false)
-  assert.match(JSON.stringify(result.error?.issues ?? []), /its own host/)
+  assert.match(renderedIssues(result.error?.issues), /cannot be attached to itself/)
 
   const distinct = sceneEditAddedPartSchema.safeParse({ ...selfHosted, meshImportId: 'import-b' })
   assert.equal(distinct.success, true, 'a normal added part must still validate')
@@ -227,7 +235,7 @@ test('a filamentId above the project material count is rejected at the boundary'
 
   const overflow = sceneEditSchema.safeParse({ ...base, partFilaments: [{ objectId: 1, partIndex: 0, filamentId: 5 }] })
   assert.equal(overflow.success, false)
-  assert.match(JSON.stringify(overflow.error?.issues ?? []), /above this project's 2 materials/)
+  assert.match(renderedIssues(overflow.error?.issues), /It has 2 materials/)
 
   // Every seam that carries a filament id, not just parts.
   const addedPart = sceneEditSchema.safeParse({

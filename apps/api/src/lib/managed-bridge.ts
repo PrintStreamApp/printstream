@@ -15,7 +15,7 @@
  * token being unknown to anyone who can't read that private file, so it holds
  * regardless of how the API port is exposed.
  *
- * This module depends only on `env`, `crypto`, and `fs`; keep it free of imports
+ * This module depends only on `env`, `crypto`, `fs` and the shared catalog text; keep it free of imports
  * that would pull in the bridge session manager so the outage-message helper can
  * be used from deep transport code without an import cycle.
  */
@@ -23,6 +23,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { env } from './env.js'
+import { renderText, text, type LocalizedText } from '@printstream/shared'
 
 /** True when this server provisions and owns a single bundled bridge. */
 export function isManagedBridgeMode(): boolean {
@@ -72,6 +73,17 @@ export function managedBridgeSecretMatches(candidate: string, expected: string |
  */
 export function bridgeUnavailableMessage(fallback = 'Bridge is not connected'): string {
   return isManagedBridgeMode()
-    ? 'The printer connection service is offline. Check that all PrintStream services are running.'
+    ? renderText('en-US', MANAGED_BRIDGE_OFFLINE_TEXT)
     : fallback
+}
+
+/** The managed-mode wording of {@link bridgeUnavailableMessage}, as catalog text. */
+const MANAGED_BRIDGE_OFFLINE_TEXT = text('error.bridges.connection-service-offline')
+
+/**
+ * {@link bridgeUnavailableMessage} as catalog text, for a refusal the user sees in their language.
+ * The plain-text form stays for internal errors whose English message is logged or passed on.
+ */
+export function bridgeUnavailableText(fallback: LocalizedText): LocalizedText {
+  return isManagedBridgeMode() ? MANAGED_BRIDGE_OFFLINE_TEXT : fallback
 }

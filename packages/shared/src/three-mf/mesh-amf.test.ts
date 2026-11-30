@@ -105,7 +105,7 @@ test('a triangle naming a vertex outside the pool is refused', () => {
   // there are, and guessing which end is right would silently reshape the model.
   assert.throws(
     () => parseAmfMesh(document(object(volume('B', [[0, 1, 9]])))),
-    /invalid vertex index/
+    { text: { key: 'editor.import.amf-vertex-index-invalid' } }
   )
 })
 
@@ -135,7 +135,7 @@ test('a triangle that does not name three vertices is refused, not dropped', () 
     '<volume><triangle><v1>0</v1><v2>1</v2><v3>2</v3></triangle>' +
     '<triangle><v1>0</v1><v2>1</v2></triangle></volume>'
   ))
-  assert.throws(() => parseAmfMesh(short), /triangle with less than 3 vertices/)
+  assert.throws(() => parseAmfMesh(short), { text: { key: 'editor.import.amf-triangle-too-small' } })
 })
 
 test('every refusal is a ModelImportError, so the worker can classify by type', () => {
@@ -152,7 +152,7 @@ test('every refusal is a ModelImportError, so the worker can classify by type', 
 test('a document with no volumes is refused rather than imported empty', () => {
   assert.throws(
     () => parseAmfMesh(document(`<object id="1"><mesh><vertices>${VERTICES}</vertices></mesh></object>`)),
-    /contained no triangles/
+    { text: { key: 'editor.import.amf-no-triangles' } }
   )
 })
 
@@ -161,7 +161,7 @@ test('constellation instances are refused rather than silently discarded', () =>
     object(volume('Body', [[0, 1, 2]])) +
     '<constellation id="2"><instance objectid="1"><deltax>50</deltax></instance></constellation>'
   )
-  assert.throws(() => parseAmfMesh(source), /constellation instances are not supported/)
+  assert.throws(() => parseAmfMesh(source), { text: { key: 'editor.import.amf-constellation' } })
 })
 
 test('a zipped AMF is detected by magic, not by extension', () => {

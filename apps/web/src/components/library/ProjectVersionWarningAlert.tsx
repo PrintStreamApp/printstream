@@ -4,6 +4,7 @@ import Typography from '@mui/joy/Typography'
 import WarningAmberIcon from '@mui/icons-material/WarningAmber'
 import type { SxProps } from '@mui/joy/styles/types'
 import { formatBambuVersion } from '@printstream/shared'
+import { useTr } from '../../localization/i18n'
 
 /**
  * Warning + explicit opt-in for a project saved by a NEWER Bambu Studio than the selected slicer
@@ -28,24 +29,22 @@ export function ProjectVersionWarningAlert({ projectVersion, engineVersion, ackn
   onAcknowledgedChange: (next: boolean) => void
   sx?: SxProps
 }): JSX.Element {
-  const project = formatBambuVersion(projectVersion) ?? 'a newer version'
-  const engine = formatBambuVersion(engineVersion) ?? 'this version'
+  const { tr } = useTr()
+  const project = formatBambuVersion(projectVersion) ?? tr('library.slice.version-newer-fallback')
+  const engine = formatBambuVersion(engineVersion) ?? tr('library.slice.version-this-fallback')
   return (
     <Alert variant="soft" color="warning" startDecorator={<WarningAmberIcon />} sx={[{ alignItems: 'flex-start' }, ...(Array.isArray(sx) ? sx : [sx])]}>
       <div>
-        <Typography level="title-sm">This project is newer than the selected slicer</Typography>
+        <Typography level="title-sm">{tr('library.slice.project-newer-title')}</Typography>
         <Typography level="body-sm">
-          It was saved by Bambu Studio {project}, and the selected slicer is {engine}. Bambu Studio
-          won’t open a project from a newer version, so this can’t be sliced as-is. Choose a newer
-          slicer version if one is listed, re-save the project from Bambu Studio {engine} or older,
-          or slice it anyway below.
+          {tr('library.slice.project-newer-detail', { project, engine })}
         </Typography>
         <Checkbox
           size="sm"
           sx={{ mt: 1 }}
           checked={acknowledged}
           onChange={(event) => onAcknowledgedChange(event.target.checked)}
-          label="Slice it anyway: settings added since this project's version may be ignored, so check the result before printing"
+          label={tr('library.slice.project-newer-allow')}
         />
       </div>
     </Alert>

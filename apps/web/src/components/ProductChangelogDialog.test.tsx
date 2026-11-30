@@ -9,6 +9,7 @@ let cleanup: typeof import('@testing-library/react').cleanup
 let render: typeof import('@testing-library/react').render
 let ProductChangelogDialog: typeof import('./ProductChangelogDialog').ProductChangelogDialog
 let productReleases: typeof import('../lib/productChangelog').productReleases
+let applyLocale: typeof import('../localization/i18n').applyLocale
 
 before(async () => {
   // Joy decides whether it can mount a modal at import time, so install the DOM first.
@@ -21,6 +22,7 @@ before(async () => {
   render = testingLibrary.render
   ProductChangelogDialog = (await import('./ProductChangelogDialog')).ProductChangelogDialog
   productReleases = (await import('../lib/productChangelog')).productReleases
+  applyLocale = (await import('../localization/i18n')).applyLocale
 })
 
 afterEach(() => cleanup())
@@ -67,6 +69,40 @@ test('keeps previous releases visible in order when reopened after reading', () 
     }
   } finally {
     cleanup()
+    productReleases.splice(0, productReleases.length, ...originalReleases)
+  }
+})
+
+test('shows the in-app changes in the shown language, aliases reading their catalog, English otherwise', async () => {
+  const translations = (catalog: string) => [`${catalog}: everywhere.`, `${catalog}: release page only.`]
+  const originalReleases = [...productReleases]
+  productReleases.splice(0, productReleases.length,
+    {
+      version: '2.0.0',
+      releasedOn: '2026-12-01',
+      changes: ['Everywhere.', { text: 'Release page only.', channels: ['github'] }],
+      localizedChanges: Object.fromEntries(
+        ['es-ES', 'fr-FR', 'de-DE', 'zh-CN', 'pt-BR', 'ja-JP'].map((catalog) => [catalog, translations(catalog)])
+      )
+    },
+    { version: '1.9.0', releasedOn: '2026-11-01', changes: ['An English-only release.'] }
+  )
+  const shownChanges = () => {
+    const view = render(createElement(ProductChangelogDialog, { currentVersion: '2.0.0', onClose: () => undefined }))
+    const items = view.getAllByRole('listitem').map((item) => item.textContent)
+    cleanup()
+    return { items }
+  }
+  try {
+    assert.deepEqual(shownChanges().items, ['Everywhere.', 'An English-only release.'])
+    await applyLocale('fr-CA')
+    assert.deepEqual(shownChanges().items, ['fr-FR: everywhere.', 'An English-only release.'])
+    await applyLocale('ja-JP')
+    assert.deepEqual(shownChanges().items, ['ja-JP: everywhere.', 'An English-only release.'])
+    await applyLocale('en-CA')
+    assert.deepEqual(shownChanges().items, ['Everywhere.', 'An English-only release.'])
+  } finally {
+    await applyLocale('en-US')
     productReleases.splice(0, productReleases.length, ...originalReleases)
   }
 })

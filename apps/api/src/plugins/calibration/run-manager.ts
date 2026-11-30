@@ -26,7 +26,9 @@ import {
   directCalibrationMeasurementValue,
   type CalibrationMeasurement,
   type CreateCalibrationRun,
-  type SaveCalibrationResult
+  type LocalizedText,
+  type SaveCalibrationResult,
+  text
 } from '@printstream/shared'
 import type { CalibrationRun as CalibrationRunRow } from '@prisma/client'
 import { badRequest, conflict, notFound } from '../../lib/http-error.js'
@@ -157,7 +159,7 @@ export async function startRun(
     input = { ...input, parameters: { ...input.parameters, pressureAdvanceMode: 'linear' } }
   }
   const printer = await deps.resolvePrinter(db, workspaceId, input.printerId)
-  if (!printer.bridgeId) throw badRequest('The target printer is not attached to a bridge; a calibration print needs one to store the sliced file.')
+  if (!printer.bridgeId) throw badRequest(text('error.calibration.target-printer-not-attached'))
   // The web supplies what it knows about the loaded filament; the printer's live AMS status fills gaps.
   const observed = await deps.resolveSlotFilament(db, workspaceId, input.printerId, input.amsId, input.slotId)
   const filament = {
@@ -337,8 +339,9 @@ export async function syncSliceStatus(db: AnyPrismaClient, workspaceId: string, 
   }
   if (job.status === 'failed' || job.status === 'cancelled') {
     const errorMessage = job.error ?? 'Slicing failed'
-    await updateRun(db, workspaceId, run.id, { status: 'failed', errorMessage })
-    return { ...run, status: 'failed', errorMessage }
+    const errorText: LocalizedText | null = job.errorText ?? (job.error ? null : text('slicing.failed'))
+    await updateRun(db, workspaceId, run.id, { status: 'failed', errorMessage, errorText })
+    return { ...run, status: 'failed', errorMessage, errorText: errorText as unknown as CalibrationRunRow['errorText'] }
   }
   return run
 }
@@ -346,10 +349,10 @@ export async function syncSliceStatus(db: AnyPrismaClient, workspaceId: string, 
 /** Dispatch a sliced calibration run to its printer. */
 export async function printRun(deps: CalibrationRunManagerDeps, db: AnyPrismaClient, workspaceId: string, runId: string): Promise<void> {
   const run = await getRun(db, workspaceId, runId)
-  if (!run) throw notFound('Calibration run not found')
+  if (!run) throw notFound(text('error.calibration.calibration-run-not-found'))
   const synced = await syncSliceStatus(db, workspaceId, run)
   if (synced.status !== 'readyToPrint' || !synced.outputFileId || !synced.printerId) {
-    throw conflict('This calibration run is not ready to print yet.')
+    throw conflict(text('error.calibration.calibration-run-not-ready'))
   }
   // Pin the single calibration filament to the exact AMS tray the user chose. Without an explicit
   // ams_mapping the printer picks its own default tray (slot 1), so the test would print from the
@@ -419,11 +422,11 @@ export async function submitMeasurement(
   parameters: CreateCalibrationRun['parameters']
 ): Promise<number> {
   const run = await getRun(db, workspaceId, runId)
-  if (!run) throw notFound('Calibration run not found')
+  if (!run) throw notFound(text('error.calibration.calibration-run-not-found'))
   if (isAutomaticPressureAdvance(toCalibrationRunParameters(run))) {
-    throw conflict('Automatic calibration uses the printer measurement, not a manually entered band.')
+    throw conflict(text('error.calibration.automatic-calibration-uses-printer'))
   }
-  if (measurement.kind !== parameters.kind) throw badRequest('Measurement does not match the calibration kind')
+  if (measurement.kind !== parameters.kind) throw badRequest(text('error.calibration.measurement-does-not-match'))
 
   let value: number
   if (measurement.kind === 'flowRatio' && parameters.kind === 'flowRatio') {
@@ -432,10 +435,10 @@ export async function submitMeasurement(
     value = pressureAdvanceFromHeight(parameters.startK, parameters.step, measurement.bestHeightMm)
   } else {
     if (measurement.kind !== parameters.kind) {
-      throw badRequest('Measurement does not match the calibration kind')
+      throw badRequest(text('error.calibration.measurement-does-not-match'))
     }
     const directValue = directCalibrationMeasurementValue(measurement)
-    if (directValue == null) throw badRequest('Measurement does not match the calibration kind')
+    if (directValue == null) throw badRequest(text('error.calibration.measurement-does-not-match'))
     value = directValue
   }
   await updateRun(db, workspaceId, runId, { measurement, resultValue: value })
@@ -451,22 +454,22 @@ export async function saveRunResult(
   options: SaveCalibrationResult
 ): Promise<void> {
   const run = await getRun(db, workspaceId, runId)
-  if (!run) throw notFound('Calibration run not found')
-  if (run.resultValue == null) throw conflict('Enter a measurement before saving this calibration.')
+  if (!run) throw notFound(text('error.calibration.calibration-run-not-found'))
+  if (run.resultValue == null) throw conflict(text('error.calibration.enter-measurement-before-saving'))
   if (options.value !== undefined && run.status !== 'saved') {
-    throw conflict('Record the printed measurement before editing a saved value.')
+    throw conflict(text('error.calibration.record-printed-measurement-before'))
   }
   const value = options.value ?? run.resultValue
   const parameters = run.kind === 'pressureAdvance' ? toCalibrationRunParameters(run) : null
   if (parameters && isAutomaticPressureAdvance(parameters) && !['awaitingResult', 'saved'].includes(run.status)) {
-    throw conflict('Wait for a successful automatic measurement before saving.')
+    throw conflict(text('error.calibration.wait-successful-automatic-measurement'))
   }
   const pressureAdvanceMode = parameters?.kind === 'pressureAdvance' ? parameters.pressureAdvanceMode ?? 'native' : 'native'
   if (options.applyToPrinter) {
-    throw badRequest('Save this value in PrintStream, or enter it manually in an AMS printer profile.')
+    throw badRequest(text('error.calibration.save-value-printstream-enter'))
   }
   if (!calibrationSavedValueSchema.safeParse({ kind: run.kind, value }).success) {
-    throw badRequest('The calibration value is outside the allowed range for this test.')
+    throw badRequest(text('error.calibration.calibration-value-outside-allowed'))
   }
 
   const correctedIdentity: FilamentIdentity = {
@@ -483,16 +486,16 @@ export async function saveRunResult(
   }
   if (options.scope === 'identity' && (Object.keys(identity) as Array<keyof FilamentIdentity>)
     .some((field) => options.match?.[field] && !identity[field]?.trim())) {
-    throw badRequest('Enter a value for every checked filament detail')
+    throw badRequest(text('error.calibration.enter-value-every-checked'))
   }
   const spoolIds = options.scope === 'spool'
     ? [...new Set(options.spoolIds ?? (run.spoolId ? [run.spoolId] : []))]
     : []
   if (options.scope === 'spool' && spoolIds.length === 0) {
-    throw conflict('Choose at least one filament-library spool for this calibration.')
+    throw conflict(text('error.calibration.choose-at-least-one-filament'))
   }
   if (options.scope === 'identity' && Object.values(identity).every((value) => value == null || value.trim() === '')) {
-    throw conflict('Enter and select at least one filament detail for this calibration.')
+    throw conflict(text('error.calibration.enter-select-at-least-one'))
   }
 
   // Roll back every target and the run state if any replacement fails.

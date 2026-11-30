@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { formatSliceCliExitError, resolveCliReturnCode } from './cli-exit-codes.js'
+import { readFileSync } from 'node:fs'
+import { renderText } from '@printstream/shared'
+import { formatSliceCliExitError as formatSliceCliExitText, resolveCliReturnCode } from './cli-exit-codes.js'
+
+/** The fallback message as the English the API's retry rule and logs read. */
+function formatSliceCliExitError(output: string, exitCode: number | null): string {
+  return renderText('en-US', formatSliceCliExitText(output, exitCode))
+}
 
 test('prefers the CLI’s printed return code over exit-code arithmetic', () => {
   assert.equal(resolveCliReturnCode('run found error, return -24, exit...', 232), -24)
@@ -77,4 +84,17 @@ test('the setting list is only added for the failure it belongs to', () => {
   // A different failure that happens to mention a setting name must not grow a rejected-values list.
   const message = formatSliceCliExitError('run found error, return -17, exit...', 239)
   assert.doesNotMatch(message, /rejected/i)
+})
+
+// The English is a contract (the API's crash-retry rule matches its prefix, and older clients show
+// it), so moving the table into the catalog must not change a byte. The fixture is the English the
+// table rendered before it became catalog text, keyed by `<output>|<exit code>`.
+test('every explanation renders the same English as before it became catalog text', () => {
+  const fixture = JSON.parse(readFileSync(new URL('./cli-exit-codes.english.json', import.meta.url), 'utf8')) as Record<string, string>
+  assert.ok(Object.keys(fixture).length > 50)
+  for (const [input, expected] of Object.entries(fixture)) {
+    const split = input.lastIndexOf('|')
+    const exit = input.slice(split + 1)
+    assert.equal(formatSliceCliExitError(input.slice(0, split), exit === 'null' ? null : Number(exit)), expected, input)
+  }
 })

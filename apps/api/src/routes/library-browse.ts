@@ -4,6 +4,7 @@
  * Both listings apply visibility, workspace, favorite, sort, and recency-cap policy before
  * returning DTOs. The parent registers this family before all file-id routes.
  */
+import { invalidRequest } from '../lib/validation-error.js'
 import type { LibraryFile as LibraryFileModel, Prisma } from '@prisma/client'
 import type { Router } from 'express'
 import {
@@ -15,11 +16,12 @@ import {
   librarySortDirectionSchema,
   type LibrarySortKey,
   type LibrarySortDirection,
-  type LibraryFile as LibraryFileDto
+  type LibraryFile as LibraryFileDto,
+  text
 } from '@printstream/shared'
 import { requireRequestPermission } from '../lib/authorization.js'
 import { bridgeSessionManager } from '../lib/bridge-session-manager.js'
-import { badRequest, notFound } from '../lib/http-error.js'
+import { notFound } from '../lib/http-error.js'
 import { findLibraryOverwriteTarget } from '../lib/library-files.js'
 import { requireRequestWorkspaceId } from '../lib/request-helpers.js'
 import { getFavoritedFileIds, resolveFavoriteOwnerKey } from '../lib/library-favorites.js'
@@ -79,7 +81,7 @@ export function registerLibraryBrowseRoutes(
 ): void {
   router.get('/save-conflict', requireRequestPermission(LIBRARY_VIEW_PERMISSION), async (request, response) => {
     const query = librarySaveConflictQuerySchema.safeParse(request.query)
-    if (!query.success) throw badRequest('Invalid library save destination')
+    if (!query.success) throw invalidRequest(query.error)
     const row = await findLibraryOverwriteTarget({
       workspaceId: requireRequestWorkspaceId(request),
       ownerBridgeId: query.data.bridgeId,
@@ -176,7 +178,7 @@ export function registerLibraryBrowseRoutes(
       : null
 
     if (folderId && !requestedFolder?.ownerBridgeId) {
-      throw notFound('Folder not found')
+      throw notFound(text('error.library.folder-not-found'))
     }
 
     if (bridgeId == null && folderId == null && bridges.length !== 1) {
@@ -192,10 +194,10 @@ export function registerLibraryBrowseRoutes(
     }
 
     const activeBridgeId = bridgeId ?? requestedFolder?.ownerBridgeId ?? bridges[0]?.id ?? null
-    if (!activeBridgeId) throw notFound('Bridge not found')
+    if (!activeBridgeId) throw notFound(text('error.bridges.not-found'))
 
     const activeBridge = bridges.find((bridge) => bridge.id === activeBridgeId)
-    if (!activeBridge) throw notFound('Bridge not found')
+    if (!activeBridge) throw notFound(text('error.bridges.not-found'))
 
     // Favorites-only and all-folders search are both flat, cross-folder views: they
     // ignore the current folder scope. Favorites-only additionally shows no folder

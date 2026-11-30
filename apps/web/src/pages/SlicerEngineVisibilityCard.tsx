@@ -23,10 +23,12 @@ import { extractErrorMessage, slicerEngineVisibilitySchema } from '@printstream/
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { apiFetch } from '../lib/apiClient'
+import { useTr } from '../localization/i18n'
 
 const QUERY_KEY = ['slicing', 'engine-visibility']
 
 export function SlicerEngineVisibilityCard({ canManage }: { canManage: boolean }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const [selected, setSelected] = useState<Set<string> | null>(null)
 
@@ -87,10 +89,9 @@ export function SlicerEngineVisibilityCard({ canManage }: { canManage: boolean }
       <CardContent>
         <Stack spacing={1.5}>
           <Stack spacing={0.5}>
-            <Typography level="title-sm">Engines this workspace shows</Typography>
+            <Typography level="title-sm">{tr('settings.engines.visibility-title')}</Typography>
             <Typography level="body-sm" textColor="text.tertiary">
-              Hide the Bambu Studio versions you never slice with. This only changes the lists your
-              workspace sees: projects that already name a hidden version still slice.
+              {tr('settings.engines.visibility-description')}
             </Typography>
           </Stack>
 
@@ -109,12 +110,12 @@ export function SlicerEngineVisibilityCard({ canManage }: { canManage: boolean }
 
           {nothingChosen ? (
             <Alert color="warning" variant="soft">
-              Keep at least one engine visible, or nobody here can slice.
+              {tr('settings.engines.visibility-none')}
             </Alert>
           ) : null}
           {save.isError ? (
             <Alert color="danger" variant="soft">
-              {extractErrorMessage(save.error, 'Could not save which engines are shown.')}
+              {extractErrorMessage(save.error, tr('settings.engines.visibility-save-failed'))}
             </Alert>
           ) : null}
 
@@ -130,7 +131,7 @@ export function SlicerEngineVisibilityCard({ canManage }: { canManage: boolean }
               onClick={() => save.mutate(chosen)}
               sx={{ alignSelf: 'flex-start' }}
             >
-              Save
+              {tr('common.save')}
             </Button>
           ) : null}
         </Stack>

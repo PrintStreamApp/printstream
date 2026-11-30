@@ -20,10 +20,12 @@ import type { SliceSettingsController } from '../../components/library/SliceSett
 import { LazyDialogBoundary } from '../../components/LazyDialogBoundary'
 import { PluginSlot } from '../../plugin/PluginSlot'
 import { SlicingPresetsDialog } from '../../components/library/SlicingPresetsDialog'
+import { useTr } from '../../localization/i18n'
 
 const EditorView = lazy(() => import('./EditorView'))
 
 export function SlicingEditorAction(props: Record<string, unknown>) {
+  const { tr } = useTr()
   const fileId = typeof props.fileId === 'string' ? props.fileId : null
   const baseVersionId = typeof props.baseVersionId === 'string' && props.baseVersionId ? props.baseVersionId : null
   // A brand-new project (hidden scaffold): the editor saves via "Save as new" so the user is
@@ -89,14 +91,15 @@ export function SlicingEditorAction(props: Record<string, unknown>) {
           onClick={() => setOpen(true)}
           sx={{ width: { xs: '100%', sm: 'auto' } }}
         >
-          Open full editor
+          {tr('editor.dialogs.open-editor.open')}
         </Button>
       )}
       {open && (
         <LazyDialogBoundary
           variant="maximized"
-          label="the editor"
-          pendingLabel="Loading editor tools…"
+          name="editor"
+          pendingLabel={tr('editor.dialogs.open-editor.loading-tools')}
+          failureTitle={tr('editor.dialogs.open-editor.lazy-failed')}
           onClose={closeEditor}
         >
           <EditorView

@@ -53,7 +53,8 @@ import {
   type PrintStartOptionSelection,
   type PrinterStatus,
   printerModelSchema,
-  type PrinterModel
+  type PrinterModel,
+  text
 } from '@printstream/shared'
 import { isSelfHostedDeployment } from './deployment-mode.js'
 import { conflict } from './http-error.js'
@@ -89,7 +90,7 @@ const UPLOAD_RETRY_BACKOFF_MS = [2_000, 5_000]
 // `starting` counts as active: the printer may be about to start this job, so a second
 // dispatch (or a retry) must not overwrite its file on the SD card in the meantime.
 const ACTIVE_DISPATCH_STATUSES: readonly DispatchStatus[] = ['queued', 'uploading', 'starting']
-export const ACTIVE_DISPATCH_CONFLICT_MESSAGE = 'A print is already being dispatched to this printer. Wait for it to finish or cancel it first.'
+export const ACTIVE_DISPATCH_CONFLICT_TEXT = text('error.print-dispatch.already-dispatching')
 
 interface DispatchJobState {
   id: string
@@ -225,15 +226,17 @@ class PrintDispatcher {
     })
     const status = bridgeUpdateStatusSchema.safeParse(bridge?.updateStatus)
     if (status.success && bridgeUpdateBlocksPrinting(status.data)) {
+      // The status token is not part of the sentence (it is not words), but it stays a param, so
+      // the error body's `params` keeps the detail for clients and support.
       throw conflict(
-        `Bridge "${bridge?.name ?? bridgeId}" needs to be updated before it can print (status: ${status.data}). Update the bridge and try again.`
+        text('error.print.bridge-needs-updated-before-can', { bridge: bridge?.name ?? bridgeId, status: status.data })
       )
     }
   }
 
   assertNoActiveDispatchForPrinter(printerId: string): void {
     if (this.hasActiveDispatchForPrinter(printerId)) {
-      throw conflict(ACTIVE_DISPATCH_CONFLICT_MESSAGE)
+      throw conflict(ACTIVE_DISPATCH_CONFLICT_TEXT)
     }
   }
 
@@ -492,10 +495,10 @@ class PrintDispatcher {
   private assertPrinterReadyForRetry(printerId: string): void {
     const status = printerManager.getStatus(printerId)
     if (!status?.online) {
-      throw conflict('The printer is offline. Retry once it reconnects.')
+      throw conflict(text('error.print.printer-offline-retry-once-reconnects'))
     }
     if (isPrinterActiveJobStage(status.stage)) {
-      throw conflict('The printer is busy with a print. Retry once it is idle.')
+      throw conflict(text('error.print.printer-busy-print-retry-once'))
     }
     this.assertNoActiveDispatchForPrinter(printerId)
   }

@@ -4,6 +4,7 @@ import Typography from '@mui/joy/Typography'
 import ExtensionRoundedIcon from '@mui/icons-material/ExtensionRounded'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import { getBrowserAssistStatusCopy } from './browserAssistState'
+import { useTr } from '../../localization/i18n'
 
 type BrowserAssistPanelProps = {
   extensionDetected: boolean | null
@@ -25,6 +26,7 @@ type BrowserAssistPanelProps = {
  * URL field in `RemoteImportsView`, not here.
  */
 export function BrowserAssistPanel({ extensionDetected, providerLabel }: BrowserAssistPanelProps) {
+  const { tr } = useTr()
   const statusCopy = getBrowserAssistStatusCopy(extensionDetected)
   const detected = extensionDetected === true
 
@@ -39,10 +41,10 @@ export function BrowserAssistPanel({ extensionDetected, providerLabel }: Browser
     >
       <Stack spacing={0.5}>
         <Typography level="title-sm">
-          {detected ? `${providerLabel} model page` : `Use a PrintStream app or download manually`}
+          {detected ? tr('remote-imports.resolution.model-page', { provider: providerLabel }) : tr('remote-imports.assist.use-app-title')}
         </Typography>
         <Typography level="body-sm">
-          {providerLabel} does not publish a file link the PrintStream server can download on its own.
+          {tr('remote-imports.assist.no-file-link', { provider: providerLabel })}
         </Typography>
         {statusCopy && <Typography level="body-sm">{statusCopy.message}</Typography>}
       </Stack>

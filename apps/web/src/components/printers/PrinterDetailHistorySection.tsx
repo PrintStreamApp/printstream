@@ -13,8 +13,9 @@ import { EmptyState } from '../EmptyState'
 import { MultiSelectOption } from '../MultiSelectOption'
 import { PaginatedSection } from '../PaginationFooter'
 import { PageSectionHeading } from '../dashboard/PageSectionHeading'
-import { HISTORY_RESULTS, formatHistoryResultsSummary } from '../../lib/printersViewHelpers'
-import { HISTORY_PAGE_SIZE_OPTIONS, HISTORY_SORT_OPTIONS } from '../../lib/printerViewConstants'
+import { HISTORY_RESULTS, formatHistoryResultsSummary, historyResultLabel } from '../../lib/printersViewHelpers'
+import { HISTORY_PAGE_SIZE_OPTIONS, historySortOptions } from '../../lib/printerViewConstants'
+import { useTr } from '../../localization/i18n'
 import { PrinterHistoryCard } from './PrinterSummaryCards'
 
 type PrinterDetailHistory = ReturnType<typeof usePrinterDetailHistory>
@@ -69,25 +70,26 @@ export function PrinterDetailHistorySection({
     visibleSelectedPrinterJobs,
     clearDetailHistoryFilters
   } = history
+  const { tr } = useTr()
 
   return (
     <Stack spacing={1}>
       <PageSectionHeading
         icon={<HistoryRoundedIcon />}
-        title="Print history"
-        description="Finished, failed, and cancelled prints on this printer."
+        title={tr('printer.history.title')}
+        description={tr('printer.history.description')}
         count={selectedPrinterJobs.length}
       />
 
-      {jobsLoading && <Typography>Loading history…</Typography>}
+      {jobsLoading && <Typography>{tr('printer.history.loading')}</Typography>}
       {jobsError && <Typography color="danger">{jobsError.message}</Typography>}
 
       {!jobsLoading && !jobsError && selectedPrinterJobs.length === 0 && (
         <EmptyState
           compact
           icon={<PrintRoundedIcon />}
-          title="No print history yet"
-          description="Finished prints will appear here."
+          title={tr('printer.history.empty-title')}
+          description={tr('printer.history.empty-description')}
         />
       )}
 
@@ -99,15 +101,15 @@ export function PrinterDetailHistorySection({
             setDetailHistoryPage(0)
             setDetailHistorySearch(value)
           }}
-          searchPlaceholder="Search file, result, or time"
-          searchAriaLabel="Search printer print history"
+          searchPlaceholder={tr('printer.history.search-placeholder')}
+          searchAriaLabel={tr('printer.history.search-label')}
           filters={{
             activeCount: activeDetailHistoryFilterCount,
             onClear: clearDetailHistoryFilters,
             clearDisabled: activeDetailHistoryFilterCount === 0,
             children: (
               <FormControl>
-                <Typography level="body-sm" textColor="text.tertiary">Results</Typography>
+                <Typography level="body-sm" textColor="text.tertiary">{tr('printer.history.results')}</Typography>
                 <Select
                   size="sm"
                   multiple
@@ -116,36 +118,36 @@ export function PrinterDetailHistorySection({
                     setDetailHistoryPage(0)
                     setDetailHistoryResults(value ?? [])
                   }}
-                  placeholder="All results"
+                  placeholder={tr('printer.history.results-all')}
                   renderValue={() => detailHistoryResults.length === 0
                     ? null
                     : formatHistoryResultsSummary(detailHistoryResults)}
                   slotProps={{ listbox: { disablePortal: true, sx: { maxHeight: 280 } } }}
                 >
                   {HISTORY_RESULTS.map((result) => (
-                    <MultiSelectOption key={result} value={result} selected={detailHistoryResults.includes(result)}>{result}</MultiSelectOption>
+                    <MultiSelectOption key={result} value={result} selected={detailHistoryResults.includes(result)}>{historyResultLabel(result)}</MultiSelectOption>
                   ))}
                 </Select>
               </FormControl>
             )
           }}
           pageSizeValue={detailHistoryPageSize}
-          pageSizeOptions={HISTORY_PAGE_SIZE_OPTIONS.map((value) => ({ value, label: `${value} rows per page` }))}
+          pageSizeOptions={HISTORY_PAGE_SIZE_OPTIONS.map((value) => ({ value, label: tr('common.rows-per-page', { count: value }) }))}
           onPageSizeChange={(value) => {
             setDetailHistoryPage(0)
             setDetailHistoryPageSize(value)
           }}
-          pageSizeAriaLabel="Printer history rows per page"
-          pageSizeRenderValue={(value) => `${value} per page`}
+          pageSizeAriaLabel={tr('printer.history.rows-per-page-label')}
+          pageSizeRenderValue={(value) => tr('common.per-page', { count: value })}
           sortValue="date"
-          sortOptions={HISTORY_SORT_OPTIONS}
+          sortOptions={historySortOptions()}
           onSortValueChange={() => undefined}
           sortDirection={detailHistorySortDirection}
           onSortDirectionChange={(direction) => {
             setDetailHistoryPage(0)
             setDetailHistorySortDirection(direction)
           }}
-          sortAriaLabel="Sort printer print history by"
+          sortAriaLabel={tr('printer.history.sort-label')}
           viewMode={effectiveDetailHistoryViewMode}
           onViewModeChange={setDetailHistoryViewMode}
           disableIconModeOnMobile
@@ -154,13 +156,13 @@ export function PrinterDetailHistorySection({
 
       {selectedPrinterJobs.length > 0 && filteredSelectedPrinterJobs.length === 0 && (
         <Typography level="body-sm" textColor="text.tertiary">
-          No print history matches the current search or filters.
+          {tr('printer.history.none-match')}
         </Typography>
       )}
 
       {filteredSelectedPrinterJobs.length > 0 && (
         <PaginatedSection
-          showingLabel={`Showing ${safeDetailHistoryPage * detailHistoryPageSize + 1}-${Math.min(filteredSelectedPrinterJobs.length, (safeDetailHistoryPage + 1) * detailHistoryPageSize)} of ${filteredSelectedPrinterJobs.length}`}
+          showingLabel={tr('common.showing-range', { start: safeDetailHistoryPage * detailHistoryPageSize + 1, end: Math.min(filteredSelectedPrinterJobs.length, (safeDetailHistoryPage + 1) * detailHistoryPageSize), total: filteredSelectedPrinterJobs.length })}
           previousDisabled={safeDetailHistoryPage === 0}
           nextDisabled={safeDetailHistoryPage >= detailHistoryPageCount - 1}
           onPrevious={() => setDetailHistoryPage((current) => Math.max(0, current - 1))}

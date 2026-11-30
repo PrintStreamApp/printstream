@@ -28,7 +28,7 @@ test('AuthView renders the password sign-in form', async () => {
   mockAuth(false)
   const view = renderWithProviders(<AuthView />, { initialEntries: ['/auth'] })
 
-  await view.findByRole('button', { name: 'Sign In' })
+  await view.findByRole('button', { name: 'Sign in' })
   assert.ok(view.container.querySelector('input[type="email"]'))
   assert.ok(view.container.querySelector('input[type="password"]'))
   // Reset unavailable (no email transport) -> no forgot-password affordance.

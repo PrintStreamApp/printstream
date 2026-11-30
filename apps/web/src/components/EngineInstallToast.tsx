@@ -22,11 +22,13 @@
  */
 import { Box, Stack, Typography } from '@mui/joy'
 import type { SlicingCapabilities } from '@printstream/shared'
+import { engineInstallFailureReason, engineInstallProgressLabel } from '../lib/engineInstallText'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { apiFetch } from '../lib/apiClient'
 import { StatusToast, StatusToastDismissButton } from './StatusToast'
 import { ProgressBar } from './ProgressBar'
+import { useTr } from '../localization/i18n'
 
 /** Brisk while a download runs: the label and percentage are the whole point. */
 const INSTALLING_POLL_MS = 4_000
@@ -38,6 +40,7 @@ const INSTALLING_POLL_MS = 4_000
 const UNCONFIGURED_POLL_MS = 20_000
 
 export function EngineInstallToast() {
+  const { tr } = useTr()
   const [dismissed, setDismissed] = useState<string | null>(null)
 
   const capabilitiesQuery = useQuery<SlicingCapabilities>({
@@ -69,22 +72,22 @@ export function EngineInstallToast() {
       <Stack spacing={0.75} sx={{ width: '100%' }}>
         <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
           <Typography level="title-sm">
-            {failed ? 'Slicer engine install failed' : 'Preparing the slicer'}
+            {failed ? tr('toasts.engine-install.failed-title') : tr('toasts.engine-install.title')}
           </Typography>
           <StatusToastDismissButton
-            ariaLabel={failed ? 'Dismiss the engine install failure' : 'Dismiss the slicer preparation notice'}
+            ariaLabel={failed ? tr('toasts.engine-install.dismiss-failure') : tr('toasts.engine-install.dismiss')}
             onClick={() => setDismissed(install.state)}
           />
         </Stack>
         <Typography level="body-sm" textColor="text.tertiary">
           {failed
-            ? install.error ?? 'The engine could not be installed.'
-            : 'Slicing becomes available when this finishes. You can keep using everything else.'}
+            ? engineInstallFailureReason(install) ?? tr('toasts.engine-install.failed')
+            : tr('toasts.engine-install.description')}
         </Typography>
         {failed ? null : (
           <Box>
             <Typography level="body-xs" textColor="text.tertiary">
-              {percent != null ? `${install.label}: ${percent}%` : install.label}
+              {engineInstallProgressLabel(install)}
             </Typography>
             {/* Determinate only where there is a real total: a bar that invents
                 a position is worse than one that admits it is working. */}

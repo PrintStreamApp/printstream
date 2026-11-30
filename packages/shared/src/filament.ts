@@ -10,6 +10,7 @@
  * API and is not stored. Dates are ISO strings on the wire.
  */
 import { z } from 'zod'
+import { validationMessage } from './messages/validation.js'
 
 const optionalText = (max: number) => z.string().trim().max(max).nullable()
 
@@ -17,7 +18,7 @@ const optionalText = (max: number) => z.string().trim().max(max).nullable()
 export const filamentHexColorSchema = z
   .string()
   .trim()
-  .regex(/^#[0-9A-Fa-f]{6}$/, 'Expected a #RRGGBB colour')
+  .regex(/^#[0-9A-Fa-f]{6}$/, validationMessage('validation.filament.color-hex'))
 export type FilamentHexColor = z.infer<typeof filamentHexColorSchema>
 
 /** Where `remainingGrams` is kept in sync from. */
@@ -70,7 +71,7 @@ export type SpoolCreateInput = z.infer<typeof spoolCreateSchema>
 
 export const spoolUpdateSchema = z
   .object({ ...spoolWritableShape, filamentType: spoolWritableShape.filamentType.optional(), archived: z.boolean().optional() })
-  .refine((value) => Object.keys(value).length > 0, { message: 'Provide at least one field to update' })
+  .refine((value) => Object.keys(value).length > 0, { message: validationMessage('validation.update-empty') })
 export type SpoolUpdateInput = z.infer<typeof spoolUpdateSchema>
 
 /**
@@ -84,7 +85,7 @@ export const spoolAdjustSchema = z
     note: z.string().trim().max(500).optional()
   })
   .refine((value) => value.remainingGrams != null || value.deltaGrams != null, {
-    message: 'Provide remainingGrams or deltaGrams'
+    message: validationMessage('validation.filament.grams-required')
   })
 export type SpoolAdjustInput = z.infer<typeof spoolAdjustSchema>
 

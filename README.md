@@ -65,6 +65,10 @@ PrintStream controls physical hardware that involves heat, motion, electrical co
 
 The software is provided **"as is", without warranty of any kind**. To the fullest extent permitted by law, the authors and contributors accept **no responsibility or liability** for any damage, injury, loss, failed prints, material waste, equipment damage, or business interruption arising from its use, whether you run it yourself or use the hosted version. See [`LICENSE`](LICENSE) for the full disclaimer, and the [Terms of Service](https://printstream.app/terms) for the hosted product.
 
+## Languages
+
+PrintStream is available in English (United States and Canada), Spanish, French (France and Canada), German, Simplified Chinese, Brazilian Portuguese, and Japanese. A workspace chooses its language under Settings, General, Language, and "Use system language" follows each viewer's browser. Email, notifications, and the companion apps use the workspace's language too. The translations were written with AI assistance and have not been reviewed by native speakers yet. Printer, file, and job names, error descriptions from the printer maker, model pages from MakerWorld and Printables, the legal pages, and the Home Assistant integration stay as they are.
+
 ## Developers
 
 Day-to-day development happens in PrintStream's private source repository. The public repository is a snapshot of the open core, exported at milestones, so it can sit a little behind the hosted version. Forks, issues, and pull requests there are welcome; accepted changes arrive back with the next snapshot.

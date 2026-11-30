@@ -17,6 +17,12 @@
  * `{ title, body, enabled }`. Missing fields fall back to the
  * built-in defaults below, so partial customisations stay valid even
  * if we add a new field later.
+ *
+ * Language: the built-in wording is in the catalogs and follows the
+ * workspace's message language. Wording someone edited stays exactly as
+ * typed. Saving any change stores every field, so a stored title or body
+ * equal to the ENGLISH default counts as unedited and still follows the
+ * language (templates saved before translation existed hold English).
  */
 import {
   notificationTemplateEventSchema,
@@ -26,6 +32,7 @@ import {
   type NotificationTemplateUpdate
 } from '@printstream/shared'
 import type { Printer } from '@printstream/shared'
+import { DEFAULT_LOCALE, renderText, text, type Locale, type LocalizedText } from '@printstream/shared'
 import { supportsChamberCamera } from './camera.js'
 import { prisma } from './prisma.js'
 import { getSettingScopePrefix, scopeSettingKey } from './workspace-settings.js'
@@ -40,7 +47,8 @@ interface TemplateBody {
 interface TemplateDefinition {
   event: NotificationTemplateEvent
   label: string
-  defaults: TemplateBody
+  /** The built-in wording, as catalog keys: each workspace gets it in its own language. */
+  defaults: Omit<TemplateBody, 'title' | 'body'> & { title: LocalizedText; body: LocalizedText }
 }
 
 const DEFINITIONS: TemplateDefinition[] = [
@@ -49,8 +57,8 @@ const DEFINITIONS: TemplateDefinition[] = [
     label: 'Print started',
     defaults: {
       enabled: false,
-      title: '{{printerName}}: Print started',
-      body: 'Job: {{jobName}}',
+      title: text('notification.template.job-started.title'),
+      body: text('notification.template.job-started.body'),
       includeSnapshot: false
     }
   },
@@ -59,8 +67,8 @@ const DEFINITIONS: TemplateDefinition[] = [
     label: 'Print paused',
     defaults: {
       enabled: true,
-      title: '{{printerName}}: Print paused',
-      body: 'Job: {{jobName}}\n{{reason}}',
+      title: text('notification.template.job-paused.title'),
+      body: text('notification.template.job-paused.body'),
       includeSnapshot: true
     }
   },
@@ -69,8 +77,8 @@ const DEFINITIONS: TemplateDefinition[] = [
     label: 'Print error',
     defaults: {
       enabled: true,
-      title: '{{printerName}}: Print error',
-      body: 'Job: {{jobName}}\n{{errorMessage}}',
+      title: text('notification.template.job-error.title'),
+      body: text('notification.template.job-error.body'),
       includeSnapshot: true
     }
   },
@@ -79,8 +87,8 @@ const DEFINITIONS: TemplateDefinition[] = [
     label: 'Print finished: success',
     defaults: {
       enabled: true,
-      title: '{{printerName}}: Print finished',
-      body: 'Job: {{jobName}}',
+      title: text('notification.template.job-finished-success.title'),
+      body: text('notification.template.job-finished-success.body'),
       includeSnapshot: true
     }
   },
@@ -89,8 +97,8 @@ const DEFINITIONS: TemplateDefinition[] = [
     label: 'Print finished: failed',
     defaults: {
       enabled: true,
-      title: '{{printerName}}: Print failed',
-      body: 'Job: {{jobName}}',
+      title: text('notification.template.job-finished-failed.title'),
+      body: text('notification.template.job-finished-failed.body'),
       includeSnapshot: true
     }
   },
@@ -99,8 +107,8 @@ const DEFINITIONS: TemplateDefinition[] = [
     label: 'Print finished: cancelled',
     defaults: {
       enabled: true,
-      title: '{{printerName}}: Print cancelled',
-      body: 'Job: {{jobName}}',
+      title: text('notification.template.job-finished-cancelled.title'),
+      body: text('notification.template.job-finished-cancelled.body'),
       includeSnapshot: false
     }
   },
@@ -109,8 +117,8 @@ const DEFINITIONS: TemplateDefinition[] = [
     label: 'Bridge crashed',
     defaults: {
       enabled: true,
-      title: 'Bridge {{bridgeName}} restarted after a crash',
-      body: 'The PrintStream bridge {{bridgeName}} stopped unexpectedly and was restarted. If this keeps happening, check the bridge machine and its logs.',
+      title: text('notification.template.bridge-crashed.title'),
+      body: text('notification.template.bridge-crashed.body'),
       includeSnapshot: false
     }
   }
@@ -122,7 +130,7 @@ const SETTING_PREFIX = 'core:notifications:template:'
 const settingKey = (event: NotificationTemplateEvent) => scopeSettingKey(`${SETTING_PREFIX}${event}`)
 
 /** In-memory cache so renderTemplate stays sync and cheap on the hot path. */
-const cache = new Map<string, TemplateBody>()
+const cache = new Map<string, Partial<TemplateBody>>()
 const loadedScopes = new Set<string>()
 const loadingByScope = new Map<string, Promise<void>>()
 
@@ -142,32 +150,44 @@ function parseStored(value: string): Partial<TemplateBody> | null {
   }
 }
 
-function effectiveBody(event: NotificationTemplateEvent): TemplateBody {
-  const definition = DEFINITION_BY_EVENT.get(event)!
+/** An event's built-in template in one language. */
+function defaultsFor(event: NotificationTemplateEvent, locale: Locale): TemplateBody {
+  const defaults = DEFINITION_BY_EVENT.get(event)!.defaults
+  return { ...defaults, title: renderText(locale, defaults.title), body: renderText(locale, defaults.body) }
+}
+
+/** A stored wording, unless it is the English default (unedited; see the module comment). */
+function editedText(stored: string | undefined, englishDefault: string): string | undefined {
+  return stored === undefined || stored === englishDefault ? undefined : stored
+}
+
+function effectiveBody(event: NotificationTemplateEvent, locale: Locale = DEFAULT_LOCALE): TemplateBody {
+  const defaults = defaultsFor(event, locale)
+  const english = defaultsFor(event, DEFAULT_LOCALE)
   const stored = cache.get(cacheKey(event))
   return {
-    enabled: stored?.enabled ?? definition.defaults.enabled,
-    title: stored?.title ?? definition.defaults.title,
-    body: stored?.body ?? definition.defaults.body,
-    includeSnapshot: stored?.includeSnapshot ?? definition.defaults.includeSnapshot
+    enabled: stored?.enabled ?? defaults.enabled,
+    title: editedText(stored?.title, english.title) ?? defaults.title,
+    body: editedText(stored?.body, english.body) ?? defaults.body,
+    includeSnapshot: stored?.includeSnapshot ?? defaults.includeSnapshot
   }
 }
 
 function isCustomized(event: NotificationTemplateEvent): boolean {
   const stored = cache.get(cacheKey(event))
   if (!stored) return false
-  const defaults = DEFINITION_BY_EVENT.get(event)!.defaults
+  const defaults = defaultsFor(event, DEFAULT_LOCALE)
   return (
     (stored.enabled !== undefined && stored.enabled !== defaults.enabled) ||
-    (stored.title !== undefined && stored.title !== defaults.title) ||
-    (stored.body !== undefined && stored.body !== defaults.body) ||
+    editedText(stored.title, defaults.title) !== undefined ||
+    editedText(stored.body, defaults.body) !== undefined ||
     (stored.includeSnapshot !== undefined && stored.includeSnapshot !== defaults.includeSnapshot)
   )
 }
 
-function toView(event: NotificationTemplateEvent, printer?: Printer): NotificationTemplate {
+function toView(event: NotificationTemplateEvent, locale: Locale = DEFAULT_LOCALE, printer?: Printer): NotificationTemplate {
   const definition = DEFINITION_BY_EVENT.get(event)!
-  const effective = effectiveBody(event)
+  const effective = effectiveBody(event, locale)
   return {
     event,
     label: definition.label,
@@ -178,7 +198,7 @@ function toView(event: NotificationTemplateEvent, printer?: Printer): Notificati
     includeSnapshot: effective.includeSnapshot,
     snapshotSupported: printer ? supportsChamberCamera(printer.model) : undefined,
     customized: isCustomized(event),
-    defaults: { ...definition.defaults }
+    defaults: defaultsFor(definition.event, locale)
   }
 }
 
@@ -202,13 +222,8 @@ export async function loadNotificationTemplates(): Promise<void> {
       if (!parsedEvent.success) continue
       const body = parseStored(row.value)
       if (!body) continue
-      const definition = DEFINITION_BY_EVENT.get(parsedEvent.data)!
-      cache.set(cacheKey(parsedEvent.data), {
-        enabled: body.enabled ?? definition.defaults.enabled,
-        title: body.title ?? definition.defaults.title,
-        body: body.body ?? definition.defaults.body,
-        includeSnapshot: body.includeSnapshot ?? definition.defaults.includeSnapshot
-      })
+      // Absent fields stay absent: effectiveBody fills them from the defaults in the right language.
+      cache.set(cacheKey(parsedEvent.data), body)
     }
     loadedScopes.add(scopePrefix)
     loadingByScope.delete(scopePrefix)
@@ -217,21 +232,35 @@ export async function loadNotificationTemplates(): Promise<void> {
   return loading
 }
 
-export function listNotificationTemplates(): NotificationTemplate[] {
-  return DEFINITIONS.map((definition) => toView(definition.event))
+/** Every template as the settings screen shows it, built-in wording in `locale`. */
+export function listNotificationTemplates(locale: Locale = DEFAULT_LOCALE): NotificationTemplate[] {
+  return DEFINITIONS.map((definition) => toView(definition.event, locale))
 }
 
-export function getNotificationTemplate(event: NotificationTemplateEvent): NotificationTemplate {
-  return toView(event)
+export function getNotificationTemplate(event: NotificationTemplateEvent, locale: Locale = DEFAULT_LOCALE): NotificationTemplate {
+  return toView(event, locale)
 }
 
 export async function updateNotificationTemplate(
   event: NotificationTemplateEvent,
-  update: NotificationTemplateUpdate
+  update: NotificationTemplateUpdate,
+  locale: Locale = DEFAULT_LOCALE
 ): Promise<NotificationTemplate> {
-  const next: TemplateBody = {
-    ...effectiveBody(event),
-    ...update
+  // Only what was changed, or edited before, is stored: an untouched title or body keeps
+  // following the workspace language. Wording equal to this language's default is unedited too.
+  const stored = cache.get(cacheKey(event)) ?? {}
+  const localDefaults = defaultsFor(event, locale)
+  const english = defaultsFor(event, DEFAULT_LOCALE)
+  const keepEdited = (value: string | undefined, local: string, englishDefault: string) =>
+    value === undefined || value === local || value === englishDefault ? undefined : value
+  const next: Partial<TemplateBody> = {
+    enabled: update.enabled ?? stored.enabled,
+    includeSnapshot: update.includeSnapshot ?? stored.includeSnapshot,
+    title: keepEdited(update.title ?? stored.title, localDefaults.title, english.title),
+    body: keepEdited(update.body ?? stored.body, localDefaults.body, english.body)
+  }
+  for (const key of Object.keys(next) as Array<keyof TemplateBody>) {
+    if (next[key] === undefined) delete next[key]
   }
   cache.set(cacheKey(event), next)
   await prisma.setting.upsert({
@@ -239,15 +268,16 @@ export async function updateNotificationTemplate(
     create: { key: settingKey(event), value: JSON.stringify(next) },
     update: { value: JSON.stringify(next) }
   })
-  return toView(event)
+  return toView(event, locale)
 }
 
 export async function resetNotificationTemplate(
-  event: NotificationTemplateEvent
+  event: NotificationTemplateEvent,
+  locale: Locale = DEFAULT_LOCALE
 ): Promise<NotificationTemplate> {
   cache.delete(cacheKey(event))
   await prisma.setting.deleteMany({ where: { key: settingKey(event) } })
-  return toView(event)
+  return toView(event, locale)
 }
 
 function cacheKey(event: NotificationTemplateEvent): string {
@@ -278,9 +308,10 @@ export interface RenderedTemplate {
  */
 export function renderNotificationTemplate(
   event: NotificationTemplateEvent,
-  vars: Record<string, string>
+  vars: Record<string, string>,
+  locale: Locale = DEFAULT_LOCALE
 ): RenderedTemplate {
-  const effective = effectiveBody(event)
+  const effective = effectiveBody(event, locale)
   const title = substitute(effective.title, vars).trim()
   const rawBody = substitute(effective.body, vars).trim()
   // Some channels (ntfy, web push) require a non-empty body; if the
@@ -305,8 +336,7 @@ export function setNotificationTemplateOverrideForTests(
     cache.delete(key)
     return
   }
-  const definition = DEFINITION_BY_EVENT.get(event)!
-  cache.set(key, { ...definition.defaults, ...update })
+  cache.set(key, { ...update })
 }
 
 export function resetNotificationTemplateCacheForTests(): void {

@@ -20,8 +20,10 @@ import { buildPrinterConnectionValidationFeedback } from '../../lib/printerConne
 import { useRuntimePolicy } from '../../lib/runtimePolicy'
 import { uploadLibraryFileInChunks, type ChunkedLibraryUploadPhase } from '../../lib/chunkedLibraryUpload'
 import { NOZZLE_DIAMETER_OPTIONS, COMMON_PLATE_TYPES, formatLocalUploadPhase, printerNozzles, formatNozzleHardwareSummary } from '../../lib/printersViewHelpers'
-import { DUAL_NOZZLE_PRINTER_MODELS, PUBLIC_DEMO_PRINTER_MUTATION_NOTICE, DEMO_TEMP_UPLOAD_MAX_BYTES } from '../../lib/printerViewConstants'
+import { DUAL_NOZZLE_PRINTER_MODELS, publicDemoPrinterMutationNotice, DEMO_TEMP_UPLOAD_MAX_BYTES } from '../../lib/printerViewConstants'
 import { ProgressBar } from '../ProgressBar'
+import { useTr } from '../../localization/i18n'
+import { plateTypeDisplayLabel } from '../../lib/slicingPresetMatching'
 
 /**
  * Printer add/edit form modal and its supporting types/constants.
@@ -116,6 +118,7 @@ export function LocalFilePrintGate({
   onUploaded: (file: LibraryFile) => void
   onCancel: () => void
 }) {
+  const { tr } = useTr()
   const inputRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState<{ phase: ChunkedLibraryUploadPhase; uploadedBytes: number; totalBytes: number } | null>(null)
@@ -133,7 +136,7 @@ export function LocalFilePrintGate({
     setUploading(true)
     try {
       if (!printer.bridgeId) {
-        throw new Error('Assign this printer to a bridge before printing a local file')
+        throw new Error(tr('printer.form.local-file-needs-bridge'))
       }
       setUploadProgress({ phase: 'uploading-to-server', uploadedBytes: 0, totalBytes: file.size })
       const body = await uploadLibraryFileInChunks(file, {
@@ -166,12 +169,12 @@ export function LocalFilePrintGate({
             return
           }
           if (!isDirectPrintableFileName(file.name)) {
-            toast.error('Only .gcode or .gcode.3mf files can be printed directly')
+            toast.error(tr('printer.form.local-file-wrong-type'))
             onCancel()
             return
           }
           if (demoMode && file.size > DEMO_TEMP_UPLOAD_MAX_BYTES) {
-            toast.error('Demo uploads are limited to 15 MB.')
+            toast.error(tr('printer.form.demo-upload-limit'))
             onCancel()
             return
           }
@@ -181,9 +184,9 @@ export function LocalFilePrintGate({
       {uploading && (
         <Modal open onClose={() => undefined}>
           <ModalDialog sx={{ maxWidth: 360 }}>
-            <Typography level="title-md">Uploading to {printer.name}</Typography>
+            <Typography level="title-md">{tr('printer.form.uploading-to', { name: printer.name })}</Typography>
             <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
-              {uploadProgress ? formatLocalUploadPhase(uploadProgress.phase) : 'Preparing upload'}
+              {uploadProgress ? formatLocalUploadPhase(uploadProgress.phase) : tr('printer.form.preparing-upload')}
             </Typography>
             <ProgressBar
               value={uploadProgress ? (uploadProgress.uploadedBytes / Math.max(uploadProgress.totalBytes, 1)) * 100 : null}
@@ -202,7 +205,7 @@ export function LocalFilePrintGate({
               </Typography>
             )}
             <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 1 }}>
-              The file will not be saved to the library.
+              {tr('printer.form.upload-not-saved')}
             </Typography>
           </ModalDialog>
         </Modal>
@@ -226,6 +229,7 @@ export function PrinterFormModal({
   onSubmit,
   onDelete
 }: PrinterFormModalProps) {
+  const { tr } = useTr()
   const [name, setName] = useState(initialValues?.name ?? '')
   const [host, setHost] = useState(initialValues?.host ?? '')
   const [serial, setSerial] = useState(initialValues?.serial ?? '')
@@ -268,8 +272,8 @@ export function PrinterFormModal({
     }
   })
 
-  const title = mode === 'add' ? 'Add printer' : 'Edit printer'
-  const submitLabel = mode === 'add' ? 'Add' : 'Save'
+  const title = mode === 'add' ? tr('printer.form.add-title') : tr('printer.form.edit-title')
+  const submitLabel = mode === 'add' ? tr('common.add') : tr('common.save')
   const connectionValidationFeedback = buildPrinterConnectionValidationFeedback(connectionValidation)
   const canTestConnection = Boolean(host.trim() && serial.trim() && accessCode.trim() && bridgeId) && bridges.length > 0
   const runConnectionTest = () => {
@@ -308,7 +312,7 @@ export function PrinterFormModal({
 
       const nextGroup = {
         key,
-        label: entry.bridgeId ? (bridgeNamesById.get(entry.bridgeId) ?? 'Unknown bridge') : 'Unknown bridge',
+        label: entry.bridgeId ? (bridgeNamesById.get(entry.bridgeId) ?? tr('printer.form.unknown-bridge')) : tr('printer.form.unknown-bridge'),
         entries: [entry]
       }
       groupsByKey.set(key, nextGroup)
@@ -316,7 +320,7 @@ export function PrinterFormModal({
     }
 
     return groups
-  }, [bridges, discovered])
+  }, [bridges, discovered, tr])
 
   useEffect(() => {
     if (!bridgeId && bridges[0]?.id) {
@@ -372,7 +376,7 @@ export function PrinterFormModal({
         })()
       : resolvedNozzleDiameters
     if (!bridgeId) {
-      toast.error('Choose a connected bridge before saving this printer')
+      toast.error(tr('printer.form.choose-bridge-before-saving'))
       return
     }
 
@@ -401,7 +405,7 @@ export function PrinterFormModal({
       if (manualPrintsInput != null) {
         const parsedManualPrints = manualPrintsInput.trim() === '' ? 0 : Number(manualPrintsInput)
         if (!Number.isInteger(parsedManualPrints) || parsedManualPrints < 0) {
-          toast.error('Manually added prints must be a whole number')
+          toast.error(tr('printer.form.manual-prints-whole-number'))
           return
         }
         manualStatsPatch.manualPrints = parsedManualPrints
@@ -409,7 +413,7 @@ export function PrinterFormModal({
       if (manualPrintHoursInput != null) {
         const parsedManualHours = manualPrintHoursInput.trim() === '' ? 0 : Number(manualPrintHoursInput)
         if (!Number.isFinite(parsedManualHours) || parsedManualHours < 0) {
-          toast.error('Manually added print hours must be zero or more')
+          toast.error(tr('printer.form.manual-hours-not-negative'))
           return
         }
         manualStatsPatch.manualPrintHours = parsedManualHours
@@ -455,8 +459,8 @@ export function PrinterFormModal({
             {mode === 'add' && <StaticPluginSlot name="printers.addDialog.notice" />}
             {mode === 'add' && discovered.length > 0 && (
               <DialogSection
-                title="Discovery"
-                description="Found on your network. Choose a printer to fill the form, then enter its LAN access code from the printer screen."
+                title={tr('printer.form.discovery-title')}
+                description={tr('printer.form.discovery-description')}
               >
                 <Stack spacing={1}>
                   {discoveredPrinterGroups.map((group) => (
@@ -496,26 +500,26 @@ export function PrinterFormModal({
             {demoMode ? (
               <Alert color="neutral" variant="outlined" startDecorator={<InfoOutlinedIcon />}>
                 <Typography level="body-sm">
-                  {PUBLIC_DEMO_PRINTER_MUTATION_NOTICE}
+                  {publicDemoPrinterMutationNotice()}
                 </Typography>
               </Alert>
             ) : null}
             {!demoMode && bridges.length === 0 ? (
               <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
                 <Typography level="body-sm">
-                  Connect a bridge first. Printers can only be added through a bridge.
+                  {tr('printer.form.connect-bridge-first')}
                 </Typography>
               </Alert>
             ) : null}
 
-            <DialogSection title="Printer">
+            <DialogSection title={tr('printer.form.printer-section')}>
               <FieldPairRow>
                 <FormControl>
-                  <FormLabel>Name</FormLabel>
+                  <FormLabel>{tr('printer.form.name')}</FormLabel>
                   <Input value={name} onChange={(event) => setName(event.target.value)} />
                 </FormControl>
                 <FormControl>
-                  <FormLabel>Model</FormLabel>
+                  <FormLabel>{tr('printer.form.model')}</FormLabel>
                   <Select value={model} onChange={(_event, value) => value && setModel(value)}>
                     {PRINTER_MODEL_GROUPS.flatMap((group, groupIndex) => {
                       const nodes = [
@@ -534,7 +538,7 @@ export function PrinterFormModal({
                     {OTHER_PRINTER_MODELS.length > 0 && (
                       <>
                         <Option value={OTHER_PRINTER_MODELS[0]} disabled sx={{ fontWeight: 'lg', opacity: 1 }}>
-                          Other
+                          {tr('printer.form.other-models')}
                         </Option>
                         {OTHER_PRINTER_MODELS.map((entry) => (
                           <Option key={entry} value={entry}>{entry}</Option>
@@ -547,20 +551,20 @@ export function PrinterFormModal({
             </DialogSection>
 
             <DialogSection
-              title="Connection"
-              description="Enter the printer address, serial, LAN access code, and the bridge that can reach it on the local network."
+              title={tr('printer.form.connection-section')}
+              description={tr('printer.form.connection-description')}
             >
               <Stack spacing={1.25}>
                 <FieldPairRow>
                   <FormControl>
-                    <FormLabel>IP / hostname</FormLabel>
+                    <FormLabel>{tr('printer.form.host')}</FormLabel>
                     <Input value={host} onChange={(event) => {
                       clearConnectionValidation()
                       setHost(event.target.value)
                     }} />
                   </FormControl>
                   <FormControl>
-                    <FormLabel>Serial</FormLabel>
+                    <FormLabel>{tr('printer.form.serial')}</FormLabel>
                     <Input value={serial} onChange={(event) => {
                       clearConnectionValidation()
                       setSerial(event.target.value)
@@ -569,10 +573,10 @@ export function PrinterFormModal({
                 </FieldPairRow>
                 <FieldPairRow>
                   <FormControl>
-                    <FormLabel>LAN access code</FormLabel>
+                    <FormLabel>{tr('printer.form.access-code')}</FormLabel>
                     <Input
                       value={accessCode}
-                      placeholder={mode === 'edit' ? 'Leave blank to keep the current code' : undefined}
+                      placeholder={mode === 'edit' ? tr('printer.form.access-code-keep-placeholder') : undefined}
                       onChange={(event) => {
                         clearConnectionValidation()
                         setAccessCode(event.target.value)
@@ -580,27 +584,27 @@ export function PrinterFormModal({
                     />
                     <FormHelperText>
                       {mode === 'edit'
-                        ? 'The stored access code is hidden. Enter a new one only to change it.'
-                        : 'Shown on the printer screen with LAN Only Mode. Newer firmware also needs Developer Mode enabled.'}
+                        ? tr('printer.form.access-code-hidden-help')
+                        : tr('printer.form.access-code-help')}
                     </FormHelperText>
                   </FormControl>
                   {!hideBridgePicker && (
                     <FormControl required>
-                      <FormLabel>Connection location</FormLabel>
+                      <FormLabel>{tr('printer.form.connection-location')}</FormLabel>
                       <Select
                         value={bridgeId || null}
                         onChange={(_event, value) => {
                           clearConnectionValidation()
                           setBridgeId(value ?? '')
                         }}
-                        placeholder={bridges.length > 0 ? 'Select a bridge' : 'No connected bridges available'}
+                        placeholder={bridges.length > 0 ? tr('printer.form.select-bridge') : tr('printer.form.no-connected-bridges')}
                       >
                         {bridges.map((bridge) => (
                           <Option key={bridge.id} value={bridge.id}>{bridge.name}</Option>
                         ))}
                       </Select>
                       <FormHelperText>
-                        Choose the bridge that can reach this printer on the local network.
+                        {tr('printer.form.bridge-help')}
                       </FormHelperText>
                     </FormControl>
                   )}
@@ -608,7 +612,7 @@ export function PrinterFormModal({
                 {mayRequireExternalStorageForActiveSkipObjects(model) ? (
                   <Alert color="neutral" variant="soft" startDecorator={<InfoOutlinedIcon />}>
                     <Typography level="body-sm">
-                      For H2D-, H2S-, and P2S-class printers, active Skip Objects works best when Bambu Studio stores sent files on external storage. Internal-only active jobs may not expose object metadata yet.
+                      {tr('printer.form.skip-objects-storage-note')}
                     </Typography>
                   </Alert>
                 ) : null}
@@ -621,7 +625,7 @@ export function PrinterFormModal({
                     disabled={demoMode || !canTestConnection}
                     onClick={runConnectionTest}
                   >
-                    Test connection
+                    {tr('printer.form.test-connection')}
                   </Button>
                   <ConnectivityGuideButton variant="plain" />
                 </Stack>
@@ -629,7 +633,7 @@ export function PrinterFormModal({
                   <Alert color={connectionValidationFeedback.color} variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
                     <Stack spacing={0.25}>
                       <Typography level="body-sm" fontWeight="lg">
-                        {connectionValidationFeedback.color === 'danger' ? 'Connection check failed' : 'Connection needs attention'}
+                        {connectionValidationFeedback.color === 'danger' ? tr('printer.form.connection-check-failed') : tr('printer.form.connection-needs-attention')}
                       </Typography>
                       {connectionValidationFeedback.messages.map((message) => (
                         <Typography key={message} level="body-sm">{message}</Typography>
@@ -640,7 +644,9 @@ export function PrinterFormModal({
                 {connectionValidation?.ok && (
                   <Alert color="success" variant="soft" startDecorator={<CheckCircleRoundedIcon />}>
                     <Typography level="body-sm">
-                      Connection successful: the printer is reachable in LAN mode{connectionValidation.developerModeEnabled ? ' with developer mode enabled' : ''}.
+                      {connectionValidation.developerModeEnabled
+                        ? tr('printer.form.connection-ok-developer-mode')
+                        : tr('printer.form.connection-ok')}
                     </Typography>
                   </Alert>
                 )}
@@ -649,8 +655,8 @@ export function PrinterFormModal({
             </DialogSection>
 
             <DialogSection
-              title="Installed hardware"
-              description="Saved hardware settings are used for compatibility checks. Live nozzle details take over automatically when the printer reports them."
+              title={tr('printer.form.hardware-section')}
+              description={tr('printer.form.hardware-description')}
             >
               <Stack spacing={1.25} sx={{ minWidth: 0 }}>
                 {mode === 'add' && (
@@ -662,9 +668,9 @@ export function PrinterFormModal({
                         sx={{ mt: 0.125 }}
                       />
                       <Box sx={{ minWidth: 0 }}>
-                        <Typography level="body-sm">Use detected nozzle hardware when available</Typography>
+                        <Typography level="body-sm">{tr('printer.form.use-detected-nozzles')}</Typography>
                         <Typography level="body-xs" textColor="text.tertiary">
-                          Recommended. PrintStream will use the printer's live nozzle details when they are available, instead of making you choose them here first.
+                          {tr('printer.form.use-detected-nozzles-help')}
                         </Typography>
                       </Box>
                     </Stack>
@@ -672,45 +678,45 @@ export function PrinterFormModal({
                 )}
                 {detectedNozzleDiameters.length > 0 && (
                   <Typography level="body-xs" textColor="primary.softColor">
-                    This printer is currently reporting installed nozzle details live. Those detected values will be used for print checks and saved as the fallback when you save.
+                    {tr('printer.form.nozzles-reported-live')}
                   </Typography>
                 )}
                 <FieldPairRow>
                   <FormControl>
-                    <FormLabel>Current plate type (optional)</FormLabel>
+                    <FormLabel>{tr('printer.form.plate-type')}</FormLabel>
                     <Select
                       value={currentPlateType}
-                      placeholder="Leave unset"
+                      placeholder={tr('printer.form.leave-unset')}
                       onChange={(_event, value) => setCurrentPlateType(value && value !== '__unset__' ? value : null)}
                     >
-                      <Option value="__unset__">Clear selection</Option>
+                      <Option value="__unset__">{tr('printer.form.clear-selection')}</Option>
                       {COMMON_PLATE_TYPES.map((entry) => (
-                        <Option key={entry} value={entry}>{entry}</Option>
+                        <Option key={entry} value={entry}>{plateTypeDisplayLabel(entry)}</Option>
                       ))}
                     </Select>
                     <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
-                      Leave this unset if you do not know the installed plate yet. You can save the printer now and set it later.
+                      {tr('printer.form.plate-type-help')}
                     </Typography>
                   </FormControl>
                   {isDualNozzleModel ? (
                     <FormControl>
-                      <FormLabel>Nozzle size</FormLabel>
+                      <FormLabel>{tr('printer.form.nozzle-size')}</FormLabel>
                       <Select
                         value={sharedSelectedNozzleDiameter ?? '__unset__'}
                         disabled={autoDetectNozzleHardware || sharedDetectedNozzleDiameter != null}
                         onChange={(_event, value) => updateSharedNozzleDiameter(value && value !== '__unset__' ? value : null)}
                       >
-                        <Option value="__unset__">Not set</Option>
+                        <Option value="__unset__">{tr('printer.form.not-set')}</Option>
                         {NOZZLE_DIAMETER_OPTIONS.map((entry) => (
                           <Option key={`shared-${entry}`} value={entry}>{formatNozzleDiameterLabel(entry) ?? entry}</Option>
                         ))}
                       </Select>
                       <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
-                        Applies to both nozzles. Bambu currently supports one installed nozzle size per dual-nozzle printer.
+                        {tr('printer.form.nozzle-size-dual-help')}
                       </Typography>
                       {sharedDetectedNozzleSummary && (
                         <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
-                          Detected live: {sharedDetectedNozzleSummary}
+                          {tr('printer.form.detected-live', { summary: sharedDetectedNozzleSummary })}
                         </Typography>
                       )}
                     </FormControl>
@@ -722,20 +728,20 @@ export function PrinterFormModal({
                     const hardwareSummary = detectedNozzle ? formatNozzleHardwareSummary(detectedNozzle) : null
                     return (
                       <FormControl key={extruderId}>
-                        <FormLabel>Nozzle size</FormLabel>
+                        <FormLabel>{tr('printer.form.nozzle-size')}</FormLabel>
                         <Select
                           value={selectedDiameter ?? '__unset__'}
                           disabled={autoDetectNozzleHardware || detectedNozzleDiameterMap.has(extruderId)}
                           onChange={(_event, value) => updateNozzleDiameter(extruderId, value && value !== '__unset__' ? value : null)}
                         >
-                          <Option value="__unset__">Not set</Option>
+                          <Option value="__unset__">{tr('printer.form.not-set')}</Option>
                           {NOZZLE_DIAMETER_OPTIONS.map((entry) => (
                             <Option key={`${extruderId}-${entry}`} value={entry}>{formatNozzleDiameterLabel(entry) ?? entry}</Option>
                           ))}
                         </Select>
                         {hardwareSummary && (
                           <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
-                            Detected live: {hardwareSummary}
+                            {tr('printer.form.detected-live', { summary: hardwareSummary })}
                           </Typography>
                         )}
                       </FormControl>
@@ -747,13 +753,13 @@ export function PrinterFormModal({
 
             {mode === 'edit' && (
               <DialogSection
-                title="Lifetime stats"
-                description="PrintStream only counts prints it has seen. Add usage from outside that tracking, such as hours printed before this printer was added. It is included in the printer's lifetime totals."
+                title={tr('printer.form.lifetime-stats-section')}
+                description={tr('printer.form.lifetime-stats-description')}
               >
                 <Stack spacing={1.25}>
                   <FieldPairRow>
                     <FormControl>
-                      <FormLabel>Manually added prints</FormLabel>
+                      <FormLabel>{tr('printer.form.manual-prints')}</FormLabel>
                       <Input
                         type="number"
                         value={manualPrintsValue}
@@ -764,7 +770,7 @@ export function PrinterFormModal({
                       />
                     </FormControl>
                     <FormControl>
-                      <FormLabel>Manually added print hours</FormLabel>
+                      <FormLabel>{tr('printer.form.manual-print-hours')}</FormLabel>
                       <Input
                         type="number"
                         value={manualPrintHoursValue}
@@ -777,7 +783,7 @@ export function PrinterFormModal({
                   </FieldPairRow>
                   {manualStatsQuery.error ? (
                     <Typography color="danger" level="body-sm">
-                      Could not load the current stats adjustments: {extractErrorMessage(manualStatsQuery.error)}
+                      {tr('printer.form.manual-stats-load-failed', { error: extractErrorMessage(manualStatsQuery.error) })}
                     </Typography>
                   ) : null}
                 </Stack>
@@ -790,12 +796,12 @@ export function PrinterFormModal({
           <Box sx={{ display: 'flex', alignItems: 'center' }}>
             {mode === 'edit' && onDelete && (
               <Button type="button" variant="soft" color="danger" loading={deleting} disabled={submitPending} startDecorator={<DeleteRoundedIcon />} onClick={onDelete}>
-                Remove
+                {tr('common.remove')}
               </Button>
             )}
           </Box>
           <Stack direction="row" spacing={1} justifyContent="flex-end" alignItems="center" sx={{ ml: 'auto' }}>
-            <Button type="button" variant="plain" onClick={onCancel} disabled={submitPending}>Cancel</Button>
+            <Button type="button" variant="plain" onClick={onCancel} disabled={submitPending}>{tr('common.cancel')}</Button>
             <Button
               type="submit"
               loading={submitPending}

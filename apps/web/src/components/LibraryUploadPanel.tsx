@@ -23,28 +23,30 @@ import {
   type LibraryUploadEntry
 } from '../lib/libraryUploadQueue'
 import { ProgressBar } from './ProgressBar'
+import { tr, useTr } from '../localization/i18n'
 
-const PHASE_LABELS: Record<string, string> = {
-  'uploading-to-server': 'Uploading',
-  'sending-to-bridge': 'Sending to bridge',
-  finalizing: 'Finalizing',
-  'waiting-for-server': 'Waiting (rate limited)'
+/** The label for each upload phase, read in the current language. */
+const PHASE_LABELS: Record<string, () => string> = {
+  'uploading-to-server': () => tr('library.upload.uploading'),
+  'sending-to-bridge': () => tr('library.upload.sending-to-bridge'),
+  finalizing: () => tr('library.upload.finalizing'),
+  'waiting-for-server': () => tr('library.upload.waiting-rate-limited')
 }
 
 function statusLabel(entry: LibraryUploadEntry): string {
   switch (entry.status) {
     case 'queued':
-      return 'Waiting…'
+      return tr('library.upload.waiting')
     case 'uploading':
-      return entry.phase ? PHASE_LABELS[entry.phase] ?? 'Uploading' : 'Uploading'
+      return (entry.phase ? PHASE_LABELS[entry.phase]?.() : undefined) ?? tr('library.upload.uploading')
     case 'done':
-      return 'Uploaded'
+      return tr('library.upload.uploaded')
     case 'unchanged':
-      return 'Unchanged, no new version'
+      return tr('library.upload.unchanged')
     case 'cancelled':
-      return 'Cancelled'
+      return tr('library.upload.cancelled')
     case 'failed':
-      return entry.error ?? 'Upload failed'
+      return entry.error ?? tr('library.upload.failed')
   }
 }
 
@@ -56,6 +58,7 @@ function statusColor(status: LibraryUploadEntry['status']): 'primary' | 'success
 }
 
 export function LibraryUploadPanel() {
+  const { tr } = useTr()
   const uploads = useSyncExternalStore(subscribeLibraryUploads, getLibraryUploadsSnapshot, getLibraryUploadsSnapshot)
   if (uploads.length === 0) return null
 
@@ -63,8 +66,8 @@ export function LibraryUploadPanel() {
   const retryableCount = uploads.filter((upload) => upload.status === 'failed' || upload.status === 'cancelled').length
   const finishedCount = uploads.length - activeCount
   const headerLabel = activeCount > 0
-    ? `Uploading ${activeCount} file${activeCount === 1 ? '' : 's'}`
-    : `Uploads (${uploads.length})`
+    ? tr('library.upload.uploading-count', { count: activeCount })
+    : tr('library.upload.uploads-count', { count: uploads.length })
 
   return (
     <Sheet
@@ -96,7 +99,7 @@ export function LibraryUploadPanel() {
             sx={{ cursor: 'pointer' }}
             onClick={() => retryFailedLibraryUploads()}
           >
-            Retry failed
+            {tr('library.upload.retry-failed')}
           </Typography>
         )}
         {activeCount > 0 && (
@@ -106,12 +109,12 @@ export function LibraryUploadPanel() {
             sx={{ cursor: 'pointer' }}
             onClick={() => cancelAllLibraryUploads()}
           >
-            Cancel all
+            {tr('library.upload.cancel-all')}
           </Typography>
         )}
         {activeCount === 0 && finishedCount > 0 && (
-          <Tooltip title="Clear" size="sm" variant="soft">
-            <IconButton size="sm" variant="plain" color="neutral" aria-label="Clear uploads" onClick={() => clearFinishedLibraryUploads()}>
+          <Tooltip title={tr('library.upload.clear')} size="sm" variant="soft">
+            <IconButton size="sm" variant="plain" color="neutral" aria-label={tr('library.upload.clear-uploads')} onClick={() => clearFinishedLibraryUploads()}>
               <CloseRoundedIcon />
             </IconButton>
           </Tooltip>
@@ -128,6 +131,7 @@ export function LibraryUploadPanel() {
 }
 
 function UploadRow({ upload }: { upload: LibraryUploadEntry }) {
+  const { tr } = useTr()
   const percent = upload.totalBytes > 0 ? Math.min(100, Math.floor((upload.uploadedBytes / upload.totalBytes) * 100)) : 0
   const isActive = upload.status === 'queued' || upload.status === 'uploading'
   const isRetryable = upload.status === 'failed' || upload.status === 'cancelled'
@@ -143,19 +147,19 @@ function UploadRow({ upload }: { upload: LibraryUploadEntry }) {
           </Typography>
         </Box>
         {isRetryable && (
-          <Tooltip title="Retry" size="sm" variant="soft">
-            <IconButton size="sm" variant="plain" color="primary" aria-label={`Retry ${upload.name}`} onClick={() => retryLibraryUpload(upload.id)}>
+          <Tooltip title={tr('common.retry')} size="sm" variant="soft">
+            <IconButton size="sm" variant="plain" color="primary" aria-label={tr('library.upload.retry-name', { name: upload.name })} onClick={() => retryLibraryUpload(upload.id)}>
               <RefreshRoundedIcon />
             </IconButton>
           </Tooltip>
         )}
         {(isActive || isRetryable || upload.status === 'done' || upload.status === 'unchanged') && (
-          <Tooltip title={isActive ? 'Cancel' : 'Dismiss'} size="sm" variant="soft">
+          <Tooltip title={isActive ? tr('common.cancel') : tr('library.upload.dismiss')} size="sm" variant="soft">
             <IconButton
               size="sm"
               variant="plain"
               color="neutral"
-              aria-label={isActive ? `Cancel ${upload.name}` : `Dismiss ${upload.name}`}
+              aria-label={isActive ? tr('library.upload.cancel-name', { name: upload.name }) : tr('library.upload.dismiss-name', { name: upload.name })}
               onClick={() => (isActive ? cancelLibraryUpload(upload.id) : dismissLibraryUpload(upload.id))}
             >
               <CloseRoundedIcon />

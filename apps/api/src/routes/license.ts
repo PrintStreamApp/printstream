@@ -10,7 +10,8 @@ import {
   type CommunityLicenseResponse,
   type LicenseCheckResponse,
   type LicenseStatusResponse,
-  setLicenseRequestSchema
+  setLicenseRequestSchema,
+  text
 } from '@printstream/shared'
 import { Router } from 'express'
 import { annotateRequestAuditLog, skipRequestAuditLog } from '../lib/audit-logs.js'
@@ -22,6 +23,7 @@ import { getLicenseEnforcement, invalidateLicenseCache, isLicenseEnforced } from
 import { refreshInstalledLicense } from '../lib/license-refresh-client.js'
 import { clearInstalledLicenseKey, getInstalledLicenseStatus, setInstalledLicenseKey } from '../lib/license-state.js'
 import { rootPrisma } from '../lib/prisma.js'
+import { invalidRequest } from '../lib/validation-error.js'
 
 export const licenseRouter = Router()
 
@@ -61,11 +63,11 @@ licenseRouter.get('/', async (_request, response) => {
 licenseRouter.put('/', requireRequestPermission(SETTINGS_MANAGE_PERMISSION), async (request, response) => {
   const parsed = setLicenseRequestSchema.safeParse(request.body)
   if (!parsed.success) {
-    throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid license payload.')
+    throw invalidRequest(parsed.error)
   }
   const ok = await setInstalledLicenseKey(parsed.data.key)
   if (!ok) {
-    throw badRequest('That license key is not valid.')
+    throw badRequest(text('error.license.key-invalid'))
   }
   invalidateLicenseCache()
   response.json(await readLicenseStatusResponse())
@@ -96,7 +98,7 @@ licenseRouter.put('/', requireRequestPermission(SETTINGS_MANAGE_PERMISSION), asy
 licenseRouter.post('/community-request', requireRequestPermission(SETTINGS_MANAGE_PERMISSION), async (request, response) => {
   const parsed = communityLicenseRequestSchema.safeParse(request.body)
   if (!parsed.success) {
-    throw badRequest(parsed.error.issues[0]?.message ?? 'Enter the email address to send the key to.')
+    throw invalidRequest(parsed.error)
   }
   annotateRequestAuditLog(request, {
     action: 'license.community-request',

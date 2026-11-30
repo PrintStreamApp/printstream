@@ -6,7 +6,7 @@
  * registers the whole family before storage print dispatch at its original route position.
  */
 import type { Router } from 'express'
-import { PRINTERS_MANAGE_STORAGE_EDIT_SCOPE, startPrinterStorageDeleteJobSchema } from '@printstream/shared'
+import { PRINTERS_MANAGE_STORAGE_EDIT_SCOPE, startPrinterStorageDeleteJobSchema, text } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
 import { requireRequestPermission } from '../lib/authorization.js'
 import { deleteOperationDispatcher } from '../lib/delete-operation-dispatcher.js'
@@ -17,15 +17,16 @@ import { clearPrinterStorageThreeMfInspectionCache } from '../lib/printer-storag
 import { requireRouteParam } from '../lib/request-helpers.js'
 import { broadcastPrinterStorageChanged } from '../lib/ws-resource-events.js'
 import { normalizePrinterPath } from './printer-storage-policy.js'
+import { invalidRequest } from '../lib/validation-error.js'
 
 /** Register direct and queued storage mutations in their existing order. */
 export function registerPrinterStorageMutationRoutes(router: Router): void {
   /** DELETE /api/printers/:id/storage?path=/x.3mf&type=file: remove a file or empty directory. */
   router.delete('/:id/storage', requireRequestPermission(PRINTERS_MANAGE_STORAGE_EDIT_SCOPE), async (request, response) => {
     const printer = await requireWorkspaceOwnedConnectedPrinter(requireRouteParam(request.params.id, 'Printer id'))
-    if (!printer) throw notFound('Printer not found or not connected')
+    if (!printer) throw notFound(text('error.printers.not-found-or-offline'))
     const targetPath = normalizePrinterPath(request.query.path)
-    if (targetPath === '/') throw badRequest('Cannot delete root')
+    if (targetPath === '/') throw badRequest(text('error.printer-storage.delete-root'))
     const entryType = request.query.type === 'directory' ? 'directory' : 'file'
     annotateRequestAuditLog(request, {
       action: 'delete',
@@ -48,21 +49,21 @@ export function registerPrinterStorageMutationRoutes(router: Router): void {
       broadcastPrinterStorageChanged(printer.id)
       response.status(204).end()
     } catch (error) {
-      throw badRequest((error as Error).message || 'Failed to delete')
+      throw badRequest((error as Error).message || text('error.printer-storage.could-not-delete'))
     }
   })
 
   router.post('/:id/storage/delete-jobs', requireRequestPermission(PRINTERS_MANAGE_STORAGE_EDIT_SCOPE), async (request, response) => {
     const printer = await requireWorkspaceOwnedConnectedPrinter(requireRouteParam(request.params.id, 'Printer id'))
-    if (!printer) throw notFound('Printer not found or not connected')
+    if (!printer) throw notFound(text('error.printers.not-found-or-offline'))
     const parsed = startPrinterStorageDeleteJobSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid delete payload')
+    if (!parsed.success) throw invalidRequest(parsed.error)
 
     const entries = parsed.data.entries.map((entry) => ({
       path: normalizePrinterPath(entry.path),
       type: entry.type
     }))
-    if (entries.some((entry) => entry.path === '/')) throw badRequest('Cannot delete root')
+    if (entries.some((entry) => entry.path === '/')) throw badRequest(text('error.printer-storage.delete-root'))
 
     const job = deleteOperationDispatcher.enqueuePrinterStorageDelete(printer.id, printer.name, entries, request.workspace?.id ?? null)
     annotateRequestAuditLog(request, {
@@ -86,10 +87,10 @@ export function registerPrinterStorageMutationRoutes(router: Router): void {
   /** POST /api/printers/:id/storage/rename: rename or move a file/folder. */
   router.post('/:id/storage/rename', requireRequestPermission(PRINTERS_MANAGE_STORAGE_EDIT_SCOPE), async (request, response) => {
     const printer = await requireWorkspaceOwnedConnectedPrinter(requireRouteParam(request.params.id, 'Printer id'))
-    if (!printer) throw notFound('Printer not found or not connected')
+    if (!printer) throw notFound(text('error.printers.not-found-or-offline'))
     const fromPath = normalizePrinterPath((request.body as { from?: unknown })?.from)
     const toPath = normalizePrinterPath((request.body as { to?: unknown })?.to)
-    if (fromPath === '/' || toPath === '/') throw badRequest('Invalid rename target')
+    if (fromPath === '/' || toPath === '/') throw badRequest(text('error.printer-storage.invalid-rename-target'))
     annotateRequestAuditLog(request, {
       action: 'rename',
       resource: 'printer storage entry',
@@ -107,7 +108,7 @@ export function registerPrinterStorageMutationRoutes(router: Router): void {
       broadcastPrinterStorageChanged(printer.id)
       response.status(204).end()
     } catch (error) {
-      throw badRequest((error as Error).message || 'Failed to rename')
+      throw badRequest((error as Error).message || text('error.printer-storage.could-not-rename'))
     }
   })
 }

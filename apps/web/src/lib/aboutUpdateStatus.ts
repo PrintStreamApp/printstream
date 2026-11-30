@@ -9,6 +9,7 @@
  */
 import type { AppVersionResponse } from '@printstream/shared'
 import type { DisplayedAppBuild } from './appVersionDisplay'
+import { tr } from '../localization/i18n'
 
 export interface AboutUpdateStatus {
   /** The sentence to show. */
@@ -30,28 +31,38 @@ export function describeAboutUpdateStatus(
   reloadPending: boolean
 ): AboutUpdateStatus {
   if (!serverBuild) {
-    return { message: 'Checking for updates\u2026', attention: false }
+    return { message: tr('about.update.checking'), attention: false }
   }
 
   if (displayedBuild.reloadRequired || reloadPending) {
-    const version = displayedBuild.serverVersion ? `Version ${displayedBuild.serverVersion}` : 'A new version'
-    return { message: `${version} is ready. PrintStream reloads into it automatically once nothing is open.`, attention: true }
+    const message = displayedBuild.serverVersion
+      ? tr('about.update.version-ready', { version: displayedBuild.serverVersion })
+      : tr('about.update.new-version-ready')
+    return { message, attention: true }
   }
 
   const update = serverBuild.update
   if (update?.status === 'updateAvailable') {
-    const build = update.latestShortRevision ? ` (build ${update.latestShortRevision})` : ''
-    const how = serverBuild.canApplyUpdate
-      ? ' Install it from "Update available" at the bottom of the page.'
-      : ''
-    return { message: `A newer version is available${build}.${how}`, attention: true }
+    // One sentence per case, so a translation never joins fragments.
+    const revision = update.latestShortRevision
+    let message: string
+    if (serverBuild.canApplyUpdate) {
+      message = revision
+        ? tr('about.update.available-build-install', { build: revision })
+        : tr('about.update.available-install')
+    } else {
+      message = revision
+        ? tr('about.update.available-build', { build: revision })
+        : tr('about.update.available')
+    }
+    return { message, attention: true }
   }
   if (update?.status === 'updatesLapsed') {
-    return { message: 'A newer version is available, but this installation’s updates period has ended.', attention: true }
+    return { message: tr('about.update.lapsed'), attention: true }
   }
   if (update?.status === 'unknown') {
-    return { message: 'Couldn’t check for updates. Try again later.', attention: false }
+    return { message: tr('about.update.unknown'), attention: false }
   }
 
-  return { message: 'You have the latest version.', attention: false }
+  return { message: tr('about.update.latest'), attention: false }
 }

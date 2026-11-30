@@ -9,13 +9,14 @@
 import { readFile, rename } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
-import { isProjectSlicingPresetId, sliceEnvelopeSchema, type SlicingOutputLine, type SlicingPresetFile } from '@printstream/shared'
+import { isProjectSlicingPresetId, sliceEnvelopeSchema, text, type SlicingOutputLine, type SlicingPresetFile } from '@printstream/shared'
+import { SliceFailure } from './slice-failure.js'
 import { assertSupportedEmbeddedMachineSwitch, shouldRetargetEmbeddedMachine } from './machine-switch-guard.js'
 import { mergeInheritedMachineProfile, retargetProjectSettingsToMachine } from './machine-switch-repair.js'
 import { applyManualFilamentMapToModelSettings, buildManualNozzleAssignment, clearManualFilamentMapFromModelSettings, buildSlicedArtifactMetadata, isPlatePreviewEntry, metadataChangesFilamentColours, readAuthoredManualFilamentMap, rewriteProjectSettingsMetadata } from './output-metadata.js'
 import { sanitizeProfileFileName } from './profile-file-name.js'
 import { bedSizeFromPrintableArea, buildObjectPlateIndex, recenterBuildItemsXml } from './recenter-plates.js'
-import { appendStructuredOutput } from './slice-output.js'
+import { appendDiagnosticLine, appendStatusLine } from './slice-output.js'
 import { slicerInputPolicy } from './prepared-input-policy.js'
 import { sliceInfoCarriesNozzleGroupIds, stripSliceInfoNozzleGroupIds } from './stale-slice-info.js'
 import { readThreeMfProjectSettings } from './three-mf-project-settings.js'
@@ -64,7 +65,7 @@ async function recenterRepairedProjectForLargerBed(repairedPath: string, sourceP
     { model3dTransform: (modelXml) => recenterBuildItemsXml(modelXml, objectPlateIndex, plateCount, sourceBed, targetBed) }
   )
   await rename(recenteredPath, repairedPath)
-  appendStructuredOutput(input.outputLines, 'system', `Re-centered objects onto ${targetBed.width}x${targetBed.depth} bed`)
+  appendStatusLine(input.outputLines, text('slicing.progress.recentered', { width: targetBed.width, depth: targetBed.depth }))
 }
 
 export async function prepareInputThreeMf(input: {
@@ -87,7 +88,7 @@ export async function prepareInputThreeMf(input: {
 
   if (inputPolicy.projectSettingsAuthoritative) {
     if (!projectSettings) {
-      throw new Error('The browser-prepared project has no readable embedded project settings.')
+      throw new SliceFailure(text('slicer.error.prepared-project-settings-unreadable'))
     }
 
     // BambuStudio takes a Manual-mode map from `--filament-map`, so carry the browser-authored map
@@ -102,7 +103,7 @@ export async function prepareInputThreeMf(input: {
   }
 
   if (!('sourceFileId' in input.request)) {
-    throw new Error('An unprepared public slicing request cannot be executed.')
+    throw new SliceFailure(text('slicer.error.public-request-unprepared'))
   }
 
   const machineSwitchProfileName = input.profileFiles.find((profile) => profile.kind === 'machine')?.name ?? null
@@ -122,7 +123,7 @@ export async function prepareInputThreeMf(input: {
     projectSettings
   })
   if (needsMachineSwitch && !machineSwitchProfileName) {
-    throw new Error('Slicing for a different printer requires an installed machine profile: pick one and slice again.')
+    throw new SliceFailure(text('slicer.error.machine-profile-required'))
   }
   const machineSwitchProfile = needsMachineSwitch && machineSwitchProfileName
     ? await readMergedMachineProfile(input.slicerTarget.profileDir, machineSwitchProfileName)
@@ -207,10 +208,10 @@ export async function prepareInputThreeMf(input: {
     omitEntry: stripStalePlatePreviews ? isPlatePreviewEntry : undefined
   })
   if (hasStaleNozzleGroups) {
-    appendStructuredOutput(input.outputLines, 'system', 'Dropped a previous slice\'s nozzle groups from slice_info.config')
+    appendDiagnosticLine(input.outputLines, 'Dropped a previous slice\'s nozzle groups from slice_info.config')
   }
   if (stripStalePlatePreviews) {
-    appendStructuredOutput(input.outputLines, 'system', 'Filament colours changed; dropped the source\'s plate previews so fresh ones can be rendered')
+    appendDiagnosticLine(input.outputLines, 'Filament colours changed; dropped the source\'s plate previews so fresh ones can be rendered')
   }
   if (!hasEmbeddedProjectSettings) {
     // No embedded settings means the Manual mode this assignment depends on was never written:
@@ -224,7 +225,7 @@ export async function prepareInputThreeMf(input: {
     }
   }
   if (machineSwitchProfile && machineSwitchProfileName) {
-    appendStructuredOutput(input.outputLines, 'system', `Retargeted project to ${machineSwitchProfileName}`)
+    appendStatusLine(input.outputLines, text('slicing.progress.retargeted', { profile: machineSwitchProfileName }))
     // The retarget preserves the source layout; shift plates onto a larger target bed
     // so multi-plate projects don't land outside their plate regions (CLI exit 206).
     await recenterRepairedProjectForLargerBed(input.outputPath, input.inputPath, {

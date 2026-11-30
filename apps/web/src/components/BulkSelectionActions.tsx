@@ -7,6 +7,7 @@
  */
 import { Button, Stack, Typography } from '@mui/joy'
 import type { ReactNode } from 'react'
+import { useTr } from '../localization/i18n'
 
 export function BulkSelectionActions({
   children,
@@ -17,6 +18,7 @@ export function BulkSelectionActions({
   onCancel: () => void
   cancelDisabled?: boolean
 }) {
+  const { tr } = useTr()
   return (
     <Stack
       direction="row"
@@ -30,7 +32,7 @@ export function BulkSelectionActions({
         textColor="text.tertiary"
         sx={{ flexBasis: { xs: '100%', sm: 'auto' } }}
       >
-        With selected:
+        {tr('directory.bulk.with-selected')}
       </Typography>
       {children}
       <Button
@@ -40,7 +42,7 @@ export function BulkSelectionActions({
         onClick={onCancel}
         disabled={cancelDisabled}
       >
-        Cancel
+        {tr('common.cancel')}
       </Button>
     </Stack>
   )

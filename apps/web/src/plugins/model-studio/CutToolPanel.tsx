@@ -12,7 +12,6 @@
 import { Alert, Box, Button, ButtonGroup, Checkbox, Input, Sheet, Slider, Stack, Typography } from '@mui/joy'
 import ContentCutRoundedIcon from '@mui/icons-material/ContentCutRounded'
 import WarningRoundedIcon from '@mui/icons-material/WarningRounded'
-import { CUT_AXIS_SIDES } from './editorGeometry'
 import { TOOL_PANEL_ANCHOR } from './editorPanels'
 import { TOOL_PANEL_Z_INDEX } from './editorLayers'
 import { NumberField } from './NumberField'
@@ -24,25 +23,32 @@ import type {
   CutConnectorStyle,
   CutConnectorType
 } from './lib/cutConnectors'
+import { tr, useTr } from '../../localization/i18n'
 
 /** Studio's own order and labels (`GLGizmoAdvancedCut.cpp:3002`), less the unfinished Thread. */
-const CONNECTOR_TYPE_CHOICES: ReadonlyArray<{ value: CutConnectorType; label: string; hint: string }> = [
-  { value: 'plug', label: 'Plug', hint: 'A peg on one half and a matching hole in the other' },
-  { value: 'dowel', label: 'Dowel', hint: 'A hole in both halves and a loose pin printed alongside' },
-  { value: 'snap', label: 'Snap', hint: 'A springy barbed peg that clicks into a round socket' }
-]
+function connectorTypeChoices(): ReadonlyArray<{ value: CutConnectorType; label: string; hint: string }> {
+  return [
+    { value: 'plug', label: tr('editor.cut.connector-plug'), hint: tr('editor.cut.connector-plug-hint') },
+    { value: 'dowel', label: tr('editor.cut.connector-dowel'), hint: tr('editor.cut.connector-dowel-hint') },
+    { value: 'snap', label: tr('editor.cut.connector-snap'), hint: tr('editor.cut.connector-snap-hint') }
+  ]
+}
 
-const CONNECTOR_STYLE_CHOICES: ReadonlyArray<{ value: CutConnectorStyle; label: string; hint: string }> = [
-  { value: 'prism', label: 'Straight', hint: 'Straight sides' },
-  { value: 'frustum', label: 'Tapered', hint: 'Tapered, so it guides itself in' }
-]
+function connectorStyleChoices(): ReadonlyArray<{ value: CutConnectorStyle; label: string; hint: string }> {
+  return [
+    { value: 'prism', label: tr('editor.cut.style-straight'), hint: tr('editor.cut.style-straight-hint') },
+    { value: 'frustum', label: tr('editor.cut.style-tapered'), hint: tr('editor.cut.style-tapered-hint') }
+  ]
+}
 
-const CONNECTOR_SHAPE_CHOICES: ReadonlyArray<{ value: CutConnectorShape; label: string }> = [
-  { value: 'circle', label: 'Circle' },
-  { value: 'hexagon', label: 'Hex' },
-  { value: 'square', label: 'Square' },
-  { value: 'triangle', label: 'Tri' }
-]
+function connectorShapeChoices(): ReadonlyArray<{ value: CutConnectorShape; label: string }> {
+  return [
+    { value: 'circle', label: tr('editor.cut.shape-circle') },
+    { value: 'hexagon', label: tr('editor.cut.shape-hex') },
+    { value: 'square', label: tr('editor.cut.shape-square') },
+    { value: 'triangle', label: tr('editor.cut.shape-triangle') }
+  ]
+}
 
 /** Studio's connector tolerance bounds, in millimetres (`render_slider_double_input`, 0 to 2). */
 const CONNECTOR_TOLERANCE_LIMITS = { min: 0, max: 2 }
@@ -85,17 +91,85 @@ function SegmentedChoice<T extends string>({ label, value, options, onChange, fu
 }
 
 /** BambuStudio's per-half after-cut choices, in its own order. */
-const ORIENTATION_CHOICES: ReadonlyArray<{ value: CutHalfOrientation; label: string; hint: string }> = [
-  { value: 'keep', label: 'Keep', hint: 'Keep orientation' },
-  { value: 'placeOnCut', label: 'On cut', hint: 'Place on cut: rest the piece on its cut face' },
-  { value: 'flip', label: 'Flip', hint: 'Flip upside down' }
-]
+function orientationChoices(): ReadonlyArray<{ value: CutHalfOrientation; label: string; hint: string }> {
+  return [
+    { value: 'keep', label: tr('editor.cut.orient-keep'), hint: tr('editor.cut.orient-keep-hint') },
+    { value: 'placeOnCut', label: tr('editor.cut.orient-on-cut'), hint: tr('editor.cut.orient-on-cut-hint') },
+    { value: 'flip', label: tr('editor.cut.orient-flip'), hint: tr('editor.cut.orient-flip-hint') }
+  ]
+}
 
 /** The two shapes the tool can cut. Studio's `CutMode` also has `cutByLine`, which we do not offer. */
-const CUT_MODE_CHOICES: ReadonlyArray<{ value: CutMode; label: string; hint: string }> = [
-  { value: 'plane', label: 'Plane', hint: 'Split into two flat-faced halves' },
-  { value: 'dovetail', label: 'Dovetail', hint: 'Split with an interlocking tongue and groove' }
-]
+function cutModeChoices(): ReadonlyArray<{ value: CutMode; label: string; hint: string }> {
+  return [
+    { value: 'plane', label: tr('editor.cut.mode-plane'), hint: tr('editor.cut.mode-plane-hint') },
+    { value: 'dovetail', label: tr('editor.cut.mode-dovetail'), hint: tr('editor.cut.mode-dovetail-hint') }
+  ]
+}
+
+/** What the panel says about one half: its name and the sentences that name it. */
+interface CutSideText {
+  name: () => string
+  show: () => string
+  showHint: () => string
+  keep: () => string
+  orientationGroup: () => string
+}
+
+/**
+ * The panel's wording for each half, per axis, one sentence per side. `CUT_AXIS_SIDES` keeps the
+ * English side names because they become part of the new objects' names.
+ */
+const CUT_SIDE_TEXT: Record<CutAxis, { lower: CutSideText; upper: CutSideText }> = {
+  x: {
+    lower: {
+      name: () => tr('editor.cut.side-left'),
+      show: () => tr('editor.cut.show-left'),
+      showHint: () => tr('editor.cut.show-left-hint'),
+      keep: () => tr('editor.cut.keep-left'),
+      orientationGroup: () => tr('editor.cut.orientation-left')
+    },
+    upper: {
+      name: () => tr('editor.cut.side-right'),
+      show: () => tr('editor.cut.show-right'),
+      showHint: () => tr('editor.cut.show-right-hint'),
+      keep: () => tr('editor.cut.keep-right'),
+      orientationGroup: () => tr('editor.cut.orientation-right')
+    }
+  },
+  y: {
+    lower: {
+      name: () => tr('editor.cut.side-front'),
+      show: () => tr('editor.cut.show-front'),
+      showHint: () => tr('editor.cut.show-front-hint'),
+      keep: () => tr('editor.cut.keep-front'),
+      orientationGroup: () => tr('editor.cut.orientation-front')
+    },
+    upper: {
+      name: () => tr('editor.cut.side-rear'),
+      show: () => tr('editor.cut.show-rear'),
+      showHint: () => tr('editor.cut.show-rear-hint'),
+      keep: () => tr('editor.cut.keep-rear'),
+      orientationGroup: () => tr('editor.cut.orientation-rear')
+    }
+  },
+  z: {
+    lower: {
+      name: () => tr('editor.cut.side-lower'),
+      show: () => tr('editor.cut.show-lower'),
+      showHint: () => tr('editor.cut.show-lower-hint'),
+      keep: () => tr('editor.cut.keep-lower'),
+      orientationGroup: () => tr('editor.cut.orientation-lower')
+    },
+    upper: {
+      name: () => tr('editor.cut.side-upper'),
+      show: () => tr('editor.cut.show-upper'),
+      showHint: () => tr('editor.cut.show-upper-hint'),
+      keep: () => tr('editor.cut.keep-upper'),
+      orientationGroup: () => tr('editor.cut.orientation-upper')
+    }
+  }
+}
 
 const CUT_AXIS_CHOICES: ReadonlyArray<{ value: CutAxis; label: string }> = [
   { value: 'x', label: 'X' },
@@ -170,7 +244,8 @@ export function CutToolPanel({
   cutOrientLower, setCutOrientLower, cutOrientUpper, setCutOrientUpper,
   cutting, onCut, onCancel
 }: CutToolPanelProps) {
-  const sides = CUT_AXIS_SIDES[cutAxis]
+  const { tr } = useTr()
+  const sides = CUT_SIDE_TEXT[cutAxis]
   const dovetail = cutMode === 'dovetail'
   // Studio's own gate (`has_valid_groove`): past a right angle the flanks can close on each other
   // before reaching the mouth, leaving no groove to cut.
@@ -186,25 +261,25 @@ export function CutToolPanel({
   /** One kept half's orientation row; hidden entirely when that half is being discarded. */
   const orientationRow = (
     kept: boolean,
-    sideLabel: string,
+    side: CutSideText,
     value: CutHalfOrientation,
     onChange: (next: CutHalfOrientation) => void
   ) => kept && (
-    <Stack key={sideLabel} direction="row" spacing={0.75} alignItems="center">
+    <Stack key={side.name()} direction="row" spacing={0.75} alignItems="center">
       <Typography level="body-xs" textColor="text.tertiary" sx={{ width: 40, flexShrink: 0, textTransform: 'capitalize' }}>
-        {sideLabel}
+        {side.name()}
       </Typography>
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <SegmentedChoice
           fullWidth
-          label={`${sideLabel} half orientation`}
+          label={side.orientationGroup()}
           value={value}
           onChange={onChange}
-          options={ORIENTATION_CHOICES.map((choice) => ({
+          options={orientationChoices().map((choice) => ({
             value: choice.value,
             label: choice.label,
             hint: choice.hint,
-            ariaLabel: `${sideLabel}: ${choice.hint}`
+            ariaLabel: tr('editor.cut.side-choice-aria', { side: side.name(), hint: choice.hint })
           }))}
         />
       </Box>
@@ -221,16 +296,16 @@ export function CutToolPanel({
         display: 'flex', flexDirection: 'column', gap: 0.75
       }}
     >
-      <Typography level="title-sm">Cut</Typography>
+      <Typography level="title-sm">{tr('editor.tools.cut')}</Typography>
       <SegmentedChoice
         fullWidth
-        label="Cut mode"
+        label={tr('editor.cut.mode')}
         value={cutMode}
         onChange={setCutMode}
-        options={CUT_MODE_CHOICES}
+        options={cutModeChoices()}
       />
       <Stack direction="row" spacing={0.75} alignItems="center">
-        <SegmentedChoice label="Cut plane axis" value={cutAxis} onChange={setCutAxis} options={CUT_AXIS_CHOICES} />
+        <SegmentedChoice label={tr('editor.cut.plane-axis')} value={cutAxis} onChange={setCutAxis} options={CUT_AXIS_CHOICES} />
         <Input
           size="sm"
           type="number"
@@ -240,7 +315,7 @@ export function CutToolPanel({
             if (Number.isFinite(next)) setCutOffset(next)
           }}
           endDecorator="mm"
-          slotProps={{ input: { step: 0.1, min: Math.round(cutRange.min * 10) / 10, max: Math.round(cutRange.max * 10) / 10, 'aria-label': 'Cut plane position' } }}
+          slotProps={{ input: { step: 0.1, min: Math.round(cutRange.min * 10) / 10, max: Math.round(cutRange.max * 10) / 10, 'aria-label': tr('editor.cut.plane-position') } }}
           sx={{ flex: 1, minWidth: 0 }}
         />
       </Stack>
@@ -251,29 +326,29 @@ export function CutToolPanel({
         step={0.1}
         value={clampedCutOffset}
         onChange={(_event, value) => setCutOffset(value as number)}
-        aria-label="Cut plane position"
+        aria-label={tr('editor.cut.plane-position')}
       />
       {dovetail && (
         <>
-          <Typography level="body-xs" textColor="text.tertiary">Joint</Typography>
+          <Typography level="body-xs" textColor="text.tertiary">{tr('editor.cut.joint')}</Typography>
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 0.75 }}>
-            {grooveField('Depth', groove.depth, grooveSizeLimits, (depth) => ({ ...groove, depth }))}
-            {grooveField('Width', groove.width, grooveSizeLimits, (width) => ({ ...groove, width }))}
-            {grooveField('Depth play', groove.depthTolerance, GROOVE_CUT_LIMITS.tolerance,
+            {grooveField(tr('editor.cut.depth'), groove.depth, grooveSizeLimits, (depth) => ({ ...groove, depth }))}
+            {grooveField(tr('editor.cut.width'), groove.width, grooveSizeLimits, (width) => ({ ...groove, width }))}
+            {grooveField(tr('editor.cut.depth-play'), groove.depthTolerance, GROOVE_CUT_LIMITS.tolerance,
               (depthTolerance) => ({ ...groove, depthTolerance }))}
-            {grooveField('Width play', groove.widthTolerance, GROOVE_CUT_LIMITS.tolerance,
+            {grooveField(tr('editor.cut.width-play'), groove.widthTolerance, GROOVE_CUT_LIMITS.tolerance,
               (widthTolerance) => ({ ...groove, widthTolerance }))}
-            {grooveField('Flank angle', Math.round(groove.flapsAngle * DEGREES_PER_RADIAN),
+            {grooveField(tr('editor.cut.flank-angle'), Math.round(groove.flapsAngle * DEGREES_PER_RADIAN),
               GROOVE_CUT_LIMITS.flapsAngleDegrees,
               (degrees) => ({ ...groove, flapsAngle: degrees / DEGREES_PER_RADIAN }))}
-            {grooveField('Taper', Math.round(groove.grooveAngle * DEGREES_PER_RADIAN),
+            {grooveField(tr('editor.cut.taper'), Math.round(groove.grooveAngle * DEGREES_PER_RADIAN),
               GROOVE_CUT_LIMITS.grooveAngleDegrees,
               (degrees) => ({ ...groove, grooveAngle: degrees / DEGREES_PER_RADIAN }))}
           </Box>
           {!grooveValid && (
             <Alert size="sm" color="warning" variant="soft" startDecorator={<WarningRoundedIcon />}>
               <Typography level="body-xs">
-                These flanks close before they reach the top. Widen the groove or reduce the flank angle.
+                {tr('editor.cut.flanks-close')}
               </Typography>
             </Alert>
           )}
@@ -283,11 +358,11 @@ export function CutToolPanel({
         <>
           <Stack direction="row" spacing={0.75} alignItems="center" justifyContent="space-between">
             <Typography level="body-xs" textColor="text.tertiary">
-              {connectorCount === 0 ? 'Connectors' : `Connectors (${connectorCount})`}
+              {connectorCount === 0 ? tr('editor.cut.connectors') : tr('editor.cut.connectors-count', { count: connectorCount })}
             </Typography>
             {connectorCount > 0 && (
               <Button size="sm" variant="plain" color="neutral" onClick={clearConnectors} sx={{ minHeight: 0, py: 0.25 }}>
-                Remove all
+                {tr('editor.cut.remove-all')}
               </Button>
             )}
           </Stack>
@@ -297,22 +372,22 @@ export function CutToolPanel({
             color={connectorMode ? 'primary' : 'neutral'}
             onClick={() => setConnectorMode(!connectorMode)}
           >
-            {connectorMode ? 'Done placing' : 'Place connectors'}
+            {connectorMode ? tr('editor.cut.done-placing') : tr('editor.cut.place-connectors')}
           </Button>
           {connectorMode && (
             <>
               <SegmentedChoice
                 fullWidth
-                label="Show half"
+                label={tr('editor.cut.show-half')}
                 value={connectorFace}
                 onChange={setConnectorFace}
                 options={[
-                  { value: 'lower', label: `Show ${sides.lower}`, hint: `Keep the ${sides.lower} half and look at its cut face` },
-                  { value: 'upper', label: `Show ${sides.upper}`, hint: `Keep the ${sides.upper} half and look at its cut face` }
+                  { value: 'lower', label: sides.lower.show(), hint: sides.lower.showHint() },
+                  { value: 'upper', label: sides.upper.show(), hint: sides.upper.showHint() }
                 ]}
               />
               <Typography level="body-xs" textColor="text.tertiary">
-                Click the cut face to add one, click a connector to remove it.
+                {tr('editor.cut.place-hint')}
               </Typography>
             </>
           )}
@@ -320,7 +395,7 @@ export function CutToolPanel({
             <>
               <SegmentedChoice
                 fullWidth
-                label="Connector type"
+                label={tr('editor.cut.connector-type')}
                 value={connectorSettings.type}
                 onChange={(type) => setConnectorSettings({
                   ...connectorSettings,
@@ -329,47 +404,47 @@ export function CutToolPanel({
                   // (`GLGizmoAdvancedCut.cpp:2861`), because its tapered form is a different solid.
                   style: type === 'dowel' ? 'prism' : connectorSettings.style
                 })}
-                options={CONNECTOR_TYPE_CHOICES}
+                options={connectorTypeChoices()}
               />
               {connectorSettings.type !== 'snap' && connectorSettings.type !== 'dowel' && (
                 <SegmentedChoice
                   fullWidth
-                  label="Connector style"
+                  label={tr('editor.cut.connector-style')}
                   value={connectorSettings.style}
                   onChange={(style) => setConnectorSettings({ ...connectorSettings, style })}
-                  options={CONNECTOR_STYLE_CHOICES}
+                  options={connectorStyleChoices()}
                 />
               )}
               {connectorSettings.type !== 'snap' && (
                 <SegmentedChoice
                   fullWidth
-                  label="Connector shape"
+                  label={tr('editor.cut.connector-shape')}
                   value={connectorSettings.shape}
                   onChange={(shape) => setConnectorSettings({ ...connectorSettings, shape })}
-                  options={CONNECTOR_SHAPE_CHOICES}
+                  options={connectorShapeChoices()}
                 />
               )}
               <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 0.75 }}>
                 <NumberField
-                  label="Size"
+                  label={tr('editor.cut.size')}
                   value={Math.round(connectorSettings.radius * 200) / 100}
                   limits={connectorSizeLimits}
                   onChange={(size) => setConnectorSettings({ ...connectorSettings, radius: size / 2 })}
                 />
                 <NumberField
-                  label="Depth"
+                  label={tr('editor.cut.depth')}
                   value={connectorSettings.height}
                   limits={connectorSizeLimits}
                   onChange={(height) => setConnectorSettings({ ...connectorSettings, height })}
                 />
                 <NumberField
-                  label="Size play"
+                  label={tr('editor.cut.size-play')}
                   value={connectorSettings.radiusTolerance}
                   limits={CONNECTOR_TOLERANCE_LIMITS}
                   onChange={(radiusTolerance) => setConnectorSettings({ ...connectorSettings, radiusTolerance })}
                 />
                 <NumberField
-                  label="Depth play"
+                  label={tr('editor.cut.depth-play')}
                   value={connectorSettings.heightTolerance}
                   limits={CONNECTOR_TOLERANCE_LIMITS}
                   onChange={(heightTolerance) => setConnectorSettings({ ...connectorSettings, heightTolerance })}
@@ -379,7 +454,7 @@ export function CutToolPanel({
           )}
           {connectorWarning && (
             <Alert size="sm" color="warning" variant="soft" startDecorator={<WarningRoundedIcon />}>
-              <Typography level="body-xs">Invalid connectors: {connectorWarning}.</Typography>
+              <Typography level="body-xs">{tr('editor.cut.invalid-connectors', { problems: connectorWarning })}</Typography>
             </Alert>
           )}
         </>
@@ -387,27 +462,27 @@ export function CutToolPanel({
       <Stack direction="row" spacing={1.5}>
         <Checkbox
           size="sm"
-          label={`Keep ${sides.lower}`}
+          label={sides.lower.keep()}
           checked={cutKeepLower}
           onChange={(event) => setCutKeepLower(event.target.checked)}
         />
         <Checkbox
           size="sm"
-          label={`Keep ${sides.upper}`}
+          label={sides.upper.keep()}
           checked={cutKeepUpper}
           onChange={(event) => setCutKeepUpper(event.target.checked)}
         />
       </Stack>
       {(cutKeepLower || cutKeepUpper) && (
         <>
-          <Typography level="body-xs" textColor="text.tertiary">After cut</Typography>
+          <Typography level="body-xs" textColor="text.tertiary">{tr('editor.cut.after-cut')}</Typography>
           {orientationRow(cutKeepLower, sides.lower, cutOrientLower, setCutOrientLower)}
           {orientationRow(cutKeepUpper, sides.upper, cutOrientUpper, setCutOrientUpper)}
         </>
       )}
       <Stack direction="row" spacing={0.75} justifyContent="flex-end">
         <Button size="sm" variant="plain" color="neutral" disabled={cutting} onClick={onCancel}>
-          Cancel
+          {tr('common.cancel')}
         </Button>
         <Button
           size="sm"
@@ -416,7 +491,7 @@ export function CutToolPanel({
           disabled={(!cutKeepLower && !cutKeepUpper) || !grooveValid || connectorWarning !== null}
           onClick={onCut}
         >
-          Cut
+          {tr('editor.tools.cut')}
         </Button>
       </Stack>
     </Sheet>

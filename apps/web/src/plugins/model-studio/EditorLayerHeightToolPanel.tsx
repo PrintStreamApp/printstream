@@ -12,6 +12,7 @@ import {
   type LayerHeightBounds
 } from '@printstream/shared/three-mf'
 import { toast } from '../../lib/toast'
+import { tr } from '../../localization/i18n'
 import { printableMeshBox } from './editorGeometry'
 import { LayerHeightPanel } from './LayerHeightPanel'
 import { effectiveHeightRanges, effectiveLayerHeightProfile, type EditorState } from './lib/editorModel'
@@ -75,14 +76,14 @@ export function EditorLayerHeightToolPanel(props: EditorLayerHeightToolPanelProp
           objectHeight, bounds, nominalHeight, quality, firstLayerHeight
         })
         if (!next) {
-          toast.error('That model has no surface to derive layer heights from.')
+          toast.error(tr('editor.layer-height.no-surface'))
           return
         }
         commit(next)
       }}
       onSmooth={(radius, keepMin) => {
         if (profile.length === 0) {
-          toast.error('Nothing to smooth yet: run Adaptive or paint first.')
+          toast.error(tr('editor.layer-height.nothing-to-smooth'))
           return
         }
         commit(smoothLayerHeightProfile(profile, objectHeight,

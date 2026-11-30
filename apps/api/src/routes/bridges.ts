@@ -32,7 +32,12 @@ import {
   STANDALONE_BRIDGE_DEFAULT_SERVER_URL,
   bridgeUpdateInstallParamsSchema,
   connectBridgeRequestSchema,
-  updateBridgeRequestSchema
+  updateBridgeRequestSchema,
+  renderText,
+  text,
+  type BridgeUpdateActionResponse,
+  type BridgeUpdateStatus,
+  type LocalizedText
 } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
 import { requireRequestPermission } from '../lib/authorization.js'
@@ -48,6 +53,7 @@ import { conflict, notFound } from '../lib/http-error.js'
 import { printerManager } from '../lib/printer-manager.js'
 import { toPrinterDto } from '../lib/printer-record.js'
 import { prisma, rootPrisma } from '../lib/prisma.js'
+import { Prisma } from '@prisma/client'
 import { readRequestOrigin, requireRequestWorkspaceId, requireRouteParam } from '../lib/request-helpers.js'
 import { broadcastBridgesChanged, broadcastPrinterViewsChanged } from '../lib/ws-resource-events.js'
 
@@ -60,8 +66,35 @@ const BRIDGE_HEARTBEAT_INTERVAL_SECONDS = 15
  * bridge ships inside the application bundle and updates only when the whole
  * bundle is updated. There is no independent bridge update to check or apply.
  */
-const SELF_HOSTED_BUNDLE_UPDATE_MESSAGE =
-  'This bridge is part of the PrintStream bundle and updates with the application. Update the whole deployment to update the bridge.'
+const SELF_HOSTED_BUNDLE_UPDATE_MESSAGE = text('bridges.update-result.self-hosted-bundle')
+
+/**
+ * An update action answer the server gives itself (without asking the bridge): English `message`
+ * for Home Assistant and older clients, and the same sentence as `messageText` for the web.
+ */
+function serverUpdateResponse(status: BridgeUpdateStatus, messageText: LocalizedText): BridgeUpdateActionResponse {
+  return bridgeUpdateActionResponseSchema.parse({
+    accepted: false,
+    status,
+    message: renderText('en-US', messageText),
+    messageText
+  })
+}
+
+/**
+ * The stored update-error columns for an install answer: none when it was accepted or the bridge is
+ * already current, otherwise the bridge's English `message` and, when it sent one, its catalog text
+ * (`messageText`). The two always change together, so a new English reason never shows older text.
+ */
+function updateErrorColumns(result: BridgeUpdateActionResponse): { lastUpdateError: string | null; lastUpdateErrorText: Prisma.InputJsonValue | typeof Prisma.DbNull } {
+  if (result.accepted || result.status === 'current') {
+    return { lastUpdateError: null, lastUpdateErrorText: Prisma.DbNull }
+  }
+  return {
+    lastUpdateError: result.message,
+    lastUpdateErrorText: result.messageText ? (result.messageText as unknown as Prisma.InputJsonValue) : Prisma.DbNull
+  }
+}
 
 bridgesRouter.use(requireRequestPermission(SETTINGS_MANAGE_PERMISSION))
 
@@ -80,6 +113,7 @@ const BRIDGE_SUMMARY_SELECT = {
   latestAvailableVersion: true,
   lastUpdateCheckAt: true,
   lastUpdateError: true,
+  lastUpdateErrorText: true,
   lastSeenAt: true,
   lastCrashAt: true,
   lastCrashReason: true,
@@ -150,10 +184,10 @@ bridgesRouter.post('/connect', async (request, response) => {
   })
 
   if (!existing) {
-    throw notFound('Bridge connect code not found.')
+    throw notFound(text('error.bridges.bridge-connect-code-not-found'))
   }
   if (existing.workspaceId) {
-    throw conflict('Bridge has already been connected to a workspace.')
+    throw conflict(text('error.bridges.bridge-has-already-been-connected'))
   }
 
   const { bridge, reattachedPrinterCount } = await pairBridgeToWorkspace({
@@ -244,7 +278,7 @@ bridgesRouter.delete('/:id/crash-history', async (request, response) => {
     select: { id: true, name: true, lastCrashAt: true, recentCrashCount: true }
   })
   if (!existing) {
-    throw notFound('Bridge not found.')
+    throw notFound(text('error.bridges.bridge-not-found'))
   }
 
   const bridge = await prisma.bridge.update({
@@ -282,10 +316,10 @@ bridgesRouter.post('/:id/test', async (request, response) => {
   })
 
   if (bridgeCount === 0) {
-    throw notFound('Bridge not found.')
+    throw notFound(text('error.bridges.bridge-not-found'))
   }
   if (!bridgeSessionManager.isConnected(bridgeId)) {
-    throw conflict('Bridge is not connected.')
+    throw conflict(text('error.bridges.bridge-not-connected'))
   }
 
   const startedAt = Date.now()
@@ -315,10 +349,10 @@ bridgesRouter.get('/:id/logs', async (request, response) => {
   })
 
   if (bridgeCount === 0) {
-    throw notFound('Bridge not found.')
+    throw notFound(text('error.bridges.bridge-not-found'))
   }
   if (!bridgeSessionManager.isConnected(bridgeId)) {
-    throw conflict('Bridge is not connected.')
+    throw conflict(text('error.bridges.bridge-not-connected'))
   }
 
   const result = bridgeSystemLogsResultSchema.parse(await bridgeSessionManager.requestRpc(
@@ -346,10 +380,10 @@ async function requireConnectedWorkspaceBridge(request: express.Request): Promis
     select: { id: true, name: true }
   })
   if (!bridge) {
-    throw notFound('Bridge not found.')
+    throw notFound(text('error.bridges.bridge-not-found'))
   }
   if (!bridgeSessionManager.isConnected(bridge.id)) {
-    throw conflict('Bridge is not connected.')
+    throw conflict(text('error.bridges.bridge-not-connected'))
   }
   return bridge
 }
@@ -462,18 +496,15 @@ bridgesRouter.post('/:id/backups/run', async (request, response) => {
 bridgesRouter.post('/:id/update/check', async (request, response) => {
   const bridge = await loadWorkspaceBridgeForUpdate(request)
   if (isSelfHostedDeployment()) {
-    response.json(bridgeUpdateActionResponseSchema.parse({
-      accepted: false,
-      status: 'current',
-      message: SELF_HOSTED_BUNDLE_UPDATE_MESSAGE
-    }))
+    response.json(serverUpdateResponse('current', SELF_HOSTED_BUNDLE_UPDATE_MESSAGE))
     return
   }
   const checkedAt = new Date()
   const update = buildBridgeUpdateSummary({
     ...bridge,
     lastUpdateCheckAt: checkedAt,
-    lastUpdateError: null
+    lastUpdateError: null,
+    lastUpdateErrorText: null
   })
 
   await prisma.bridge.update({
@@ -481,41 +512,38 @@ bridgesRouter.post('/:id/update/check', async (request, response) => {
     data: {
       updateStatus: update.status,
       lastUpdateCheckAt: checkedAt,
-      lastUpdateError: null
+      lastUpdateError: null,
+      lastUpdateErrorText: Prisma.DbNull
     }
   })
 
-  response.json(bridgeUpdateActionResponseSchema.parse({
-    accepted: false,
-    status: update.status,
-    message: update.status === 'current' ? 'Bridge is current.' : 'Bridge update status refreshed.'
-  }))
+  response.json(serverUpdateResponse(
+    update.status,
+    update.status === 'current'
+      ? text('bridges.update-result.current')
+      : text('bridges.update-result.status-refreshed')
+  ))
 })
 
 bridgesRouter.post('/:id/update/start', async (request, response) => {
   const bridge = await loadWorkspaceBridgeForUpdate(request)
   if (isSelfHostedDeployment()) {
-    response.json(bridgeUpdateActionResponseSchema.parse({
-      accepted: false,
-      status: 'current',
-      message: SELF_HOSTED_BUNDLE_UPDATE_MESSAGE
-    }))
+    response.json(serverUpdateResponse('current', SELF_HOSTED_BUNDLE_UPDATE_MESSAGE))
     return
   }
   const update = buildBridgeUpdateSummary(bridge)
   if (update.status === 'imageUpdateRequired' || update.status === 'runnerUpdateRequired') {
-    response.json(bridgeUpdateActionResponseSchema.parse({
-      accepted: false,
-      status: update.status,
-      message: update.manualUpdateCommand
-        ? `Manual bridge update required: ${update.manualUpdateCommand}`
-        : 'Manual bridge update required.'
-    }))
+    response.json(serverUpdateResponse(
+      update.status,
+      update.manualUpdateCommand
+        ? text('bridges.update-result.manual-command', { command: update.manualUpdateCommand })
+        : text('bridges.update-result.manual')
+    ))
     return
   }
 
   if (!bridgeSessionManager.isConnected(bridge.id)) {
-    throw conflict('Bridge is not connected.')
+    throw conflict(text('error.bridges.bridge-not-connected'))
   }
 
   const result = bridgeUpdateActionResultSchema.parse(await bridgeSessionManager.requestRpc(
@@ -530,7 +558,9 @@ bridgesRouter.post('/:id/update/start', async (request, response) => {
     data: {
       updateStatus: result.status,
       lastUpdateCheckAt: new Date(),
-      lastUpdateError: result.accepted || result.status === 'current' ? null : result.message
+      // The bridge's catalog text is kept beside its English, so the update banner shows it in the
+      // reader's language; an older bridge sends no text, and its row keeps the English only.
+      ...updateErrorColumns(result)
     }
   })
 
@@ -563,7 +593,7 @@ bridgesRouter.delete('/:id', async (request, response) => {
   })
 
   if (!bridge || bridge.workspaceId !== workspaceId) {
-    throw notFound('Bridge not found.')
+    throw notFound(text('error.bridges.bridge-not-found'))
   }
 
   annotateRequestAuditLog(request, {
@@ -605,7 +635,8 @@ bridgesRouter.delete('/:id', async (request, response) => {
       bridgeId,
       connected: false,
       workspaceId: null,
-      heartbeatIntervalSeconds: BRIDGE_HEARTBEAT_INTERVAL_SECONDS
+      heartbeatIntervalSeconds: BRIDGE_HEARTBEAT_INTERVAL_SECONDS,
+      workspaceLanguage: null
     })
   }
 
@@ -629,6 +660,7 @@ function toBridgeSummary(bridge: {
   latestAvailableVersion: string | null
   lastUpdateCheckAt: Date | null
   lastUpdateError: string | null
+  lastUpdateErrorText: Prisma.JsonValue | null
   lastSeenAt: Date | null
   lastCrashAt?: Date | null
   lastCrashReason?: string | null
@@ -658,17 +690,18 @@ function toBridgeSummary(bridge: {
   }
 }
 
-function resolveBridgeTestErrorMessage(error: unknown): string {
+function resolveBridgeTestErrorMessage(error: unknown): LocalizedText {
   if (!(error instanceof Error)) {
-    return 'Bridge test failed.'
+    return text('error.bridges.test-failed')
   }
   if (error.message.includes('timed out')) {
-    return 'Bridge test timed out.'
+    return text('error.bridges.test-timed-out')
   }
   if (error.message.includes('disconnected')) {
-    return 'Bridge disconnected during the test.'
+    return text('error.bridges.test-disconnected')
   }
-  return `Bridge test failed: ${error.message}`
+  // The transport's own English reason is passed through as a value.
+  return text('error.bridges.test-failed-reason', { reason: error.message })
 }
 
 async function loadWorkspaceBridgeForUpdate(request: express.Request) {
@@ -688,11 +721,12 @@ async function loadWorkspaceBridgeForUpdate(request: express.Request) {
       updateStatus: true,
       latestAvailableVersion: true,
       lastUpdateCheckAt: true,
-      lastUpdateError: true
+      lastUpdateError: true,
+      lastUpdateErrorText: true
     }
   })
   if (!bridge) {
-    throw notFound('Bridge not found.')
+    throw notFound(text('error.bridges.bridge-not-found'))
   }
   return bridge
 }

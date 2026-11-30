@@ -4,7 +4,7 @@
  * Recheck providers at delivery time so enabling authentication stops anonymous delivery.
  */
 import type { Request } from 'express'
-import { anonymousNotificationAccount, nativeNotificationAccount } from '@printstream/shared'
+import { anonymousNotificationAccount, nativeNotificationAccount, text } from '@printstream/shared'
 import type { ApiPluginContext } from '../plugin/types.js'
 import { authProviderRegistry } from './auth-registry.js'
 import { isSelfHostedDeployment } from './deployment-mode.js'
@@ -23,7 +23,7 @@ export function requestNativeNotificationAccount(request: Request): string {
     runtimePolicy: { selfHosted: isSelfHostedDeployment(), demoMode: request.auth.runtimePolicy?.demoMode }
   })
   if (!account) {
-    throw unauthorized('Sign in to enable app notifications.')
+    throw unauthorized(text('error.notifications.sign-enable-app-notifications'))
   }
 
   return account

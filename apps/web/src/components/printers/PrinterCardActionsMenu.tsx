@@ -10,6 +10,7 @@ import { Dropdown, IconButton, Menu, MenuButton, MenuItem } from '@mui/joy'
 import type { Printer } from '@printstream/shared'
 import { MoreVertIcon } from './PrinterGlyphs'
 import { PluginSlot } from '../../plugin/PluginSlot'
+import { useTr } from '../../localization/i18n'
 
 export interface PrinterCardActionsMenuProps {
   printer: Printer
@@ -56,6 +57,7 @@ export function PrinterCardActionsMenu({
   onBrowseTimelapses,
   onToggleExternalSpools
 }: PrinterCardActionsMenuProps) {
+  const { tr } = useTr()
   const { openTags, tagDialog } = useTagAssignment('printer')
   return (
     <>
@@ -63,27 +65,27 @@ export function PrinterCardActionsMenu({
     <Dropdown>
       <MenuButton
         slots={{ root: IconButton }}
-        slotProps={{ root: { size: 'sm', variant: 'plain', color: 'neutral', 'aria-label': 'Actions' } }}
+        slotProps={{ root: { size: 'sm', variant: 'plain', color: 'neutral', 'aria-label': tr('printer.card.actions') } }}
       >
         <MoreVertIcon />
       </MenuButton>
       <Menu size="sm" placement="bottom-end">
-        {canManagePrinter && <MenuItem onClick={() => onEdit(printer)}>Edit</MenuItem>}
-        {canManagePrinter && <MenuItem onClick={() => openTags([printer.id])}>Assign tags</MenuItem>}
-        {canControlPrinter && <MenuItem disabled={!isOnline} onClick={onRefresh}>Refresh</MenuItem>}
-        {canManagePrinter && <MenuItem disabled={!isOnline} onClick={onOpenPrinterSettings}>Printer settings…</MenuItem>}
+        {canManagePrinter && <MenuItem onClick={() => onEdit(printer)}>{tr('common.edit')}</MenuItem>}
+        {canManagePrinter && <MenuItem onClick={() => openTags([printer.id])}>{tr('printer.card.assign-tags')}</MenuItem>}
+        {canControlPrinter && <MenuItem disabled={!isOnline} onClick={onRefresh}>{tr('printer.card.refresh')}</MenuItem>}
+        {canManagePrinter && <MenuItem disabled={!isOnline} onClick={onOpenPrinterSettings}>{tr('printer.card.printer-settings')}</MenuItem>}
         <PluginSlot name="printer.card.menuItems" context={{ printerId: printer.id, printerName: printer.name, isOnline }} />
-        {canControlPrinter && <MenuItem disabled={!isOnline} onClick={onOpenControls}>Controls…</MenuItem>}
-        {canOpenAmsSettings && <MenuItem disabled={!isOnline} onClick={onOpenAmsSettings}>AMS settings…</MenuItem>}
+        {canControlPrinter && <MenuItem disabled={!isOnline} onClick={onOpenControls}>{tr('printer.card.controls')}</MenuItem>}
+        {canOpenAmsSettings && <MenuItem disabled={!isOnline} onClick={onOpenAmsSettings}>{tr('printer.card.ams-settings')}</MenuItem>}
         {canControlPrinter && canShowCalibrate && (
-          <MenuItem disabled={!canCalibrate} onClick={onOpenCalibration}>Calibrate…</MenuItem>
+          <MenuItem disabled={!canCalibrate} onClick={onOpenCalibration}>{tr('printer.card.calibrate')}</MenuItem>
         )}
-        {canViewPrinterStorage && <MenuItem disabled={!isOnline} onClick={onBrowseFiles}>Browse files…</MenuItem>}
-        {canViewPrinterStorage && <MenuItem disabled={!isOnline} onClick={onBrowseModels}>Browse models…</MenuItem>}
-        {canViewPrinterStorage && <MenuItem disabled={!isOnline} onClick={onBrowseTimelapses}>Browse timelapses…</MenuItem>}
+        {canViewPrinterStorage && <MenuItem disabled={!isOnline} onClick={onBrowseFiles}>{tr('printer.card.browse-files')}</MenuItem>}
+        {canViewPrinterStorage && <MenuItem disabled={!isOnline} onClick={onBrowseModels}>{tr('printer.card.browse-models')}</MenuItem>}
+        {canViewPrinterStorage && <MenuItem disabled={!isOnline} onClick={onBrowseTimelapses}>{tr('printer.card.browse-timelapses')}</MenuItem>}
         {canToggleExternalSpools && (
           <MenuItem onClick={onToggleExternalSpools}>
-            {showExternalSpools ? 'Hide external spool' : 'Show external spool'}
+            {showExternalSpools ? tr('printer.card.hide-external-spool') : tr('printer.card.show-external-spool')}
           </MenuItem>
         )}
       </Menu>

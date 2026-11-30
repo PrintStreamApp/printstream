@@ -2,7 +2,11 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   addTemplateDraftItemPlate,
+  createDefaultTemplateDraftVariant,
   createEmptyTemplateDraftItem,
+  createEmptyTemplateDraftVariant,
+  flattenTemplateDraftVariants,
+  groupTemplateVariants,
   flattenTemplateDraftItems,
   getTemplateDraftItemTotalQuantity,
   groupTemplateItems,
@@ -118,4 +122,20 @@ test('manual plate helpers keep the grouped draft consistent', () => {
     { plate: 4, quantity: 5 }
   ])
   assert.equal(getTemplateDraftItemTotalQuantity(renamed), 6)
+})
+
+test('a new template starts with its default variant, named in the shown language and flagged', () => {
+  const variant = createDefaultTemplateDraftVariant()
+  assert.equal(variant.isDefault, true)
+  assert.equal(variant.name, 'Default')
+  assert.equal(createEmptyTemplateDraftVariant('Variant 2').isDefault, false)
+})
+
+test('editing a template keeps which variant is the default, and saving always sends the flag', () => {
+  const draft = groupTemplateVariants([
+    { id: 'a', name: 'Standard', isDefault: true, position: 0, items: [] },
+    { id: 'b', name: 'Large', isDefault: false, position: 1, items: [] }
+  ])
+  assert.deepEqual(draft.map((variant) => variant.isDefault), [true, false])
+  assert.deepEqual(flattenTemplateDraftVariants(draft).map((variant) => variant.isDefault), [true, false])
 })

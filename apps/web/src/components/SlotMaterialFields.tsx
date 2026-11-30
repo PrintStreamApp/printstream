@@ -3,12 +3,13 @@ import { FormControl, FormLabel, Stack } from '@mui/joy'
 import type { SlotMaterialIdentity } from '@printstream/shared'
 import { DeferredKeyboardAutocomplete } from './DeferredKeyboardAutocomplete'
 import { FILAMENT_BRAND_SUGGESTIONS, FILAMENT_MATERIAL_SUGGESTIONS, FILAMENT_PRODUCT_LINE_SUGGESTIONS } from '../lib/filamentSuggestions'
+import { tr, useTr } from '../localization/i18n'
 
 const fields = [
-  ['brand', 'Brand', FILAMENT_BRAND_SUGGESTIONS],
-  ['filamentType', 'Material type', FILAMENT_MATERIAL_SUGGESTIONS],
-  ['materialSubtype', 'Product line', FILAMENT_PRODUCT_LINE_SUGGESTIONS],
-  ['colorName', 'Colour name (optional)', []]
+  ['brand', () => tr('filament.identity.brand'), FILAMENT_BRAND_SUGGESTIONS],
+  ['filamentType', () => tr('filament.identity.material-type'), FILAMENT_MATERIAL_SUGGESTIONS],
+  ['materialSubtype', () => tr('filament.identity.product-line'), FILAMENT_PRODUCT_LINE_SUGGESTIONS],
+  ['colorName', () => tr('filament.identity.colour-name'), []]
 ] as const
 
 /** Suggestions help entry but never constrain the user's filament identity to printer presets. */
@@ -16,11 +17,13 @@ export function SlotMaterialFields({ value, onChange }: {
   value: SlotMaterialIdentity
   onChange: (value: SlotMaterialIdentity) => void
 }) {
+  // Re-renders on a language change; the field labels call the module-level `tr`.
+  useTr()
   return (
     <Stack spacing={1}>
       {fields.map(([field, label, options]) => (
         <FormControl key={field} required={field === 'filamentType'}>
-          <FormLabel>{label}</FormLabel>
+          <FormLabel>{label()}</FormLabel>
           <DeferredKeyboardAutocomplete
             freeSolo
             forcePopupIcon={options.length > 0}

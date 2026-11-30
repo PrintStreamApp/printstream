@@ -21,6 +21,7 @@
  * daisy-chained module.
  */
 import type { AmsUnit, FilamentTrackSwitch, PrinterStatus } from './printer-contracts.js'
+import { text, type LocalizedText } from './messages/catalogs.js'
 
 /** The switch's two AMS-side inputs. */
 export type FilamentTrackSwitchInput = 'A' | 'B'
@@ -138,23 +139,15 @@ export function filamentTrackSwitchMismatch(
 }
 
 /**
- * The mismatch itself, as a clause and with no instruction attached, for a dialog that offers its
- * own confirm control and would read oddly if the text also told the user to confirm.
+ * Why a print was refused for an FTS mismatch, phrased for the user, as catalog text: one whole
+ * sentence per case. Its first sentence must stay the same as the web dialog's warning
+ * (`filament.track-switch.mismatch-printer-has-switch` / `-lacks-switch`), so the refusal and the
+ * warning describe the problem the same way; the shared test checks the English.
  */
-export function filamentTrackSwitchMismatchDetail(printerHasSwitch: boolean): string {
+export function filamentTrackSwitchMismatchMessage(printerHasSwitch: boolean): LocalizedText {
   return printerHasSwitch
-    ? 'sliced without a Filament Track Switch, but this printer has one fitted'
-    : 'sliced for a printer with a Filament Track Switch, which this printer does not have'
-}
-
-/**
- * Why a print was refused for an FTS mismatch, phrased for the user. Composed from
- * {@link filamentTrackSwitchMismatchDetail} so the dispatch refusal and the dialog warning cannot
- * describe the same problem two different ways.
- */
-export function filamentTrackSwitchMismatchMessage(printerHasSwitch: boolean): string {
-  return `This file was ${filamentTrackSwitchMismatchDetail(printerHasSwitch)}. `
-    + 'Slice it again for this printer, or confirm the mismatch to print anyway.'
+    ? text('error.filament-track-switch.refused-printer-has-switch')
+    : text('error.filament-track-switch.refused-printer-lacks-switch')
 }
 
 /** Summary of a printer's switch, for status surfaces. */

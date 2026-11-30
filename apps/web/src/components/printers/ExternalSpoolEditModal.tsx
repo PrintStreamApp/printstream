@@ -44,9 +44,10 @@ import { ColorSwatchPicker } from '../ColorSwatchPicker'
 import { FilamentChangeProgressPanel } from './FilamentChangeProgressPanel'
 import { bambuMaterialFromPresetName, bambuMaterialFromType } from '../../data/bambuColors'
 import { BAMBU_FILAMENT_PRESETS, BAMBU_FILAMENT_PRESET_GROUPS, filamentTypeDefaults } from '../../data/filamentSetupCatalog'
-import { COMMON_FILAMENT_COLOR_SWATCHES, resolveFilamentColorSwatches } from '../../lib/filamentColor'
+import { COMMON_FILAMENT_COLOR_SWATCHES, filamentColorSwatchesForDisplay, resolveFilamentColorSwatches } from '../../lib/filamentColor'
 import { externalSpoolLabel, normalizeHex } from '../../lib/printersViewHelpers'
 import { usePendingFilamentActionLabel, withDisabledActionReason } from './printerActionHelpers'
+import { trText, useTr } from '../../localization/i18n'
 
 export function ExternalSpoolEditModal({
   printerId,
@@ -63,6 +64,7 @@ export function ExternalSpoolEditModal({
   defaultNozzleTemp: number
   onClose: () => void
 }) {
+  const { tr } = useTr()
   const label = externalSpoolLabel(spool.amsId, spoolCount)
   const lookupIdentity = useSlotFilamentIdentityLookup()
   const trackedIdentity = lookupIdentity(printerId, spool.amsId, null)
@@ -79,7 +81,8 @@ export function ExternalSpoolEditModal({
     setManualIdentity(true)
   }
   const [trayInfoIdx, setTrayInfoIdx] = useState<string>(spool.trayInfoIdx ?? '')
-  const compatibilityError = slotMaterialCompatibilityError(materialIdentity.filamentType, type, trayInfoIdx)
+  const compatibilityProblem = slotMaterialCompatibilityError(materialIdentity.filamentType, type, trayInfoIdx)
+  const compatibilityError = compatibilityProblem ? trText(compatibilityProblem) : null
   const [error, setError] = useState<string | null>(null)
   const [pendingFilamentActionLabel, setPendingFilamentActionLabel] = usePendingFilamentActionLabel(status)
 
@@ -88,7 +91,7 @@ export function ExternalSpoolEditModal({
     const preset = (fromBambu?.tempMin != null && fromBambu?.tempMax != null)
       ? { tempMin: fromBambu.tempMin, tempMax: fromBambu.tempMax }
       : filamentTypeDefaults(type)
-    if (!preset) throw new Error('Choose a compatible printer material preset before saving.')
+    if (!preset) throw new Error(tr('filament.preset.choose-compatible-before-saving'))
     return { tempMin: preset.tempMin, tempMax: preset.tempMax }
   }
 
@@ -122,7 +125,7 @@ export function ExternalSpoolEditModal({
         body: { type: 'resetExternalSpool', amsId: spool.amsId }
       }),
     onSuccess: () => {
-      toast.success('External spool reset')
+      toast.success(tr('filament.external-spool.reset-done'))
       onClose()
     },
     onError: (err: Error) => setError(err.message)
@@ -141,8 +144,8 @@ export function ExternalSpoolEditModal({
       }),
     onSuccess: () => {
       setError(null)
-      setPendingFilamentActionLabel('Loading filament')
-      toast.success('External spool load requested')
+      setPendingFilamentActionLabel(tr('filament.action.loading'))
+      toast.success(tr('filament.external-spool.load-requested'))
     },
     onError: (err: Error) => setError(err.message)
   })
@@ -160,8 +163,8 @@ export function ExternalSpoolEditModal({
       }),
     onSuccess: () => {
       setError(null)
-      setPendingFilamentActionLabel('Unloading filament')
-      toast.success('External spool unload requested')
+      setPendingFilamentActionLabel(tr('filament.action.unloading'))
+      toast.success(tr('filament.external-spool.unload-requested'))
     },
     onError: (err: Error) => setError(err.message)
   })
@@ -190,14 +193,14 @@ export function ExternalSpoolEditModal({
 
   type PresetOption = { id: string; label: string; brand: string }
   const presetOptions = useMemo<PresetOption[]>(() => [
-    { id: '', label: 'Custom / no Bambu preset', brand: 'Custom' },
+    { id: '', label: tr('filament.preset.custom-none'), brand: tr('filament.preset.custom-group') },
     ...(currentCustomPresetId
-      ? [{ id: currentCustomPresetId, label: 'Current custom preset', brand: 'Custom' } as PresetOption]
+      ? [{ id: currentCustomPresetId, label: tr('filament.preset.current-custom'), brand: tr('filament.preset.custom-group') } as PresetOption]
       : []),
     ...BAMBU_FILAMENT_PRESET_GROUPS.flatMap((group) =>
       group.presets.filter((preset) => slotMaterialAllowsPreset(materialIdentity.filamentType, preset.type)).map((preset) => ({ id: preset.id, label: preset.name, brand: group.brand }))
     )
-  ], [currentCustomPresetId, materialIdentity.filamentType])
+  ], [currentCustomPresetId, materialIdentity.filamentType, tr])
   const selectedPresetOption = useMemo(
     () => presetOptions.find((option) => option.id === trayInfoIdx) ?? presetOptions[0],
     [presetOptions, trayInfoIdx]
@@ -215,8 +218,8 @@ export function ExternalSpoolEditModal({
     ? suggestedColorSwatches
     : COMMON_FILAMENT_COLOR_SWATCHES
   const colorSwatchTitle = selectedBambuPreset && selectedPresetBrand === 'Bambu' && !usesCommonFallback
-    ? `Bambu ${swatchMaterial ?? selectedBambuPreset.type} colors`
-    : 'Common filament colors'
+    ? tr('filament.swatches.bambu-material', { material: swatchMaterial ?? selectedBambuPreset.type })
+    : tr('filament.swatches.common')
   const normalizedColor = normalizeHex(color).toUpperCase()
 
   return (
@@ -226,10 +229,10 @@ export function ExternalSpoolEditModal({
         <ScrollableDialogBody>
         <Typography level="h4">{label}</Typography>
         <Typography level="body-sm" textColor="text.tertiary">
-          Manual filament slot. It shares the nozzle path with AMS and does not support RFID scan.
+          {tr('filament.external-spool.explainer')}
         </Typography>
         <Stack spacing={2} sx={{ mt: 1 }}>
-          <DialogSection title="Filament">
+          <DialogSection title={tr('filament.section.filament')}>
             <Stack spacing={1.25}>
               <PluginSlot
                 name="externalSpool.editor"
@@ -251,20 +254,20 @@ export function ExternalSpoolEditModal({
                 }
               }} />
               <Stack spacing={0.5}>
-                <FormLabel>Colour</FormLabel>
+                <FormLabel>{tr('filament.colour')}</FormLabel>
                 <Stack direction="row" spacing={1} alignItems="center">
                   <Input
                     type="color"
                     value={normalizeHex(color)}
                     onChange={(event) => setColor(event.target.value)}
-                    slotProps={{ input: { 'aria-label': 'Colour' } }}
+                    slotProps={{ input: { 'aria-label': tr('filament.colour') } }}
                     sx={{ width: 56, p: 0.5 }}
                   />
                   <Input
                     value={color}
                     onChange={(event) => setColor(event.target.value)}
                     placeholder="#RRGGBB"
-                      slotProps={{ input: { 'aria-label': 'Colour hex' } }}
+                      slotProps={{ input: { 'aria-label': tr('filament.colour-hex') } }}
                     sx={{ flex: 1 }}
                   />
                 </Stack>
@@ -272,14 +275,14 @@ export function ExternalSpoolEditModal({
               {colorSwatches.length > 0 && (
                 <ColorSwatchPicker
                   title={colorSwatchTitle}
-                  swatches={colorSwatches}
+                  swatches={filamentColorSwatchesForDisplay(colorSwatches)}
                   selectedHex={normalizedColor}
                   onPick={(hex) => setColor(hex)}
                 />
               )}
               <PrinterMaterialSettings error={compatibilityError}>
                 <FormControl>
-                  <FormLabel>Printer material preset</FormLabel>
+                  <FormLabel>{tr('printer.material.preset')}</FormLabel>
 
                   <DeferredKeyboardAutocomplete
                     options={presetOptions}
@@ -309,8 +312,8 @@ export function ExternalSpoolEditModal({
           </DialogSection>
 
           <DialogSection
-            title="Filament actions"
-            description={`Heater target for load/unload defaults to ${defaultNozzleTemp}°C from this spool's configured filament profile.`}
+            title={tr('filament.section.actions')}
+            description={tr('filament.external-spool.heater-target', { temperature: defaultNozzleTemp })}
           >
             <Stack spacing={1.25}>
               <ButtonGroup
@@ -331,7 +334,7 @@ export function ExternalSpoolEditModal({
                     disabled={unloadSpool.isPending || !loadSpoolAvailability.allowed}
                     onClick={() => loadSpool.mutate()}
                   >
-                    Load filament
+                    {tr('filament.action.load')}
                   </Button>,
                   unloadSpool.isPending || loadSpool.isPending ? null : loadSpoolAvailability.reason,
                   { fill: true }
@@ -342,7 +345,7 @@ export function ExternalSpoolEditModal({
                     disabled={loadSpool.isPending || !unloadSpoolAvailability.allowed}
                     onClick={() => unloadSpool.mutate()}
                   >
-                    Unload filament
+                    {tr('filament.action.unload')}
                   </Button>,
                   loadSpool.isPending || unloadSpool.isPending ? null : unloadSpoolAvailability.reason,
                   { fill: true }
@@ -361,11 +364,11 @@ export function ExternalSpoolEditModal({
               loading={resetSpool.isPending}
               onClick={() => resetSpool.mutate()}
             >
-              Reset slot
+              {tr('filament.action.reset-slot')}
             </Button>
             <Stack direction="row" spacing={1}>
-              <Button variant="plain" onClick={onClose}>Cancel</Button>
-              <Button disabled={Boolean(compatibilityError)} loading={send.isPending} startDecorator={<SaveRoundedIcon />} onClick={() => send.mutate()}>Save</Button>
+              <Button variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
+              <Button disabled={Boolean(compatibilityError)} loading={send.isPending} startDecorator={<SaveRoundedIcon />} onClick={() => send.mutate()}>{tr('common.save')}</Button>
             </Stack>
           </Stack>
         </Stack>

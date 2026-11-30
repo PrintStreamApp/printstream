@@ -1,4 +1,5 @@
 /** Translates editor session material identities into the ordered slots written into a prepared 3MF. */
+import { tr } from '../localization/i18n'
 
 /**
  * Freeze a target in saved-slot space before BOTH preparing its bytes and submitting its request.
@@ -14,7 +15,7 @@ export function slicingTargetWithSavedMaterials<T extends { filamentMappings?: A
     filamentMappings: target.filamentMappings.map((mapping) => {
       const projectFilamentId = savedIds.get(mapping.projectFilamentId)
       if (projectFilamentId === undefined) {
-        throw new Error('A selected slicing material is no longer in the project. Choose its replacement and try again.')
+        throw new Error(tr('slicing.target.material-missing'))
       }
       return { ...mapping, projectFilamentId }
     })

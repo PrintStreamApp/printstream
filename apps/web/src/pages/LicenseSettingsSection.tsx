@@ -25,6 +25,7 @@ import { useState } from 'react'
 import { apiFetch } from '../lib/apiClient'
 import { CommunityKeyRequestForm } from '../components/CommunityKeyRequestForm'
 import { COMMUNITY_LICENSE_URL, LICENSE_RENEWAL_URL } from '../lib/licenseUrls'
+import { useTr } from '../localization/i18n'
 
 /** A subscription-backed key is the one that carries a run window. */
 function isSubscriptionKey(status: LicenseStatus): boolean {
@@ -44,6 +45,7 @@ function formatDate(unixSeconds: number): string {
 }
 
 export function LicenseSettingsSection({ canManage }: { canManage: boolean }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const [key, setKey] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -62,7 +64,7 @@ export function LicenseSettingsSection({ canManage }: { canManage: boolean }) {
       setReplacingLicense(false)
       void queryClient.invalidateQueries({ queryKey: ['license'] })
     },
-    onError: (mutationError) => setError(extractErrorMessage(mutationError, 'Could not save the license key.'))
+    onError: (mutationError) => setError(extractErrorMessage(mutationError, tr('settings.license.save-failed')))
   })
   const removeMutation = useMutation({
     mutationFn: () => apiFetch('/api/license', { method: 'DELETE' }),
@@ -72,7 +74,7 @@ export function LicenseSettingsSection({ canManage }: { canManage: boolean }) {
       setReplacingLicense(false)
       void queryClient.invalidateQueries({ queryKey: ['license'] })
     },
-    onError: (mutationError) => setError(extractErrorMessage(mutationError, 'Could not remove the license.'))
+    onError: (mutationError) => setError(extractErrorMessage(mutationError, tr('settings.license.remove-failed')))
   })
   // The manual pull. The daily timer covers the ordinary case; this is for the
   // minutes right after someone changes their subscription, when "it sorts
@@ -80,7 +82,7 @@ export function LicenseSettingsSection({ canManage }: { canManage: boolean }) {
   const checkMutation = useMutation({
     mutationFn: () => apiFetch<LicenseCheckResponse>('/api/license/check', { method: 'POST' }),
     onSuccess: () => { setError(null); void queryClient.invalidateQueries({ queryKey: ['license'] }) },
-    onError: (mutationError) => setError(extractErrorMessage(mutationError, 'Could not check for license updates.'))
+    onError: (mutationError) => setError(extractErrorMessage(mutationError, tr('settings.license.check-failed')))
   })
 
   const status = licenseQuery.data?.status
@@ -102,27 +104,27 @@ export function LicenseSettingsSection({ canManage }: { canManage: boolean }) {
       <CardContent>
         <Stack spacing={1.5}>
           <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1}>
-            <Typography level="title-md">License</Typography>
+            <Typography level="title-md">{tr('settings.license.title')}</Typography>
             {status?.valid ? (
               <Chip size="sm" variant="soft" color={isCommercial ? 'primary' : 'neutral'}>
-                {isCommercial ? (subscription ? 'Pro' : 'Lifetime') : 'Community'}
+                {isCommercial ? (subscription ? tr('settings.license.edition-pro') : tr('settings.license.edition-lifetime')) : tr('settings.license.edition-community')}
               </Chip>
             ) : (
-              <Chip size="sm" variant="soft" color="warning">{isExpired ? 'Expired' : 'Unlicensed'}</Chip>
+              <Chip size="sm" variant="soft" color="warning">{isExpired ? tr('settings.license.expired') : tr('settings.license.unlicensed')}</Chip>
             )}
           </Stack>
 
           {!isCommercial ? (
             <Alert color="warning" variant="soft">
               {isExpired
-                ? 'This license has expired. If it came with a Pro subscription, check that the subscription is still active; otherwise enter a new key below.'
+                ? tr('settings.license.expired-warning')
                 : isNative
                   ? (isCommunity
-                      ? 'A community key is installed, but the native app requires a commercial license: community keys cover the Docker build only.'
-                      : 'The native app requires a commercial license. Enter one below to keep full functionality past the evaluation period.')
+                      ? tr('settings.license.native-community')
+                      : tr('settings.license.native-required'))
                   : isCommunity
-                    ? 'Community edition: licensed for personal, non-commercial use only. A commercial license is required for business use.'
-                    : 'This install needs a license. A community key is free for personal, non-commercial use; business use needs Pro or a Lifetime license.'}
+                    ? tr('settings.license.community-note')
+                    : tr('settings.license.needs-license')}
               <Box sx={{ mt: 0.5 }}>
                 <Typography
                   component="a"
@@ -132,35 +134,34 @@ export function LicenseSettingsSection({ canManage }: { canManage: boolean }) {
                   level="body-sm"
                   sx={{ textDecoration: 'underline' }}
                 >
-                  Get a license key
+                  {tr('settings.license.get-key')}
                 </Typography>
               </Box>
             </Alert>
           ) : (
             <Stack spacing={0.5}>
               <Typography level="body-sm" textColor="text.tertiary">
-                {subscription ? 'Pro subscription' : 'Lifetime license'}
-                {status?.licensee ? `: ${status.licensee}` : ''}
+                {subscription ? tr('settings.license.pro-subscription') : tr('settings.license.lifetime-license')}
+                {status?.licensee ? tr('settings.license.licensee', { licensee: status.licensee }) : ''}
                 {status?.maxPrinters != null
-                  ? `. Covers ${status.maxPrinters} printer${status.maxPrinters === 1 ? '' : 's'}.`
-                  : '. Unlimited printers.'}
+                  ? tr('settings.license.covers', { count: status.maxPrinters })
+                  : tr('settings.license.unlimited')}
               </Typography>
               {subscription && status?.expiresAt != null ? (
                 <Typography level="body-xs" textColor="text.tertiary">
-                  {`Renews automatically, this key is valid through ${formatDate(status.expiresAt)} and refreshes itself daily. Nothing to re-enter.`}
+                  {tr('settings.license.renews', { date: formatDate(status.expiresAt) })}
                 </Typography>
               ) : null}
               {subscription && status?.metered ? (
                 <Typography level="body-xs" textColor="text.tertiary">
-                  Add or remove printers whenever you like, your subscription follows, charged or
-                  credited prorated for the current billing period.
+                  {tr('settings.license.metered')}
                 </Typography>
               ) : null}
               {!subscription && status?.updatesUntil != null ? (
                 <Typography level="body-xs" textColor="text.tertiary">
                   {status.updatesExpired
-                    ? `Updates & priority support ended ${formatDate(status.updatesUntil)}. This build keeps running; renew to install newer releases.`
-                    : `Updates & priority support until ${formatDate(status.updatesUntil)}.`}
+                    ? tr('settings.license.updates-ended', { date: formatDate(status.updatesUntil) })
+                    : tr('settings.license.updates-until', { date: formatDate(status.updatesUntil) })}
                   {' '}
                   <Typography
                     component="a"
@@ -170,13 +171,13 @@ export function LicenseSettingsSection({ canManage }: { canManage: boolean }) {
                     level="body-xs"
                     sx={{ textDecoration: 'underline' }}
                   >
-                    Renew
+                    {tr('settings.license.renew')}
                   </Typography>
                 </Typography>
               ) : null}
               {!subscription && status?.edition === 'commercial' && status.updatesUntil == null ? (
                 <Typography level="body-xs" textColor="text.tertiary">
-                  This key has perpetual updates and in-app support. Suggestions is also available.
+                  {tr('settings.license.perpetual')}
                 </Typography>
               ) : null}
             </Stack>
@@ -191,7 +192,7 @@ export function LicenseSettingsSection({ canManage }: { canManage: boolean }) {
                   <Input
                     value={key}
                     onChange={(event) => setKey(event.target.value)}
-                    placeholder="Paste a license key (PSL1…)"
+                    placeholder={tr('settings.license.key-placeholder')}
                     sx={{ flex: 1 }}
                   />
                   <Button
@@ -199,7 +200,7 @@ export function LicenseSettingsSection({ canManage }: { canManage: boolean }) {
                     disabled={!key.trim() || saveMutation.isPending}
                     loading={saveMutation.isPending}
                   >
-                    Save
+                    {tr('common.save')}
                   </Button>
                   {status?.valid ? (
                     <Button
@@ -211,7 +212,7 @@ export function LicenseSettingsSection({ canManage }: { canManage: boolean }) {
                         setReplacingLicense(false)
                       }}
                     >
-                      Cancel
+                      {tr('common.cancel')}
                     </Button>
                   ) : null}
                 </Stack>
@@ -220,7 +221,7 @@ export function LicenseSettingsSection({ canManage }: { canManage: boolean }) {
               <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
                 {status?.valid && !replacingLicense ? (
                   <Button variant="outlined" color="neutral" onClick={() => setReplacingLicense(true)}>
-                    Replace license
+                    {tr('settings.license.replace')}
                   </Button>
                 ) : null}
                 {/* "Refresh license", not "check for updates": beside the
@@ -231,12 +232,12 @@ export function LicenseSettingsSection({ canManage }: { canManage: boolean }) {
                     a community key has nothing to pull. */}
                 {canPullKey ? (
                   <Button variant="outlined" color="neutral" onClick={() => checkMutation.mutate()} loading={checkMutation.isPending}>
-                    Refresh license
+                    {tr('settings.license.refresh')}
                   </Button>
                 ) : null}
                 {status?.valid || isExpired ? (
                   <Button variant="outlined" color="danger" onClick={() => removeMutation.mutate()} loading={removeMutation.isPending}>
-                    Remove
+                    {tr('common.remove')}
                   </Button>
                 ) : null}
               </Stack>

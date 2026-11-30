@@ -8,7 +8,7 @@
 import type { Request, Router } from 'express'
 import { copyFile } from 'node:fs/promises'
 import path from 'node:path'
-import { LIBRARY_MANAGE_PERMISSION, type LibraryFile as LibraryFileDto } from '@printstream/shared'
+import { LIBRARY_MANAGE_PERMISSION, type LibraryFile as LibraryFileDto, text } from '@printstream/shared'
 import type { LibraryFile } from '@prisma/client'
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
 import { requireRequestPermission } from '../lib/authorization.js'
@@ -76,9 +76,9 @@ export function registerLibraryArchivedVersionRestoreRoute(
   router.post('/versions/:versionId/restore', requireRequestPermission(LIBRARY_MANAGE_PERMISSION), async (request, response) => {
     const versionId = requireRouteParam(request.params.versionId, 'Version id')
     const version = await prisma.libraryFileVersion.findUnique({ where: { id: versionId } })
-    if (!version) throw notFound('Version not found')
+    if (!version) throw notFound(text('error.library.version-not-found'))
     const current = await prisma.libraryFile.findUnique({ where: { id: version.libraryFileId } })
-    if (!current?.ownerBridgeId) throw notFound('File not found')
+    if (!current?.ownerBridgeId) throw notFound(text('error.library.file-not-found'))
     assertDemoMutationAllowed(request, current)
 
     const storedPath = buildLibraryStoredPath(current.name)
@@ -144,9 +144,9 @@ export function registerLibraryArchivedVersionDeleteRoute(
   router.delete('/versions/:versionId', requireRequestPermission(LIBRARY_MANAGE_PERMISSION), async (request, response) => {
     const versionId = requireRouteParam(request.params.versionId, 'Version id')
     const version = await prisma.libraryFileVersion.findUnique({ where: { id: versionId } })
-    if (!version) throw notFound('Version not found')
+    if (!version) throw notFound(text('error.library.version-not-found'))
     const current = await prisma.libraryFile.findUnique({ where: { id: version.libraryFileId } })
-    if (!current) throw notFound('File not found')
+    if (!current) throw notFound(text('error.library.file-not-found'))
     assertDemoMutationAllowed(request, current)
 
     await prisma.libraryFileVersion.delete({ where: { id: version.id } })
@@ -189,14 +189,14 @@ export function registerLibraryCurrentVersionDeleteRoute(
   router.delete('/:id/current-version', requireRequestPermission(LIBRARY_MANAGE_PERMISSION), async (request, response) => {
     const fileId = requireRouteParam(request.params.id, 'File id')
     const current = await prisma.libraryFile.findUnique({ where: { id: fileId } })
-    if (!current) throw notFound('File not found')
+    if (!current) throw notFound(text('error.library.file-not-found'))
     assertDemoMutationAllowed(request, current)
 
     const prev = await prisma.libraryFileVersion.findFirst({
       where: { libraryFileId: current.id },
       orderBy: { versionNumber: 'desc' }
     })
-    if (!prev) throw conflict('Cannot delete the only version of a file.')
+    if (!prev) throw conflict(text('error.library.only-version'))
 
     const oldStoredPath = current.storedPath
     const oldOwnerBridgeId = current.ownerBridgeId ?? null

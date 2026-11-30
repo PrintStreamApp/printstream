@@ -22,6 +22,7 @@ import {
   stlExportFileName
 } from './lib/objectExport'
 import { buildGenericThreeMf, genericThreeMfExportFileName } from './lib/genericThreeMfExport'
+import { tr } from '../../localization/i18n'
 
 /** A pending destination-dialog request; project export is handled by the editor save flow. */
 export type EditorExportRequest =
@@ -72,8 +73,8 @@ export function useEditorObjectExport({
     const stl = buildObjectsStl(members.map((member) => member.group))
     if (!stl) {
       toast.error(members.length === 1
-        ? `${members[0]!.instance.name} has no solid geometry to export.`
-        : 'The selected objects have no solid geometry to export.')
+        ? tr('editor.export.no-solid-named', { name: members[0]!.instance.name })
+        : tr('editor.export.no-solid-selected'))
       return null
     }
     return { stl, name: members[0]!.instance.name, droppedVolumes: members.some((member) => groupHasExcludedVolumes(member.group)) }
@@ -102,7 +103,7 @@ export function useEditorObjectExport({
       })
     }
     if (files.length === 0) {
-      toast.error('The selected objects have no solid geometry to export.')
+      toast.error(tr('editor.export.no-solid-selected'))
       return null
     }
     return files
@@ -121,7 +122,7 @@ export function useEditorObjectExport({
     if (!instance || !group) return null
     const stl = buildSelectedPartsStl(group, members)
     if (!stl) {
-      toast.error('The selected parts have no geometry to export.')
+      toast.error(tr('editor.export.no-geometry-parts'))
       return null
     }
     const name = partsExportName(instance, members, effectiveAddedParts(stateRef.current, instance))
@@ -132,9 +133,9 @@ export function useEditorObjectExport({
     const fileName = stlExportFileName(built.name)
     downloadBlob(new Blob([built.stl], { type: 'application/octet-stream' }), fileName)
     if (built.droppedVolumes) {
-      toast.warn(`Exported ${fileName}: negative, modifier, and support volumes are not included.`)
+      toast.warn(tr('editor.export.exported-without-helpers', { name: fileName }))
     } else {
-      toast.success(`Exported ${fileName}.`)
+      toast.success(tr('editor.save.exported-file', { name: fileName }))
     }
   }, [])
 
@@ -150,9 +151,9 @@ export function useEditorObjectExport({
       downloadBlob(new Blob([file.stl], { type: 'application/octet-stream' }), file.fileName)
     }
     if (files.some((file) => file.droppedVolumes)) {
-      toast.warn(`Exported ${files.length} STLs: negative, modifier, and support volumes are not included.`)
+      toast.warn(tr('editor.export.exported-stls-without-helpers', { count: files.length }))
     } else {
-      toast.success(`Exported ${files.length} STLs.`)
+      toast.success(tr('editor.export.exported-stls', { count: files.length }))
     }
   }, [buildSelectionStlFiles])
 
@@ -176,8 +177,8 @@ export function useEditorObjectExport({
     const bytes = await buildGenericThreeMf(members.map((member) => ({ name: member.instance.name, group: member.group })))
     if (!bytes) {
       toast.error(members.length === 1
-        ? `${members[0]!.instance.name} has no solid geometry to export.`
-        : 'The selected objects have no solid geometry to export.')
+        ? tr('editor.export.no-solid-named', { name: members[0]!.instance.name })
+        : tr('editor.export.no-solid-selected'))
       return null
     }
     return { bytes, name: members[0]!.instance.name, droppedVolumes: members.some((member) => groupHasExcludedVolumes(member.group)) }
@@ -197,12 +198,12 @@ export function useEditorObjectExport({
         // The same caveat the STL export reports, and for the same reason: no client-side mesh
         // boolean, so a negative volume cannot be applied and is left out rather than written solid.
         if (built.droppedVolumes) {
-          toast.warn(`Exported ${fileName}: negative, modifier, and support volumes are not included.`)
+          toast.warn(tr('editor.export.exported-without-helpers', { name: fileName }))
         } else {
-          toast.success(`Exported ${fileName}.`)
+          toast.success(tr('editor.save.exported-file', { name: fileName }))
         }
       } catch (error) {
-        toast.error(`Could not export the 3MF: ${extractErrorMessage(error, 'the file could not be written')}`)
+        toast.error(tr('editor.export.3mf-failed', { reason: extractErrorMessage(error, tr('editor.export.not-written')) }))
       }
     })()
   }, [buildSelectionGenericThreeMf])
@@ -221,7 +222,7 @@ export function useEditorObjectExport({
         destination
       )
       if (files.some((file) => file.droppedVolumes)) {
-        toast.warn('Negative, modifier, and support volumes are not included in the exported STLs.')
+        toast.warn(tr('editor.export.stls-without-helpers'))
       }
       return
     }
@@ -240,10 +241,10 @@ export function useEditorObjectExport({
           })
           enqueueLibraryUploads([{ file, folderSegments: [] }], destination)
           if (built.droppedVolumes) {
-            toast.warn(`Exporting ${file.name}: negative, modifier, and support volumes are not included.`)
+            toast.warn(tr('editor.export.exporting-without-helpers', { name: file.name }))
           }
         } catch (error) {
-          toast.error(`Could not export the 3MF: ${extractErrorMessage(error, 'the file could not be written')}`)
+          toast.error(tr('editor.export.3mf-failed', { reason: extractErrorMessage(error, tr('editor.export.not-written')) }))
         }
       })()
       return
@@ -257,7 +258,7 @@ export function useEditorObjectExport({
     const file = new File([built.stl], `${outputFileName}.stl`, { type: 'application/octet-stream' })
     enqueueLibraryUploads([{ file, folderSegments: [] }], destination)
     if (built.droppedVolumes) {
-      toast.warn(`Exporting ${file.name}: negative, modifier, and support volumes are not included.`)
+      toast.warn(tr('editor.export.exporting-without-helpers', { name: file.name }))
     }
   }, [exportRequest, setExportRequest, buildSelectionStlFiles, buildPartsExport, buildSelectionStl, buildSelectionGenericThreeMf, saveAsBridgeId])
 

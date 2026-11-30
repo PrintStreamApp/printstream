@@ -14,7 +14,7 @@
  * **Reached through `LazyDialogBoundary`, not mounted directly.** This covers only the chunk that
  * has not arrived YET; a chunk that never arrives used to unmount the whole app, and pairing the
  * two states in one wrapper is what stops a new lazy dialog taking one without the other. Its
- * `label` is derived there, from the noun the boundary is given.
+ * `label` is the whole loading line the boundary's caller passes as `pendingLabel`.
  *
  * Counterpart for the app SHELL (not a dialog) is `AppLoadingSplash` in `Root.tsx`; inline
  * content uses its own fallback (see `Markdown.tsx`, which shows the raw text meanwhile).
@@ -26,6 +26,7 @@ import { useDialogPresentationState } from '../hooks/useDialogPresentationState'
 import { useMobileViewport } from './useMobileViewport'
 import { dialogPresentationProps } from '../lib/dialogPresentation'
 import { previewMaximizedKey } from '../lib/storageKeys'
+import { useTr } from '../localization/i18n'
 
 export interface LazyDialogFallbackProps {
   /** What is opening, as the user would say it. Announced to screen readers. */
@@ -78,6 +79,7 @@ function LoadingBody({
 }
 
 export function LazyDialogFallback({ label, description, variant = 'dialog', onClose }: LazyDialogFallbackProps) {
+  const { tr } = useTr()
   const isMobile = useMobileViewport()
   const { presentation: requestedPreviewPresentation } = useDialogPresentationState({
     maximizedStorageKey: variant === 'preview' ? previewMaximizedKey : null,
@@ -98,7 +100,7 @@ export function LazyDialogFallback({ label, description, variant = 'dialog', onC
           <ModalClose />
           <LoadingBody label={label} description={description} expanded />
           <DialogActions sx={{ px: 2, pb: 2 }}>
-            <Button variant="outlined" color="neutral" onClick={onClose}>Close</Button>
+            <Button variant="outlined" color="neutral" onClick={onClose}>{tr('common.close')}</Button>
           </DialogActions>
         </ModalDialog>
       </BackAwareModal>
@@ -126,7 +128,7 @@ export function LazyDialogFallback({ label, description, variant = 'dialog', onC
             expanded={expanded}
           />
           <DialogActions>
-            <Button variant="outlined" color="neutral" onClick={onClose}>Close</Button>
+            <Button variant="outlined" color="neutral" onClick={onClose}>{tr('common.close')}</Button>
           </DialogActions>
         </ScrollableModalDialog>
       </BackAwareModal>
@@ -138,7 +140,7 @@ export function LazyDialogFallback({ label, description, variant = 'dialog', onC
         <ModalClose />
         <LoadingBody label={label} description={description} />
         <DialogActions>
-          <Button variant="outlined" color="neutral" onClick={onClose}>Close</Button>
+          <Button variant="outlined" color="neutral" onClick={onClose}>{tr('common.close')}</Button>
         </DialogActions>
       </ScrollableModalDialog>
     </BackAwareModal>

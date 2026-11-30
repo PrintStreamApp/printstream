@@ -20,6 +20,7 @@ import { registerChannelRecipientRoutes } from '../../lib/notification-recipient
 import { resolveChannelDeliveryUrls } from '../../lib/notification-recipients.js'
 import { subscribePrinterNotifications } from '../../lib/notification-format.js'
 import { env } from '../../lib/env.js'
+import { text } from '@printstream/shared'
 
 /** Bound outbound webhook POSTs so a slow/unreachable host can't wedge delivery. */
 const OUTBOUND_TIMEOUT_MS = 10_000
@@ -39,7 +40,7 @@ const RECIPIENT_OPTIONS = {
   legacyLabel: 'Discord webhook',
   validateUrl: (url: string) => {
     if (!WEBHOOK_PATTERN.test(url)) {
-      throw badRequest('Not a valid Discord webhook URL')
+      throw badRequest(text('error.notifications-discord.not-valid-discord-webhook'))
     }
   }
 }

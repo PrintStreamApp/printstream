@@ -7,8 +7,11 @@ import { Button } from '@mui/joy'
 import ScienceRoundedIcon from '@mui/icons-material/ScienceRounded'
 import { DialogSection } from '../../components/DialogSection'
 import { openSlotCalibration } from './slotCalibrationStore'
+import { RichText } from '../../localization/RichText'
+import { useTr } from '../../localization/i18n'
 
 export function AmsSlotCalibrateAction(props: Record<string, unknown>) {
+  const { tr } = useTr()
   const printerId = typeof props.printerId === 'string' ? props.printerId : null
   const amsId = typeof props.amsId === 'number' ? props.amsId : null
   const slotId = typeof props.slotId === 'number' ? props.slotId : null
@@ -18,15 +21,12 @@ export function AmsSlotCalibrateAction(props: Record<string, unknown>) {
 
   return (
     <DialogSection
-      title="PrintStream (recommended)"
+      title={tr('calibration.slot-action.title')}
       description={
-        <>
-          Store a calibrated K value in PrintStream for a particular spool, or for a combination of
-          brand/type/product line/color of material, and have it automatically applied when slicing
-          (written into G-code). Look for the{' '}
-          <ScienceRoundedIcon titleAccess="Calibration" fontSize="inherit" />{' '}
-          icon when slicing with a matching spool or material.
-        </>
+        <RichText
+          i18nKey="calibration.slot-action.description"
+          tags={{ icon: () => <ScienceRoundedIcon titleAccess={tr('calibration.view.title')} fontSize="inherit" /> }}
+        />
       }
     >
       <Button
@@ -37,7 +37,7 @@ export function AmsSlotCalibrateAction(props: Record<string, unknown>) {
         fullWidth
         onClick={() => openSlotCalibration({ printerId, amsId, slotId, filamentType, label })}
       >
-        Calibrate with PrintStream…
+        {tr('calibration.slot-action.button')}
       </Button>
     </DialogSection>
   )

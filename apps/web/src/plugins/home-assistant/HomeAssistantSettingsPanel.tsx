@@ -23,7 +23,7 @@ import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import LinkRoundedIcon from '@mui/icons-material/LinkRounded'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
   extractErrorMessage,
@@ -34,6 +34,8 @@ import {
 import { apiFetch } from '../../lib/apiClient'
 import { getBrowserEnv } from '../../lib/browserEnv'
 import { buildWorkspacePath, parseWorkspacePathname } from '../../lib/workspaceRoute'
+import { useTr } from '../../localization/i18n'
+import { RichText } from '../../localization/RichText'
 
 const CUSTOM_COMPONENT_PATH = 'integrations/home-assistant/custom_components/printstream'
 const CUSTOM_COMPONENT_TARGET = 'custom_components/printstream'
@@ -66,6 +68,8 @@ function CodeBlock({ code }: { code: string }) {
 }
 
 export function HomeAssistantSettingsPanel() {
+  const { tr } = useTr()
+  const strong = (children: ReactNode) => <strong>{children}</strong>
   const navigate = useNavigate()
   const location = useLocation()
   const workspaceSlug = parseWorkspacePathname(location.pathname).workspaceSlug
@@ -102,10 +106,10 @@ export function HomeAssistantSettingsPanel() {
   const accessStatus = accessQuery.data
   const accessError = accessQuery.error ? extractErrorMessage(accessQuery.error) : null
   const tokenActionLabel = accessStatus?.state === 'active'
-    ? 'Create replacement token'
+    ? tr('home-assistant.token.create-replacement')
     : accessStatus?.state === 'missing'
-      ? 'Create access token'
-      : 'Create new access token'
+      ? tr('home-assistant.token.create')
+      : tr('home-assistant.token.create-new')
 
   async function handleCopy(value: string, kind: 'base' | 'token') {
     try {
@@ -120,30 +124,30 @@ export function HomeAssistantSettingsPanel() {
     <Stack spacing={2}>
       <Stack direction="row" spacing={1} flexWrap="wrap">
         <Chip size="sm" variant="soft">
-          {printerCount} printer{printerCount === 1 ? '' : 's'}
+          {tr('home-assistant.printer-count', { count: printerCount })}
         </Chip>
         <Chip size="sm" variant="soft">
-          {amsUnitCount} AMS unit{amsUnitCount === 1 ? '' : 's'}
+          {tr('home-assistant.ams-unit-count', { count: amsUnitCount })}
         </Chip>
       </Stack>
 
       <Card variant="outlined">
         <CardContent>
           <Stack spacing={1.25}>
-            <Typography level="title-md">Connection details</Typography>
+            <Typography level="title-md">{tr('home-assistant.connection.title')}</Typography>
             <Stack spacing={0.75}>
               <Typography level="body-sm" textColor="text.tertiary">
-                Use this PrintStream base URL in the Home Assistant integration.
+                {tr('home-assistant.connection.description')}
               </Typography>
               <CodeBlock code={hubBaseUrl} />
               <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
                 <Button size="sm" variant="soft" color="neutral" onClick={() => void handleCopy(hubBaseUrl, 'base')}>
-                  Copy base URL
+                  {tr('home-assistant.connection.copy-base-url')}
                 </Button>
               </Stack>
               {copiedValue && (
                 <Alert color="success" variant="soft">
-                  {copiedValue === 'base' ? 'Base URL copied.' : 'Token copied.'}
+                  {copiedValue === 'base' ? tr('home-assistant.connection.base-url-copied') : tr('home-assistant.token.copied')}
                 </Alert>
               )}
             </Stack>
@@ -154,23 +158,22 @@ export function HomeAssistantSettingsPanel() {
       <Card variant="outlined">
         <CardContent>
           <Stack spacing={1.25}>
-            <Typography level="title-md">Setup checklist</Typography>
+            <Typography level="title-md">{tr('home-assistant.setup.title')}</Typography>
             <List marker="decimal">
               <ListItem>
-                Copy {CUSTOM_COMPONENT_PATH} into your Home Assistant config directory as {CUSTOM_COMPONENT_TARGET}.
+                {tr('home-assistant.setup.copy-component', { path: CUSTOM_COMPONENT_PATH, target: CUSTOM_COMPONENT_TARGET })}
               </ListItem>
               <ListItem>
-                Create the required access token in the section below, then keep it ready for the Home Assistant setup flow.
+                {tr('home-assistant.setup.create-token')}
               </ListItem>
               <ListItem>
-                Restart Home Assistant, add the <strong>PrintStream</strong> integration, and enter the base URL shown above plus that access token.
+                <RichText i18nKey="home-assistant.setup.add-integration" tags={{ strong }} />
               </ListItem>
               <ListItem>
-                The integration auto-registers the bundled custom-card resource, so the three
-                custom:printstream-* cards are ready after setup.
+                {tr('home-assistant.setup.cards-ready')}
               </ListItem>
               <ListItem>
-                If that token is ever revoked, deleted, or replaced, come back here, create a new one, and use <strong>Configure</strong> on the existing Home Assistant entry to update it.
+                <RichText i18nKey="home-assistant.setup.replace-token" tags={{ strong }} />
               </ListItem>
             </List>
           </Stack>
@@ -180,13 +183,13 @@ export function HomeAssistantSettingsPanel() {
       <Card variant="outlined">
         <CardContent>
           <Stack spacing={1.25}>
-            <Typography level="title-md">Required access token</Typography>
+            <Typography level="title-md">{tr('home-assistant.token.title')}</Typography>
             <Typography level="body-sm" textColor="text.tertiary">
-              This plugin keeps a dedicated Home Assistant service account so it can warn you if access is deleted and generate a replacement token when needed.
+              {tr('home-assistant.token.description')}
             </Typography>
             {accessQuery.isLoading && (
               <Typography level="body-sm" textColor="text.tertiary">
-                Loading access-token status...
+                {tr('home-assistant.token.loading')}
               </Typography>
             )}
             {accessError && (
@@ -198,33 +201,33 @@ export function HomeAssistantSettingsPanel() {
               <>
                 {accessStatus.state === 'active' && accessStatus.serviceAccount && (
                   <Alert color="success" variant="soft">
-                    Home Assistant is linked to the tracked access token <strong>{accessStatus.serviceAccount.tokenPrefix}</strong>.
+                    <RichText i18nKey="home-assistant.token.state-active" values={{ prefix: accessStatus.serviceAccount.tokenPrefix }} tags={{ strong }} />
                   </Alert>
                 )}
                 {accessStatus.state === 'missing' && (
                   <Alert color="warning" variant="soft" startDecorator={<InfoOutlinedIcon />}>
-                    No Home Assistant access token has been created yet. Create it here before you connect Home Assistant.
+                    {tr('home-assistant.token.state-missing')}
                   </Alert>
                 )}
                 {accessStatus.state === 'deleted' && (
                   <Alert color="danger" variant="soft" startDecorator={<ErrorOutlineRoundedIcon />}>
-                    The tracked Home Assistant access token was deleted. Create a replacement here, then update the Home Assistant integration.
+                    {tr('home-assistant.token.state-deleted')}
                   </Alert>
                 )}
                 {accessStatus.state === 'revoked' && (
                   <Alert color="danger" variant="soft" startDecorator={<ErrorOutlineRoundedIcon />}>
-                    The tracked Home Assistant access token was revoked. Create a replacement here, then update the Home Assistant integration.
+                    {tr('home-assistant.token.state-revoked')}
                   </Alert>
                 )}
                 {accessStatus.state === 'misconfigured' && (
                   <Alert color="danger" variant="soft" startDecorator={<ErrorOutlineRoundedIcon />}>
-                    The tracked Home Assistant service account is missing required access. Create a replacement token here to restore the plugin-managed setup.
+                    {tr('home-assistant.token.state-misconfigured')}
                   </Alert>
                 )}
               </>
             )}
             <Stack spacing={0.75}>
-              <Typography level="title-sm">Access included</Typography>
+              <Typography level="title-sm">{tr('home-assistant.token.access-included')}</Typography>
               <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
                 {(accessStatus?.recommendedPermissions ?? []).map((permission) => (
                   <Chip key={permission} size="sm" variant="soft" color="primary">
@@ -233,7 +236,7 @@ export function HomeAssistantSettingsPanel() {
                 ))}
               </Stack>
               <Typography level="body-xs" textColor="text.tertiary">
-                This token includes the printer, AMS, camera, and library access the integration needs. `printers.manage` covers AMS actions in the current permission model.
+                {tr('home-assistant.token.access-description')}
               </Typography>
             </Stack>
             <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
@@ -255,7 +258,7 @@ export function HomeAssistantSettingsPanel() {
                   if (workspaceSlug) navigate(buildWorkspacePath(workspaceSlug, '/settings/authentication'))
                 }}
               >
-                Review in Authentication
+                {tr('home-assistant.token.review-in-authentication')}
               </Button>
             </Stack>
             {createAccessTokenMutation.error && (
@@ -267,9 +270,9 @@ export function HomeAssistantSettingsPanel() {
               <Card variant="soft" color="warning">
                 <CardContent>
                   <Stack spacing={1.25}>
-                    <Typography level="title-sm">New access token</Typography>
+                    <Typography level="title-sm">{tr('home-assistant.token.new-title')}</Typography>
                     <Typography level="body-sm">
-                      Save this token now. It is only shown once after creation.
+                      {tr('home-assistant.token.save-now')}
                     </Typography>
                     <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
                       <Chip size="sm" variant="soft" color="primary">{revealedToken.serviceAccount.name}</Chip>
@@ -278,15 +281,15 @@ export function HomeAssistantSettingsPanel() {
                     <Textarea minRows={3} value={revealedToken.token} readOnly />
                     <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
                       <Button size="sm" onClick={() => void handleCopy(revealedToken.token, 'token')}>
-                        Copy token
+                        {tr('home-assistant.token.copy')}
                       </Button>
                       <Button size="sm" variant="plain" color="neutral" onClick={() => setRevealedToken(null)}>
-                        Dismiss
+                        {tr('home-assistant.token.dismiss')}
                       </Button>
                     </Stack>
                     {copiedValue === 'token' && (
                       <Alert color="success" variant="soft">
-                        Token copied.
+                        {tr('home-assistant.token.copied')}
                       </Alert>
                     )}
                   </Stack>
@@ -300,22 +303,21 @@ export function HomeAssistantSettingsPanel() {
       <Card variant="outlined">
         <CardContent>
           <Stack spacing={1.25}>
-            <Typography level="title-md">Lovelace cards</Typography>
+            <Typography level="title-md">{tr('home-assistant.cards.title')}</Typography>
             <Typography level="body-sm" textColor="text.tertiary">
-              Use the printer device&apos;s <strong>Status</strong> entity with the printer or combined
-              card, and an AMS device&apos;s <strong>Status</strong> entity with the AMS card.
+              <RichText i18nKey="home-assistant.cards.description" tags={{ strong }} />
             </Typography>
             <Divider />
             <Stack spacing={0.75}>
-              <Typography level="title-sm">Printer card</Typography>
+              <Typography level="title-sm">{tr('home-assistant.cards.printer')}</Typography>
               <CodeBlock code={PRINTER_CARD_EXAMPLE} />
             </Stack>
             <Stack spacing={0.75}>
-              <Typography level="title-sm">AMS card</Typography>
+              <Typography level="title-sm">{tr('home-assistant.cards.ams')}</Typography>
               <CodeBlock code={AMS_CARD_EXAMPLE} />
             </Stack>
             <Stack spacing={0.75}>
-              <Typography level="title-sm">Combined printer + AMS card</Typography>
+              <Typography level="title-sm">{tr('home-assistant.cards.combined')}</Typography>
               <CodeBlock code={COMBINED_CARD_EXAMPLE} />
             </Stack>
           </Stack>
@@ -325,8 +327,8 @@ export function HomeAssistantSettingsPanel() {
       <Card variant="outlined">
         <CardContent>
           <Stack spacing={1.25}>
-            <Typography level="title-md">Bridge inventory</Typography>
-            {query.isLoading && <Typography level="body-sm">Loading bridge snapshot...</Typography>}
+            <Typography level="title-md">{tr('home-assistant.inventory.title')}</Typography>
+            {query.isLoading && <Typography level="body-sm">{tr('home-assistant.inventory.loading')}</Typography>}
             {query.error && (
               <Alert color="danger" variant="soft" startDecorator={<ErrorOutlineRoundedIcon />}>
                 {(query.error as Error).message}
@@ -334,7 +336,7 @@ export function HomeAssistantSettingsPanel() {
             )}
             {!query.isLoading && !query.error && query.data?.printers.length === 0 && (
               <Typography level="body-sm" textColor="text.tertiary">
-                No configured printers are currently exposed by the bridge.
+                {tr('home-assistant.inventory.empty')}
               </Typography>
             )}
             {query.data?.printers.map((printer) => (
@@ -344,14 +346,22 @@ export function HomeAssistantSettingsPanel() {
                     {printer.name} <span style={{ color: 'var(--joy-palette-text-tertiary)', fontSize: '0.75rem' }}>({printer.model})</span>
                   </Typography>
                   <Typography level="body-sm" textColor="text.tertiary">
-                    {printer.online ? `Online - ${printer.stage}` : 'Offline'}{printer.jobName ? ` - ${printer.jobName}` : ''}
+                    {printer.online
+                      ? (printer.jobName
+                        ? tr('home-assistant.inventory.online-job', { stage: printer.stage, job: printer.jobName })
+                        : tr('home-assistant.inventory.online', { stage: printer.stage }))
+                      : (printer.jobName
+                        ? tr('home-assistant.inventory.offline-job', { job: printer.jobName })
+                        : tr('home-assistant.inventory.offline'))}
                   </Typography>
                   <Typography level="body-xs" textColor="text.tertiary">
-                    Serial: {printer.serial} - AMS units: {printer.ams.length}
+                    {tr('home-assistant.inventory.serial-ams', { serial: printer.serial, units: printer.ams.length })}
                   </Typography>
                   {printer.ams.length > 0 && (
                     <Typography level="body-xs" textColor="text.tertiary">
-                      {printer.ams.map((unit) => `${unit.name}${unit.activeSlot != null ? ` (slot ${unit.activeSlot + 1} active)` : ''}`).join(' - ')}
+                      {printer.ams.map((unit) => (unit.activeSlot != null
+                        ? tr('home-assistant.inventory.ams-unit-active', { name: unit.name, slot: unit.activeSlot + 1 })
+                        : unit.name)).join(' · ')}
                     </Typography>
                   )}
                 </Stack>

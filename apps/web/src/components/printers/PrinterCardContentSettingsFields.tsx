@@ -1,5 +1,6 @@
 import { Box, Checkbox, ListDivider, Stack, Typography } from '@mui/joy'
 import type { PrinterCardContentSettings } from '@printstream/shared'
+import { useTr } from '../../localization/i18n'
 
 /**
  * The shared "Card content" toggle list: one switch per printer-card status
@@ -53,83 +54,84 @@ export function PrinterCardContentSettingsFields({
   value: PrinterCardContentSettings
   onChange: (key: keyof PrinterCardContentSettings, checked: boolean) => void
 }) {
+  const { tr } = useTr()
   return (
     <Stack divider={<ListDivider inset="gutter" />}>
       <PrinterCardSettingsRow
-        title="Full-width snapshot"
-        description="Show the camera snapshot in a full-width row above the progress and status block."
+        title={tr('printer.card-settings.full-width-snapshot-title')}
+        description={tr('printer.card-settings.full-width-snapshot-description')}
         checked={value.fullWidthSnapshot}
         onChange={(checked) => onChange('fullWidthSnapshot', checked)}
       />
       <PrinterCardSettingsRow
-        title="Model thumbnail"
-        description="Show the plate preview image for the active print."
+        title={tr('printer.card-settings.model-thumbnail-title')}
+        description={tr('printer.card-settings.model-thumbnail-description')}
         checked={value.modelThumbnail}
         onChange={(checked) => onChange('modelThumbnail', checked)}
       />
       <PrinterCardSettingsRow
-        title="Camera thumbnail"
-        description="Show the live camera snapshot strip on each printer card."
+        title={tr('printer.card-settings.camera-thumbnail-title')}
+        description={tr('printer.card-settings.camera-thumbnail-description')}
         checked={value.cameraThumbnail}
         onChange={(checked) => onChange('cameraThumbnail', checked)}
       />
       <PrinterCardSettingsRow
-        title="Print status"
-        description="Show the active job name, progress, and ETA block alongside the media section."
+        title={tr('printer.card-settings.print-status-title')}
+        description={tr('printer.card-settings.print-status-description')}
         checked={value.printStatus}
         onChange={(checked) => onChange('printStatus', checked)}
       />
       <PrinterCardSettingsRow
-        title="HMS errors"
-        description="Show HMS health alerts the printer reports, as a header chip and warning summary."
+        title={tr('printer.card-settings.hms-errors-title')}
+        description={tr('printer.card-settings.hms-errors-description')}
         checked={value.hmsErrors}
         onChange={(checked) => onChange('hmsErrors', checked)}
       />
       <PrinterCardSettingsRow
-        title="Nozzle temps"
-        description="Show the live nozzle temperature readout on each printer card."
+        title={tr('printer.card-settings.nozzle-temperatures-title')}
+        description={tr('printer.card-settings.nozzle-temperatures-description')}
         checked={value.nozzleTemperatures}
         onChange={(checked) => onChange('nozzleTemperatures', checked)}
       />
       <PrinterCardSettingsRow
-        title="Bed temp"
-        description="Show the heated bed temperature on each printer card."
+        title={tr('printer.card-settings.bed-temperature-title')}
+        description={tr('printer.card-settings.bed-temperature-description')}
         checked={value.bedTemperature}
         onChange={(checked) => onChange('bedTemperature', checked)}
       />
       <PrinterCardSettingsRow
-        title="Chamber temp"
-        description="Show chamber temperature when the printer reports one."
+        title={tr('printer.card-settings.chamber-temperature-title')}
+        description={tr('printer.card-settings.chamber-temperature-description')}
         checked={value.chamberTemperature}
         onChange={(checked) => onChange('chamberTemperature', checked)}
       />
       <PrinterCardSettingsRow
-        title="Print speed"
-        description="Show the printer speed profile chip on each card."
+        title={tr('printer.card-settings.print-speed-title')}
+        description={tr('printer.card-settings.print-speed-description')}
         checked={value.printSpeed}
         onChange={(checked) => onChange('printSpeed', checked)}
       />
       <PrinterCardSettingsRow
-        title="Door state"
-        description="Show a door open or closed chip on supported printers."
+        title={tr('printer.card-settings.door-state-title')}
+        description={tr('printer.card-settings.door-state-description')}
         checked={value.doorState}
         onChange={(checked) => onChange('doorState', checked)}
       />
       <PrinterCardSettingsRow
-        title="Duct state"
-        description="Show the reported duct mode chip on supported printers."
+        title={tr('printer.card-settings.duct-state-title')}
+        description={tr('printer.card-settings.duct-state-description')}
         checked={value.ductState}
         onChange={(checked) => onChange('ductState', checked)}
       />
       <PrinterCardSettingsRow
-        title="AMS cards"
-        description="Show AMS units and external spool cards on printer cards."
+        title={tr('printer.card-settings.ams-cards-title')}
+        description={tr('printer.card-settings.ams-cards-description')}
         checked={value.amsCards}
         onChange={(checked) => onChange('amsCards', checked)}
       />
       <PrinterCardSettingsRow
-        title="Footer controls"
-        description="Show the action row with light, print, pause, resume, and stop controls."
+        title={tr('printer.card-settings.footer-controls-title')}
+        description={tr('printer.card-settings.footer-controls-description')}
         checked={value.footerControls}
         onChange={(checked) => onChange('footerControls', checked)}
       />

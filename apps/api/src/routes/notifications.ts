@@ -12,11 +12,16 @@ import {
   notificationTemplateEventSchema,
   notificationTemplateUpdateSchema,
   platformNotificationTemplateListResponseSchema,
-  platformNotificationTemplateUpdateSchema
+  platformNotificationTemplateUpdateSchema,
+  loadCatalog,
+  workspaceMessageLocale,
+  type Locale,
+  text
 } from '@printstream/shared'
+import { getGeneralSettings } from '../lib/general-settings.js'
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
 import { requireRequestPermission } from '../lib/authorization.js'
-import { badRequest, notFound } from '../lib/http-error.js'
+import { notFound } from '../lib/http-error.js'
 import {
   getNotificationTemplate,
   listNotificationTemplates,
@@ -31,31 +36,42 @@ import {
 } from '../lib/platform-notification-events.js'
 import { getSnapshot } from '../lib/notification-snapshots.js'
 import { broadcastNotificationTemplatesChanged } from '../lib/ws-resource-events.js'
+import { invalidRequest } from '../lib/validation-error.js'
 
 export const notificationsRouter = Router()
 
-notificationsRouter.get('/templates', requireRequestPermission(SETTINGS_MANAGE_PERMISSION), (_request, response) => {
-  response.json({ templates: listNotificationTemplates() })
+/**
+ * The language the request's workspace sends notifications in, with its catalog loaded: the
+ * editor shows the built-in wording the way recipients will get it.
+ */
+async function templateLocale(): Promise<Locale> {
+  const locale = workspaceMessageLocale(await getGeneralSettings())
+  await loadCatalog(locale)
+  return locale
+}
+
+notificationsRouter.get('/templates', requireRequestPermission(SETTINGS_MANAGE_PERMISSION), async (_request, response) => {
+  response.json({ templates: listNotificationTemplates(await templateLocale()) })
 })
 
-notificationsRouter.get('/templates/:event', requireRequestPermission(SETTINGS_MANAGE_PERMISSION), (request, response) => {
+notificationsRouter.get('/templates/:event', requireRequestPermission(SETTINGS_MANAGE_PERMISSION), async (request, response) => {
   const parsed = notificationTemplateEventSchema.safeParse(request.params.event)
   if (!parsed.success) {
-    throw notFound(`Unknown notification event: ${request.params.event}`)
+    throw notFound(text('error.notifications.unknown-notification-event', { event: String(request.params.event) }))
   }
-  response.json({ template: getNotificationTemplate(parsed.data) })
+  response.json({ template: getNotificationTemplate(parsed.data, await templateLocale()) })
 })
 
 notificationsRouter.put('/templates/:event', requireRequestPermission(SETTINGS_MANAGE_PERMISSION), async (request, response) => {
   const parsedEvent = notificationTemplateEventSchema.safeParse(request.params.event)
   if (!parsedEvent.success) {
-    throw notFound(`Unknown notification event: ${request.params.event}`)
+    throw notFound(text('error.notifications.unknown-notification-event', { event: String(request.params.event) }))
   }
   const parsedBody = notificationTemplateUpdateSchema.safeParse(request.body ?? {})
   if (!parsedBody.success) {
-    throw badRequest(parsedBody.error.issues[0]?.message ?? 'Invalid template update')
+    throw invalidRequest(parsedBody.error)
   }
-  const template = await updateNotificationTemplate(parsedEvent.data, parsedBody.data)
+  const template = await updateNotificationTemplate(parsedEvent.data, parsedBody.data, await templateLocale())
   annotateRequestAuditLog(request, {
     action: 'update-notification-template',
     resource: 'notification template',
@@ -71,9 +87,9 @@ notificationsRouter.put('/templates/:event', requireRequestPermission(SETTINGS_M
 notificationsRouter.delete('/templates/:event', requireRequestPermission(SETTINGS_MANAGE_PERMISSION), async (request, response) => {
   const parsed = notificationTemplateEventSchema.safeParse(request.params.event)
   if (!parsed.success) {
-    throw notFound(`Unknown notification event: ${request.params.event}`)
+    throw notFound(text('error.notifications.unknown-notification-event', { event: String(request.params.event) }))
   }
-  const template = await resetNotificationTemplate(parsed.data)
+  const template = await resetNotificationTemplate(parsed.data, await templateLocale())
   annotateRequestAuditLog(request, {
     action: 'reset-notification-template',
     resource: 'notification template',
@@ -96,7 +112,7 @@ notificationsRouter.delete('/templates/:event', requireRequestPermission(SETTING
  */
 function requirePlatformContext(request: import('express').Request): void {
   if (request.workspace) {
-    throw notFound('Platform notification templates are managed from the platform workspace.')
+    throw notFound(text('error.notifications.platform-notification-templates-managed-from'))
   }
 }
 
@@ -111,11 +127,11 @@ notificationsRouter.put('/platform-templates/:event', requireRequestPermission(S
   requirePlatformContext(request)
   const event = String(request.params.event ?? '')
   if (!isKnownPlatformNotificationEvent(event)) {
-    throw notFound(`Unknown platform notification event: ${event}`)
+    throw notFound(text('error.notifications.unknown-platform-notification-event', { event }))
   }
   const parsedBody = platformNotificationTemplateUpdateSchema.safeParse(request.body ?? {})
   if (!parsedBody.success) {
-    throw badRequest(parsedBody.error.issues[0]?.message ?? 'Invalid template update')
+    throw invalidRequest(parsedBody.error)
   }
   const template = await updatePlatformNotificationTemplate(event, parsedBody.data)
   annotateRequestAuditLog(request, {
@@ -131,7 +147,7 @@ notificationsRouter.delete('/platform-templates/:event', requireRequestPermissio
   requirePlatformContext(request)
   const event = String(request.params.event ?? '')
   if (!isKnownPlatformNotificationEvent(event)) {
-    throw notFound(`Unknown platform notification event: ${event}`)
+    throw notFound(text('error.notifications.unknown-platform-notification-event', { event }))
   }
   const template = await resetPlatformNotificationTemplate(event)
   annotateRequestAuditLog(request, {
@@ -152,7 +168,7 @@ notificationsRouter.delete('/platform-templates/:event', requireRequestPermissio
 notificationsRouter.get('/snapshots/:id', (request, response) => {
   const entry = getSnapshot(request.params.id)
   if (!entry) {
-    throw notFound('Snapshot not available')
+    throw notFound(text('error.notifications.snapshot-not-available'))
   }
   response.setHeader('Content-Type', entry.contentType)
   response.setHeader('Cache-Control', 'public, max-age=60')

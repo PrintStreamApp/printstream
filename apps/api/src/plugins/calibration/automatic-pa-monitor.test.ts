@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PrinterStatus } from '@printstream/shared'
-import { observeAutomaticPa } from './automatic-pa-monitor.js'
+import { AutomaticPaMonitorError, observeAutomaticPa } from './automatic-pa-monitor.js'
 import { automaticPaSetup } from './automatic-pa-protocol.js'
 
 const setup = automaticPaSetup({ nozzle_temperature: '220', textured_plate_temp: '55', filament_max_volumetric_speed: '12', filament_id: 'GFA00', setting_id: 'preset' }, 'Textured PEI Plate', 2)
 const reply = { result: 'success', nozzle_diameter: '0.4', filaments: [{ tray_id: 2, filament_id: 'GFA00', k_value: 0.025, n_coef: 1.4, confidence: 0 }] }
+
+/** Matches the monitor's refusal by its catalog key, the way callers classify it. */
+function refusal(key: string) {
+  return (error: unknown) => error instanceof AutomaticPaMonitorError && error.text?.key === key
+}
 
 /** Advance a simulated printer without opening transport connections or waiting on real timers. */
 function observe(stages: Array<{ stage: PrinterStatus['stage']; taskId?: string; online?: boolean }>, results = [reply], tick = 2000) {
@@ -24,7 +29,7 @@ function observe(stages: Array<{ stage: PrinterStatus['stage']; taskId?: string;
 
 test('an old finished state cannot be adopted as a fresh measurement', async () => {
   const run = observe([{ stage: 'finished' }], [reply], 30_000)
-  await assert.rejects(run.promise, /did not report.*starting/)
+  await assert.rejects(run.promise, refusal('error.calibration.automatic-not-started'))
   assert.equal(run.reads(), 0)
 })
 
@@ -36,20 +41,20 @@ test('reads only after an observed active job finishes and retries missing resul
 })
 
 test('a different finished task, cancellation and disconnect all refuse results', async () => {
-  for (const terminal of [
-    { stage: 'finished' as const, taskId: 'another-job' },
-    { stage: 'failed' as const },
-    { stage: 'idle' as const, online: false }
-  ]) {
+  for (const [terminal, key] of [
+    [{ stage: 'finished' as const, taskId: 'another-job' }, 'error.calibration.automatic-different-job'],
+    [{ stage: 'failed' as const }, 'error.calibration.automatic-printer-cancelled'],
+    [{ stage: 'idle' as const, online: false }, 'error.calibration.automatic-printer-disconnected']
+  ] as const) {
     const run = observe([{ stage: 'printing', taskId: 'calibration' }, terminal])
-    await assert.rejects(run.promise)
+    await assert.rejects(run.promise, refusal(key))
     assert.equal(run.reads(), 0)
   }
 })
 
 test('active jobs and missing measurements have bounded deadlines', async () => {
-  await assert.rejects(observe([{ stage: 'printing' }], [reply], 600_000).promise, /timed out/)
-  await assert.rejects(observe([{ stage: 'printing' }, { stage: 'finished' }], [{ ...reply, filaments: [] }], 30_000).promise, /matching.*measurement/)
+  await assert.rejects(observe([{ stage: 'printing' }], [reply], 600_000).promise, refusal('error.calibration.automatic-timed-out'))
+  await assert.rejects(observe([{ stage: 'printing' }, { stage: 'finished' }], [{ ...reply, filaments: [] }], 30_000).promise, refusal('error.calibration.automatic-no-matching-result'))
 })
 
 test('shutdown refuses a result even if its request was already in flight', async () => {
@@ -68,5 +73,5 @@ test('a new job during a result request cannot lend its measurement to this run'
       return reply
     },
     signal: new AbortController().signal
-  }), /changed jobs/)
+  }), refusal('error.calibration.automatic-changed-jobs'))
 })

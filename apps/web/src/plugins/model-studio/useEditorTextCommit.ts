@@ -4,6 +4,7 @@
  * existing focused modules. A session chooses its host once, so a later selection change cannot
  * quietly turn hosted text into a second standalone object or make standalone text its own child.
  */
+import { tr } from '../../localization/i18n'
 import { useCallback, useEffect, type Dispatch, type SetStateAction } from 'react'
 import * as THREE from 'three'
 import { toast } from '../../lib/toast'
@@ -88,7 +89,7 @@ export function useEditorTextCommit(options: TextCommitOptions) {
 
     const hostId = addedPartHostId(instance)
     if (hostId == null) {
-      toast.error('This model cannot take text yet.')
+      toast.error(tr('editor.text.unsupported-model'))
       return
     }
     await commitHostedText({
@@ -129,7 +130,7 @@ export function useEditorTextCommit(options: TextCommitOptions) {
       loadedValueRef.current = null
       if (loaded && textToolValuesEqual(loaded, value)) return
       void applyTextPart().catch((error: unknown) => {
-        toast.error(error instanceof Error ? error.message : 'Unable to update the text.')
+        toast.error(error instanceof Error ? error.message : tr('editor.text.update-failed'))
       })
     }, 200)
     return () => { cancelled = true; window.clearTimeout(timer) }
@@ -142,7 +143,7 @@ export function useEditorTextCommit(options: TextCommitOptions) {
       setUserFaces((current) => [...current.filter((entry) => entry.id !== face.id), face])
       setValue((current) => ({ ...current, family: face.family, bold: false, italic: false }))
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'That file could not be read as a font.')
+      toast.error(error instanceof Error ? error.message : tr('editor.text.font-unreadable'))
     }
   }, [setUserFaces, setValue])
 

@@ -10,6 +10,7 @@
 import { Box, FormControl, FormLabel, Option, Select, Tooltip } from '@mui/joy'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import type { PrintNozzleOffsetCalibrationMode, PrintOnOffAutoMode, PrintTimelapseStorage } from '@printstream/shared'
+import { useTr } from '../../localization/i18n'
 
 const printOptionFieldSx = {
   display: 'grid',
@@ -25,13 +26,6 @@ const printOptionSelectSx = {
   width: { xs: '100%', sm: '8.25rem' },
   maxWidth: '100%',
   justifySelf: { xs: 'stretch', sm: 'end' }
-} as const
-
-const printOptionHelpText = {
-  bedLevel: 'This checks the flatness of the heatbed. Leveling makes the extruded height uniform.',
-  flowCalibration: 'This process determines the dynamic flow values to improve overall print quality. Automatic mode skips calibration if the filament was calibrated recently.',
-  nozzleOffsetCalibration: 'Calibrate nozzle offsets to enhance print quality. Automatic mode checks for calibration before printing and skips it when unnecessary.',
-  externalFilamentChangeAssist: 'Pause multi-color prints at external-spool changes so filament can be changed manually.'
 } as const
 
 export function PrintOptionLabel({ label, tooltip }: { label: string; tooltip?: string }) {
@@ -119,93 +113,97 @@ export function PrintStartOptionsFields({
   onNozzleOffsetCalibrationChange,
   capabilities
 }: PrintStartOptionsFieldsProps) {
+  const { tr } = useTr()
   const caps = capabilities ?? ALL_CAPABILITIES
+  const off = tr('library.print.option-off')
+  const on = tr('library.print.option-on')
+  const auto = tr('library.print.option-auto')
   return (
     <Box sx={{ minWidth: 0, width: '100%', display: 'grid', gap: 1 }}>
       {caps.timelapse && (
         <FormControl sx={printOptionFieldSx}>
-          <PrintOptionLabel label="Timelapse" />
+          <PrintOptionLabel label={tr('library.print.timelapse')} />
           <Select<'off' | 'on'>
             value={timelapse ? 'on' : 'off'}
             onChange={(_event, value) => value && onTimelapseChange(value === 'on')}
             size="sm"
             sx={printOptionSelectSx}
           >
-            <Option value="off">Off</Option>
-            <Option value="on">On</Option>
+            <Option value="off">{off}</Option>
+            <Option value="on">{on}</Option>
           </Select>
         </FormControl>
       )}
       {caps.timelapse && caps.internalTimelapseStorage && timelapse && (
         <FormControl sx={printOptionFieldSx}>
-          <PrintOptionLabel label="Save timelapse to" />
+          <PrintOptionLabel label={tr('library.print.timelapse-storage')} />
           <Select<PrintTimelapseStorage>
             value={timelapseStorage}
             onChange={(_event, value) => value && onTimelapseStorageChange(value)}
             size="sm"
             sx={printOptionSelectSx}
           >
-            <Option value="external">Memory card</Option>
-            <Option value="internal">Built-in storage</Option>
+            <Option value="external">{tr('library.print.storage-memory-card')}</Option>
+            <Option value="internal">{tr('library.print.storage-built-in')}</Option>
           </Select>
         </FormControl>
       )}
       {caps.externalFilamentChangeAssist && needsExternalSpoolChangeAssist && (
         <FormControl sx={printOptionFieldSx}>
-          <PrintOptionLabel label="External spool change assist" tooltip={printOptionHelpText.externalFilamentChangeAssist} />
+          <PrintOptionLabel label={tr('library.print.external-spool-assist')} tooltip={tr('library.print.external-spool-assist-help')} />
           <Select<'off' | 'on'>
             value={externalFilamentChangeAssist ? 'on' : 'off'}
             onChange={(_event, value) => value && onExternalFilamentChangeAssistChange(value === 'on')}
             size="sm"
             sx={printOptionSelectSx}
           >
-            <Option value="off">Off</Option>
-            <Option value="on">On</Option>
+            <Option value="off">{off}</Option>
+            <Option value="on">{on}</Option>
           </Select>
         </FormControl>
       )}
       {caps.bedLevel && (
         <FormControl sx={printOptionFieldSx}>
-          <PrintOptionLabel label="Auto Bed Leveling" tooltip={printOptionHelpText.bedLevel} />
+          <PrintOptionLabel label={tr('library.print.bed-leveling')} tooltip={tr('library.print.bed-leveling-help')} />
           <Select<PrintOnOffAutoMode>
             value={bedLevel}
             onChange={(_event, value) => value && onBedLevelChange(value)}
             size="sm"
             sx={printOptionSelectSx}
           >
-            <Option value="off">Off</Option>
-            <Option value="on">On</Option>
-            {caps.bedLevelAuto && <Option value="auto">Auto</Option>}
+            <Option value="off">{off}</Option>
+            <Option value="on">{on}</Option>
+            {caps.bedLevelAuto && <Option value="auto">{auto}</Option>}
           </Select>
         </FormControl>
       )}
       {caps.flowCalibration && (
         <FormControl sx={printOptionFieldSx}>
-          <PrintOptionLabel label="Flow Dynamics Calibration" tooltip={printOptionHelpText.flowCalibration} />
+          <PrintOptionLabel label={tr('library.print.flow-calibration')} tooltip={tr('library.print.flow-calibration-help')} />
           <Select<PrintOnOffAutoMode>
             value={flowCalibration}
             onChange={(_event, value) => value && onFlowCalibrationChange(value)}
             size="sm"
             sx={printOptionSelectSx}
           >
-            <Option value="off">Off</Option>
-            <Option value="on">On</Option>
-            {caps.flowCalibrationAuto && <Option value="auto">Auto</Option>}
+            <Option value="off">{off}</Option>
+            <Option value="on">{on}</Option>
+            {caps.flowCalibrationAuto && <Option value="auto">{auto}</Option>}
           </Select>
         </FormControl>
       )}
       {caps.nozzleOffsetCalibration && (
         <FormControl sx={printOptionFieldSx}>
-          <PrintOptionLabel label="Nozzle Offset Calibration" tooltip={printOptionHelpText.nozzleOffsetCalibration} />
+          <PrintOptionLabel label={tr('library.print.nozzle-offset-calibration')} tooltip={tr('library.print.nozzle-offset-calibration-help')} />
           <Select<PrintNozzleOffsetCalibrationMode>
             value={nozzleOffsetCalibration}
             onChange={(_event, value) => value && onNozzleOffsetCalibrationChange(value)}
             size="sm"
             sx={printOptionSelectSx}
           >
-            <Option value="off">Off</Option>
-            <Option value="on">On</Option>
-            <Option value="auto">Auto</Option>
+            <Option value="off">{off}</Option>
+            <Option value="on">{on}</Option>
+            <Option value="auto">{auto}</Option>
           </Select>
         </FormControl>
       )}

@@ -3,6 +3,7 @@ import OpenInNewRounded from '@mui/icons-material/OpenInNewRounded'
 import { extractErrorMessage, type LibraryDownloadLinkResponse } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
 import { toast } from '../../lib/toast'
+import { useTr } from '../../localization/i18n'
 
 /** Library files Bambu Studio can import directly from a download URL. */
 const IMPORTABLE_MODEL_PATTERN = /\.(3mf|stl|step|stp)$/i
@@ -16,6 +17,7 @@ const IMPORTABLE_MODEL_PATTERN = /\.(3mf|stl|step|stp)$/i
  * the deep link. Requires download permission (passed in as `canDownload`).
  */
 export function LibraryOpenInBambuStudioAction(props: Record<string, unknown>) {
+  const { tr } = useTr()
   const fileId = typeof props.fileId === 'string' ? props.fileId : null
   const name = typeof props.name === 'string' ? props.name : null
   const canDownload = props.canDownload === true
@@ -25,21 +27,21 @@ export function LibraryOpenInBambuStudioAction(props: Record<string, unknown>) {
 
   const openInBambuStudio = async () => {
     onAction?.()
-    const toastId = toast.loading('Opening in Bambu Studio…')
+    const toastId = toast.loading(tr('editor.dialogs.bambu-studio.opening'))
     try {
       const { url } = await apiFetch<LibraryDownloadLinkResponse>(`/api/library/${fileId}/download-link`, {
         method: 'POST'
       })
       window.location.href = `bambustudio://open?file=${encodeURIComponent(url)}`
       toast.update(toastId, {
-        message: 'Opening in Bambu Studio…',
+        message: tr('editor.dialogs.bambu-studio.opening'),
         tone: 'success',
         loading: false,
         durationMs: 6000
       })
     } catch (error) {
       toast.update(toastId, {
-        message: extractErrorMessage(error, 'Could not open in Bambu Studio'),
+        message: extractErrorMessage(error, tr('editor.dialogs.bambu-studio.failed')),
         tone: 'danger',
         loading: false,
         durationMs: 6000
@@ -50,7 +52,7 @@ export function LibraryOpenInBambuStudioAction(props: Record<string, unknown>) {
   return (
     <MenuItem onClick={() => { void openInBambuStudio() }}>
       <ListItemDecorator><OpenInNewRounded /></ListItemDecorator>
-      Open in Bambu Studio
+      {tr('editor.dialogs.bambu-studio.open')}
     </MenuItem>
   )
 }

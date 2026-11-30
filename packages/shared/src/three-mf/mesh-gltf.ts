@@ -36,6 +36,7 @@
  */
 import { assertImportTriangleBudget, computeMeshBounds, MAX_IMPORT_TRIANGLES, mergeImportedMeshes, weldImportedMeshVertices } from './mesh-stl.js'
 import { ModelImportError } from './imported-mesh.js'
+import { text } from '../messages/localized-text.js'
 import type { ImportedMesh, ImportedMeshPart } from './imported-mesh.js'
 import { sampleTexturedTriangles, type DecodedTextureImage } from './mesh-texture.js'
 import {
@@ -84,7 +85,7 @@ export function parseGltfMesh(
     if (mesh == null) continue
     for (const [index, primitive] of (mesh.primitives ?? []).entries()) {
       if (primitive.extensions?.KHR_draco_mesh_compression != null) {
-        throw new ModelImportError('This glTF uses Draco mesh compression, which cannot be imported')
+        throw new ModelImportError(text('editor.import.gltf-draco'))
       }
       // An absent `mode` defaults to TRIANGLES per the spec; anything else is a point cloud, a line
       // set or a strip/fan, none of which is printable geometry. Skipped rather than refused: a scene
@@ -98,7 +99,7 @@ export function parseGltfMesh(
         ? Array.from({ length: positions.length / 3 }, (_, vertex) => vertex)
         : readAccessorIntegers(json, buffers, primitive.indices)
       if (indices.length < 3) continue
-      if (indices.length % 3 !== 0) throw new ModelImportError('glTF triangle index count is not divisible by three')
+      if (indices.length % 3 !== 0) throw new ModelImportError(text('editor.import.gltf-index-count-invalid'))
 
       // Indices come from the file and are NOT implied by the accessor bounds check: an index may
       // sit comfortably inside its own accessor and still name a vertex the POSITION accessor does
@@ -109,7 +110,7 @@ export function parseGltfMesh(
       const vertexCount = positions.length / 3
       for (const index of indices) {
         if (!Number.isInteger(index) || index < 0 || index >= vertexCount) {
-          throw new ModelImportError('glTF contains an invalid vertex index')
+          throw new ModelImportError(text('editor.import.gltf-vertex-index-invalid'))
         }
       }
 
@@ -166,7 +167,7 @@ export function parseGltfMesh(
     }
   }
 
-  if (parts.length === 0) throw new ModelImportError('glTF contained no triangles')
+  if (parts.length === 0) throw new ModelImportError(text('editor.import.gltf-no-triangles'))
   const merged = mergeImportedMeshes(parts.map((part) => part.mesh))
   return parts.length > 1 ? { ...merged, parts } : merged
 }
@@ -213,13 +214,13 @@ function readGlbChunks(bytes: Uint8Array): { json: GltfDocument; binary?: Uint8A
     const length = view.getUint32(offset, true)
     const type = view.getUint32(offset + 4, true)
     const start = offset + 8
-    if (start + length > bytes.length) throw new ModelImportError('glTF file is truncated')
+    if (start + length > bytes.length) throw new ModelImportError(text('editor.import.gltf-truncated'))
     if (type === GLB_CHUNK_JSON) json = parseJsonDocument(bytes.subarray(start, start + length))
     else if (type === GLB_CHUNK_BIN) binary = bytes.subarray(start, start + length)
     // Chunks are 4-byte aligned, and the padding is not counted in `length`.
     offset = start + length + ((4 - (length % 4)) % 4)
   }
-  if (!json) throw new ModelImportError('glTF file has no JSON chunk')
+  if (!json) throw new ModelImportError(text('editor.import.gltf-no-json'))
   return binary ? { json, binary } : { json }
 }
 
@@ -232,9 +233,9 @@ function parseJsonDocument(bytes: Uint8Array): GltfDocument {
   try {
     parsed = JSON.parse(new TextDecoder().decode(bytes))
   } catch {
-    throw new ModelImportError('glTF file could not be read')
+    throw new ModelImportError(text('editor.import.gltf-unreadable'))
   }
-  if (parsed == null || typeof parsed !== 'object') throw new ModelImportError('glTF file could not be read')
+  if (parsed == null || typeof parsed !== 'object') throw new ModelImportError(text('editor.import.gltf-unreadable'))
   return parsed as GltfDocument
 }
 
@@ -248,11 +249,11 @@ function parseJsonDocument(bytes: Uint8Array): GltfDocument {
 function resolveBuffers(json: GltfDocument, binary: Uint8Array | undefined): Uint8Array[] {
   return (json.buffers ?? []).map((buffer) => {
     if (buffer.uri == null) {
-      if (!binary) throw new ModelImportError('glTF file is missing its binary chunk')
+      if (!binary) throw new ModelImportError(text('editor.import.gltf-binary-chunk-missing'))
       return binary
     }
     if (buffer.uri.startsWith('data:')) return decodeGltfDataUri(buffer.uri)
-    throw new ModelImportError('This glTF refers to a separate binary file, so only a self-contained .glb or .gltf can be imported')
+    throw new ModelImportError(text('editor.import.gltf-binary-external'))
   })
 }
 
@@ -270,7 +271,7 @@ function readAccessorFloats(json: GltfDocument, buffers: Uint8Array[], accessorI
   const { view, accessor, stride } = accessorView(json, buffers, accessorIndex)
   const size = COMPONENT_BYTES[accessor.componentType]
   if (size == null || accessor.componentType !== 5126 || accessor.type !== 'VEC3') {
-    throw new ModelImportError('glTF vertex positions are in a format that cannot be imported')
+    throw new ModelImportError(text('editor.import.gltf-positions-format'))
   }
   const out: number[] = []
   for (let element = 0; element < accessor.count; element += 1) {
@@ -285,9 +286,9 @@ function readAccessorFloats(json: GltfDocument, buffers: Uint8Array[], accessorI
 /** Read VEC2 texture coordinates, including the normalized integer encodings glTF permits. */
 function readTextureCoordinates(json: GltfDocument, buffers: Uint8Array[], accessorIndex: number): number[] {
   const { view, accessor, stride } = accessorView(json, buffers, accessorIndex)
-  if (accessor.type !== 'VEC2') throw new ModelImportError('glTF texture coordinates are in a format that cannot be imported')
+  if (accessor.type !== 'VEC2') throw new ModelImportError(text('editor.import.gltf-texture-coordinates-format'))
   const size = COMPONENT_BYTES[accessor.componentType]
-  if (size == null) throw new ModelImportError('glTF texture coordinates are in a format that cannot be imported')
+  if (size == null) throw new ModelImportError(text('editor.import.gltf-texture-coordinates-format'))
   let read: ((at: number) => number) | null = null
   if (accessor.componentType === 5126) {
     read = (at) => view.getFloat32(at, true)
@@ -296,7 +297,7 @@ function readTextureCoordinates(json: GltfDocument, buffers: Uint8Array[], acces
   } else if (accessor.componentType === 5123 && accessor.normalized) {
     read = (at) => view.getUint16(at, true) / 65535
   }
-  if (!read) throw new ModelImportError('glTF texture coordinates are in a format that cannot be imported')
+  if (!read) throw new ModelImportError(text('editor.import.gltf-texture-coordinates-format'))
   const out: number[] = []
   for (let element = 0; element < accessor.count; element += 1) {
     const base = element * (stride || 2 * size)
@@ -315,7 +316,7 @@ function readTextureCoordinates(json: GltfDocument, buffers: Uint8Array[], acces
 function readAccessorIntegers(json: GltfDocument, buffers: Uint8Array[], accessorIndex: number): number[] {
   const { view, accessor, stride } = accessorView(json, buffers, accessorIndex)
   const read = INDEX_READERS[accessor.componentType]
-  if (!read) throw new ModelImportError('glTF triangle indices are in a format that cannot be imported')
+  if (!read) throw new ModelImportError(text('editor.import.gltf-indices-format'))
   const step = stride || COMPONENT_BYTES[accessor.componentType]!
   const out: number[] = []
   for (let element = 0; element < accessor.count; element += 1) out.push(read(view, element * step))
@@ -342,21 +343,21 @@ function accessorView(json: GltfDocument, buffers: Uint8Array[], accessorIndex: 
   stride: number
 } {
   const accessor = (json.accessors ?? [])[accessorIndex]
-  if (!accessor) throw new ModelImportError('glTF file is missing mesh data')
-  if (accessor.sparse != null) throw new ModelImportError('glTF sparse accessors cannot be imported')
+  if (!accessor) throw new ModelImportError(text('editor.import.gltf-mesh-data-missing'))
+  if (accessor.sparse != null) throw new ModelImportError(text('editor.import.gltf-sparse'))
   const bufferView = (json.bufferViews ?? [])[accessor.bufferView ?? -1]
-  if (!bufferView) throw new ModelImportError('glTF file is missing mesh data')
+  if (!bufferView) throw new ModelImportError(text('editor.import.gltf-mesh-data-missing'))
   const buffer = buffers[bufferView.buffer]
-  if (!buffer) throw new ModelImportError('glTF file is missing mesh data')
+  if (!buffer) throw new ModelImportError(text('editor.import.gltf-mesh-data-missing'))
 
   const size = COMPONENT_BYTES[accessor.componentType] ?? 0
   const components = ACCESSOR_COMPONENTS[accessor.type] ?? 0
-  if (size === 0 || components === 0) throw new ModelImportError('glTF file is missing mesh data')
+  if (size === 0 || components === 0) throw new ModelImportError(text('editor.import.gltf-mesh-data-missing'))
   const stride = bufferView.byteStride ?? 0
   const start = (bufferView.byteOffset ?? 0) + (accessor.byteOffset ?? 0)
   const span = accessor.count <= 0 ? 0 : (accessor.count - 1) * (stride || components * size) + components * size
   if (start < 0 || accessor.count < 0 || start + span > buffer.byteLength) {
-    throw new ModelImportError('glTF file is truncated')
+    throw new ModelImportError(text('editor.import.gltf-truncated'))
   }
   return { view: new DataView(buffer.buffer, buffer.byteOffset + start, span), accessor, stride }
 }

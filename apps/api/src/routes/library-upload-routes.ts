@@ -10,7 +10,7 @@ import express, { type Router } from 'express'
 import type { NextFunction, Request, Response } from 'express'
 import multer from 'multer'
 import { z } from 'zod'
-import { LIBRARY_UPLOAD_PERMISSION } from '@printstream/shared'
+import { LIBRARY_UPLOAD_PERMISSION, text } from '@printstream/shared'
 import { skipRequestAuditLog } from '../lib/audit-logs.js'
 import { requestHasDemoModeRestrictions } from '../lib/demo-mode.js'
 import { env } from '../lib/env.js'
@@ -30,6 +30,7 @@ import {
 import { requireRequestPermission } from '../lib/authorization.js'
 import { requireRequestWorkspaceId, requireRouteParam, singleUploadWithLimit } from '../lib/request-helpers.js'
 import { chunkUploadCompleteSchema, completeLibraryUpload, completionFromDurableReceipt, createLibraryFileFromUpload } from './library-upload-completion.js'
+import { invalidRequest } from '../lib/validation-error.js'
 
 /**
  * Cap on individual library uploads. Sliced 3MFs from Bambu Studio for
@@ -41,7 +42,7 @@ const MAX_UPLOAD_BYTES = env.LIBRARY_MAX_UPLOAD_BYTES
 const CHUNK_UPLOAD_BYTES = 16 * 1024 * 1024
 
 const DEMO_LIBRARY_UPLOAD_MAX_BYTES = 15 * 1024 * 1024
-const DEMO_LIBRARY_UPLOAD_MESSAGE = 'In the public demo, uploads must be temporary files no larger than 15 MB.'
+const DEMO_LIBRARY_UPLOAD_TEXT = text('error.demo.upload-temporary-small')
 
 const chunkUploadInitSchema = z.object({
   fileName: z.string().trim().min(1).max(255),
@@ -80,7 +81,7 @@ function uploadSingle(field: string) {
     field,
     maxBytes: MAX_UPLOAD_BYTES,
     onLimitExceeded: (maxBytes) =>
-      new HttpError(413, `File exceeds ${Math.round(maxBytes / (1024 * 1024))} MB upload limit`),
+      new HttpError(413, text('error.uploads.file-too-large', { limit: Math.round(maxBytes / (1024 * 1024)) })),
     onMulterError: (error) => new HttpError(400, error.message)
   })
 }
@@ -89,7 +90,7 @@ function uploadChunkBody(request: Request, response: Response, next: NextFunctio
   express.raw({ type: 'application/octet-stream', limit: CHUNK_UPLOAD_BYTES })(request, response, (error: unknown) => {
     if (isPayloadTooLargeError(error)) {
       const limitMb = Math.round(CHUNK_UPLOAD_BYTES / (1024 * 1024))
-      next(new HttpError(413, `Chunk exceeds ${limitMb} MB upload chunk limit`))
+      next(new HttpError(413, text('error.uploads.chunk-over-limit', { limit: limitMb })))
       return
     }
     next(error)
@@ -144,10 +145,10 @@ export function registerLibraryUploadRoutes(
     skipRequestAuditLog(request)
     await pruneExpiredUploadSessions()
     const parsed = chunkUploadInitSchema.safeParse(request.body)
-    if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid upload payload')
+    if (!parsed.success) throw invalidRequest(parsed.error)
     if (parsed.data.sizeBytes > MAX_UPLOAD_BYTES) {
       const limitMb = Math.round(MAX_UPLOAD_BYTES / (1024 * 1024))
-      throw new HttpError(413, `File exceeds ${limitMb} MB upload limit`)
+      throw new HttpError(413, text('error.uploads.file-too-large', { limit: limitMb }))
     }
     const hidden = resolveLibraryUploadHidden(request, parsed.data.hidden ?? false, parsed.data.sizeBytes)
     const workspaceId = requireRequestWorkspaceId(request)
@@ -176,7 +177,7 @@ export function registerLibraryUploadRoutes(
     const session = await readUploadSession(uploadId)
     if (!session) {
       const receipt = await prisma.libraryUploadCompletion.findFirst({ where: { id: uploadId, workspaceId } })
-      if (receipt?.status !== 'completed') throw notFound('Upload session not found')
+      if (receipt?.status !== 'completed') throw notFound(text('error.uploads.session-not-found'))
       response.json({
         upload: {
           phase: 'completed',
@@ -188,7 +189,7 @@ export function registerLibraryUploadRoutes(
       })
       return
     }
-    if (session.workspaceId !== workspaceId) throw notFound('Upload session not found')
+    if (session.workspaceId !== workspaceId) throw notFound(text('error.uploads.session-not-found'))
     if (!session.completion && session.phase !== 'receiving') {
       const receipt = await prisma.libraryUploadCompletion.findFirst({ where: { id: uploadId, workspaceId } })
       if (receipt?.status === 'completed') {
@@ -211,22 +212,22 @@ export function registerLibraryUploadRoutes(
       const uploadId = requireRouteParam(request.params.uploadId, 'Upload id')
       const workspaceId = requireRequestWorkspaceId(request)
       const chunk = Buffer.isBuffer(request.body) ? request.body : null
-      if (!chunk || chunk.byteLength === 0) throw badRequest('Upload chunk is empty')
-      if (chunk.byteLength > CHUNK_UPLOAD_BYTES) throw badRequest('Upload chunk is too large')
+      if (!chunk || chunk.byteLength === 0) throw badRequest(text('error.uploads.chunk-empty'))
+      if (chunk.byteLength > CHUNK_UPLOAD_BYTES) throw badRequest(text('error.uploads.chunk-too-large'))
       const offsetHeader = request.header('X-Upload-Offset')
       // The read offset-check append write-back is one critical section per
       // upload; run it under the per-uploadId mutex so concurrent chunks for the
       // same session can't race.
       const result = await uploadChunkMutex.run(uploadId, async () => {
         const session = await readUploadSession(uploadId)
-        if (!session) throw notFound('Upload session not found')
-        if (session.workspaceId !== workspaceId) throw notFound('Upload session not found')
+        if (!session) throw notFound(text('error.uploads.session-not-found'))
+        if (session.workspaceId !== workspaceId) throw notFound(text('error.uploads.session-not-found'))
         const offset = offsetHeader == null ? session.receivedBytes : Number(offsetHeader)
         if (!Number.isSafeInteger(offset) || offset !== session.receivedBytes) {
-          throw conflict(`Upload offset mismatch. Resume at byte ${session.receivedBytes}.`)
+          throw conflict(text('validation.request-invalid'))
         }
         if (session.receivedBytes + chunk.byteLength > session.sizeBytes) {
-          throw badRequest('Upload chunk exceeds declared file size')
+          throw badRequest(text('error.uploads.chunk-exceeds-size'))
         }
         const { dataPath } = sessionPaths(uploadId)
         await appendFile(dataPath, chunk)
@@ -246,9 +247,9 @@ export function registerLibraryUploadRoutes(
     await uploadChunkMutex.run(uploadId, async () => {
       const session = await readUploadSession(uploadId)
       if (session) {
-        if (session.workspaceId !== workspaceId) throw notFound('Upload session not found')
+        if (session.workspaceId !== workspaceId) throw notFound(text('error.uploads.session-not-found'))
         if (session.phase !== 'receiving') {
-          throw conflict('Upload completion has started and can no longer be cancelled')
+          throw conflict(text('error.uploads.completion-started'))
         }
       }
       await deleteUploadSession(uploadId)
@@ -268,13 +269,13 @@ export function registerLibraryUploadRoutes(
   router.post('/uploads/:uploadId/complete', requireRequestPermission(LIBRARY_UPLOAD_PERMISSION), async (request, response) => {
     const uploadId = requireRouteParam(request.params.uploadId, 'Upload id')
     const parsedBody = chunkUploadCompleteSchema.safeParse(request.body ?? {})
-    if (!parsedBody.success) throw badRequest(parsedBody.error.issues[0]?.message ?? 'Invalid upload completion payload')
+    if (!parsedBody.success) throw invalidRequest(parsedBody.error)
     const workspaceId = requireRequestWorkspaceId(request)
     const completion = await uploadChunkMutex.run(uploadId, async () => {
       const completionDigest = createHash('sha256').update(JSON.stringify(parsedBody.data)).digest('hex')
       const receipt = await prisma.libraryUploadCompletion.findFirst({ where: { id: uploadId, workspaceId } })
       if (receipt && receipt.intentDigest !== completionDigest) {
-        throw conflict('Upload completion was already requested with different options')
+        throw conflict(text('error.uploads.completion-options-differ'))
       }
       if (receipt?.status === 'completed') {
         // A timed-out client is replaying an already-recorded result. The original request owns the
@@ -283,17 +284,17 @@ export function registerLibraryUploadRoutes(
         return await completionFromDurableReceipt(receipt, toDto)
       }
       const session = await readUploadSession(uploadId)
-      if (!session || session.workspaceId !== workspaceId) throw notFound('Upload session not found')
+      if (!session || session.workspaceId !== workspaceId) throw notFound(text('error.uploads.session-not-found'))
       if (session.completion) {
         if (session.completionDigest !== completionDigest) {
-          throw conflict('Upload completion was already requested with different options')
+          throw conflict(text('error.uploads.completion-options-differ'))
         }
         // Same replay case as a durable receipt above, served from the retained session cache.
         skipRequestAuditLog(request)
         return session.completion
       }
       if (session.completionDigest && session.completionDigest !== completionDigest) {
-        throw conflict('Upload completion is already running with different options')
+        throw conflict(text('error.uploads.completion-running-differ'))
       }
       return await completeLibraryUpload({ request, workspaceId, session, completionDigest, payload: parsedBody.data, toDto, assertDemoLibraryFileMutationAllowed })
     })
@@ -321,7 +322,7 @@ function parseBooleanField(value: unknown): boolean {
 function resolveLibraryUploadHidden(request: Request, hidden: boolean, sizeBytes: number): boolean {
   if (!requestHasDemoModeRestrictions(request)) return hidden
   if (sizeBytes > DEMO_LIBRARY_UPLOAD_MAX_BYTES) {
-    throw new HttpError(413, DEMO_LIBRARY_UPLOAD_MESSAGE)
+    throw new HttpError(413, DEMO_LIBRARY_UPLOAD_TEXT)
   }
   return true
 }

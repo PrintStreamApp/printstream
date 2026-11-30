@@ -5,18 +5,13 @@
 import { z } from 'zod'
 import rawChangelog from '../companion-changelog.json'
 import { getUnreadReleaseEntries } from './releaseUnread'
-
-const companionReleaseSchema = z.object({
-  version: z.string().min(1),
-  releasedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  changes: z.array(z.string().min(1)).min(1)
-})
+import { releaseEntrySchema, type ReleaseEntry } from './releaseChanges'
 
 const companionChangelogSchema = z.object({
-  releases: z.array(companionReleaseSchema)
+  releases: z.array(releaseEntrySchema)
 })
 
-export type CompanionRelease = z.infer<typeof companionReleaseSchema>
+export type CompanionRelease = ReleaseEntry
 
 /** Installed-app release notes embedded in the web build, newest first. */
 export const companionReleases = companionChangelogSchema.parse(rawChangelog).releases

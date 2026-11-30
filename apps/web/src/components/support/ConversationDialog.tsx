@@ -33,6 +33,7 @@ import { MessageAttachments } from './MessageAttachments'
 import { supportConversationAttribution, supportMessageSenderName } from './conversationAttribution'
 import { formatMessageTime, SUPPORT_KIND_META } from './supportKinds'
 import { ListSkeleton } from '../ListSkeleton'
+import { useTr } from '../../localization/i18n'
 
 /**
  * Message bodies reference pasted images as viewer-neutral `attachment:<id>`
@@ -57,6 +58,7 @@ export function ConversationDialog({
   userBase?: string
   onClose: () => void
 }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const base = viewer === 'platform' ? '/api/platform/support' : userBase
   // While this thread is open and focused, its push notifications are noise;
@@ -147,7 +149,7 @@ export function ConversationDialog({
               )}
               {resolved && (
                 <Chip size="sm" variant="soft" color="success" startDecorator={<CheckCircleRoundedIcon />}>
-                  Resolved
+                  {tr('support.resolved')}
                 </Chip>
               )}
               {viewer === 'platform' && conversation && (
@@ -158,8 +160,12 @@ export function ConversationDialog({
                   startDecorator={<SupportAgentRoundedIcon />}
                 >
                   {conversation.assignedToUserId
-                    ? `Handled by ${assignedToMe ? 'you' : conversation.assignedToName ?? 'an operator'}`
-                    : 'Unclaimed'}
+                    ? (assignedToMe
+                      ? tr('support.handled-by-you')
+                      : conversation.assignedToName != null
+                        ? tr('support.handled-by', { name: conversation.assignedToName })
+                        : tr('support.handled-by-operator'))
+                    : tr('support.unclaimed')}
                 </Chip>
               )}
               {viewer === 'platform' && conversation && (
@@ -171,7 +177,7 @@ export function ConversationDialog({
                     loading={claimMutation.isPending}
                     onClick={() => claimMutation.mutate(!assignedToMe)}
                   >
-                    {assignedToMe ? 'Release' : conversation.assignedToUserId ? 'Take over' : 'Claim'}
+                    {assignedToMe ? tr('support.release') : conversation.assignedToUserId ? tr('support.take-over') : tr('support.claim')}
                   </Button>
                   <Button
                     size="sm"
@@ -180,13 +186,13 @@ export function ConversationDialog({
                     loading={resolveMutation.isPending}
                     onClick={() => resolveMutation.mutate(!resolved)}
                   >
-                    {resolved ? 'Reopen' : 'Mark resolved'}
+                    {resolved ? tr('support.reopen') : tr('support.mark-resolved')}
                   </Button>
                 </Stack>
               )}
             </Stack>
             <Typography level="title-lg" sx={{ overflowWrap: 'anywhere' }}>
-              {conversation?.subject ?? 'Conversation'}
+              {conversation?.subject ?? tr('support.conversation')}
             </Typography>
             {viewer === 'platform' && conversation && (
               <Typography level="body-xs" textColor="text.tertiary">
@@ -199,7 +205,7 @@ export function ConversationDialog({
           {detailQuery.isPending ? (
             <ListSkeleton rows={2} />
           ) : detailQuery.isError || !detailQuery.data ? (
-            <Typography level="body-sm" color="danger">This conversation could not be loaded.</Typography>
+            <Typography level="body-sm" color="danger">{tr('support.load-failed')}</Typography>
           ) : (
             <Stack spacing={1.5} sx={{ py: 0.5 }}>
               {detailQuery.data.messages.map((message) => (
@@ -220,20 +226,20 @@ export function ConversationDialog({
             value={draft}
             minRows={2}
             maxRows={6}
-            placeholder={viewer === 'platform' ? 'Reply to the user…' : 'Reply to the PrintStream team…'}
+            placeholder={viewer === 'platform' ? tr('support.reply-to-user') : tr('support.reply-to-team')}
             onChange={(event) => setDraft(event.target.value)}
             slotProps={{ textarea: { onPaste: handleImagePaste } }}
           />
           <Stack direction="row" spacing={1} useFlexGap alignItems="center" justifyContent="space-between" sx={{ flexWrap: 'wrap' }}>
             <SupportAttachmentsField drafts={attachmentDrafts} disabled={replyMutation.isPending} />
             <Stack direction="row" spacing={1} sx={{ ml: 'auto' }}>
-              <Button type="button" variant="plain" color="neutral" onClick={onClose}>Close</Button>
+              <Button type="button" variant="plain" color="neutral" onClick={onClose}>{tr('common.close')}</Button>
               <Button
                 type="submit"
                 loading={replyMutation.isPending}
                 disabled={draft.trim().length === 0 || attachmentDrafts.uploading}
               >
-                Send
+                {tr('support.send')}
               </Button>
             </Stack>
           </Stack>
@@ -254,12 +260,13 @@ function MessageBubble({
   viewer: SupportMessageSide
   base: string
 }) {
+  const { tr } = useTr()
   const [inlineImage, setInlineImage] = useState<{ src: string; filename: string } | null>(null)
   const own = message.side === viewer
   const context = [
-    message.pageUrl ? { label: 'Page', value: message.pageUrl } : null,
-    message.appVersion ? { label: 'Build', value: message.appVersion } : null,
-    message.userAgent ? { label: 'Browser', value: message.userAgent } : null
+    message.pageUrl ? { label: tr('support.context.page'), value: message.pageUrl } : null,
+    message.appVersion ? { label: tr('support.context.build'), value: message.appVersion } : null,
+    message.userAgent ? { label: tr('support.context.browser'), value: message.userAgent } : null
   ].filter((part): part is { label: string; value: string } => part !== null)
 
   return (
@@ -280,7 +287,7 @@ function MessageBubble({
               candidate.isImage
               && buildApiUrl(`${base}/attachments/${encodeURIComponent(candidate.id)}`) === src
             )
-            setInlineImage({ src, filename: attachment?.filename ?? (alt || 'Image') })
+            setInlineImage({ src, filename: attachment?.filename ?? (alt || tr('support.image')) })
           }}
         >
           {message.body}

@@ -4,13 +4,15 @@
  * the management surface for users, groups/roles, and service accounts.
  */
 import { z } from 'zod'
+import { text } from './messages/catalogs.js'
 import { permissionDefinitionSchema, permissionSchema } from './permissions.js'
 import { customerSummarySchema } from './customers.js'
 import { workspaceSummarySchema } from './workspaces.js'
+import { validationMessage } from './messages/validation.js'
 
 const uniquePermissionArraySchema = z.array(permissionSchema).refine(
   (permissions) => new Set(permissions).size === permissions.length,
-  'Permissions must be unique.'
+  validationMessage('validation.auth.permissions-unique')
 )
 
 export const authMethodSchema = z.enum(['passkey', 'email-code', 'oauth', 'password'])
@@ -38,11 +40,14 @@ export const authSessionDurationSchema = z.union([
   authSessionDurationPresetSchema,
   z.string()
     .trim()
-    .regex(/^custom:\d+$/, 'Custom session durations must use the custom:<minutes> format.')
+    .regex(/^custom:\d+$/, validationMessage('validation.auth.session-duration-format'))
     .refine((value) => {
       const minutes = Number.parseInt(value.slice('custom:'.length), 10)
       return Number.isInteger(minutes) && minutes >= AUTH_SESSION_DURATION_MINUTES_MIN
-    }, `Custom session durations must be at least ${AUTH_SESSION_DURATION_MINUTES_MIN} minutes.`)
+    }, {
+      message: validationMessage('validation.auth.session-duration-minimum'),
+      params: { minutes: AUTH_SESSION_DURATION_MINUTES_MIN }
+    })
 ])
 
 export type AuthSessionDuration = z.infer<typeof authSessionDurationSchema>
@@ -375,10 +380,15 @@ export const passkeyAuthenticationFinishResponseSchema = z.object({
 export type PasskeyAuthenticationFinishResponse = z.infer<typeof passkeyAuthenticationFinishResponseSchema>
 
 export const AUTH_RECENT_VERIFICATION_WINDOW_MINUTES = 10
+/** The API's refusal when a session must verify again before a sensitive change, as catalog text. */
+export const AUTH_RECENT_VERIFICATION_REQUIRED_TEXT = text('error.auth.recent-verification-required')
+/** Its catalog key: clients recognize the refusal by this, not by its (translated) message. */
+export const AUTH_RECENT_VERIFICATION_REQUIRED_CODE = AUTH_RECENT_VERIFICATION_REQUIRED_TEXT.key
+/** Its English text, which servers that predate catalog errors send without a code. */
 export const AUTH_RECENT_VERIFICATION_REQUIRED_MESSAGE = 'Verify your identity again to continue.'
 
 const authRedirectPathSchema = z.string().trim().min(1).max(512).refine((value) => value.startsWith('/'), {
-  message: 'Redirect path must start with /.'
+  message: validationMessage('validation.auth.redirect-path')
 })
 
 export const emailCodeRequestRequestSchema = z.object({
@@ -450,8 +460,8 @@ export const PASSWORD_MAX_LENGTH = 128
 /** Policy applied to newly-chosen passwords (set/change), not to sign-in. */
 export const passwordValueSchema = z
   .string()
-  .min(PASSWORD_MIN_LENGTH, `Use at least ${PASSWORD_MIN_LENGTH} characters.`)
-  .max(PASSWORD_MAX_LENGTH, `Use at most ${PASSWORD_MAX_LENGTH} characters.`)
+  .min(PASSWORD_MIN_LENGTH, validationMessage('validation.auth.password-too-short'))
+  .max(PASSWORD_MAX_LENGTH, validationMessage('validation.auth.password-too-long'))
 
 /**
  * Bound for passwords submitted at sign-in / current-password checks: only a
@@ -646,14 +656,14 @@ export const updateAuthGroupRequestSchema = z.object({
   permissions: uniquePermissionArraySchema.optional()
 }).refine(
   (value) => value.name !== undefined || value.description !== undefined || value.permissions !== undefined,
-  'Expected at least one auth group field to update.'
+  validationMessage('validation.auth.group-update-empty')
 )
 
 export type UpdateAuthGroupRequest = z.infer<typeof updateAuthGroupRequestSchema>
 
 const uniqueStringArraySchema = z.array(z.string()).refine(
   (values) => new Set(values).size === values.length,
-  'Values must be unique.'
+  validationMessage('validation.auth.values-unique')
 )
 
 export const authUserSchema = z.object({
@@ -708,7 +718,7 @@ export const updateAuthUserRequestSchema = z.object({
   loginDisabled: z.boolean().optional()
 }).strict().refine(
   (value) => value.loginDisabled !== undefined,
-  'Expected at least one auth user field to update.'
+  validationMessage('validation.auth.user-update-empty')
 )
 
 export type UpdateAuthUserRequest = z.infer<typeof updateAuthUserRequestSchema>
@@ -718,7 +728,7 @@ export const updateCurrentAuthUserRequestSchema = z.object({
   displayName: z.string().trim().min(1).max(120).nullable().optional()
 }).refine(
   (value) => value.email !== undefined || value.displayName !== undefined,
-  'Expected at least one auth user field to update.'
+  validationMessage('validation.auth.user-update-empty')
 )
 
 export type UpdateCurrentAuthUserRequest = z.infer<typeof updateCurrentAuthUserRequestSchema>
@@ -828,7 +838,7 @@ export const updateAuthServiceAccountRequestSchema = z.object({
   groupIds: uniqueStringArraySchema.optional()
 }).refine(
   (value) => value.name !== undefined || value.groupIds !== undefined,
-  'Expected at least one service account field to update.'
+  validationMessage('validation.auth.service-account-update-empty')
 )
 
 export type UpdateAuthServiceAccountRequest = z.infer<typeof updateAuthServiceAccountRequestSchema>

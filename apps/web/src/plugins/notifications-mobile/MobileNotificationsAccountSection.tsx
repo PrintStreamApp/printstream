@@ -8,8 +8,10 @@ import { apiFetch } from '../../lib/apiClient'
 import { hasNativeNotifications, nativeNotificationState } from '../../native/notifications'
 import { notificationScopes } from '../../native/notificationScopes'
 import { openAppNotificationSettings, subscribeNotificationSettingsChanged } from '../../native/appSettings'
+import { useTr } from '../../localization/i18n'
 
 export function MobileNotificationsAccountSection() {
+  const { tr } = useTr()
   const bootstrap = useAuthBootstrapQuery().data
   const [enabled, setEnabled] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -27,10 +29,10 @@ export function MobileNotificationsAccountSection() {
     if (hasNativeNotifications() && bootstrap?.actor.type === 'user') {
       void nativeNotificationState(bootstrap).then((state) => {
         if (active) setEnabled(state.enabled && state.permission)
-      }).catch(() => { if (active) setError('Could not read notification status.') })
+      }).catch(() => { if (active) setError(tr('notifications.mobile.status-failed')) })
     }
     return () => { active = false }
-  }, [bootstrap, revision])
+  }, [bootstrap, revision, tr])
   if (!hasNativeNotifications() || !notificationScopes(bootstrap).length) return null
 
   async function test() {
@@ -42,22 +44,22 @@ export function MobileNotificationsAccountSection() {
         method: 'POST', timeoutMs: 15_000,
         headers: { 'X-PrintStream-Workspace': bootstrap!.workspace?.slug ?? 'platform' }
       })
-      if (current.current === snapshot) setMessage('Test notification sent to your enrolled devices.')
+      if (current.current === snapshot) setMessage(tr('notifications.mobile.test-sent'))
     } catch {
-      if (current.current === snapshot) setError('Could not send a test notification.')
+      if (current.current === snapshot) setError(tr('notifications.mobile.test-failed'))
     } finally {
       setBusy(false)
     }
   }
 
-  return <AccountNotificationChannelCard icon={<NotificationsActiveRoundedIcon />} title="This Android device">
+  return <AccountNotificationChannelCard icon={<NotificationsActiveRoundedIcon />} title={tr('notifications.mobile.account-title')}>
     <Stack spacing={1}>
-      <Typography level="body-sm">Choose which workspaces send alerts to this phone.</Typography>
+      <Typography level="body-sm">{tr('notifications.mobile.account-description')}</Typography>
       {error && <Alert color="danger">{error}</Alert>}
       {message && <Alert color="success">{message}</Alert>}
       <Stack direction="row" spacing={1}>
-        <Button size="sm" onClick={openAppNotificationSettings}>Notification settings</Button>
-        {enabled && <Button size="sm" variant="outlined" loading={busy} onClick={() => void test()}>Send test</Button>}
+        <Button size="sm" onClick={openAppNotificationSettings}>{tr('notifications.mobile.settings-button')}</Button>
+        {enabled && <Button size="sm" variant="outlined" loading={busy} onClick={() => void test()}>{tr('notifications.mobile.send-test')}</Button>}
       </Stack>
     </Stack>
   </AccountNotificationChannelCard>

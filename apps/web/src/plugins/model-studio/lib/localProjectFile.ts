@@ -15,6 +15,7 @@
  * real path, and a handle is the only thing that can be written back.
  */
 import { downloadBlob } from '../../../lib/downloadBlob'
+import { tr } from '../../../localization/i18n'
 
 /**
  * Minimal structural typings for the File System Access API, which the bundled DOM lib does not
@@ -44,7 +45,10 @@ interface FilePickerWindow {
   }) => Promise<FileHandle>
 }
 
-const THREE_MF_PICKER_TYPES = [{ description: '3MF project', accept: { 'model/3mf': ['.3mf'] } }]
+/** The file type the system picker offers, described in the shown language at the moment it opens. */
+function threeMfPickerTypes(): Array<{ description: string; accept: Record<string, string[]> }> {
+  return [{ description: tr('editor.local-project.picker-type'), accept: { 'model/3mf': ['.3mf'] } }]
+}
 
 /** A 3MF the user opened from their own machine. */
 export interface LocalProjectFile {
@@ -77,7 +81,7 @@ export async function openLocalProjectFile(): Promise<LocalProjectFile | null> {
   if (!picker.showOpenFilePicker) return null
   let handle: FileHandle | undefined
   try {
-    const handles = await picker.showOpenFilePicker({ multiple: false, types: THREE_MF_PICKER_TYPES })
+    const handles = await picker.showOpenFilePicker({ multiple: false, types: threeMfPickerTypes() })
     handle = handles[0]
   } catch (error) {
     if (isPickerDismissal(error)) return null
@@ -137,7 +141,7 @@ export async function saveLocalProjectAs(
   }
   let handle: FileHandle
   try {
-    handle = await picker.showSaveFilePicker({ suggestedName, types: THREE_MF_PICKER_TYPES })
+    handle = await picker.showSaveFilePicker({ suggestedName, types: threeMfPickerTypes() })
   } catch (error) {
     if (isPickerDismissal(error)) return null
     throw error
@@ -198,7 +202,7 @@ async function ensureWritable(handle: FileHandle): Promise<void> {
   if (!handle.queryPermission || !handle.requestPermission) return
   if (await handle.queryPermission({ mode: 'readwrite' }) === 'granted') return
   if (await handle.requestPermission({ mode: 'readwrite' }) === 'granted') return
-  throw new Error('PrintStream needs permission to write to this file. Allow it when your browser asks, or use Save as.')
+  throw new Error(tr('editor.save.write-permission-needed'))
 }
 
 /** A dismissed picker rejects with AbortError; every other rejection is a real failure. */

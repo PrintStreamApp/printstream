@@ -17,6 +17,7 @@ import { setAppBusy } from '../lib/appBusy'
 import { formatLibraryFileName } from '../lib/libraryDisplay'
 import {
   formatSlicingMetadataDisplay,
+  formatSlicingJobError,
   formatSlicingProgress,
   getLatestSlicingProgressFrame,
   getSlicingProgressPercent,
@@ -32,12 +33,21 @@ import { readTabSessionId, reportTabLeaving } from '../lib/tabSession'
 import { jobBelongsInToastStack, useWatchedRunningJobIds } from '../lib/toastJobVisibility'
 import { StatusToastIconAction } from './StatusToast'
 import { StatusToastGroup, type StatusToastGroupItem } from './StatusToastGroup'
+import { tr, useTr } from '../localization/i18n'
+import type { StatusToastGroupWording } from '../lib/statusToastGroup'
 
 const MAX_ITEMS = 8
 const FINISHED_AUTO_DISMISS_MS = 5_000
-const SLICING_WORDING = { activeVerb: 'Slicing', noun: 'file', doneWord: 'sliced' }
+const SLICING_WORDING: StatusToastGroupWording = {
+  running: (count) => tr('toasts.slicing.running', { count }),
+  runningOf: (active, total) => tr('toasts.slicing.running-of', { active, count: total }),
+  allFailed: (count) => tr('toasts.slicing.all-failed', { count }),
+  someFailed: (failed, total) => tr('toasts.slicing.some-failed', { failed, count: total }),
+  done: (count) => tr('toasts.slicing.done', { count })
+}
 
 export function SlicingToasts() {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set())
   const jobsQuery = useSlicingJobs({ suppressGlobalErrorToast: true })
@@ -156,14 +166,14 @@ export function SlicingToasts() {
       active,
       progress: active ? getSlicingProgressPercent(job, progressFrame) : null,
       summary: formatSlicingProgress(job, progressFrame),
-      error: job.error,
+      error: formatSlicingJobError(job),
       onDismiss: () => setDismissed((current) => new Set(current).add(job.id)),
-      dismissLabel: `Dismiss the slicing notification for ${name}`,
+      dismissLabel: tr('toasts.slicing.dismiss', { name }),
       actions: (
         <>
           {job.status === 'failed' && (
             <StatusToastIconAction
-              label={`Retry slicing ${name}`}
+              label={tr('toasts.slicing.retry', { name })}
               color="primary"
               loading={retrySlicing.isPending && retrySlicing.variables === job.id}
               onClick={() => retrySlicing.mutate(job.id)}
@@ -173,7 +183,7 @@ export function SlicingToasts() {
           )}
           {active && (
             <StatusToastIconAction
-              label={`Cancel slicing ${name}`}
+              label={tr('toasts.slicing.cancel', { name })}
               color="danger"
               loading={cancelSlicing.isPending && cancelSlicing.variables?.id === job.id}
               onClick={() => cancelSlicing.mutate(job)}
@@ -200,7 +210,7 @@ export function SlicingToasts() {
         for (const job of visibleJobs) next.add(job.id)
         return next
       })}
-      dismissAllLabel="Dismiss the slicing notifications"
+      dismissAllLabel={tr('toasts.slicing.dismiss-all')}
     />
   )
 }

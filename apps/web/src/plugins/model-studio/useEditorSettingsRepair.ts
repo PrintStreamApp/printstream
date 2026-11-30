@@ -3,6 +3,7 @@
  * Resolving physics is all-or-none because the saved 3MF arrays are positional. Neither
  * action writes a file; the editor's normal save or slice bake consumes the staged state.
  */
+import { joinSentences, tr } from '../../localization/i18n'
 import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
 import type { ThreeMfSettingsRepairReason } from '@printstream/shared'
 import type { SliceSettingsController } from '../../components/library/SliceSettingsPanel'
@@ -112,12 +113,14 @@ export function useEditorSettingsRepair({
       }
 
       if (unresolved.length > 0 || Object.keys(resolved).length === 0) {
-        const one = unresolved.length === 1
-        const slots = one ? `Material ${unresolved[0]}` : `Materials ${unresolved.join(', ')}`
-        const stagedNote = otherRepairsStaged ? ' The other repairs are staged; save to keep them.' : ''
-        setPhysicsRepairError(unresolved.length > 0
-          ? `${slots} didn\u2019t match a known preset, so ${one ? 'its' : 'their'} settings weren\u2019t restored. Pick ${one ? 'it' : 'them'} again, then repair.${stagedNote}`
-          : `No materials matched a known preset, so their settings weren\u2019t restored.${stagedNote}`)
+        // The staged note is its own sentence, joined the way the shown language writes sentences.
+        const stagedNote = otherRepairsStaged && tr('editor.repair.staged-note')
+        setPhysicsRepairError(joinSentences([
+          unresolved.length > 0
+            ? tr('editor.repair.materials-unmatched', { count: unresolved.length, materials: unresolved.join(', ') })
+            : tr('editor.repair.none-matched'),
+          stagedNote
+        ]))
         return
       }
 

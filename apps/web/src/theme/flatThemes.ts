@@ -21,6 +21,7 @@
  *   instead of a quiet tinted surface.
  */
 import type { AppThemeSetting } from '@printstream/shared'
+import { tr } from '../localization/i18n'
 import { createAppTheme, type PrintStreamThemePalette } from './buildTheme'
 
 /** Theme ids handled by this module (everything except default/aurora). */
@@ -287,7 +288,8 @@ const CODE_DARK_ACCENT: FlatThemeAccent = {
 }
 
 export interface FlatThemeVariant {
-  label: string
+  /** The name shown in the theme selects, in the shown language. */
+  label: () => string
   chrome: PrintStreamThemePalette['chrome']
   theme: ReturnType<typeof createAppTheme>
 }
@@ -298,20 +300,23 @@ export interface FlatThemeVariant {
  * shared appThemeSettingSchema without a variant here fails typecheck.
  */
 export const flatThemeVariants: Record<FlatAppTheme, FlatThemeVariant> = {
-  'graphite-green': { label: 'Graphite Green', ...createFlatTheme(GRAPHITE_BASE, GRAPHITE_ACCENTS['graphite-green']) },
-  'graphite-sky': { label: 'Graphite Sky', ...createFlatTheme(GRAPHITE_BASE, GRAPHITE_ACCENTS['graphite-sky']) },
-  'graphite-violet': { label: 'Graphite Violet', ...createFlatTheme(GRAPHITE_BASE, GRAPHITE_ACCENTS['graphite-violet']) },
-  'graphite-rose': { label: 'Graphite Rose', ...createFlatTheme(GRAPHITE_BASE, GRAPHITE_ACCENTS['graphite-rose']) },
+  'graphite-green': { label: () => tr('settings.theme.name.graphite-green'), ...createFlatTheme(GRAPHITE_BASE, GRAPHITE_ACCENTS['graphite-green']) },
+  'graphite-sky': { label: () => tr('settings.theme.name.graphite-sky'), ...createFlatTheme(GRAPHITE_BASE, GRAPHITE_ACCENTS['graphite-sky']) },
+  'graphite-violet': { label: () => tr('settings.theme.name.graphite-violet'), ...createFlatTheme(GRAPHITE_BASE, GRAPHITE_ACCENTS['graphite-violet']) },
+  'graphite-rose': { label: () => tr('settings.theme.name.graphite-rose'), ...createFlatTheme(GRAPHITE_BASE, GRAPHITE_ACCENTS['graphite-rose']) },
   // The flat Default: navy base + the same brand teal-green accent the
   // Default theme's primary ramp uses (shared with Graphite Green).
-  slate: { label: 'Slate', ...createFlatTheme(SLATE_BASE, GRAPHITE_ACCENTS['graphite-green']) },
-  'code-dark': { label: 'Code Dark', ...createFlatTheme(CODE_DARK_BASE, CODE_DARK_ACCENT) }
+  slate: { label: () => tr('settings.theme.name.slate'), ...createFlatTheme(SLATE_BASE, GRAPHITE_ACCENTS['graphite-green']) },
+  'code-dark': { label: () => tr('settings.theme.name.code-dark'), ...createFlatTheme(CODE_DARK_BASE, CODE_DARK_ACCENT) }
 }
 
-/** Ordered options for the Settings theme selects (shared + per-device). */
-export const appThemeOptions: ReadonlyArray<{ value: AppThemeSetting; label: string }> = [
-  { value: 'default', label: 'Default' },
-  { value: 'aurora', label: 'Aurora' },
+/**
+ * Ordered options for the Settings theme selects (shared + per-device). Descriptive names are
+ * catalog text; "Aurora" is a made-up name and stays as it is in every language.
+ */
+export const appThemeOptions: ReadonlyArray<{ value: AppThemeSetting; label: () => string }> = [
+  { value: 'default', label: () => tr('settings.theme.name.default') },
+  { value: 'aurora', label: () => 'Aurora' },
   ...(Object.entries(flatThemeVariants) as Array<[FlatAppTheme, FlatThemeVariant]>).map(
     ([value, variant]) => ({ value, label: variant.label })
   )

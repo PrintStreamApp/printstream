@@ -5,17 +5,19 @@
  * that the web app can combine with device-local overrides.
  */
 import { Router } from 'express'
-import { AUTH_MANAGE_SUPPORT_ACCESS_PERMISSION, SETTINGS_MANAGE_PERMISSION, filterPermissionsForWorkspaceContext, updateGeneralSettingsSchema } from '@printstream/shared'
+import { AUTH_MANAGE_SUPPORT_ACCESS_PERMISSION, SETTINGS_MANAGE_PERMISSION, filterPermissionsForWorkspaceContext, updateGeneralSettingsSchema, text } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
 import { authProviderRegistry } from '../lib/auth-registry.js'
 import { broadcastAuthChangedForWorkspace } from '../lib/auth-change-events.js'
 import { requestHasPermission } from '../lib/auth-context.js'
 import { assertSettingsMutationsAllowed } from '../lib/demo-mode.js'
 import { requireRecentUserSession } from '../lib/auth-session.js'
-import { AUTHENTICATION_REQUIRED_MESSAGE, PERMISSION_REQUIRED_MESSAGE, assertRequestPermission } from '../lib/authorization.js'
+import { assertRequestPermission, AUTHENTICATION_REQUIRED_TEXT, PERMISSION_REQUIRED_TEXT } from '../lib/authorization.js'
 import { badRequest, conflict, unauthorized } from '../lib/http-error.js'
 import { getGeneralSettings, updateGeneralSettings } from '../lib/general-settings.js'
+import { bridgeSessionManager } from '../lib/bridge-session-manager.js'
 import { prisma } from '../lib/prisma.js'
+import { invalidRequest } from '../lib/validation-error.js'
 
 export const settingsRouter = Router()
 
@@ -27,9 +29,9 @@ settingsRouter.put('/', async (request, response) => {
   assertSettingsMutationsAllowed(request)
 
   const parsed = updateGeneralSettingsSchema.safeParse(request.body)
-  if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'Invalid settings payload.')
+  if (!parsed.success) throw invalidRequest(parsed.error)
 
-  if (parsed.data.appTheme !== undefined || parsed.data.unconstrainedWidth !== undefined || parsed.data.landingPage !== undefined || parsed.data.printersDefaultViewId !== undefined || parsed.data.navTabOrder !== undefined || parsed.data.quickStartDismissed !== undefined) {
+  if (parsed.data.appTheme !== undefined || parsed.data.unconstrainedWidth !== undefined || parsed.data.landingPage !== undefined || parsed.data.printersDefaultViewId !== undefined || parsed.data.navTabOrder !== undefined || parsed.data.quickStartDismissed !== undefined || parsed.data.language !== undefined) {
     assertRequestPermission(request, SETTINGS_MANAGE_PERMISSION)
   }
 
@@ -38,12 +40,12 @@ settingsRouter.put('/', async (request, response) => {
   // here too). `null` clears back to the Overview.
   if (typeof parsed.data.printersDefaultViewId === 'string') {
     const view = await prisma.printerView.findUnique({ where: { id: parsed.data.printersDefaultViewId } })
-    if (!view) throw badRequest('Unknown printer view id.')
+    if (!view) throw badRequest(text('error.settings.unknown-printer-view-id'))
   }
 
   if (parsed.data.supportAccessEnabled !== undefined || parsed.data.supportAccessPermissions !== undefined) {
     if (!request.workspace) {
-      throw badRequest('Workspace context is required.')
+      throw badRequest(text('error.settings.workspace-context-required'))
     }
 
     assertRequestPermission(request, AUTH_MANAGE_SUPPORT_ACCESS_PERMISSION)
@@ -51,7 +53,7 @@ settingsRouter.put('/', async (request, response) => {
     if (parsed.data.supportAccessPermissions) {
       const visiblePermissions = new Set(filterPermissionsForWorkspaceContext(parsed.data.supportAccessPermissions))
       if (visiblePermissions.size !== parsed.data.supportAccessPermissions.length) {
-        throw badRequest('One or more support permissions are not available in this workspace.')
+        throw badRequest(text('error.settings.one-more-support-permissions-not'))
       }
     }
 
@@ -59,7 +61,7 @@ settingsRouter.put('/', async (request, response) => {
 
     if (workspaceHasAnyEnabledAuthProvider) {
       if (request.auth.actor.type !== 'user') {
-        throw unauthorized(AUTHENTICATION_REQUIRED_MESSAGE)
+        throw unauthorized(AUTHENTICATION_REQUIRED_TEXT)
       }
 
       await requireRecentUserSession(prisma, request, request.auth.actor.userId)
@@ -85,23 +87,30 @@ settingsRouter.put('/', async (request, response) => {
         })
 
         if (enabledWorkspaceAdminCount === 0) {
-          throw conflict('At least one enabled Admin user must remain before disabling support access.')
+          throw conflict(text('error.settings.at-least-one-enabled-admin'))
         }
       }
     }
   }
 
-  if (parsed.data.appTheme === undefined && parsed.data.unconstrainedWidth === undefined && parsed.data.landingPage === undefined && parsed.data.printersDefaultViewId === undefined && parsed.data.navTabOrder === undefined && parsed.data.quickStartDismissed === undefined && parsed.data.supportAccessEnabled === undefined && parsed.data.supportAccessPermissions === undefined) {
+  if (parsed.data.appTheme === undefined && parsed.data.unconstrainedWidth === undefined && parsed.data.landingPage === undefined && parsed.data.printersDefaultViewId === undefined && parsed.data.navTabOrder === undefined && parsed.data.quickStartDismissed === undefined && parsed.data.supportAccessEnabled === undefined && parsed.data.supportAccessPermissions === undefined && parsed.data.language === undefined) {
     if (!request.auth.authEnabled) {
-      throw badRequest('At least one general setting must be provided.')
+      throw badRequest(text('error.settings.at-least-one-general-setting'))
     }
 
     if (!requestHasPermission(request, SETTINGS_MANAGE_PERMISSION) && !requestHasPermission(request, AUTH_MANAGE_SUPPORT_ACCESS_PERMISSION)) {
-      throw unauthorized(PERMISSION_REQUIRED_MESSAGE)
+      throw unauthorized(PERMISSION_REQUIRED_TEXT)
     }
   }
 
   const updated = await updateGeneralSettings(parsed.data)
+  if (parsed.data.language !== undefined && request.workspace) {
+    // Connected bridges show their own text (tray, `status`) in the workspace's language.
+    bridgeSessionManager.sendToWorkspace(request.workspace.id, {
+      type: 'bridge.workspace.language',
+      workspaceLanguage: parsed.data.language
+    })
+  }
   if (parsed.data.supportAccessEnabled !== undefined || parsed.data.supportAccessPermissions !== undefined) {
     broadcastAuthChangedForWorkspace(request.workspace?.id)
   }
@@ -128,7 +137,8 @@ settingsRouter.put('/', async (request, response) => {
         ? { supportAccessPermissionCount: parsed.data.supportAccessPermissions.length }
         : {}),
       ...(parsed.data.editorShowBedModel !== undefined ? { editorShowBedModel: parsed.data.editorShowBedModel } : {}),
-      ...(parsed.data.editorSidebarSide !== undefined ? { editorSidebarSide: parsed.data.editorSidebarSide } : {})
+      ...(parsed.data.editorSidebarSide !== undefined ? { editorSidebarSide: parsed.data.editorSidebarSide } : {}),
+      ...(parsed.data.language !== undefined ? { language: parsed.data.language } : {})
     }
   })
   response.json(updated)

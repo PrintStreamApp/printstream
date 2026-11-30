@@ -6,8 +6,10 @@
 import { ListItemDecorator, MenuItem } from '@mui/joy'
 import ScienceRoundedIcon from '@mui/icons-material/ScienceRounded'
 import { openSlotCalibration } from './slotCalibrationStore'
+import { useTr } from '../../localization/i18n'
 
 export function AmsSlotCalibrateMenuItem(props: Record<string, unknown>) {
+  const { tr } = useTr()
   const printerId = typeof props.printerId === 'string' ? props.printerId : null
   const amsId = typeof props.amsId === 'number' ? props.amsId : null
   const slotId = typeof props.slotId === 'number' ? props.slotId : null
@@ -26,7 +28,7 @@ export function AmsSlotCalibrateMenuItem(props: Record<string, unknown>) {
       }}
     >
       <ListItemDecorator><ScienceRoundedIcon /></ListItemDecorator>
-      Calibrate filament…
+      {tr('calibration.slot-menu.calibrate')}
     </MenuItem>
   )
 }

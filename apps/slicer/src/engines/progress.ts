@@ -15,27 +15,38 @@
  * install died with the process, and the manifest, written only on success,
  * is the durable truth about what is actually installed.
  */
+import { renderText, text, type LocalizedText } from '@printstream/shared'
+import { sliceFailureBody } from '../slice-failure.js'
+
 export type EngineInstallState = 'installing' | 'failed'
 
 export interface EngineInstallStatus {
   state: EngineInstallState
   /** 0-1 while downloading; absent for phases with no measurable total. */
   fraction?: number
+  /** English, for logs and older clients. */
   label: string
+  /** `label` as catalog text, so the web shows it in the reader's language. */
+  labelText: LocalizedText
+  /** English failure reason. */
   error?: string
+  /** The failure reason as catalog text, when PrintStream worded it. */
+  errorText?: LocalizedText
   startedAt: number
 }
 
 const inFlight = new Map<string, EngineInstallStatus>()
 
 export function beginInstall(id: string): void {
-  inFlight.set(id, { state: 'installing', label: 'Starting', startedAt: Date.now() })
+  const labelText = text('slicer.engine-install.starting')
+  inFlight.set(id, { state: 'installing', label: renderText('en-US', labelText), labelText, startedAt: Date.now() })
 }
 
-export function reportInstall(id: string, label: string, fraction?: number): void {
+/** Records the install's current step, worded as catalog text, and its 0-1 progress when known. */
+export function reportInstall(id: string, labelText: LocalizedText, fraction?: number): void {
   const current = inFlight.get(id)
   if (!current || current.state !== 'installing') return
-  inFlight.set(id, { ...current, label, fraction })
+  inFlight.set(id, { ...current, label: renderText('en-US', labelText), labelText, fraction })
 }
 
 /** Clears the record: the manifest now says what happened. */
@@ -47,14 +58,33 @@ export function finishInstall(id: string): void {
  * Kept, not cleared, so the UI can say WHY rather than silently reverting to
  * "not installed", which reads as the click having done nothing.
  */
-export function failInstall(id: string, error: string): void {
+export function failInstall(id: string, error: unknown): void {
   const current = inFlight.get(id)
+  const labelText = text('slicer.engine-install.failed')
   inFlight.set(id, {
     state: 'failed',
-    label: 'Install failed',
-    error,
+    label: renderText('en-US', labelText),
+    labelText,
+    ...installFailureReason(error),
     startedAt: current?.startedAt ?? Date.now()
   })
+}
+
+/**
+ * Why an install failed: PrintStream's own refusal as English and catalog text, another error's
+ * English alone (a download or filesystem error from elsewhere), or the generic failure.
+ */
+function installFailureReason(error: unknown): { error: string; errorText?: LocalizedText } {
+  if (typeof error === 'string' && error) return { error }
+  return sliceFailureBody(error, text('slicer.engine-install.failed'))
+}
+
+/**
+ * The in-flight install as the health payload carries it: the step's English and catalog text and
+ * its progress, so whoever is waiting to slice sees it in their language.
+ */
+export function installHealthSummary(status: EngineInstallStatus): Pick<EngineInstallStatus, 'state' | 'label' | 'labelText' | 'fraction'> {
+  return { state: status.state, label: status.label, labelText: status.labelText, fraction: status.fraction }
 }
 
 export function installStatus(id: string): EngineInstallStatus | null {

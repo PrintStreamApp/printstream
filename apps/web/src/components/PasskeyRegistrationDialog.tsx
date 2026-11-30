@@ -13,13 +13,14 @@ import {
 } from '@mui/joy'
 import React from 'react'
 import { BackAwareModal as Modal } from './BackAwareModal'
+import { useTr } from '../localization/i18n'
 
 export function PasskeyRegistrationDialog({
   open,
   title,
   description,
   confirmLabel,
-  cancelLabel = 'Cancel',
+  cancelLabel,
   loading,
   error,
   onClose,
@@ -35,6 +36,7 @@ export function PasskeyRegistrationDialog({
   onClose: () => void
   onConfirm: (nickname: string | null) => void
 }) {
+  const { tr } = useTr()
   const [nickname, setNickname] = useState('')
 
   useEffect(() => {
@@ -55,16 +57,16 @@ export function PasskeyRegistrationDialog({
         </DialogContent>
 
         <FormControl size="sm">
-          <FormLabel>Passkey name</FormLabel>
+          <FormLabel>{tr('passkeys.registration.name-label')}</FormLabel>
           <Input
             value={nickname}
             onChange={(event) => setNickname(event.target.value)}
-            placeholder="Desk laptop"
+            placeholder={tr('passkeys.nickname-placeholder')}
             autoFocus
             disabled={loading}
           />
           <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.75 }}>
-            Optional. If you leave this blank, PrintStream will show a device-based default label.
+            {tr('passkeys.registration.name-hint')}
           </Typography>
         </FormControl>
 
@@ -76,7 +78,7 @@ export function PasskeyRegistrationDialog({
 
         <DialogActions>
           <Button variant="plain" color="neutral" onClick={onClose} disabled={loading}>
-            {cancelLabel}
+            {cancelLabel ?? tr('common.cancel')}
           </Button>
           <Button
             loading={loading}

@@ -18,6 +18,7 @@ import { Button, ListItemDecorator, MenuItem } from '@mui/joy'
 import ViewInArRoundedIcon from '@mui/icons-material/ViewInArRounded'
 import { apiFetch } from '../../lib/apiClient'
 import { toast } from '../../lib/toast'
+import { useTr } from '../../localization/i18n'
 
 export function LibraryCreateAction(props: Record<string, unknown>) {
   const folderId = typeof props.folderId === 'string' ? props.folderId : null
@@ -28,7 +29,8 @@ export function LibraryCreateAction(props: Record<string, unknown>) {
     : undefined
   const initialImportFileId = typeof props.initialImportFileId === 'string' ? props.initialImportFileId : undefined
   const onAction = typeof props.onAction === 'function' ? props.onAction as () => void : undefined
-  const label = initialImportFileId ? 'Add to new 3MF' : 'New 3MF'
+  const { tr } = useTr()
+  const label = initialImportFileId ? tr('editor.library-action.add-to-new-3mf') : tr('editor.library-action.new-3mf')
   const [creating, setCreating] = useState(false)
 
   const handleCreate = async () => {
@@ -53,7 +55,7 @@ export function LibraryCreateAction(props: Record<string, unknown>) {
         }
       })
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not start a new project.')
+      toast.error(error instanceof Error ? error.message : tr('editor.library-action.new-project-failed'))
     } finally {
       setCreating(false)
     }

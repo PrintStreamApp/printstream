@@ -32,6 +32,7 @@ import { collectSettingsRepairReasons, type SceneEdit, type ThreeMfSettingsRepai
 import { applyBakeSettingsPasses, type ClientBakeSettingsPasses } from './clientBakeSettingsPasses'
 import type { ThreeMfArchive } from './threeMfArchive'
 import { hasPostProcessingScripts, removePostProcessingScripts } from './projectScriptSafety'
+import { tr } from '../../../localization/i18n'
 
 const PROJECT_SETTINGS_ENTRY = 'Metadata/project_settings.config'
 
@@ -63,7 +64,7 @@ function assertCompleteProjectMaterialSettings(
   action: 'save' | 'slice'
 ): void {
   if (reasons.includes('filamentPhysics')) {
-    throw new Error(`The project still has incomplete material settings. Choose a compatible preset for each material, then repair and ${action} again.`)
+    throw new Error(action === 'save' ? tr('editor.bake.incomplete-materials-save') : tr('editor.bake.incomplete-materials-slice'))
   }
 }
 

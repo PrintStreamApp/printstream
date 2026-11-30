@@ -3,6 +3,7 @@
  * geometry, colour paint, and appended project filaments form one gesture and one history frame.
  * EditorView supplies the geometry commit functions and renders SourceColorImportDialog.
  */
+import { tr } from '../../localization/i18n'
 import { useCallback, useState, type MutableRefObject } from 'react'
 import type { StagedImport } from '@printstream/shared'
 import { buildImportedColorPaint, parseStlMesh } from '@printstream/shared/three-mf'
@@ -106,7 +107,9 @@ export function useEditorSourceColorImport(options: SourceColorImportOptions) {
     // with the geometry and paint, while the combined frame restores both ownership domains.
     for (const filament of plan.appended) onAddFilament?.(filament)
     advance()
-    toast.success(`${pending.target.kind === 'add' ? 'Imported' : 'Replaced with'} ${pending.staged.name} with ${choice.quantized.clusters.length} source colours`)
+    toast.success(pending.target.kind === 'add'
+      ? tr('editor.import.imported-with-colors', { name: pending.staged.name, count: choice.quantized.clusters.length })
+      : tr('editor.import.replaced-with-colors', { name: pending.staged.name, count: choice.quantized.clusters.length }))
   }, [addStagedImport, advance, filaments, materialOptionIds, onAddFilament, pending,
     recordCombinedHistory, replaceWithStagedRef])
 
@@ -117,7 +120,9 @@ export function useEditorSourceColorImport(options: SourceColorImportOptions) {
       ? addStagedImport(pending.staged)
       : replaceWithStagedRef.current(pending.target.key, pending.staged)
     if (!committed) return
-    toast.success(`${pending.target.kind === 'add' ? 'Imported' : 'Replaced with'} ${pending.staged.name} without source colours`)
+    toast.success(pending.target.kind === 'add'
+      ? tr('editor.import.imported-without-colors', { name: pending.staged.name })
+      : tr('editor.import.replaced-without-colors', { name: pending.staged.name }))
     advance()
   }, [addStagedImport, advance, pending, replaceWithStagedRef])
 

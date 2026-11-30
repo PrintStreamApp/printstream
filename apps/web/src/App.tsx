@@ -97,7 +97,7 @@ import { publishAuthBootstrapData, publishPluginCatalogData } from './lib/appShe
 import { PluginCatalogQueryProvider, usePluginCatalogQuery } from './lib/pluginCatalogQuery'
 import { isWorkspaceLandingReady, pluginBasePath, resolveDefaultWorkspaceRoute, resolveWorkspaceRouteRedirect, resolveWorkspaceLandingPath, resolveWorkspaceSwitchDestination, shouldClearPendingWorkspaceRoute } from './lib/workspaceSwitch'
 import {
-  WORKSPACE_CHOOSER_LABEL, buildPlatformWorkspacePath, buildWorkspacePath, buildWorkspaceSelectionPath, isPlatformWorkspacePath, isWorkspaceCandidatePath, parseWorkspacePathname } from './lib/workspaceRoute'
+  buildPlatformWorkspacePath, buildWorkspacePath, buildWorkspaceSelectionPath, isPlatformWorkspacePath, isWorkspaceCandidatePath, parseWorkspacePathname, workspaceChooserLabel } from './lib/workspaceRoute'
 import {
   activePluginSlots,
   isPluginActiveByName,
@@ -123,15 +123,15 @@ import { WorkspaceStatsView } from './pages/WorkspaceStatsView'
 import { WorkspaceSelectionView } from './pages/WorkspaceSelectionView'
 import { ConnectBridgeView } from './pages/ConnectBridgeView'
 import { stashPendingBridgeConnectCode } from './lib/pendingBridgeConnect'
-import { CORE_LANDING_PAGE_OPTIONS } from './lib/landingPageOptions'
+import { coreLandingPageOptions } from './lib/landingPageOptions'
 import { AccountSlotView } from './pages/AccountSlotView'
 import {
   accountSlotHasContent,
   ACCOUNT_MESSAGES_SLOT
 } from './lib/accountSlots'
 import {
-  BILLING_SCOPE_LABEL,
   BILLING_SCOPE_ROUTE,
+  billingScopeLabel,
   billingScopeSections,
   BILLING_SCOPE_SECTION_ROUTE,
   BILLING_SCOPE_SLOT,
@@ -146,42 +146,46 @@ import { auroraChrome, auroraTheme, defaultChrome, theme } from './theme/theme'
 import { flatThemeVariants, isFlatAppTheme } from './theme/flatThemes'
 import { platformAuroraChrome, platformAuroraTheme, platformChrome, platformFlatThemeVariants, platformTheme } from './theme/platformTheme'
 import { customerApiBase } from './lib/customerRoutes'
+import { WorkspaceLanguageSync } from './localization/WorkspaceLanguageSync'
+import { tr, useTr } from './localization/i18n'
 
 // Descriptions say what the page is FOR. A tooltip only appears on a tab whose
 // label is already readable, so one that restates the label would be pure noise
 // -- each of these has to tell you something the single word cannot.
-const baseCoreTabs: ReadonlyArray<ShellTab> = [
-  {
-    value: '/get-started',
-    label: 'Get started',
-    description: 'The steps left before this workspace can print.',
-    mobileIcon: <ChecklistRoundedIcon />
-  },
-  {
-    value: '/printers',
-    label: 'Printers',
-    description: 'Live status for every printer, and where you add or control one.',
-    mobileIcon: <Printer3dRoundedIcon />
-  },
-  {
-    value: '/library',
-    label: 'Library',
-    description: 'Your models and sliced files, ready to send to a printer.',
-    mobileIcon: <FolderCopyRoundedIcon />
-  },
-  {
-    value: '/jobs',
-    label: 'Jobs',
-    description: 'What is printing now, and everything that has printed before.',
-    mobileIcon: <HistoryRoundedIcon />
-  },
-  {
-    value: '/stats',
-    label: 'Stats',
-    description: 'Print time, filament used, and success rates over time.',
-    mobileIcon: <QueryStatsRoundedIcon />
-  },
-]
+function baseCoreTabs(): ReadonlyArray<ShellTab> {
+  return [
+    {
+      value: '/get-started',
+      label: tr('app.nav.get-started'),
+      description: tr('app.nav.get-started-description'),
+      mobileIcon: <ChecklistRoundedIcon />
+    },
+    {
+      value: '/printers',
+      label: tr('app.nav.printers'),
+      description: tr('app.nav.printers-description'),
+      mobileIcon: <Printer3dRoundedIcon />
+    },
+    {
+      value: '/library',
+      label: tr('app.nav.library'),
+      description: tr('app.nav.library-description'),
+      mobileIcon: <FolderCopyRoundedIcon />
+    },
+    {
+      value: '/jobs',
+      label: tr('app.nav.jobs'),
+      description: tr('app.nav.jobs-description'),
+      mobileIcon: <HistoryRoundedIcon />
+    },
+    {
+      value: '/stats',
+      label: tr('app.nav.stats'),
+      description: tr('app.nav.stats-description'),
+      mobileIcon: <QueryStatsRoundedIcon />
+    },
+  ]
+}
 
 // Default left-to-right order for the leading plugin tabs (Orders, Filament,
 // then Calibration: Calibration sits after Filament); any other plugin tab falls
@@ -197,6 +201,7 @@ registerBuiltinPlugins()
 const NO_CUSTOMERS: CustomerSummary[] = []
 
 export function App() {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const browserEnv = getBrowserEnv()
   // Tag non-production deployments in the page title so an open tab is
@@ -499,8 +504,8 @@ export function App() {
           ?? (tabValue === '/orders' ? <ChecklistRoundedIcon /> : <ExtensionRoundedIcon />)
         return {
           value: tabValue,
-          label: route.navLabel ?? tabValue,
-          description: route.navDescription,
+          label: route.navLabel?.() ?? tabValue,
+          description: route.navDescription?.(),
           mobileIcon
         }
       })
@@ -515,7 +520,8 @@ export function App() {
         }
         return left.label.localeCompare(right.label)
       }),
-    [pluginRoutes]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `tr` changes with the language; the labels built here read it.
+    [pluginRoutes, tr]
   )
   const canViewPrinters = hasPermission(PRINTERS_VIEW_PERMISSION)
   const canViewLibrary = hasPermission(LIBRARY_VIEW_PERMISSION)
@@ -569,7 +575,7 @@ export function App() {
     () => {
       if (!authBootstrapReady) return []
       if (inPlatformMode) return []
-      return baseCoreTabs.filter((tab) => {
+      return baseCoreTabs().filter((tab) => {
         if (tab.value === '/get-started') return hasWorkspaceContext && !quickStartDismissed
         if (tab.value === '/printers') return hasWorkspaceContext && canViewPrinters
         if (tab.value === '/library') return hasWorkspaceContext && canViewLibrary
@@ -577,7 +583,8 @@ export function App() {
         return true
       })
     },
-    [authBootstrapReady, canViewJobs, canViewLibrary, canViewPrinters, hasWorkspaceContext, inPlatformMode, quickStartDismissed]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `tr` changes with the language; the labels built here read it.
+    [authBootstrapReady, canViewJobs, canViewLibrary, canViewPrinters, hasWorkspaceContext, inPlatformMode, quickStartDismissed, tr]
   )
   const platformTabs = useMemo<ReadonlyArray<ShellTab>>(
     () => inPlatformMode
@@ -596,7 +603,7 @@ export function App() {
   const effectiveLandingPage = deviceLandingPageOverride ?? sharedLandingPage
   const landingPageOptions = useMemo(
     () => {
-      const options = [...CORE_LANDING_PAGE_OPTIONS]
+      const options = [...coreLandingPageOptions()]
       const seen = new Set(options.map((option) => option.value))
       for (const tab of pluginTabs) {
         if (seen.has(tab.value)) {
@@ -607,7 +614,8 @@ export function App() {
       }
       return options
     },
-    [pluginTabs]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `tr` changes with the language; the labels built here read it.
+    [pluginTabs, tr]
   )
   // A workspace that has not finished onboarding lands on Get started; the
   // configured landing page takes over once the page is dismissed.
@@ -643,7 +651,7 @@ export function App() {
     () => authBootstrapQuery.data ? resolveShellIdentity(authBootstrapQuery.data.actor) : null,
     [authBootstrapQuery.data]
   )
-  const currentWorkspaceChooserLabel = authBootstrapQuery.data?.workspace?.name ?? (inPlatformMode ? 'Platform' : undefined)
+  const currentWorkspaceChooserLabel = authBootstrapQuery.data?.workspace?.name ?? (inPlatformMode ? tr('app.platform-label') : undefined)
   const currentRoute = `${location.pathname}${location.search}${location.hash}`
   // Connect-bridge deep link (`/connect-bridge?code=…`): workspace-agnostic, so
   // the bridge can build it without knowing the workspace slug.
@@ -795,7 +803,7 @@ export function App() {
 
   const renderWorkspaceContextElement = (element: ReactNode) => {
     if (!authBootstrapReady) {
-      return <Typography>Loading…</Typography>
+      return <Typography>{tr('app.loading')}</Typography>
     }
 
     if (authRouteState === 'auth') {
@@ -804,7 +812,7 @@ export function App() {
 
     if (workspaceRouteRedirect == null) {
       if (!hasWorkspaceContext) {
-        return <Typography>Loading…</Typography>
+        return <Typography>{tr('app.loading')}</Typography>
       }
       return renderProtectedElement(element)
     }
@@ -823,7 +831,7 @@ export function App() {
     })
 
     if (protectedRouteState === 'loading') {
-      return <Typography>Loading…</Typography>
+      return <Typography>{tr('app.loading')}</Typography>
     }
     if (protectedRouteState === 'auth') {
       return <AuthView redirectPath={currentRoute} />
@@ -834,12 +842,12 @@ export function App() {
 
   const renderAccountElement = () => {
     if (!authBootstrapReady) {
-      return <Typography>Loading…</Typography>
+      return <Typography>{tr('app.loading')}</Typography>
     }
 
     return showsAccountTab
       ? renderProtectedElement(<AccountView />)
-      : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>Loading…</Typography>
+      : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>{tr('app.loading')}</Typography>
   }
 
   useEffect(() => {
@@ -925,7 +933,8 @@ export function App() {
           }))
         : [])
     ],
-    [billingScopeAccountId]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `tr` changes with the language; the section labels read it.
+    [billingScopeAccountId, tr]
   )
   const shellTabs = usesPublicChrome ? [] : inBillingScope ? billingScopeTabs : tabs
   const activeTab = inBillingScope
@@ -933,7 +942,7 @@ export function App() {
     : workspaceActiveTab
   const shellWorkspaceLabel = usesPublicChrome
     ? undefined
-    : inBillingScope ? BILLING_SCOPE_LABEL : (inPlatformMode ? 'Platform' : undefined)
+    : inBillingScope ? billingScopeLabel() : (inPlatformMode ? tr('app.platform-label') : undefined)
   // In the billing scope the chooser must name the ACCOUNT. Without this branch
   // it fell through to the platform fallback and a customer's own billing pages
   // announced "Platform" as the current context.
@@ -943,11 +952,11 @@ export function App() {
   const shellWorkspaceChooserLabel = usesPublicChrome
     ? undefined
     : inBillingScope
-      ? (billingScopeAccountName ?? BILLING_SCOPE_LABEL)
-      : (isNativeApp() && selfHostedDeployment ? 'Connections' : currentWorkspaceChooserLabel)
+      ? (billingScopeAccountName ?? billingScopeLabel())
+      : (isNativeApp() && selfHostedDeployment ? tr('app.connections-label') : currentWorkspaceChooserLabel)
   const shellWorkspaceChooserActionLabel = isNativeApp() && selfHostedDeployment
-    ? 'Connections'
-    : WORKSPACE_CHOOSER_LABEL
+    ? tr('app.connections-label')
+    : workspaceChooserLabel()
   const shellWorkspaceChooserIcon = usesPublicChrome ? undefined : <SwapHorizRoundedIcon />
   const shellWorkspaceChooserAvailable = !usesPublicChrome && showsWorkspaceSwitcher
   const appFooterTrailing = (
@@ -967,7 +976,7 @@ export function App() {
   )
   const workspaceGetStartedRouteElement = renderWorkspaceContextElement(
     generalSettingsQuery.data == null
-      ? <Typography>Loading…</Typography>
+      ? <Typography>{tr('app.loading')}</Typography>
       : quickStartDismissed
         ? <Navigate to={defaultRoute} replace />
         : (
@@ -994,12 +1003,12 @@ export function App() {
     <>
       <MenuItem onClick={() => navigate(navigationSettingsPath)}>
         <ListItemDecorator><SettingsRoundedIcon fontSize="small" /></ListItemDecorator>
-        Settings
+        {tr('settings.title')}
       </MenuItem>
       {!isNativeApp() ? (
         <MenuItem onClick={() => setNativeAppDownloadsOpen(true)}>
           <ListItemDecorator><DownloadRoundedIcon fontSize="small" /></ListItemDecorator>
-          Download the app
+          {tr('app.menu.download-app')}
         </MenuItem>
       ) : null}
       {!inPlatformMode ? <HelpFeedbackMenuItem onOpen={() => setHelpFeedbackOpen(true)} /> : null}
@@ -1017,9 +1026,9 @@ export function App() {
             ? <platformAdmin.OverviewView />
             : <Navigate to="/platform/settings" replace />
           : pendingWorkspaceRoute != null && pendingWorkspaceRoute.targetWorkspaceId == null
-            ? <Typography>Opening workspace…</Typography>
+            ? <Typography>{tr('app.opening-workspace')}</Typography>
             : <Navigate to={buildWorkspaceSelectionPath()} replace />)
-      : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>Loading…</Typography>
+      : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>{tr('app.loading')}</Typography>
   )
   const publicRouteContext = {
     isAuthenticated,
@@ -1045,7 +1054,7 @@ export function App() {
     ? marketingRootRoute.render(publicRouteContext)
     : workspaceLandingRouteReady
       ? <Navigate to={defaultRoute} replace />
-      : <Typography>Loading…</Typography>
+      : <Typography>{tr('app.loading')}</Typography>
 
   useEffect(() => {
     if (typeof document === 'undefined') return
@@ -1282,8 +1291,8 @@ export function App() {
                   path="/auth"
                   element={
                     authRouteState === 'loading'
-                      ? <Typography>Loading…</Typography>
-                      : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>Loading…</Typography>
+                      ? <Typography>{tr('app.loading')}</Typography>
+                      : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>{tr('app.loading')}</Typography>
                   }
                 />
                 <Route
@@ -1313,12 +1322,12 @@ export function App() {
                             selectionPending={workspaceSwitchPending}
                           />
                         )
-                      : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>Loading…</Typography>
+                      : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>{tr('app.loading')}</Typography>
                   )}
                 />
                 <Route
                   path="/workspaces/:workspaceSlug"
-                  element={workspaceLandingRouteReady ? <Navigate to={workspaceLandingRoute.slice(1)} replace /> : <Typography>Loading…</Typography>}
+                  element={workspaceLandingRouteReady ? <Navigate to={workspaceLandingRoute.slice(1)} replace /> : <Typography>{tr('app.loading')}</Typography>}
                 />
                 <Route
                   path="/platform"
@@ -1342,7 +1351,7 @@ export function App() {
                               />
                             )
                           : <Navigate to={workspaceSettingsPath} replace />)
-                      : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>Loading…</Typography>
+                      : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>{tr('app.loading')}</Typography>
                   )}
                 />
                 {platformAdmin ? (
@@ -1363,10 +1372,10 @@ export function App() {
                                   />
                                 )
                               : pendingWorkspaceRoute?.targetWorkspaceId != null
-                                ? <Typography>Opening workspace…</Typography>
+                                ? <Typography>{tr('app.opening-workspace')}</Typography>
                                 : <Navigate to={workspaceSettingsPath} replace />
                           )
-                        : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>Loading…</Typography>
+                        : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>{tr('app.loading')}</Typography>
                     )}
                   />
                 ) : null}
@@ -1376,14 +1385,14 @@ export function App() {
                     element={renderProtectedElement(
                       canUsePlatformWorkspace && inPlatformMode
                         ? <platformAdmin.LicensesView />
-                        : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>Loading…</Typography>
+                        : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>{tr('app.loading')}</Typography>
                     )}
                   />
                 ) : null}
                 {platformAdmin?.PricingView ? (
                   <Route path="/platform/billing" element={renderProtectedElement(
                     canUsePlatformWorkspace && inPlatformMode ? <platformAdmin.PricingView />
-                      : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>Loading…</Typography>
+                      : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>{tr('app.loading')}</Typography>
                   )} />
                 ) : null}
                 {platformAdmin ? (
@@ -1392,7 +1401,7 @@ export function App() {
                     element={renderProtectedElement(
                       canUsePlatformWorkspace && inPlatformMode
                         ? <platformAdmin.CustomersView />
-                        : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>Loading…</Typography>
+                        : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>{tr('app.loading')}</Typography>
                     )}
                   />
                 ) : null}
@@ -1402,7 +1411,7 @@ export function App() {
                     element={renderProtectedElement(
                       canUsePlatformWorkspace && inPlatformMode
                         ? <platformAdmin.CustomerDetailView />
-                        : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>Loading…</Typography>
+                        : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>{tr('app.loading')}</Typography>
                     )}
                   />
                 ) : null}
@@ -1412,7 +1421,7 @@ export function App() {
                     element={renderProtectedElement(
                       canUsePlatformWorkspace && inPlatformMode
                         ? <platformAdmin.MessagesView />
-                        : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>Loading…</Typography>
+                        : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>{tr('app.loading')}</Typography>
                     )}
                   />
                 ) : null}
@@ -1422,7 +1431,7 @@ export function App() {
                     element={renderProtectedElement(
                       canUsePlatformWorkspace && inPlatformMode
                         ? <platformAdmin.SuggestionsView />
-                        : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>Loading…</Typography>
+                        : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>{tr('app.loading')}</Typography>
                     )}
                   />
                 ) : null}
@@ -1524,7 +1533,7 @@ export function App() {
                           />
                             )
                         ) : (
-                          <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>Settings access required.</Alert>
+                          <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>{tr('app.settings-access-required')}</Alert>
                         )
                       )}
                 />
@@ -1537,7 +1546,7 @@ export function App() {
                 <Route
                   path="*"
                   element={catchAllDecision === 'wait'
-                    ? <Typography>Loading…</Typography>
+                    ? <Typography>{tr('app.loading')}</Typography>
                     : catchAllDecision === 'defer-to-plugin-handling'
                       ? null
                       : <Navigate to="/" replace />}
@@ -1559,6 +1568,7 @@ export function App() {
               </AuthBootstrapQueryProvider>
             </AppShell>
           )}
+          {authRouteState !== 'auth' && <WorkspaceLanguageSync workspaceLanguage={generalSettingsQuery.data?.language} />}
         </Box>
       </AppThemeProvider>
     </runtimePolicyContext.Provider>
@@ -1578,7 +1588,7 @@ class RouteErrorBoundary extends Component<{ children: ReactNode; resetKey: stri
 
   override componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('Route render failed', error, errorInfo)
-    toast.error(extractErrorMessage(error, 'This screen crashed while rendering'))
+    toast.error(extractErrorMessage(error, tr('app.route-error.fallback')))
   }
 
   override componentDidUpdate(previousProps: { resetKey: string }) {
@@ -1596,23 +1606,23 @@ class RouteErrorBoundary extends Component<{ children: ReactNode; resetKey: stri
   override render() {
     if (!this.state.error) return this.props.children
 
-    const message = extractErrorMessage(this.state.error, 'This screen crashed while rendering')
+    const message = extractErrorMessage(this.state.error, tr('app.route-error.fallback'))
 
     return (
       <Box sx={{ py: 2 }}>
         <Alert color="danger" variant="soft" startDecorator={<ErrorOutlineRoundedIcon />}>
           <Stack spacing={1.25} sx={{ alignItems: 'flex-start' }}>
-            <Typography level="title-md">Something went wrong</Typography>
+            <Typography level="title-md">{tr('app.route-error.title')}</Typography>
             <Typography level="body-sm">
               {message}
             </Typography>
             <Typography level="body-xs" textColor="text.tertiary">
-              The current screen failed to render. You can retry, go back to the printers page, or reload the app.
+              {tr('app.route-error.description')}
             </Typography>
             <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-              <Button size="sm" variant="solid" color="danger" onClick={this.reset}>Try again</Button>
-              <Button size="sm" variant="soft" color="neutral" onClick={() => window.location.assign('/workspaces')}>{WORKSPACE_CHOOSER_LABEL}</Button>
-              <Button size="sm" variant="plain" color="neutral" onClick={() => window.location.reload()}>Reload</Button>
+              <Button size="sm" variant="solid" color="danger" onClick={this.reset}>{tr('app.route-error.retry')}</Button>
+              <Button size="sm" variant="soft" color="neutral" onClick={() => window.location.assign('/workspaces')}>{workspaceChooserLabel()}</Button>
+              <Button size="sm" variant="plain" color="neutral" onClick={() => window.location.reload()}>{tr('app.route-error.reload')}</Button>
             </Stack>
           </Stack>
         </Alert>

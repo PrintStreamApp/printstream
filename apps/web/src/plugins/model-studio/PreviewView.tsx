@@ -56,7 +56,7 @@ import {
   BAMBU_THREE_MF_ISO_UP,
   EDITOR_HOME_VIEW_DIRECTION,
   VIEW_CUBE_EDGE_INSET,
-  VIEW_CUBE_HINT,
+  viewCubeHint,
   VIEW_CUBE_SIZE,
   VIEW_PRESET_CONFIG,
   computeOrthoFrameRadiusForDirection,
@@ -79,6 +79,7 @@ import { readInMemoryPlateGcode, type InMemoryGcodePreviewSource } from './lib/i
 import { useMobileViewport } from '../../components/useMobileViewport'
 import { previewGcodeMarkersKey, previewGcodeShowTravelKey, previewGcodeStatsOpenKey, previewGcodeViewModeKey, previewPlateStripCollapsedKey } from './storageKeys'
 import { previewMaximizedKey } from '../../lib/storageKeys'
+import { tr, useTr } from '../../localization/i18n'
 
 const PLATED_PREVIEW_GRID_SIZE = 320
 /**
@@ -167,10 +168,23 @@ interface PreviewRig {
 }
 
 /**
+ * Load errors raised inside the viewer's effects. Module-level so the effects read the module `tr`
+ * rather than the component's, and their dependency lists stay as they are.
+ */
+const PREVIEW_LOAD_ERRORS = {
+  loadFailed: () => tr('editor.preview.load-failed'),
+  no3dData: () => tr('editor.preview.no-3d-data'),
+  noGcodeGeometry: () => tr('editor.preview.no-gcode-geometry'),
+  noPlatedScene: () => tr('editor.preview.no-plated-scene'),
+  unsupportedFile: () => tr('editor.preview.unsupported-file')
+}
+
+/**
  * Modal 3D previewer for STL files, plated 3MF projects, and
  * plate-scoped printer-ready 3MF/G-code files.
  */
 export function PreviewView(props: Record<string, unknown>) {
+  const { tr } = useTr()
   const isMobile = useMobileViewport()
   const fileId = typeof props.previewFileId === 'string' ? props.previewFileId : null
   const inMemoryGcode = (props.inMemoryGcode as InMemoryGcodePreviewSource | undefined) ?? null
@@ -726,7 +740,7 @@ export function PreviewView(props: Record<string, unknown>) {
 
     if ((!fileId && !inMemoryGcode) || (!file && !inMemoryGcode) || !previewMode) {
       if (fileQuery.isSuccess) {
-        setViewerState({ loading: false, error: '3D preview is only available for STL and 3MF library files.' })
+        setViewerState({ loading: false, error: PREVIEW_LOAD_ERRORS.unsupportedFile() })
       }
       return
     }
@@ -745,7 +759,7 @@ export function PreviewView(props: Record<string, unknown>) {
 
     const handleLoadError = (error: unknown) => {
       if (cancelled) return
-      const message = error instanceof Error ? error.message : 'Unable to load the 3D preview.'
+      const message = error instanceof Error ? error.message : PREVIEW_LOAD_ERRORS.loadFailed()
       setViewerState({ loading: false, error: message })
     }
 
@@ -758,7 +772,7 @@ export function PreviewView(props: Record<string, unknown>) {
       const box = new THREE.Box3().setFromObject(object)
       if (box.isEmpty()) {
         disposeObject3D(object)
-        setViewerState({ loading: false, error: 'This file does not include previewable 3D data.' })
+        setViewerState({ loading: false, error: PREVIEW_LOAD_ERRORS.no3dData() })
         return
       }
 
@@ -878,7 +892,7 @@ export function PreviewView(props: Record<string, unknown>) {
         .then((text) => {
           if (cancelled) return
           const parsed = parseGcodeLayers(text)
-          if (parsed.layerCount === 0) throw new Error('This plate does not include previewable G-code geometry.')
+          if (parsed.layerCount === 0) throw new Error(PREVIEW_LOAD_ERRORS.noGcodeGeometry())
           const preview = buildLayeredGcodePreview(parsed)
           gcodePreviewRef.current = preview
           setGcodeLayerCount(preview.layerCount)
@@ -906,7 +920,7 @@ export function PreviewView(props: Record<string, unknown>) {
         .catch(handleLoadError)
     } else {
       if (!sceneData) {
-        setViewerState({ loading: false, error: 'No plated 3D scene is available for this 3MF.' })
+        setViewerState({ loading: false, error: PREVIEW_LOAD_ERRORS.noPlatedScene() })
         return
       }
 
@@ -1085,9 +1099,9 @@ export function PreviewView(props: Record<string, unknown>) {
 
   if (!open || !onClose) return null
 
-  let heading = '3D plate preview'
-  if (previewMode === 'plate-gcode') heading = 'G-code preview'
-  else if (isMeshPreviewMode(previewMode)) heading = '3D preview'
+  let heading = tr('editor.preview.heading-plate')
+  if (previewMode === 'plate-gcode') heading = tr('editor.preview.heading-gcode')
+  else if (isMeshPreviewMode(previewMode)) heading = tr('editor.preview.heading-mesh')
   const showPlatePicker = !isMeshPreviewMode(previewMode) && plates.length > 0
 
   // Either enlarged mode switches the body from a scrolling column to a flex column so the viewer
@@ -1167,9 +1181,14 @@ export function PreviewView(props: Record<string, unknown>) {
         {/* No `onClick`: Joy closes the dialog through the Modal's own `onClose` before it would
             reach one, so passing `onClose` here closed the preview twice per click. */}
         {showPreviewChrome && <ModalClose sx={{ top: 12, right: 12, zIndex: 2 }} />}
-        {/* Extra right padding clears the header icons (maximize/shrink + close). */}
+        {/* Extra right padding clears the header icons (maximize/shrink + close). On a phone the
+            maximize button is not shown, so only the close button's clearance is reserved. */}
         {showPreviewChrome && (
-          <DialogFileTitle title={heading} fileName={inMemoryGcode?.fileName ?? (file ? formatLibraryFileName(file.name) : null)} sx={{ pr: 12 }} />
+          <DialogFileTitle
+            title={heading}
+            fileName={inMemoryGcode?.fileName ?? (file ? formatLibraryFileName(file.name) : null)}
+            sx={{ pr: isMobile ? 6 : 12 }}
+          />
         )}
         <ScrollableDialogBody
           ref={setPreviewBodyNode}
@@ -1192,14 +1211,14 @@ export function PreviewView(props: Record<string, unknown>) {
             {showPlatePicker && inMemoryGcode && plates.length > 1 && showPreviewChrome && (
               <Sheet key="plate-select" variant="outlined" sx={{ p: 1, borderRadius: 'sm' }}>
                 <FormControl size="sm">
-                  <FormLabel>Plate</FormLabel>
+                  <FormLabel>{tr('library.plate.label')}</FormLabel>
                   <Select
                     value={selectedPlate}
                     onChange={(_event, value) => { if (value != null) setSelectedPlate(value) }}
                   >
                     {plates.map((plate) => (
                       <Option key={plate.index} value={plate.index}>
-                        {plate.name?.trim() || `Plate ${plate.index}`}
+                        {plate.name?.trim() || tr('library.plate.number', { number: plate.index })}
                       </Option>
                     ))}
                   </Select>
@@ -1260,7 +1279,7 @@ export function PreviewView(props: Record<string, unknown>) {
                   }}
                 >
                   <Typography level="body-xs" textColor="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
-                    Moves
+                    {tr('editor.preview.moves')}
                   </Typography>
                   <Slider
                     size="sm"
@@ -1271,7 +1290,7 @@ export function PreviewView(props: Record<string, unknown>) {
                       const next = typeof value === 'number' ? value : value[0] ?? GCODE_REPLAY_START
                       setGcodeMoveEnd(Math.max(GCODE_REPLAY_START, next))
                     }}
-                    aria-label="G-code moves within the top layer"
+                    aria-label={tr('editor.preview.moves-label')}
                     sx={{
                       flex: 1,
                       minWidth: 0,
@@ -1307,8 +1326,8 @@ export function PreviewView(props: Record<string, unknown>) {
                   sx={{ position: 'absolute', top: 8, left: 8, zIndex: 1, flexWrap: 'wrap' }}
                 >
                   <GcodeScrubberValueChip
-                    value={`Layer ${gcodeTopLayer + 1}/${gcodeLayerCount}`}
-                    widthReference={`Layer ${gcodeLayerCounterWidthReference}`}
+                    value={tr('editor.preview.layer-chip', { value: `${gcodeTopLayer + 1}/${gcodeLayerCount}` })}
+                    widthReference={tr('editor.preview.layer-chip', { value: gcodeLayerCounterWidthReference })}
                   />
                   {gcodeLayerHeight != null && gcodeLayerHeightWidthReference != null && (
                     <GcodeScrubberValueChip
@@ -1317,8 +1336,8 @@ export function PreviewView(props: Record<string, unknown>) {
                     />
                   )}
                   <GcodeScrubberValueChip
-                    value={`Moves ${visibleGcodeMoveEnd}/${gcodeMoveCount}`}
-                    widthReference={`Moves ${gcodeMoveCounterWidthReference}`}
+                    value={tr('editor.preview.moves-chip', { value: `${visibleGcodeMoveEnd}/${gcodeMoveCount}` })}
+                    widthReference={tr('editor.preview.moves-chip', { value: gcodeMoveCounterWidthReference })}
                   />
                 </Stack>
               )}
@@ -1336,12 +1355,12 @@ export function PreviewView(props: Record<string, unknown>) {
                 }}
               >
                 {showMobileLegendButton && (
-                  <Tooltip title="Toolpath legend and statistics">
+                  <Tooltip title={tr('editor.preview.toolpath.legend-tooltip')}>
                     <IconButton
                       size="sm"
                       variant="soft"
                       onClick={() => setMobileLegendOpen(true)}
-                      aria-label="Show the toolpath legend"
+                      aria-label={tr('editor.preview.toolpath.show-legend')}
                     >
                       <QueryStatsRoundedIcon />
                     </IconButton>
@@ -1350,7 +1369,7 @@ export function PreviewView(props: Record<string, unknown>) {
                 <FullScreenDialogButton
                   active={fullScreen}
                   onToggle={setFullScreen}
-                  contentLabel="3D only"
+                  contentLabel={tr('editor.viewport.3d-only')}
                   variant="soft"
                 />
               </Stack>
@@ -1377,12 +1396,12 @@ export function PreviewView(props: Record<string, unknown>) {
                 >
                   <Typography level="body-sm" textColor="neutral.200" sx={{ textAlign: 'center', px: 2 }}>
                     {viewerContextFailure === 'refused'
-                      ? 'The browser has blocked new 3D views on this page. Reloading the page restores it.'
-                      : 'The 3D view was interrupted by the browser.'}
+                      ? tr('editor.preview.context-refused')
+                      : tr('editor.preview.context-lost')}
                   </Typography>
                   {viewerContextFailure === 'refused' ? (
                     <Button size="sm" variant="soft" onClick={() => { window.location.reload() }}>
-                      Reload page
+                      {tr('editor.preview.reload-page')}
                     </Button>
                   ) : (
                     <Button
@@ -1393,7 +1412,7 @@ export function PreviewView(props: Record<string, unknown>) {
                         setRigGeneration((generation) => generation + 1)
                       }}
                     >
-                      Reload 3D view
+                      {tr('editor.preview.reload-view')}
                     </Button>
                   )}
                 </Stack>
@@ -1443,10 +1462,12 @@ export function PreviewView(props: Record<string, unknown>) {
                   sx={{ position: 'absolute', ...chrome.gcodeConflictAlert, zIndex: 1 }}
                 >
                   <Typography level="body-xs">
-                    Toolpath conflict on layer {gcodeConflict.layer + 1} ({gcodeConflict.layerZ.toFixed(2)} mm).
-                    Two objects print through the same point at
-                    X{gcodeConflict.point.x.toFixed(1)} Y{gcodeConflict.point.y.toFixed(1)}.
-                    Move them further apart and slice again.
+                    {tr('editor.preview.toolpath-conflict', {
+                      layer: gcodeConflict.layer + 1,
+                      z: gcodeConflict.layerZ.toFixed(2),
+                      x: gcodeConflict.point.x.toFixed(1),
+                      y: gcodeConflict.point.y.toFixed(1)
+                    })}
                   </Typography>
                 </Alert>
               )}
@@ -1489,7 +1510,7 @@ export function PreviewView(props: Record<string, unknown>) {
                 >
                   {isMobile && (
                     <Typography level="body-xs" textColor="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
-                      Layers
+                      {tr('editor.preview.toolpath.layers')}
                     </Typography>
                   )}
                   {!isMobile && (
@@ -1538,13 +1559,13 @@ export function PreviewView(props: Record<string, unknown>) {
                             textAlign: 'center'
                           }}
                     >
-                      Single
+                      {tr('editor.preview.single-layer')}
                     </Typography>
                     <Checkbox
                       size="sm"
                       checked={gcodeSingleLayer}
                       onChange={(event) => setGcodeSingleLayer(event.target.checked)}
-                      slotProps={{ input: { 'aria-label': 'Show only the selected layer' } }}
+                      slotProps={{ input: { 'aria-label': tr('editor.preview.single-layer-label') } }}
                     />
                   </Box>
                 </Sheet>
@@ -1554,10 +1575,10 @@ export function PreviewView(props: Record<string, unknown>) {
         </ScrollableDialogBody>
         {showPreviewChrome && (
           <DialogActions>
-            <Button type="button" variant="plain" color="neutral" onClick={onClose}>Close</Button>
+            <Button type="button" variant="plain" color="neutral" onClick={onClose}>{tr('common.close')}</Button>
             {previewMode === 'plate-gcode' && file && onPrint && (
               <Button type="button" startDecorator={<PrintRoundedIcon />} onClick={() => onPrint(selectedPlate, file)}>
-                Print
+                {tr('library.actions.print')}
               </Button>
             )}
           </DialogActions>
@@ -1587,6 +1608,7 @@ function ViewCubeControl({
   onSetContainer: (node: HTMLDivElement | null) => void
   disabled: boolean
 }) {
+  const { tr } = useTr()
   return (
     <Box
       sx={{
@@ -1599,10 +1621,10 @@ function ViewCubeControl({
       {/* Same hint as the editor's, from the same constant: the cube behaves identically in both,
           and two wordings for one control is how they drift. Shift is mentioned even though this
           preview always frames its subject, because the sentence describes the CUBE. */}
-      <Tooltip title={VIEW_CUBE_HINT} placement="right" enterDelay={600}>
+      <Tooltip title={viewCubeHint()} placement="right" enterDelay={600}>
         <Box
           ref={onSetContainer}
-          aria-label="Preview orientation cube"
+          aria-label={tr('editor.preview.orientation-cube')}
           sx={{
             width: VIEW_CUBE_SIZE,
             height: VIEW_CUBE_SIZE,
@@ -1698,7 +1720,7 @@ function buildPlateGcodePreviewObject(
   const bounds = new THREE.Box3().setFromObject(object)
   if (bounds.isEmpty()) {
     disposeObject3D(object)
-    throw new Error('This plate does not include previewable G-code geometry.')
+    throw new Error(PREVIEW_LOAD_ERRORS.noGcodeGeometry())
   }
 
   const plateGroup = new THREE.Group()

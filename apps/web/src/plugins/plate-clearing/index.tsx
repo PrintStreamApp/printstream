@@ -28,6 +28,7 @@ import {
   type PrinterStatus
 } from '@printstream/shared'
 import type { WebPlugin } from '../../plugin/types'
+import { useTr } from '../../localization/i18n'
 import { apiFetch } from '../../lib/apiClient'
 import { useAuthBootstrapQuery } from '../../lib/authQuery'
 import { readCurrentWorkspaceScopeKey, workspaceQueryKeys } from '../../lib/workspaceScope'
@@ -46,6 +47,7 @@ function PlateClearingAction({
   presentation?: 'inline' | 'menu'
 }) {
   usePlateClearingSync()
+  const { tr } = useTr()
   const authBootstrapQuery = useAuthBootstrapQuery()
   const workspaceScopeKey = readCurrentWorkspaceScopeKey()
   const { cleared } = usePlateClearingState(printerId)
@@ -69,14 +71,14 @@ function PlateClearingAction({
   if (authBootstrapQuery.isLoading || !canClearPlate || cleared || !canMarkCleared) return null
 
   if (presentation === 'menu') {
-    return <MenuItem disabled={confirm.isPending} onClick={() => confirm.mutate(printerId)}>{confirm.isPending ? 'Marking cleared…' : 'Mark cleared'}</MenuItem>
+    return <MenuItem disabled={confirm.isPending} onClick={() => confirm.mutate(printerId)}>{confirm.isPending ? tr('plate-clearing.marking') : tr('plate-clearing.mark')}</MenuItem>
   }
 
   return (
     <Box sx={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'center' }}>
-      <Tooltip title="Confirm that the printer plate has been cleared and that a new job can be started.">
+      <Tooltip title={tr('plate-clearing.tooltip')}>
         <Button size="sm" color="warning" loading={confirm.isPending} startDecorator={<CheckCircleRoundedIcon />} onClick={() => confirm.mutate(printerId)}>
-          Mark cleared
+          {tr('plate-clearing.mark')}
         </Button>
       </Tooltip>
     </Box>
@@ -84,6 +86,7 @@ function PlateClearingAction({
 }
 
 function PlateClearingSettingsPanel() {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const query = useQuery({
     queryKey: ['plugin-settings', 'plate-clearing'],
@@ -123,9 +126,9 @@ function PlateClearingSettingsPanel() {
           sx={{ mt: 0.25 }}
         />
         <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography level="title-sm">Clear last job when marking cleared</Typography>
+          <Typography level="title-sm">{tr('plate-clearing.settings.clear-last-job')}</Typography>
           <Typography level="body-sm" textColor="text.tertiary">
-            Remove the last completed job from the printer card when you confirm the plate has been cleared.
+            {tr('plate-clearing.settings.clear-last-job-description')}
           </Typography>
         </Box>
       </Stack>

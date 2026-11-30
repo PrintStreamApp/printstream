@@ -3,6 +3,7 @@ import { Button, Stack, Typography } from '@mui/joy'
 import { extractErrorMessage, type BridgeResponse } from '@printstream/shared'
 import { apiFetch } from '../lib/apiClient'
 import { invalidateBridgeQueries } from '../lib/bridgeQueryInvalidation'
+import { useTr } from '../localization/i18n'
 
 /**
  * Clears a bridge's recorded crash history (API counterpart:
@@ -27,6 +28,7 @@ export function ClearBridgeCrashHistoryButton({
   color?: 'danger' | 'warning'
   disabled?: boolean
 }) {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const clearCrashHistory = useMutation({
     mutationFn: () => apiFetch<BridgeResponse>(
@@ -50,7 +52,7 @@ export function ClearBridgeCrashHistoryButton({
           clearCrashHistory.mutate()
         }}
       >
-        Clear crash history
+        {tr('bridges.crash.clear-history')}
       </Button>
       {clearError && <Typography level="body-xs" color="danger">{clearError}</Typography>}
     </Stack>

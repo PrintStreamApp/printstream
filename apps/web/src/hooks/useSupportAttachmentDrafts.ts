@@ -15,6 +15,7 @@ import {
   type SupportAttachment
 } from '@printstream/shared'
 import { isSupportUploadAbortError, uploadSupportAttachmentInChunks } from '../lib/chunkedSupportAttachmentUpload'
+import { tr } from '../localization/i18n'
 
 export interface SupportAttachmentDraft {
   /** Local identity for list rendering/removal (uploads have no id yet). */
@@ -67,7 +68,7 @@ export function useSupportAttachmentDrafts(uploadPath: string) {
     const newDrafts: SupportAttachmentDraft[] = [...files].slice(0, room).map((file) => {
       const base = { key: `draft-${nextKeyRef.current++}`, file, progress: 0 }
       if (file.size > SUPPORT_ATTACHMENT_MAX_BYTES) {
-        return { ...base, status: 'error' as const, error: `Larger than the ${formatBytes(SUPPORT_ATTACHMENT_MAX_BYTES)} limit.` }
+        return { ...base, status: 'error' as const, error: tr('support.attachments.too-large', { limit: formatBytes(SUPPORT_ATTACHMENT_MAX_BYTES) }) }
       }
       // Mirrors the server's claim-time total check so the user finds out now
       // rather than when the send is rejected.
@@ -75,7 +76,7 @@ export function useSupportAttachmentDrafts(uploadPath: string) {
         return {
           ...base,
           status: 'error' as const,
-          error: `Over the ${formatBytes(SUPPORT_ATTACHMENTS_MAX_TOTAL_BYTES)} total for one message.`
+          error: tr('support.attachments.total-too-large', { limit: formatBytes(SUPPORT_ATTACHMENTS_MAX_TOTAL_BYTES) })
         }
       }
       runningTotal += file.size

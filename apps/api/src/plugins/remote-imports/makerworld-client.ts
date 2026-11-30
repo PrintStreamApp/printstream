@@ -34,7 +34,8 @@ import {
   BAMBU_MAKERWORLD_CLIENT_HEADERS,
   bambuCloudHosts,
   type BambuCloudResponse,
-  type MakerWorldCloudOperation
+  type MakerWorldCloudOperation,
+  text
 } from '@printstream/shared'
 
 /**
@@ -116,7 +117,7 @@ export async function fetchMakerWorldDownloadTarget(input: {
   })
 
   if (typeof body.url !== 'string' || body.url.length === 0) {
-    throw new HttpError(502, 'MakerWorld did not return a downloadable file for that profile.')
+    throw new HttpError(502, text('error.remote-imports.makerworld-did-not-return'))
   }
   // The response names the URL we are about to fetch, so pin it rather than trusting it.
   assertSafeOutboundUrl(body.url, { allowedHosts: MAKERWORLD_FILE_HOSTS })
@@ -143,7 +144,7 @@ export async function resolveMakerWorldDownload(input: {
     const design = await fetchMakerWorldDesign(input)
     instanceId = design.defaultInstanceId ?? design.instances[0]?.instanceId ?? null
     if (instanceId == null) {
-      throw badRequest('That MakerWorld model has no downloadable print profile.')
+      throw badRequest(text('error.remote-imports.makerworld-model-no-downloadable'))
     }
   }
   return await fetchMakerWorldDownloadTarget({ instanceId, credential: input.credential, deps: input.deps })
@@ -173,7 +174,7 @@ async function makerWorldApiGet(input: {
       signal: AbortSignal.timeout(MAKERWORLD_TIMEOUT_MS)
     })
   } catch (error) {
-    throw new HttpError(502, `Could not reach MakerWorld: ${(error as Error).message}`)
+    throw new HttpError(502, text('error.remote-imports.could-not-reach-makerworld', { reason: (error as Error).message }))
   }
 
   if (!response.ok) {
@@ -184,7 +185,7 @@ async function makerWorldApiGet(input: {
   try {
     return (await response.json()) as Record<string, unknown>
   } catch {
-    throw new HttpError(502, 'MakerWorld returned a response PrintStream could not read.')
+    throw new HttpError(502, text('error.remote-imports.makerworld-returned-response-printstream'))
   }
 }
 
@@ -195,7 +196,7 @@ function readMakerWorldRelayResponse(response: BambuCloudResponse): Record<strin
     throw translateMakerWorldError(response.status, message, response.bodyText)
   }
   if (!response.body || typeof response.body !== 'object' || Array.isArray(response.body)) {
-    throw new HttpError(502, 'MakerWorld returned a response PrintStream could not read.')
+    throw new HttpError(502, text('error.remote-imports.makerworld-returned-response-printstream'))
   }
   return response.body as Record<string, unknown>
 }
@@ -211,20 +212,19 @@ function readMakerWorldRelayResponse(response: BambuCloudResponse): Record<strin
  */
 function translateMakerWorldError(status: number, message: string | null, bodyText?: string): HttpError {
   if (status === 418 || (message != null && /captcha|robot/i.test(message)) || /Just a moment|challenges\.cloudflare/i.test(bodyText ?? '')) {
-    return new HttpError(
-      502,
-      'MakerWorld blocked PrintStream\'s automated download with a security challenge. Download the model manually from MakerWorld, then upload the downloaded file to your PrintStream library.'
-    )
+    return new HttpError(502, text('error.remote-imports.makerworld-blocked-printstreams-automated'))
   }
   if (status === 401 || status === 403) {
     return new HttpError(502, message?.trim()
-      ? `MakerWorld rejected the connected Bambu Lab account: ${message}`
-      : 'MakerWorld rejected the connected Bambu Lab account. Reconnect it in Settings under Bambu account.')
+      ? text('error.remote-imports.makerworld-rejected-account-reason', { reason: message })
+      : text('error.remote-imports.makerworld-rejected-account'))
   }
   if (status === 404) {
-    return new HttpError(404, 'That MakerWorld model could not be found. It may be private or removed.')
+    return new HttpError(404, text('error.remote-imports.makerworld-model-could-not'))
   }
-  return new HttpError(502, message?.trim() ? `MakerWorld responded: ${message}` : `MakerWorld responded ${status}.`)
+  return new HttpError(502, message?.trim()
+    ? text('error.remote-imports.makerworld-responded-reason', { reason: message })
+    : text('error.remote-imports.makerworld-responded-status', { status }))
 }
 
 function readBodyErrorMessage(body: unknown): string | null {

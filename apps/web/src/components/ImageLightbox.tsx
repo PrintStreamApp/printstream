@@ -16,6 +16,7 @@ import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded'
 import ZoomInRoundedIcon from '@mui/icons-material/ZoomInRounded'
 import ZoomOutRoundedIcon from '@mui/icons-material/ZoomOutRounded'
 import { BackAwareModal as Modal } from './BackAwareModal'
+import { useTr } from '../localization/i18n'
 
 const ZOOM_LEVELS = [1, 1.5, 2, 3, 4] as const
 
@@ -34,6 +35,7 @@ export function ImageLightbox({
   downloadName?: string
   onClose: () => void
 }) {
+  const { tr } = useTr()
   const [zoomIndex, setZoomIndex] = useState(0)
   const zoom = ZOOM_LEVELS[zoomIndex]!
 
@@ -72,7 +74,7 @@ export function ImageLightbox({
             disabled={zoomIndex === 0}
             onClick={() => setZoomIndex((current) => current - 1)}
           >
-            Zoom out
+            {tr('lightbox.zoom-out')}
           </Button>
           <Button
             size="sm"
@@ -82,7 +84,7 @@ export function ImageLightbox({
             disabled={zoomIndex === ZOOM_LEVELS.length - 1}
             onClick={() => setZoomIndex((current) => current + 1)}
           >
-            Zoom in
+            {tr('lightbox.zoom-in')}
           </Button>
           {downloadName && (
             <Button
@@ -94,10 +96,10 @@ export function ImageLightbox({
               color="neutral"
               startDecorator={<DownloadRoundedIcon />}
             >
-              Download
+              {tr('lightbox.download')}
             </Button>
           )}
-          <Button size="sm" variant="plain" color="neutral" onClick={onClose}>Close</Button>
+          <Button size="sm" variant="plain" color="neutral" onClick={onClose}>{tr('common.close')}</Button>
         </DialogActions>
       </ModalDialog>
     </Modal>

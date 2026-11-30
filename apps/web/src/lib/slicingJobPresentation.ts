@@ -1,11 +1,15 @@
 import {
   getSlicingJobStatusLabel as getSharedSlicingJobStatusLabel,
   type SlicingJob,
-  type SlicingMetadata
+  type SlicingMetadata,
+  type LocalizedText,
+  type SlicingOutputLine
 } from '@printstream/shared'
 import { formatLibraryFileName } from './libraryDisplay'
-import { formatSecondsDuration } from './time'
+import { formatElapsedSeconds, formatDurationSeconds } from './time'
 import { formatFilamentCost } from './filamentCost'
+import { currentDisplayLocale, tr, trTextOr } from '../localization/i18n'
+import { formatGrams } from './units'
 
 // Status classification/labels and the history-result mapping moved to @printstream/shared
 // (`slicing.ts` / `job-history.ts`) so the server-side job-history search filters on the same
@@ -59,7 +63,7 @@ export function getSlicingJobStatusLabel(job: SlicingJob): string {
   if (job.status !== 'slicing' || job.plate !== 0) return baseLabel
 
   const plate = getCurrentSlicingPlate(job)
-  return plate ? `${baseLabel} ${plate.index} of ${plate.count}` : baseLabel
+  return plate ? tr('slicing.status-plate-progress', { status: baseLabel, index: plate.index, count: plate.count }) : baseLabel
 }
 
 export function formatSlicingProgress(job: SlicingJob, progressFrame: SlicingProgressFrame | null): string {
@@ -80,13 +84,22 @@ export function formatSlicingProgress(job: SlicingJob, progressFrame: SlicingPro
   const latestSystemLine = getLatestSystemOutputLine(job)
   if (latestSystemLine) return latestSystemLine
 
-  if (job.status === 'ready' && job.outputFileName) return `Saved as ${formatLibraryFileName(job.outputFileName)}`
+  if (job.status === 'ready' && job.outputFileName) return tr('slicing.saved-as', { name: formatLibraryFileName(job.outputFileName) })
   if (job.status === 'queued') return getSlicingJobStatusLabel(job)
-  if (job.status === 'preparing') return 'Starting the slice...'
-  if (job.status === 'slicing' || job.status === 'saving') return 'Slicing...'
-  if (job.status === 'cancelled') return 'Slicing cancelled'
-  if (job.status === 'failed') return job.error ?? 'Slicing failed'
+  if (job.status === 'preparing') return tr('slicing.starting')
+  if (job.status === 'slicing' || job.status === 'saving') return tr('slicing.slicing')
+  if (job.status === 'cancelled') return tr('slicing.cancelled')
+  if (job.status === 'failed') return formatSlicingJobError(job) ?? tr('slicing.failed')
   return job.sourceFileName
+}
+
+/**
+ * A failed job's reason in the shown language: its catalog text when the server worded it, else
+ * the English `error` as it came (a reason from elsewhere, or a server older than `errorText`).
+ */
+export function formatSlicingJobError(job: Pick<SlicingJob, 'error' | 'errorText'>): string | null {
+  if (!job.error) return null
+  return trTextOr(job.errorText, job.error)
 }
 
 export function formatSlicingMetadataDisplay(metadata: SlicingMetadata | undefined): string {
@@ -95,11 +108,11 @@ export function formatSlicingMetadataDisplay(metadata: SlicingMetadata | undefin
   const parts: string[] = []
   if (metadata.estimatedPrintTimeSeconds != null && metadata.estimatedPrintTimeSeconds >= 60) {
     // Shared formatter rolls >24h estimates into days (e.g. `1d 6h`).
-    parts.push(formatSecondsDuration(metadata.estimatedPrintTimeSeconds))
+    parts.push(formatDurationSeconds(metadata.estimatedPrintTimeSeconds, currentDisplayLocale()))
   }
 
   if (metadata.estimatedFilamentWeightGrams != null) {
-    parts.push(`${metadata.estimatedFilamentWeightGrams.toFixed(1)}g`)
+    parts.push(formatGrams(metadata.estimatedFilamentWeightGrams, currentDisplayLocale(), { fractionDigits: 1 }))
   }
 
   if (metadata.estimatedFilamentCost != null) {
@@ -125,10 +138,29 @@ function getLatestSystemOutputLine(job: SlicingJob): string | null {
   for (let index = job.output.length - 1; index >= 0; index -= 1) {
     const line = job.output[index]
     if (line?.stream !== 'system') continue
-    const text = line.text.trim()
-    if (text) return text
+    if (line.text.trim()) return systemLineText(line)
   }
   return null
+}
+
+/**
+ * A status line in the shown language: its catalog text when the server sent one, else its English
+ * text (a diagnostic line that stays English, or a line from an older server).
+ */
+function systemLineText(line: SlicingOutputLine): string {
+  return trTextOr(withReaderElapsedTime(line.messageText), line.text.trim())
+}
+
+/**
+ * A heartbeat's catalog text with its elapsed time written in the shown language. The API sends the
+ * time twice: `elapsedSeconds`, formatted here, and `elapsed`, an English label ("8m 20s") kept for
+ * builds older than this one. A line without `elapsedSeconds` (an older server) is left as sent.
+ */
+function withReaderElapsedTime(messageText: LocalizedText | undefined): LocalizedText | undefined {
+  if (!messageText || !HEARTBEAT_KEYS.has(messageText.key)) return messageText
+  const elapsedSeconds = messageText.params?.elapsedSeconds
+  if (typeof elapsedSeconds !== 'number' || !Number.isFinite(elapsedSeconds)) return messageText
+  return { ...messageText, params: { ...messageText.params, elapsed: formatElapsedSeconds(elapsedSeconds, currentDisplayLocale()) } }
 }
 
 /** The last user-facing phase emitted by either the engine or its surrounding pipeline. */
@@ -141,7 +173,7 @@ function getLatestSlicingActivity(job: SlicingJob):
     if (!line) continue
     const text = line.text.trim()
     if (!text) continue
-    if (line.stream === 'system') return { kind: 'system', message: text }
+    if (line.stream === 'system') return { kind: 'system', message: systemLineText(line) }
     const frame = parseSlicingProgressFrame(text)
     if (frame) return { kind: 'engine', frame }
   }
@@ -193,21 +225,48 @@ function getCurrentSlicingPlate(job: SlicingJob): SlicingPlateProgress | null {
     }
 
     if (line.stream !== 'system') continue
-    const fallbackPlate = /^Slicing plate (\d+) of (\d+)$/.exec(text)
+    const fallbackPlate = parseFallbackPlateLine(line)
     if (fallbackPlate) {
-      const index = Number(fallbackPlate[1])
-      const count = Number(fallbackPlate[2])
+      const { index, count } = fallbackPlate
       current = index > 0 && count > 1 && index <= count ? { index, count } : null
       continue
     }
 
-    if (!isSlicerHeartbeat(text)) current = null
+    if (!isSlicerHeartbeat(line)) current = null
   }
 
   return current
 }
 
-function isSlicerHeartbeat(message: string): boolean {
+/** Catalog keys of the API's periodic heartbeat lines (`slicer-contact.ts`). */
+const HEARTBEAT_KEYS: ReadonlySet<string> = new Set([
+  'slicing.progress.heartbeat',
+  'slicing.progress.heartbeat-untracked',
+  'slicing.progress.heartbeat-unreachable'
+])
+
+/**
+ * The plate a fallback slicer's "Slicing plate N of M" line names, by its catalog key and values.
+ * A line without catalog text (an older slicer service) is matched by its English instead.
+ */
+function parseFallbackPlateLine(line: SlicingOutputLine): { index: number; count: number } | null {
+  if (line.messageText) {
+    if (line.messageText.key !== 'slicing.progress.plate') return null
+    const index = Number(line.messageText.params?.index)
+    const count = Number(line.messageText.params?.count)
+    return Number.isInteger(index) && Number.isInteger(count) ? { index, count } : null
+  }
+  const english = /^Slicing plate (\d+) of (\d+)$/.exec(line.text.trim())
+  return english ? { index: Number(english[1]), count: Number(english[2]) } : null
+}
+
+/**
+ * Whether a system line is a heartbeat, which must not erase the current plate. Classified by key;
+ * the English prefixes are kept only for lines from servers older than catalog text.
+ */
+function isSlicerHeartbeat(line: SlicingOutputLine): boolean {
+  if (line.messageText) return HEARTBEAT_KEYS.has(line.messageText.key)
+  const message = line.text.trim()
   return /^Slicing\.\.\. \S+ elapsed$/.test(message)
     || message.startsWith('The slicer service is no longer tracking')
     || message.startsWith('Lost contact with the slicer service')

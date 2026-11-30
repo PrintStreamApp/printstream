@@ -55,11 +55,11 @@ import { calcFlushVolumeFromColor, canonicalBambuModelKey, formatNozzleDiameterL
 import { useNavigate } from 'react-router-dom'
 import { prioritizeLoadedMaterialOptionsForFilament } from '../../lib/sliceLoadedMaterialOptions'
 import type { PrinterTrayOption } from '../../lib/libraryViewHelpers'
-import { resolveProjectFilamentColorName } from '../../lib/filamentColor'
+import { filamentColorDisplayName, resolveProjectFilamentColorName } from '../../lib/filamentColor'
 import {
   buildSliceDialogProjectFilaments,
   buildSliceDialogToolheads,
-  formatPlateTypeLabel,
+  plateTypeDisplayLabel,
   formatPrinterModelLabel,
   groupSliceMaterialOptionsByGroup,
   narrowMaterialOptions,
@@ -105,6 +105,10 @@ import { useSingleListReorderDrag } from '../../hooks/useListReorderDrag'
 import { ListReorderCaret } from '../ListReorderCaret'
 import { MixedFilamentDialog, type MixedFilamentComponentOption } from './MixedFilamentDialog'
 import { ConfirmActionDialog } from '../ConfirmActionDialog'
+import { tr, useTr } from '../../localization/i18n'
+
+/** A translator, as `useTr` returns, for helpers called from the panel's render. */
+type Translate = ReturnType<typeof useTr>['tr']
 
 /**
  * Stateful bridge from `SliceFileModal` to the shared `SliceSettingsPanel`.
@@ -556,6 +560,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
   embeddedPresets?: readonly EmbeddedProjectPreset[]
   onRemoveEmbeddedPreset?: (entryPath: string) => void
 }) {
+  const { tr } = useTr()
   const {
     file, resourceBasePath, flow, requiresSinglePlate, canOpenThreeDimensionalPreview,
     slicerTargets, selectedSlicerTargetId, setSelectedSlicerTargetId, slicerStatus,
@@ -625,16 +630,16 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
    * the key it then pre-filters the next settings dialog the user opens by hand.
    */
   const settingsSearchUnavailable = useMemo((): Partial<Record<SettingsCatalogKind, string>> => ({
-    ...(selectedProcessProfile && selectedSlicerTargetIdForGuards ? {} : { process: 'Choose a process preset first' }),
+    ...(selectedProcessProfile && selectedSlicerTargetIdForGuards ? {} : { process: tr('library.slice.search-unavailable-process') }),
     // `canEditPrinterPreset` as well as the preset itself: a host that hides the printer gear (the
     // public editor, which has no workspace) has no resolver for the machine route either, so
     // offering the row would open a dialog whose every request 403s. That is the exact trap the
     // model-studio guide records against defaulting a workspace surface into that host.
     ...(selectedMachineProfile && canEditPrinterPreset && selectedSlicerTargetIdForGuards
       ? {}
-      : { machine: 'Printer settings are not available here' }),
-    ...(searchableFilamentId != null ? {} : { filament: 'No material with an editable preset yet' })
-  }), [canEditPrinterPreset, searchableFilamentId, selectedMachineProfile, selectedProcessProfile, selectedSlicerTargetIdForGuards])
+      : { machine: tr('library.slice.search-unavailable-machine') }),
+    ...(searchableFilamentId != null ? {} : { filament: tr('library.slice.search-unavailable-filament') })
+  }), [canEditPrinterPreset, searchableFilamentId, selectedMachineProfile, selectedProcessProfile, selectedSlicerTargetIdForGuards, tr])
 
   const openSearchResult = useCallback((kind: SettingsCatalogKind, key: string) => {
     const open = (show: () => void) => {
@@ -809,7 +814,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
       {slicerStatus.capabilitiesLoading && !slicerStatus.hasCapabilities && (
         <Stack direction="row" spacing={1} alignItems="center">
           <CircularProgress size="sm" />
-          <Typography level="body-sm" textColor="text.secondary">Checking slicer availability…</Typography>
+          <Typography level="body-sm" textColor="text.secondary">{tr('library.slice.checking-slicer')}</Typography>
         </Stack>
       )}
       {!slicerStatus.capabilitiesLoading && slicerStatus.capabilitiesError && (
@@ -820,18 +825,18 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
       {!slicerStatus.capabilitiesLoading && !slicerStatus.capabilitiesError && slicerStatus.slicerRestarting && (
         <Stack direction="row" spacing={1} alignItems="center" sx={{ py: 2 }}>
           <CircularProgress size="sm" />
-          <Typography level="body-sm" textColor="text.secondary">Waiting for the slicer to start…</Typography>
+          <Typography level="body-sm" textColor="text.secondary">{tr('library.slice.waiting-for-slicer')}</Typography>
         </Stack>
       )}
       {!slicerStatus.capabilitiesLoading && !slicerStatus.capabilitiesError && !slicerStatus.slicerRestarting && !slicerStatus.configured && (
         <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
-          The slicer service is not reachable or no slicer versions are installed.
+          {tr('library.slice.slicer-unavailable')}
         </Alert>
       )}
       {slicerStatus.configured && !slicerStatus.capabilitiesError && !slicerStatus.slicerDataReady && !slicerStatus.profilesError && (
         <Stack direction="row" spacing={1} alignItems="center" sx={{ py: 2 }}>
           <CircularProgress size="sm" />
-          <Typography level="body-sm" textColor="text.secondary">Loading slicer data…</Typography>
+          <Typography level="body-sm" textColor="text.secondary">{tr('library.slice.loading-slicer-data')}</Typography>
         </Stack>
       )}
       {/* When the slicer is restarting, the profile-load failure is transient: show the
@@ -844,7 +849,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
           next sibling: that is what lets each pinned header be covered by the next rather than
           shoved off the top. Do not wrap a section in its own <Stack>. See StickySectionHeader. */}
       <StickySectionHeader spacing={1}>
-        <Typography level="title-sm">Slicer</Typography>
+        <Typography level="title-sm">{tr('library.slice.section-slicer')}</Typography>
         {/* Panel-level, because the manager it opens covers ALL THREE preset kinds. It used to sit
             in the Process header, which read as "manage process presets" and left the printer and
             material kinds with no route to the same dialog. The Slicer section is the only heading
@@ -862,7 +867,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
           {presetSourceStatus}
           {onManagePresets && (
             <Button type="button" size="sm" variant="soft" startDecorator={<TuneRoundedIcon />} onClick={onManagePresets}>
-              Manage presets
+              {tr('library.slice.manage-presets')}
             </Button>
           )}
         </Stack>
@@ -872,9 +877,9 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
           <FormControl>
             <Select<string>
               value={selectedSlicerTargetId || null}
-              placeholder="Choose a slicer version"
+              placeholder={tr('library.slice.choose-slicer-version')}
               disabled={slicerTargets.length === 0}
-              slotProps={{ button: { 'aria-label': 'Version' } }}
+              slotProps={{ button: { 'aria-label': tr('library.slice.version') } }}
               onChange={(_event, value) => setSelectedSlicerTargetId(value ?? '')}
             >
               {slicerTargets.map((target) => (
@@ -885,7 +890,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
         </Stack>
       </Sheet>
       <StickySectionHeader spacing={1}>
-        <Typography level="title-sm">Printer</Typography>
+        <Typography level="title-sm">{tr('library.slice.section-printer')}</Typography>
         {/* The selection moved out of the card below: a narrow sidebar gave a fleet one cramped
             line with no way to scan by model. The button reads as the section's action, matching
             the Materials header. Hidden exactly when the inline picker was. */}
@@ -900,7 +905,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
             onClick={() => setPrinterPickerOpen(true)}
           >
             <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {selectedPrinter ? selectedPrinter.name : 'Choose printer'}
+              {selectedPrinter ? selectedPrinter.name : tr('library.slice.choose-printer')}
             </Box>
           </Button>
         )}
@@ -917,12 +922,12 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
           }}
         >
             <FormControl sx={{ gridArea: 'model', minWidth: 0 }}>
-              <FormLabel>Model</FormLabel>
+              <FormLabel>{tr('library.slice.model')}</FormLabel>
               <Select<string>
                 // 'unknown' means the project has not said yet and nothing is guessing. Show that
                 // as waiting rather than rendering the literal word, which reads like a real answer.
                 value={modelResolved ? selectedPrinterModel : null}
-                placeholder="Loading…"
+                placeholder={tr('library.slice.loading')}
                 disabled={!modelResolved || targetMode === 'realPrinter' || Boolean(lockedPreferredPrinter)}
                 onChange={(_event, value) => {
                   if (targetMode === 'realPrinter') return
@@ -935,7 +940,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
               </Select>
             </FormControl>
             <FormControl sx={{ gridArea: 'nozzleDiameter', minWidth: 0 }}>
-              <FormLabel>Nozzle diameter</FormLabel>
+              <FormLabel>{tr('library.slice.nozzle-diameter')}</FormLabel>
               <Select<string> value={nozzleDiameter} disabled={Boolean(lockedPreferredPrinter)} onChange={(_event, value) => setNozzleDiameter(value ?? '')}>
                 {nozzleDiameterOptions.map((option) => (
                   <Option key={option} value={option}>{formatNozzleDiameterLabel(option) ?? `${option} mm`}</Option>
@@ -943,18 +948,18 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
               </Select>
             </FormControl>
             <FormControl sx={{ gridArea: 'nozzleFlow', minWidth: 0 }}>
-              <FormLabel>Nozzle flow</FormLabel>
+              <FormLabel>{tr('library.slice.nozzle-flow')}</FormLabel>
               <Select<PrinterNozzleFlow> value={nozzleFlow} disabled={Boolean(lockedPreferredPrinter)} onChange={(_event, value) => setNozzleFlow(value ?? 'standard')}>
-                <Option value="standard">Standard flow</Option>
-                <Option value="high">High flow</Option>
-                <Option value="tpu-high">TPU high flow</Option>
+                <Option value="standard">{tr('library.slice.nozzle-flow-standard')}</Option>
+                <Option value="high">{tr('library.slice.nozzle-flow-high')}</Option>
+                <Option value="tpu-high">{tr('library.slice.nozzle-flow-tpu-high')}</Option>
               </Select>
             </FormControl>
             <FormControl sx={{ gridArea: 'plateType', minWidth: 0 }}>
-              <FormLabel>Plate type</FormLabel>
+              <FormLabel>{tr('library.slice.plate-type')}</FormLabel>
               <Select<string> value={plateType} disabled={Boolean(lockedPreferredPrinter)} onChange={(_event, value) => setPlateType(value ?? '')}>
                 {plateTypeOptions.map((option) => (
-                  <Option key={option} value={option}>{formatPlateTypeLabel(option)}</Option>
+                  <Option key={option} value={option}>{plateTypeDisplayLabel(option)}</Option>
                 ))}
               </Select>
             </FormControl>
@@ -981,14 +986,14 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
             */}
             {selectedMachineProfile && (
               <FormControl sx={{ gridArea: 'printerPreset', minWidth: 0 }}>
-                <FormLabel>Preset</FormLabel>
+                <FormLabel>{tr('library.slice.preset')}</FormLabel>
                 <Stack direction="row" spacing={1} alignItems="center">
                   <Box sx={{ flex: 1, minWidth: 0 }}>
                     <SlicingPresetAutocomplete
                       profiles={selectableMachineProfiles}
                       value={selectedMachineProfile}
-                      placeholder="Choose a printer preset"
-                      ariaLabel="Printer preset"
+                      placeholder={tr('library.slice.choose-printer-preset')}
+                      ariaLabel={tr('library.slice.printer-preset')}
                       // A printer modified for THIS project reads the same way a modified process
                       // does; without it the only way to know is to open the dialog.
                       modified={machineChangedCount > 0}
@@ -999,8 +1004,8 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                   </Box>
                   {canEditPrinterPreset && (
                     <Tooltip title={machineChangedCount > 0
-                      ? `Edit printer settings: ${machineChangedCount} changed vs preset`
-                      : `Edit printer settings: ${selectedMachineProfile.name}`}
+                      ? tr('library.slice.edit-printer-settings-changed', { count: machineChangedCount })
+                      : tr('library.slice.edit-printer-settings-named', { name: selectedMachineProfile.name })}
                     >
                       <span>
                         <IconButton
@@ -1009,7 +1014,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                           color="neutral"
                           disabled={!selectedSlicerTargetIdForGuards}
                           onClick={() => setPrinterPresetDialogOpen(true)}
-                          aria-label="Edit printer settings"
+                          aria-label={tr('library.slice.edit-printer-settings')}
                         >
                           <TuneRoundedIcon fontSize="small" />
                           {machineChangedCount > 0 && (
@@ -1042,7 +1047,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
         )}
       </Sheet>
       {showPlateSection && (<>
-      <StickySectionHeader><Typography level="title-sm">Plate</Typography></StickySectionHeader>
+      <StickySectionHeader><Typography level="title-sm">{tr('library.slice.section-plate')}</Typography></StickySectionHeader>
       <Sheet variant="outlined" sx={{ p: 1, borderRadius: 'sm' }}>
         <Stack spacing={1}>
           {!requiresSinglePlate && (
@@ -1058,7 +1063,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                   color={plateMode === 'all' ? 'primary' : 'neutral'}
                   onClick={() => setPlateMode('all')}
                 >
-                  All plates
+                  {tr('library.slice.all-plates')}
                 </Button>
                 <Button
                   type="button"
@@ -1066,7 +1071,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                   color={plateMode === 'single' ? 'primary' : 'neutral'}
                   onClick={() => setPlateMode('single')}
                 >
-                  Specific plate
+                  {tr('library.slice.specific-plate')}
                 </Button>
               </ButtonGroup>
               {canOpenThreeDimensionalPreview && (
@@ -1079,7 +1084,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                   onClick={() => setPreviewFileId(file.id)}
                   sx={{ width: { xs: '100%', sm: 'auto' } }}
                 >
-                  Preview
+                  {tr('library.slice.preview')}
                 </Button>
               )}
             </Stack>
@@ -1090,13 +1095,13 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
               color="primary"
               size="md"
               endDecorator={
-                <Tooltip title="Reset to original layout">
+                <Tooltip title={tr('library.slice.reset-layout')}>
                   <IconButton
                     size="sm"
                     variant="plain"
                     color="primary"
                     onClick={() => setSceneEdit(null)}
-                    aria-label="Reset custom layout"
+                    aria-label={tr('library.slice.reset-custom-layout')}
                   >
                     <RestoreRoundedIcon fontSize="small" />
                   </IconButton>
@@ -1104,7 +1109,10 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
               }
               sx={{ alignSelf: 'flex-start' }}
             >
-              Custom layout: {sceneEdit.instances.length} {sceneEdit.instances.length === 1 ? 'model' : 'models'} on {sceneEdit.plates.length} {sceneEdit.plates.length === 1 ? 'plate' : 'plates'}
+              {tr('library.slice.custom-layout', {
+                models: tr('library.slice.custom-layout-models', { count: sceneEdit.instances.length }),
+                plates: tr('library.slice.custom-layout-plates', { count: sceneEdit.plates.length })
+              })}
             </Chip>
           )}
           {(requiresSinglePlate || plateMode === 'single') && (
@@ -1116,12 +1124,12 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                 plates={slicePlateOptions}
                 value={Number.parseInt(plateNumber, 10)}
                 onChange={(value) => setPlateNumber(String(value))}
-                label={flow === 'print' ? 'Choose a plate to print' : 'Choose a plate to slice'}
+                label={flow === 'print' ? tr('library.slice.choose-plate-print') : tr('library.slice.choose-plate-slice')}
                 onPreview={canOpenThreeDimensionalPreview ? () => setPreviewFileId(file.id) : undefined}
               />
             ) : (
               <FormControl sx={{ flex: 1 }}>
-                <FormLabel>Plate number</FormLabel>
+                <FormLabel>{tr('library.slice.plate-number')}</FormLabel>
                 <Input type="number" slotProps={{ input: { min: 1, step: 1 } }} value={plateNumber} onChange={(event) => setPlateNumber(event.target.value)} />
               </FormControl>
             )
@@ -1130,12 +1138,12 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
       </Sheet>
       </>)}
       <StickySectionHeader spacing={1}>
-        <Typography level="title-sm">Process</Typography>
+        <Typography level="title-sm">{tr('library.slice.section-process')}</Typography>
       </StickySectionHeader>
       <Sheet variant="outlined" sx={{ p: 1, borderRadius: 'sm' }}>
         <Stack spacing={1}>
           <FormControl sx={{ flex: 1 }}>
-            <FormLabel>Global</FormLabel>
+            <FormLabel>{tr('library.slice.process-global')}</FormLabel>
             <Stack direction="row" spacing={1} alignItems="center">
               <Box sx={{ flex: 1, minWidth: 0 }}>
                 <ProcessPresetPicker
@@ -1156,8 +1164,8 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                 />
               </Box>
               <Tooltip title={selectedProcessProfile
-                ? (processChangedCount > 0 ? `Edit process settings: ${processChangedCount} changed vs preset` : 'Edit process settings')
-                : 'Choose a quality profile first'}
+                ? (processChangedCount > 0 ? tr('library.slice.edit-process-settings-changed', { count: processChangedCount }) : tr('library.slice.edit-process-settings'))
+                : tr('library.slice.choose-quality-first')}
               >
                 <span>
                   <IconButton
@@ -1166,7 +1174,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                     color="neutral"
                     disabled={!selectedProcessProfile || !selectedSlicerTargetIdForGuards}
                     onClick={() => setProcessSettingsDialogOpen(true)}
-                    aria-label="Edit process settings"
+                    aria-label={tr('library.slice.edit-process-settings')}
                   >
                     <TuneRoundedIcon fontSize="small" />
                     {processChangedCount > 0 && (
@@ -1178,14 +1186,14 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
               {/* Sits beside the process tune button because this is the panel that holds all
                   three catalogs' presets, so it is the one place a result for any of them can be
                   opened without guessing which preset the user meant. */}
-              <Tooltip title="Search process, filament and printer settings">
+              <Tooltip title={tr('library.slice.search-settings-tooltip')}>
                 <span>
                   <IconButton
                     size="sm"
                     variant="plain"
                     color="neutral"
                     onClick={() => setSettingsSearchOpen(true)}
-                    aria-label="Search all settings"
+                    aria-label={tr('library.slice.search-all-settings')}
                   >
                     <SearchRoundedIcon fontSize="small" />
                   </IconButton>
@@ -1197,7 +1205,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
       </Sheet>
       {(projectFilaments.length > 0 || showMaterialEditing) && (<>
           <StickySectionHeader spacing={1}>
-            <Typography level="title-sm">Materials</Typography>
+            <Typography level="title-sm">{tr('library.materials.section')}</Typography>
             {/* Opens the picker; the slot is created only once a material is confirmed. */}
             {/* Beside Add material, not as a section of its own: this is an occasional housekeeping
                 trip into the project file, not something to keep on screen while choosing materials.
@@ -1214,14 +1222,14 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
               // ~540px sidebar (narrower again in the prepare-print dialog) and pushed the other
               // controls into wrapping. The count is still the information, now as a badge, with
               // the label in the tooltip.
-              <Tooltip title={`Project presets (${embeddedPresets.length})`}>
+              <Tooltip title={tr('library.presets.project-presets-count', { count: embeddedPresets.length })}>
                 <Badge badgeContent={embeddedPresets.length} size="sm" color="neutral">
                   <IconButton
                     type="button"
                     size="sm"
                     variant="plain"
                     color="neutral"
-                    aria-label={`Project presets (${embeddedPresets.length})`}
+                    aria-label={tr('library.presets.project-presets-count', { count: embeddedPresets.length })}
                     onClick={() => setProjectPresetsOpen(true)}
                   >
                     <InventoryRoundedIcon />
@@ -1231,15 +1239,15 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
             )}
             {showMaterialEditing && targetMode === 'realPrinter' && amsSyncOptions.length > 0 && (
               <Tooltip title={syncWouldOrphanObject
-                ? 'The AMS has fewer materials than this project uses. Reassign those objects before syncing.'
-                : 'Replace the project material list with the occupied AMS slots'}>
+                ? tr('library.materials.sync-would-orphan')
+                : tr('library.materials.sync-tooltip')}>
                 <span>
                   <IconButton
                     type="button"
                     size="sm"
                     variant="plain"
                     color="neutral"
-                    aria-label="Sync materials with AMS"
+                    aria-label={tr('library.materials.sync-with-ams')}
                     disabled={syncWouldOrphanObject}
                     onClick={() => setSyncAmsOpen(true)}
                   >
@@ -1249,13 +1257,13 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
               </Tooltip>
             )}
             {groupingToolheads && groupingFilaments.length > 1 && (
-              <Tooltip title="Group materials between nozzles">
+              <Tooltip title={tr('library.materials.group-tooltip')}>
                 <IconButton
                   type="button"
                   size="sm"
                   variant="plain"
                   color="neutral"
-                  aria-label="Filament grouping"
+                  aria-label={tr('library.materials.filament-grouping')}
                   onClick={() => setFilamentGroupingOpen(true)}
                 >
                   <AccountTreeRoundedIcon />
@@ -1267,13 +1275,13 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                 Still gated on there being a PAIR: one material has nothing to purge into, which is
                 how BambuStudio gates it too. */}
             {flushVolumes && projectFilaments.length > 1 && (
-              <Tooltip title="Flushing volumes">
+              <Tooltip title={tr('library.flush.title')}>
                 <IconButton
                   type="button"
                   size="sm"
                   variant="plain"
                   color="neutral"
-                  aria-label="Flushing volumes"
+                  aria-label={tr('library.flush.title')}
                   onClick={() => setFlushVolumesOpen(true)}
                 >
                   <OpacityRoundedIcon />
@@ -1281,13 +1289,13 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
               </Tooltip>
             )}
             {showMaterialEditing && mixedComponentOptions.length >= 2 && (
-              <Tooltip title="Add mixed material">
+              <Tooltip title={tr('library.materials.add-mixed')}>
                 <IconButton
                   type="button"
                   size="sm"
                   variant="plain"
                   color="neutral"
-                  aria-label="Add mixed material"
+                  aria-label={tr('library.materials.add-mixed')}
                   onClick={() => setMixedFilamentTarget(null)}
                 >
                   <GradientRoundedIcon />
@@ -1302,7 +1310,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                 {/* `color` is explicit: Joy's Button defaults to primary but MenuButton to neutral,
                     so without it the same button changed tone the moment a printer was selected. */}
                 <MenuButton size="sm" variant="soft" color="primary" startDecorator={<AddRoundedIcon />}>
-                  Add
+                  {tr('common.add')}
                 </MenuButton>
                 <Menu
                   placement="bottom-end"
@@ -1314,14 +1322,14 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                       trayMap: printerTrayMap,
                       onSelect: (option) => onAddFilament(addedChoiceFromOption(option))
                     }}
-                    manualLabel="Choose manually…"
+                    manualLabel={tr('library.materials.choose-manually')}
                     onChooseManually={() => setAddingMaterial(true)}
                   />
                 </Menu>
               </Dropdown>
             ) : (
               <Button type="button" size="sm" variant="soft" startDecorator={<AddRoundedIcon />} onClick={() => setAddingMaterial(true)}>
-                Add
+                {tr('common.add')}
               </Button>
             ))}
             </Stack>
@@ -1329,7 +1337,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
           <Sheet variant="outlined" sx={{ p: 1, borderRadius: 'sm' }}>
             <Stack spacing={0.75} ref={materialDrag.setContainerElement} sx={{ position: 'relative' }}>
               {projectFilaments.length === 0 && showMaterialEditing && (
-                <Typography level="body-sm" textColor="text.tertiary">No materials yet. Add one to choose a material.</Typography>
+                <Typography level="body-sm" textColor="text.tertiary">{tr('library.materials.empty')}</Typography>
               )}
               {projectFilaments.map((filament, filamentIndex) => {
                 const chosenOptionId = filamentMaterialOptionIds[filament.projectFilamentId]
@@ -1342,14 +1350,14 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                 const useToolheadButtonSet = materialToolheadOptions.length === 2
                 const normalizedColor = normalizeSliceFilamentColor(filamentColors[filament.projectFilamentId] ?? filament.color)
                 // Same family derivation as the color picker, so the swatch's colour NAME
-                // matches what the expanded dialog will show.
-                const colorName = resolveProjectFilamentColorName({
+                // matches what the expanded dialog will show. Display only, in the shown language.
+                const colorName = filamentColorDisplayName(resolveProjectFilamentColorName({
                   color: normalizedColor,
                   filamentName: [selectedOption?.brand, (selectedOption?.material ?? selectedOption?.materialType ?? typeFilter) || filament.label].filter(Boolean).join(' ') || null,
                   filamentType: (selectedOption?.materialType ?? typeFilter) || filament.label
-                }) ?? normalizedColor.toUpperCase()
+                })) ?? normalizedColor.toUpperCase()
                 const presetName = selectionProblem
-                  ? 'Choose filament'
+                  ? tr('library.materials.choose-filament')
                   : selectedOption ? (selectedOption.presetLabel ?? selectedOption.label) : filament.label
                 const presetUnmatched = Boolean(selectedOption && selectedOption.source !== 'manual' && !selectedOption.profileId)
                 // What the printer currently has loaded for this slot, in the priority order the
@@ -1380,7 +1388,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                       <Box
                         onPointerDown={(event) => materialDrag.handleTilePointerDown(filamentIndex, event)}
                         onClick={(event) => { if (materialDrag.shouldSuppressClick()) event.stopPropagation() }}
-                        aria-label={`Reorder material ${filamentIndex + 1}`}
+                        aria-label={tr('library.materials.reorder', { number: filamentIndex + 1 })}
                         sx={{
                           display: 'flex',
                           alignItems: 'center',
@@ -1408,7 +1416,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                         onClick={() => setMixedFilamentTarget(filament.projectFilamentId)}
                         sx={{ justifyContent: 'flex-start', minWidth: 0 }}
                       >
-                        Mixed {filament.label}
+                        {tr('library.materials.mixed-label', { label: filament.label })}
                       </Button>
                     ) : (
                       <MaterialSwatchButton
@@ -1437,7 +1445,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                         size="sm"
                         // Soft group with a solid selected button (the GizmoToolbar pattern).
                         variant="soft"
-                        aria-label={`Nozzle for material ${filamentIndex + 1}`}
+                        aria-label={tr('library.materials.nozzle-for', { number: filamentIndex + 1 })}
                         sx={{
                           '--ButtonGroup-radius': 'var(--joy-radius-sm)',
                           flexShrink: 0,
@@ -1480,8 +1488,8 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                       <Select<string>
                         size="sm"
                         value={selectedToolheadId || null}
-                        placeholder="Nozzle"
-                        slotProps={{ button: { 'aria-label': `Nozzle for material ${filamentIndex + 1}` } }}
+                        placeholder={tr('library.materials.nozzle')}
+                        slotProps={{ button: { 'aria-label': tr('library.materials.nozzle-for', { number: filamentIndex + 1 }) } }}
                         sx={{ flexShrink: 0, minWidth: 96 }}
                         onChange={(_event, value) => setFilamentToolheadIds((current) => ({ ...current, [filament.projectFilamentId]: value ?? '' }))}
                       >
@@ -1513,7 +1521,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                       const inUse = (filamentInUse?.(filament.projectFilamentId) ?? false) || usedByMixedFilament
                       const supportOnly = filamentSupportOnly?.(filament.projectFilamentId) ?? false
                       const removeDisabled = projectFilaments.length <= 1
-                      const removeTitle = removeDisabled ? 'A project needs at least one material' : 'Remove material'
+                      const removeTitle = removeDisabled ? tr('library.materials.remove-needs-one') : tr('library.materials.remove')
                       return (
                         <Tooltip title={removeTitle}>
                           <span>
@@ -1526,7 +1534,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                                 if (inUse || supportOnly || filamentRemovalNeedsReplacement?.(filament.projectFilamentId)) setRemovingMaterialId(filament.projectFilamentId)
                                 else onRemoveFilament(filament.projectFilamentId)
                               }}
-                              aria-label={`Remove material ${filamentIndex + 1}`}
+                              aria-label={tr('library.materials.remove-numbered', { number: filamentIndex + 1 })}
                             >
                               <DeleteRoundedIcon fontSize="small" />
                             </IconButton>
@@ -1552,7 +1560,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
         onRemove={onRemoveFilament}
       />
       {showInlineObjects && hasPlateObjects && (<>
-          <StickySectionHeader><Typography level="title-sm">Objects</Typography></StickySectionHeader>
+          <StickySectionHeader><Typography level="title-sm">{tr('library.objects.section')}</Typography></StickySectionHeader>
           <Sheet variant="outlined" sx={{ p: 0.5, borderRadius: 'sm' }}>
             <List size="sm" sx={{ '--ListItem-minHeight': '2.25rem' }}>
               {plateObjects.map((object) => {
@@ -1561,12 +1569,12 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                 return (
                   <ListItem key={object.id}>
                     <Stack direction="row" spacing={1} alignItems="center" sx={{ width: '100%', minWidth: 0 }}>
-                      <Tooltip title={printing ? `Will ${flow === 'print' ? 'print' : 'slice'}, toggle to skip` : 'Skipped, toggle to include'} variant="soft">
+                      <Tooltip title={printing ? (flow === 'print' ? tr('library.objects.will-print') : tr('library.objects.will-slice')) : tr('library.objects.skipped')} variant="soft">
                         <Switch
                           size="sm"
                           checked={printing}
                           onChange={() => onToggleSliceObject(object.id)}
-                          slotProps={{ input: { 'aria-label': `Include ${object.name}` } }}
+                          slotProps={{ input: { 'aria-label': tr('library.objects.include', { name: object.name }) } }}
                           sx={{ flexShrink: 0 }}
                         />
                       </Tooltip>
@@ -1575,8 +1583,8 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                       </Typography>
                       <SettingsTuneButton
                         changedCount={overrideCount}
-                        title={selectedProcessProfile ? 'Per-object settings' : 'Choose a quality profile first'}
-                        ariaLabel={`Per-object settings for ${object.name}`}
+                        title={selectedProcessProfile ? tr('library.objects.per-object-settings') : tr('library.slice.choose-quality-first')}
+                        ariaLabel={tr('library.objects.per-object-settings-for', { name: object.name })}
                         disabled={!selectedProcessProfile || !selectedSlicerTargetIdForGuards}
                         onClick={() => openSliceObjectSettings(object.id, object.name)}
                       />
@@ -1589,8 +1597,10 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
           {selectedSliceObjectIds.size < plateObjects.length && (
             <Typography level="body-xs" sx={{ color: selectedSliceObjectIds.size === 0 ? 'danger.500' : 'text.tertiary' }}>
               {selectedSliceObjectIds.size === 0
-                ? `Select at least one object to ${flow === 'print' ? 'print' : 'slice'}.`
-                : `${selectedSliceObjectIds.size} of ${plateObjects.length} objects will ${flow === 'print' ? 'print' : 'be sliced'}.`}
+                ? (flow === 'print' ? tr('library.objects.select-one-print') : tr('library.objects.select-one-slice'))
+                : flow === 'print'
+                  ? tr('library.objects.count-will-print', { selected: selectedSliceObjectIds.size, count: plateObjects.length })
+                  : tr('library.objects.count-will-slice', { selected: selectedSliceObjectIds.size, count: plateObjects.length })}
             </Typography>
           )}
       </>)}
@@ -1639,11 +1649,11 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
           selectedPrinterId={selectedPrinter?.id ?? null}
           onSelect={selectPrinter}
           onClose={() => setPrinterPickerOpen(false)}
-          anyOption={{ label: 'Any printer', description: 'Slice for the selected model instead' }}
+          anyOption={{ label: tr('library.slice.any-printer'), description: tr('library.slice.any-printer-description') }}
         />
       )}
       {settingsSearchOpen && (
-        <LazyDialogBoundary label="the settings search" onClose={() => setSettingsSearchOpen(false)}>
+        <LazyDialogBoundary name="settings search" pendingLabel={tr('library.slice.lazy.opening-settings-search')} failureTitle={tr('library.slice.lazy.failed-settings-search')} onClose={() => setSettingsSearchOpen(false)}>
           <SettingsSearchDialog
             showDeveloperOptions={showDeveloperOptions}
             unavailableKinds={settingsSearchUnavailable}
@@ -1657,7 +1667,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
         // settings catalog. The boundary's own dismiss clears the search key as well: when the chunk
         // fails the dialog behind it never mounts, so its `onClose` never runs and a stale key would
         // pre-filter the next settings dialog opened by hand.
-        <LazyDialogBoundary label="printer settings" onClose={() => { setPrinterPresetDialogOpen(false); setSettingsSearchKey(null) }}>
+        <LazyDialogBoundary name="printer settings" pendingLabel={tr('library.slice.lazy.opening-printer-settings')} failureTitle={tr('library.slice.lazy.failed-printer-settings')} onClose={() => { setPrinterPresetDialogOpen(false); setSettingsSearchKey(null) }}>
           <MachineSettingsDialog
             open
             onClose={() => { setPrinterPresetDialogOpen(false); setSettingsSearchKey(null) }}
@@ -1756,9 +1766,9 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
       )}
       <ConfirmActionDialog
         open={syncAmsOpen}
-        title="Sync project materials with AMS?"
-        description={describeAmsSync(projectFilaments.length, amsSyncOptions.length)}
-        confirmLabel="Sync AMS"
+        title={tr('library.materials.sync-confirm-title')}
+        description={describeAmsSync(tr, projectFilaments.length, amsSyncOptions.length)}
+        confirmLabel={tr('library.materials.sync-confirm')}
         color="primary"
         confirmDecorator={<SyncRoundedIcon />}
         onClose={() => setSyncAmsOpen(false)}
@@ -1805,6 +1815,7 @@ function FilamentTuneButton(props: {
   overrides: Record<string, string | string[]>
   onOpen: () => void
 }): JSX.Element {
+  const { tr } = useTr()
   const { filamentIndex, projectFilamentId, selectedOption, slicerTargetId, sourceFileId, resolveConfig, overrides, onOpen } = props
   // The tune dialog needs a resolvable filament profile id: the option's own profileId
   // (builtin/custom), or the underlying id for a project-embedded profile (option id =
@@ -1817,9 +1828,9 @@ function FilamentTuneButton(props: {
     <SettingsTuneButton
       changedCount={changedCount}
       title={filamentProfileId
-        ? (changedCount > 0 ? `Edit filament settings: ${changedCount} changed vs preset` : 'Edit filament settings')
-        : 'Choose a material profile first'}
-      ariaLabel={`Edit filament settings for material ${filamentIndex + 1}`}
+        ? (changedCount > 0 ? tr('library.materials.edit-filament-settings-changed', { count: changedCount }) : tr('library.materials.edit-filament-settings'))
+        : tr('library.materials.choose-profile-first')}
+      ariaLabel={tr('library.materials.edit-filament-settings-for', { number: filamentIndex + 1 })}
       disabled={!filamentProfileId || !slicerTargetId}
       onClick={onOpen}
     />
@@ -1871,11 +1882,11 @@ function resolveEditingMixedMaterial(
 }
 
 /** Describes the destructive scope of replacing the project palette from the AMS. */
-function describeAmsSync(projectCount: number, amsCount: number): string {
-  const projectNoun = projectCount === 1 ? 'material' : 'materials'
-  const amsNoun = amsCount === 1 ? 'slot' : 'slots'
-
-  return `This replaces the project’s ${projectCount} ${projectNoun} with the ${amsCount} occupied AMS ${amsNoun}, in AMS order. Mixed materials are removed.`
+function describeAmsSync(tr: Translate, projectCount: number, amsCount: number): string {
+  return tr('library.materials.sync-confirm-description', {
+    materials: tr('library.materials.sync-project-materials', { count: projectCount }),
+    slots: tr('library.materials.sync-ams-slots', { count: amsCount })
+  })
 }
 
 /**
@@ -1902,7 +1913,7 @@ function buildMixedFilamentComponentOptions(
 
     options.push({
       id: filament.projectFilamentId,
-      label: `Material ${index + 1}: ${selectedOption?.materialType ?? filament.label}`,
+      label: tr('editor.material.row-with-label', { number: index + 1, label: selectedOption?.materialType ?? filament.label }),
       type: materialType,
       color: normalizeSliceFilamentColor(
         inputs.colors[filament.projectFilamentId] ?? filament.color
@@ -1944,7 +1955,7 @@ function buildGroupingFilaments(inputs: GroupingFilamentInputs): GroupingFilamen
     filaments.push({
       id: filament.projectFilamentId,
       projectFilamentId: filament.projectFilamentId,
-      label: `Material ${index + 1}: ${selectedOption?.materialType ?? filament.label}`,
+      label: tr('editor.material.row-with-label', { number: index + 1, label: selectedOption?.materialType ?? filament.label }),
       color: normalizeSliceFilamentColor(
         inputs.colors[filament.projectFilamentId] ?? filament.color
       ),

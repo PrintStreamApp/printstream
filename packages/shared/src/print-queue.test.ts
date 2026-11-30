@@ -17,6 +17,12 @@ import {
   type QueueRequiredFilament
 } from './print-queue.js'
 import type { PrinterStage, PrinterStatus } from './printer.js'
+import { renderText, type LocalizedText } from './messages/catalogs.js'
+
+/** A reason rendered in English, or '' when there is none. */
+function english(value: LocalizedText | null | undefined): string {
+  return value ? renderText('en-US', value) : ''
+}
 
 const EXACT = { allowTypeOnlyMatch: false }
 const TYPE_ONLY = { allowTypeOnlyMatch: true }
@@ -297,21 +303,21 @@ test('evaluateQueueItemForPrinter respects a printer pin', () => {
   const printer: QueuePrinterContext = { printerId: 'p1', model: 'X1C', status: status({}) }
   const result = evaluateQueueItemForPrinter(placement({ targetKind: 'printer', targetPrinterId: 'p2' }), printer, EXACT)
   assert.equal(result.eligible, false)
-  assert.match(result.reason ?? '', /different printer/i)
+  assert.match(english(result.reason), /different printer/i)
 })
 
 test('evaluateQueueItemForPrinter respects a model pin', () => {
   const printer: QueuePrinterContext = { printerId: 'p1', model: 'A1', status: status({}) }
   const result = evaluateQueueItemForPrinter(placement({ targetKind: 'model', targetModel: 'X1C' }), printer, EXACT)
   assert.equal(result.eligible, false)
-  assert.match(result.reason ?? '', /X1C/)
+  assert.match(english(result.reason), /X1C/)
 })
 
 test('evaluateQueueItemForPrinter rejects a printer whose model the sliced file is not compatible with', () => {
   const printer: QueuePrinterContext = { printerId: 'p1', model: 'P1S', status: status({}) }
   const result = evaluateQueueItemForPrinter(placement({ compatibleModels: ['H2D'] }), printer, EXACT)
   assert.equal(result.eligible, false)
-  assert.match(result.reason ?? '', /Sliced for H2D/)
+  assert.match(english(result.reason), /Sliced for H2D/)
 })
 
 test('evaluateQueueItemForPrinter allows a model the file is compatible with', () => {
@@ -324,7 +330,7 @@ test('evaluateQueueItemForPrinter marks an offline printer ineligible', () => {
   const printer: QueuePrinterContext = { printerId: 'p1', model: 'X1C', status: status({ online: false }) }
   const result = evaluateQueueItemForPrinter(placement(), printer, EXACT)
   assert.equal(result.eligible, false)
-  assert.match(result.reason ?? '', /offline/i)
+  assert.match(english(result.reason), /offline/i)
 })
 
 test('evaluateQueueItemForPrinter computes idle from the active-job stage', () => {
@@ -377,7 +383,7 @@ test('summarizeQueueItemEligibility blocks with a material reason when nothing m
   const summary = summarizeQueueItemEligibility(item, [wrongColor], EXACT)
   assert.equal(summary.blocked, true)
   assert.equal(summary.recommendedPrinterId, null)
-  assert.match(summary.blockedReason ?? '', /Needs PLA #1A1A1A/)
+  assert.match(english(summary.blockedReason), /Needs PLA #1A1A1A/)
 })
 
 test('evaluateQueuePlacementConstraints passes despite a material mismatch (the manual-override path)', () => {
@@ -419,7 +425,7 @@ test('queueDispatchSchema requires a printer when an AMS override is supplied', 
 })
 
 test('describeMissingFilaments lists type and color', () => {
-  assert.equal(describeMissingFilaments([required(1, 'PLA', '#1A1A1A'), required(2, 'PETG', null)]), 'PLA #1A1A1A, PETG')
+  assert.equal(english(describeMissingFilaments([required(1, 'PLA', '#1A1A1A'), required(2, 'PETG', null)])), 'PLA #1A1A1A, PETG')
 })
 
 test('summarizeQueueItemEligibility exposes structured missing filaments for a material block only', () => {

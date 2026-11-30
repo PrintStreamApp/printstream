@@ -8,6 +8,7 @@
  *
  * Coordinates are millimetres in the source file's own space; the writer re-centres and places.
  */
+import { LocalizedError } from '../messages/localized-text.js'
 
 /**
  * A refusal that describes the FILE rather than the runtime: unreadable, unsupported, or
@@ -22,10 +23,15 @@
  * `instanceof Error`. Every refusal a mesh parser raises is one of these, so the worker can ask
  * `instanceof` and be right by construction.
  *
- * The sibling for 3MF-specific refusals is `ThreeMfImportError` in `mesh-extract.ts`; the message
- * pattern survives only for third-party failures we do not raise (the OpenCASCADE WASM).
+ * The sibling for 3MF-specific refusals is `ThreeMfImportError` in `mesh-extract.ts`.
+ *
+ * A `LocalizedError`: the parsers build it from catalog text (`new ModelImportError(text('...'))`),
+ * so each host shows the refusal in its user's language. The web's staging worker posts the `text`
+ * across `postMessage` (`textError.ts`) and the API passes it to its `HttpError`; `message` renders
+ * English on the API for its logs. A plain-string message is still accepted for host code that has
+ * not moved to catalog text.
  */
-export class ModelImportError extends Error {}
+export class ModelImportError extends LocalizedError {}
 
 export interface ImportedMeshBounds {
   min: { x: number; y: number; z: number }

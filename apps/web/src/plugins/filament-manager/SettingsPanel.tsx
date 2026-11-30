@@ -8,8 +8,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { FilamentManagerSettings } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
 import { FILAMENT_SETTINGS_QUERY_KEY } from './queryKeys'
+import { useTr } from '../../localization/i18n'
 
 export function FilamentManagerSettingsPanel() {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const query = useQuery({
     queryKey: FILAMENT_SETTINGS_QUERY_KEY,
@@ -38,9 +40,9 @@ export function FilamentManagerSettingsPanel() {
           sx={{ mt: 0.25 }}
         />
         <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography level="title-sm">Auto-add Bambu spools</Typography>
+          <Typography level="title-sm">{tr('spools.settings.auto-add')}</Typography>
           <Typography level="body-sm" textColor="text.tertiary">
-            When an RFID-tagged Bambu spool is inserted into any AMS slot, add it to the filament library automatically.
+            {tr('spools.settings.auto-add-description')}
           </Typography>
         </Box>
       </Stack>

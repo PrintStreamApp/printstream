@@ -23,6 +23,7 @@
  * are a separate concern and are already reported for objects; folding them in would change what
  * the tower warning means.
  */
+import { tr } from '../../../localization/i18n'
 import { zoneRequiredNozzle } from '../editorGeometry'
 import type { EditorPlate } from './editorModel'
 
@@ -83,7 +84,11 @@ export function primeTowerReachIssue(
   if (!tower) return null
   for (const { bounds, label } of nozzleOnlyZoneBounds(excludeAreas)) {
     if (overlaps(tower, bounds)) {
-      return `sits in the ${label.toLowerCase()} area, which the other nozzle cannot reach to purge into`
+      // One sentence per side, so a language words the zone itself rather than receiving a
+      // lower-cased label. 1 is the left nozzle in `zoneRequiredNozzle`'s runtime ids.
+      return zoneRequiredNozzle(label) === 1
+        ? tr('editor.placement.tower-in-left-nozzle-zone')
+        : tr('editor.placement.tower-in-right-nozzle-zone')
     }
   }
   return null

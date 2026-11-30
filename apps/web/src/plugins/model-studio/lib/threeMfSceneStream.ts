@@ -17,6 +17,7 @@ import { buildApiUrl } from '../../../lib/apiUrl'
 import { fetchModelBytes } from './modelFetch'
 import { parseThreeMfModelEntryAsync } from './meshParseClient'
 import { createThreeMfMatrix, createThreeMfPartObject } from './threeMfScene'
+import { tr } from '../../../localization/i18n'
 
 /** Resolves one of a 3MF's mesh entries (`3D/Objects/*.model`) to its raw bytes. */
 export type ThreeMfEntryBytesLoader = (entryPath: string, signal?: AbortSignal) => Promise<Uint8Array>
@@ -89,6 +90,6 @@ export async function streamThreeMfSceneParts(
   }))
 
   if (placed === 0) {
-    throw new Error('This plate does not include previewable mesh geometry.')
+    throw new Error(tr('editor.preview.no-mesh'))
   }
 }

@@ -5,8 +5,10 @@ import { FormControl, FormLabel, Option, Select } from '@mui/joy'
 import { splitLibraryFileNameForRename } from '../../lib/libraryDisplay'
 import { LibraryDestinationDialog } from '../../components/LibraryDestinationDialog'
 import type { RemoteImportsController } from './useRemoteImportsController'
+import { useTr } from '../../localization/i18n'
 
 export function RemoteImportDestinationDialog({ controller }: { controller: RemoteImportsController }) {
+  const { tr } = useTr()
   const [draftName, setDraftName] = useState<string | null>(null)
   const [nameError, setNameError] = useState<string | null>(null)
   const {
@@ -19,20 +21,20 @@ export function RemoteImportDestinationDialog({ controller }: { controller: Remo
   return (
     <LibraryDestinationDialog
       key={selectedBridgeId}
-      title="Choose where to save"
-      description={`Choose a library folder for ${destinationPrompt.fileName}.`}
+      title={tr('remote-imports.destination.title')}
+      description={tr('remote-imports.destination.description', { file: destinationPrompt.fileName })}
       showFiles
-      fileNameField={{ label: 'File name', initialValue: draftName ?? nameParts.baseName, extension: nameParts.extension, onChange: setDraftName }}
+      fileNameField={{ label: tr('library.slice.file-name'), initialValue: draftName ?? nameParts.baseName, extension: nameParts.extension, onChange: setDraftName }}
       initialFolderId={pickedFolderId}
       folders={destinationFolders}
       bridgeId={selectedBridgeId || null}
       bridgeName={bridges.find((bridge) => bridge.id === selectedBridgeId)?.name ?? null}
       showRoot={false}
       submitting={!selectedBridgeId || foldersQuery.isPending || foldersQuery.isError}
-      error={foldersQuery.isError ? 'Could not load library folders. Close this prompt and try again.' : nameError}
+      error={foldersQuery.isError ? tr('remote-imports.destination.folders-failed') : nameError}
       details={bridges.length > 1 ? (
         <FormControl>
-          <FormLabel>Library</FormLabel>
+          <FormLabel>{tr('library.title')}</FormLabel>
           <Select value={selectedBridgeId || null} onChange={(_event, value) => {
             if (!value) return
             setPickedFolderId(null)
@@ -55,10 +57,10 @@ export function RemoteImportDestinationDialog({ controller }: { controller: Remo
           setPickedFolderId(outputFolderId)
           destinationPrompt.finish({ bridgeId: selectedBridgeId, folderId: outputFolderId, outputFileName })
         } catch (error) {
-          setNameError(error instanceof Error ? error.message : 'Choose a valid file name.')
+          setNameError(error instanceof Error ? error.message : tr('remote-imports.destination.invalid-name'))
         }
       }}
-      confirmActionLabel={() => 'Save here'}
+      confirmActionLabel={() => tr('remote-imports.destination.save-here')}
     />
   )
 }

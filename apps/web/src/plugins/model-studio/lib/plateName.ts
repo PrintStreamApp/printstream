@@ -10,10 +10,14 @@
  * The counterpart surfaces are `editorPanels.tsx` (the strip) and
  * `useEditorPlateManagement` (the rename action).
  */
+import { tr } from '../../../localization/i18n'
 
-/** Label an unnamed plate carries in the UI. `index` is the 1-based plate number. */
+/**
+ * Label an unnamed plate carries in the UI, in the shown language. `index` is the 1-based plate
+ * number. Never stored: a rename that keeps it resolves to unnamed (`resolvePlateRename`).
+ */
 export function defaultPlateName(index: number): string {
-  return `Plate ${index}`
+  return tr('editor.plate-name.default', { index })
 }
 
 /** Text to show for a plate, falling back to the default label when it has no name of its own. */

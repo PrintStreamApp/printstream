@@ -17,6 +17,7 @@ import {
   type CalibrationResult,
   type CalibrationRun
 } from '@printstream/shared'
+import { storedTextForEnglish } from '../../lib/stored-localized-text.js'
 
 /** Parse a run row's stored `parametersJson` back into its typed shape. */
 export function toCalibrationRunParameters(row: CalibrationRunRow): CalibrationParameters {
@@ -42,6 +43,8 @@ export function toCalibrationRunDto(row: CalibrationRunRow): CalibrationRun {
     slicingJobId: row.slicingJobId,
     outputFileId: row.outputFileId,
     errorMessage: row.errorMessage,
+    // Only while it still describes `errorMessage`: a rolled-back build rewrites the English alone.
+    errorText: storedTextForEnglish(row.errorText, row.errorMessage),
     measurement: row.measuredJson == null ? null : calibrationMeasurementSchema.parse(row.measuredJson),
     resultValue: row.resultValue,
     createdAt: row.createdAt.toISOString(),

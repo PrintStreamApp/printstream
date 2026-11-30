@@ -6,6 +6,7 @@ import { PER_OBJECT_PROCESS_KEYS } from '@printstream/shared'
 import type { ProcessSettingsDialogProps } from '../../components/ProcessSettingsDialog'
 import type { SliceSettingsController } from '../../components/library/SliceSettingsPanel'
 import { LazyProcessSettingsDialog } from './LazyProcessSettingsDialog'
+import { useTr } from '../../localization/i18n'
 import {
   applyEditorObjectProcessOverrides,
   readEditorObjectProcessOverrides,
@@ -22,6 +23,7 @@ interface EditorObjectProcessSettingsDialogProps {
 
 /** Apply the dialog's shared values to each selected object in one history step. */
 export function EditorObjectProcessSettingsDialog(props: EditorObjectProcessSettingsDialogProps) {
+  const { tr } = useTr()
   const { target, perObject, recordSliceConfigHistory, resolveConfig, onClose } = props
   const memberOverrides = readEditorObjectProcessOverrides(perObject.value, target)
 
@@ -40,7 +42,7 @@ export function EditorObjectProcessSettingsDialog(props: EditorObjectProcessSett
       allowedKeys={PER_OBJECT_PROCESS_KEYS}
       baseOverlay={perObject.globalOverrides}
       resolveConfig={resolveConfig}
-      titlePrefix="Object settings"
+      titlePrefix={tr('editor.dialogs.process-settings.object-title')}
       onApply={(overrides, { clearedKeys }) => {
         recordSliceConfigHistory()
         perObject.onChange(applyEditorObjectProcessOverrides(

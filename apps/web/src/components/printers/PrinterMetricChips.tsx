@@ -8,6 +8,7 @@
  * pure presentational components driven entirely by props.
  */
 import { Box, Chip, Stack, Tooltip, Typography } from '@mui/joy'
+import { tr } from '../../localization/i18n'
 
 export function TempReadout({
   icon,
@@ -28,7 +29,7 @@ export function TempReadout({
   const value = `${Math.round(current)}°${target != null && target > 0 ? ` / ${Math.round(target)}°` : ''}`
   const fullTarget = tooltipTarget ?? target
   const tooltipValue = `${Math.round(current)}°${fullTarget != null && fullTarget > 0 ? ` / ${Math.round(fullTarget)}°` : ''}`
-  return <MetricChip icon={icon} ariaLabel={ariaLabel} value={value} tooltipTitle={`${ariaLabel}: ${tooltipValue}`} onClick={onClick} />
+  return <MetricChip icon={icon} ariaLabel={ariaLabel} value={value} tooltipTitle={tr('printer.metric.label-value', { label: ariaLabel, value: tooltipValue })} onClick={onClick} />
 }
 
 export function DualTempReadout({
@@ -68,8 +69,8 @@ export function DualTempReadout({
   return (
     <MetricChip
       icon={icon}
-      ariaLabel={`${ariaLabel}: ${parts.join(', ')}`}
-      tooltipTitle={`${ariaLabel}: ${tooltipParts.join(', ')}`}
+      ariaLabel={tr('printer.metric.label-value', { label: ariaLabel, value: parts.join(', ') })}
+      tooltipTitle={tr('printer.metric.label-value', { label: ariaLabel, value: tooltipParts.join(', ') })}
       onClick={onClick}
       value={
         <Stack direction="row" spacing={0.5} alignItems="center">
@@ -108,7 +109,7 @@ export function MetricChip({
   tooltipTitle?: React.ReactNode
   onClick?: () => void
 }) {
-  const resolvedTooltipTitle = tooltipTitle ?? (typeof value === 'string' ? `${ariaLabel}: ${value}` : ariaLabel)
+  const resolvedTooltipTitle = tooltipTitle ?? (typeof value === 'string' ? tr('printer.metric.label-value', { label: ariaLabel, value }) : ariaLabel)
   const chip = (
     <Chip
       size="sm"

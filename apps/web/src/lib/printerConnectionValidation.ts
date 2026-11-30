@@ -1,4 +1,5 @@
 import type { PrinterConnectionValidation } from '@printstream/shared'
+import { tr } from '../localization/i18n'
 
 export function buildPrinterConnectionValidationFeedback(validation: PrinterConnectionValidation | null): {
   color: 'warning' | 'danger'
@@ -11,6 +12,6 @@ export function buildPrinterConnectionValidationFeedback(validation: PrinterConn
   const messages = validation.warnings.map((warning) => warning.message)
   return {
     color: validation.warnings.some((warning) => warning.code === 'localConnectionFailed') ? 'danger' : 'warning',
-    messages: messages.length > 0 ? messages : ['PrintStream could not verify this printer connection.']
+    messages: messages.length > 0 ? messages : [tr('printer.connection.unverified')]
   }
 }

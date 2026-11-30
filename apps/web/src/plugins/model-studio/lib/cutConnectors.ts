@@ -41,6 +41,7 @@
  * Counterparts: `meshCut.ts` (the cut these attach to) and `CutToolPanel.tsx` (the controls).
  */
 import type { CutAxis } from './meshCut'
+import { joinClauses, tr } from '../../../localization/i18n'
 
 /** Which fastening a connector is. Studio's `CutConnectorType`, less the experimental `Thread`. */
 export type CutConnectorType = 'plug' | 'dowel' | 'snap'
@@ -485,12 +486,14 @@ function axisOffset(axis: CutAxis, along: number): { x: number; y: number; z: nu
  */
 export type ConnectorProblem = 'outsideContour' | 'outsideObject' | 'overlaps'
 
-/** Studio's own wording for each problem, singular and plural (`:2955-2963`). */
-export const CONNECTOR_PROBLEM_TEXT: Record<ConnectorProblem, { one: string; many: string }> = {
-  outsideContour: { one: 'connector is out of cut contour', many: 'connectors are out of cut contour' },
-  outsideObject: { one: 'connector is out of object', many: 'connectors are out of object' },
-  // Studio has no singular for this one; it always reads as a set.
-  overlaps: { one: 'Some connectors are overlapped', many: 'Some connectors are overlapped' }
+/**
+ * Studio's own wording for each problem (`:2955-2963`), with its count, in the shown language.
+ * Studio has no singular for the overlap message; it always reads as a set and names no count.
+ */
+export const CONNECTOR_PROBLEM_TEXT: Record<ConnectorProblem, (count: number) => string> = {
+  outsideContour: (count) => tr('editor.cut.connector-problem.outside-contour', { count }),
+  outsideObject: (count) => tr('editor.cut.connector-problem.outside-object', { count }),
+  overlaps: () => tr('editor.cut.connector-problem.overlaps')
 }
 
 /**
@@ -612,9 +615,7 @@ export function connectorProblemSummary(problems: ReadonlyMap<string, ConnectorP
   for (const problem of ['outsideContour', 'outsideObject', 'overlaps'] as const) {
     const count = counts.get(problem)
     if (!count) continue
-    const text = CONNECTOR_PROBLEM_TEXT[problem]
-    // The overlap message names no count upstream, so neither does ours.
-    lines.push(problem === 'overlaps' ? text.one : `${count} ${count === 1 ? text.one : text.many}`)
+    lines.push(CONNECTOR_PROBLEM_TEXT[problem](count))
   }
-  return lines.join('; ')
+  return joinClauses(lines)
 }

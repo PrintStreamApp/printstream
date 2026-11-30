@@ -2,6 +2,7 @@ import React from 'react'
 import HelpOutlineRoundedIcon from '@mui/icons-material/HelpOutlineRounded'
 import { Button, type ButtonProps } from '@mui/joy'
 import { ConnectivityGuideDialog } from './ConnectivityGuideDialog'
+import { useTr } from '../localization/i18n'
 
 /**
  * Self-contained trigger for the "How printers connect" explainer. Drops into
@@ -14,6 +15,7 @@ export function ConnectivityGuideButton({
   color = 'neutral',
   ...props
 }: Omit<ButtonProps, 'onClick' | 'children'>) {
+  const { tr } = useTr()
   const [open, setOpen] = React.useState(false)
 
   return (
@@ -26,7 +28,7 @@ export function ConnectivityGuideButton({
         onClick={() => setOpen(true)}
         {...props}
       >
-        How printers connect
+        {tr('printer.connectivity.title')}
       </Button>
       {open && <ConnectivityGuideDialog onClose={() => setOpen(false)} />}
     </>

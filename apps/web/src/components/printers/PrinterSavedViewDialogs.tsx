@@ -7,9 +7,10 @@ import { useState } from 'react'
 import type { PrinterView, PrinterViewInput } from '@printstream/shared'
 import type { usePrinterViewMutations } from '../../hooks/usePrinterViewMutations'
 import { savedViewDialogState } from '../../lib/printerViewDialogState'
-import { OVERVIEW_VIEW_LABEL } from '../../lib/printersViewHelpers'
+import { overviewViewLabel } from '../../lib/printersViewHelpers'
 import { ConfirmActionDialog } from '../ConfirmActionDialog'
 import { PrinterViewsModal } from './PrinterViewModals'
+import { useTr } from '../../localization/i18n'
 
 type Mutations = Pick<ReturnType<typeof usePrinterViewMutations>, 'create' | 'update' | 'remove'>
 
@@ -35,6 +36,7 @@ export function PrinterSavedViewDialogs({
   onClose,
   onApplyDefault
 }: Props) {
+  const { tr } = useTr()
   const [deleteTarget, setDeleteTarget] = useState<PrinterView | null>(null)
   const { create, update, remove } = mutations
   const error = create.error ?? update.error ?? remove.error
@@ -46,7 +48,7 @@ export function PrinterSavedViewDialogs({
         <PrinterViewsModal
           mode={mode}
           activeView={activeView}
-          currentViewLabel={mode === 'create' ? 'New view' : activeView?.name ?? OVERVIEW_VIEW_LABEL}
+          currentViewLabel={mode === 'create' ? tr('printer.view.new-view-title') : activeView?.name ?? overviewViewLabel()}
           currentState={savedViewDialogState(mode, activeView, displayedState)}
           submitting={submitting}
           error={error instanceof Error ? error.message : null}
@@ -60,9 +62,9 @@ export function PrinterSavedViewDialogs({
 
       <ConfirmActionDialog
         open={deleteTarget != null}
-        title="Delete saved view?"
-        description={deleteTarget ? `Delete the saved printer view "${deleteTarget.name}"? This only removes the saved layout and filters.` : ''}
-        confirmLabel="Delete view"
+        title={tr('printer.view.delete-title')}
+        description={deleteTarget ? tr('printer.view.delete-description', { name: deleteTarget.name }) : ''}
+        confirmLabel={tr('printer.view.delete-confirm')}
         pending={remove.isPending && remove.variables === deleteTarget?.id}
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => {

@@ -15,6 +15,7 @@ import {
   type ImportedMesh,
   type ThreeMfImportSource
 } from '@printstream/shared/three-mf'
+import { text } from '@printstream/shared'
 import { badRequest } from './http-error.js'
 import { readEntry } from './three-mf-internal.js'
 import { readPlateIndex, readSceneManifest, THREE_MF_MODEL_ENTRY_MAX_BYTES } from './three-mf-reader.js'
@@ -36,7 +37,7 @@ function nodeImportSource(filePath: string): ThreeMfImportSource {
         if (isMissingEntryError(error)) return null
         if (error instanceof Error && /^(Entry too large:|Entry exceeds the maximum decoded size)/.test(error.message)) {
           console.warn('[editor] 3MF import refused: model entry exceeds the 256 MiB limit')
-          throw new ThreeMfImportError('This 3MF contains a model entry larger than the 256 MiB import limit.')
+          throw new ThreeMfImportError(text('editor.import.three-mf-entry-too-large'))
         }
         throw error
       }
@@ -60,8 +61,8 @@ function isMissingEntryError(error: unknown): boolean {
 
 /**
  * Extract a 3MF's printed geometry as a staged-import mesh. `objectId` narrows the extraction to one
- * object (Bambu object id). Throws `badRequest` with the shared message when the file holds nothing
- * importable or exceeds the triangle cap.
+ * object (Bambu object id). Throws `badRequest` with the shared refusal's text when the file holds
+ * nothing importable or exceeds the triangle cap.
  */
 export async function extractThreeMfImportMesh(
   filePath: string,
@@ -70,8 +71,9 @@ export async function extractThreeMfImportMesh(
   try {
     return await extractFromSource(nodeImportSource(filePath), options)
   } catch (error) {
-    // The shared layer has no HTTP vocabulary, so the mapping happens here rather than there.
-    if (error instanceof ThreeMfImportError) throw badRequest(error.message)
+    // The shared layer has no HTTP vocabulary, so the mapping happens here rather than there. The
+    // refusal's catalog text goes with it, so the web shows it in its user's language.
+    if (error instanceof ThreeMfImportError) throw badRequest(error.text ?? error.message)
     throw error
   }
 }

@@ -185,7 +185,7 @@ if ($record.action -eq 'acquire') {
   if ($owner) {
     $started = $null
     try { $started = $owner.StartTime.ToUniversalTime() } catch { $started = $null }
-    # The owner is the process with the recorded id AND start time (claims from 1.3.24 and later,
+    # The owner is the process with the recorded id AND start time (claims from 1.3.25 and later,
     # and re-stamped by a cleanup that takes the claim over). Older claims have only the time the
     # claim was taken: a process that started before it may be the owner.
     $sameOwner = $true

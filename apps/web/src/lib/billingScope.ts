@@ -1,3 +1,5 @@
+import { tr } from '../localization/i18n'
+
 /**
  * The billing scope: a customer's licences, payment method, and invoices, one
  * level above their workspaces.
@@ -18,10 +20,12 @@ export const BILLING_SCOPE_SLOT = 'billing.scope'
  *
  * Names licensing explicitly: licences live here and nowhere else, and a label
  * reading only "Billing" gives someone looking for their key no reason to open
- * it. One constant so the switcher, the shell chrome, and the page cannot drift
- * apart on it.
+ * it. One function so the switcher, the shell chrome, and the page cannot drift
+ * apart on it; it reads the shown language.
  */
-export const BILLING_SCOPE_LABEL = 'Billing and licensing'
+export function billingScopeLabel(): string {
+  return tr('billing.scope-label')
+}
 
 /** Route pattern for the billing scope, and the builder that must agree with it. */
 export const BILLING_SCOPE_ROUTE = '/billing/:customerId'
@@ -56,7 +60,7 @@ export const BILLING_SCOPE_SECTIONS = [
     // The list is deliberately NOT filtered to `kind: cloud`: a workspace taken
     // off the cloud still belongs to the account and still has to be manageable
     // somewhere, so it stays here reading "No cloud plan".
-    label: 'Cloud plans',
+    get label() { return tr('billing.section.workspaces') },
     // Deliberately parallel to the licences tab below: these are the account's
     // TWO PRODUCTS, and each description says where the thing runs and what is
     // bought. "Keys for running PrintStream on your own machine" / "Workspaces
@@ -66,7 +70,7 @@ export const BILLING_SCOPE_SECTIONS = [
     // Nothing else on this page says so, and "workspace" reads as an
     // organisational container, not a subscription, so someone looking for
     // "where is my Pro subscription" has no reason to look here.
-    description: 'One plan per workspace we host for you. Add, remove, and change them here.'
+    get description() { return tr('billing.section.workspaces-description') }
   },
   {
     id: 'licenses',
@@ -74,25 +78,25 @@ export const BILLING_SCOPE_SECTIONS = [
     // workspaces", and a bare "Licenses" reads as though it covers the cloud
     // plans too. The two tabs are the account's two products and each label
     // has to name which one it is.
-    label: 'Self-hosted licenses',
+    get label() { return tr('billing.section.licenses') },
     // Only where the line says something the heading does not. People, Payment
     // method, and Invoices would just restate themselves.
-    description: 'Keys for running PrintStream on your own machine, and the builds to run.'
+    get description() { return tr('billing.section.licenses-description') }
   },
-  { id: 'people', label: 'People' },
+  { id: 'people', get label() { return tr('billing.section.people') } },
   {
     id: 'messages',
-    label: 'Messages',
+    get label() { return tr('billing.section.messages') },
     // Account-level threads: a conversation is stamped with the workspace it was
     // started from, and the ones started here belong to no workspace. Billing
     // questions are about the account, so this is where they live.
-    description: 'Your conversations with us about this account.'
+    get description() { return tr('billing.section.messages-description') }
   },
   // "Payment", not "Payment method": the tab row carries six labels and this
   // was the longest, and the shorter word loses nothing -- the section holds
   // one card that names the method itself.
-  { id: 'payment', label: 'Payment' },
-  { id: 'invoices', label: 'Invoices' },
+  { id: 'payment', get label() { return tr('billing.section.payment') } },
+  { id: 'invoices', get label() { return tr('billing.section.invoices') } },
   // Last, and small on purpose: the scope had no settings at all, which meant
   // its appearance was decided somewhere the customer could not see or reach.
   //
@@ -103,7 +107,7 @@ export const BILLING_SCOPE_SECTIONS = [
   // moment a second one lands. What is genuinely worth saying is scope, and
   // that belongs on the setting it qualifies, where `BillingSettingsPanel`
   // already says it.
-  { id: 'settings', label: 'Settings' }
+  { id: 'settings', get label() { return tr('billing.section.settings') } }
 ] as const
 
 export type BillingScopeSectionId = (typeof BILLING_SCOPE_SECTIONS)[number]['id']

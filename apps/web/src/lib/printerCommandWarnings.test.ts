@@ -86,8 +86,8 @@ test('getPrinterCommandPrompt preserves the chamber-light confirmation path', ()
   )
 
   assert.equal(prompt?.kind, 'confirm')
-  assert.equal(prompt?.confirmLabel, 'Still turn it Off')
-  assert.equal(prompt?.cancelLabel, 'Keep it On')
+  assert.equal(prompt?.confirmLabel, 'Still turn it off')
+  assert.equal(prompt?.cancelLabel, 'Keep it on')
 })
 
 test('getPrinterCommandPrompt asks for confirmation before continuing through printer warnings', () => {

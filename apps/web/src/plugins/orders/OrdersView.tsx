@@ -48,10 +48,11 @@ import { SliceThenPrintModal } from '../../components/library/SliceThenPrintModa
 import { PrintModal } from '../../components/library/PrintModal'
 import { isUnslicedThreeMfFile } from '../../lib/libraryFileTags'
 import { toast } from '../../lib/toast'
+import { useTr } from '../../localization/i18n'
 import { buildWorkspacePath, parseWorkspacePathname } from '../../lib/workspaceRoute'
 import {
   LIST_PAGE_SIZE_OPTIONS,
-  ORDER_SORT_OPTIONS,
+  ORDER_SORT_FIELDS,
   compareOrderDates,
   matchesOrderSearch,
   matchesTemplateSearch,
@@ -76,7 +77,7 @@ import { activeOrdersPageSizeKey, activeOrdersSortDirKey, activeOrdersSortKey, c
 type SliceFlowSubmitInput = Parameters<ComponentProps<typeof SliceFileModal>['onSubmit']>[0]
 type SliceFlowSubmitAction = Parameters<ComponentProps<typeof SliceFileModal>['onSubmit']>[1]
 
-const ORDER_SORT_VALUES = new Set<string>(ORDER_SORT_OPTIONS.map((option) => option.value))
+const ORDER_SORT_VALUES = new Set<string>(ORDER_SORT_FIELDS)
 
 // Coerce stored (or corrupt) preference blobs back into valid values, falling
 // back per field to the same defaults the directory controls start with.
@@ -102,6 +103,7 @@ function sanitizeTemplatesPageSize(value: unknown): number {
 }
 
 export function OrdersView() {
+  const { tr } = useTr()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const location = useLocation()
@@ -222,7 +224,7 @@ export function OrdersView() {
   const launchOrderPrint: OrderListPrintLauncher = (orderId, file, printId, plate, projectFilamentOverrides) => {
     if (isUnslicedThreeMfFile(file)) {
       if (!canSliceFiles) {
-        toast.error('This order item needs slicing first, which requires the library upload permission.')
+        toast.error(tr('orders.view.slice-needs-upload'))
         return
       }
       setSliceTarget({ orderId, printId, file, plate, projectFilamentOverrides })
@@ -380,7 +382,7 @@ export function OrdersView() {
   const pendingOrderId = updateOrder.isPending ? updateOrder.variables?.orderId ?? null : null
 
   if (authBootstrapQuery.isLoading) {
-    return <Typography level="body-sm" textColor="text.tertiary">Loading orders…</Typography>
+    return <Typography level="body-sm" textColor="text.tertiary">{tr('orders.view.loading')}</Typography>
   }
 
   return (
@@ -388,12 +390,12 @@ export function OrdersView() {
       {pageError && <Alert color="danger" variant="soft" startDecorator={<ErrorOutlineRoundedIcon />}>{pageError.message}</Alert>}
       {!pageError && !canReadOrdersPage && (
         <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
-          Orders access requires both job visibility and library visibility permissions.
+          {tr('orders.view.no-access')}
         </Alert>
       )}
       {!pageError && canReadOrdersPage && !canManageOrders && (
         <Alert color="neutral" variant="soft" startDecorator={<InfoOutlinedIcon />}>
-          This view is read-only. Print dispatch permission is required to create, edit, or complete orders.
+          {tr('orders.view.read-only')}
         </Alert>
       )}
 
@@ -402,7 +404,7 @@ export function OrdersView() {
       {!showingOrderDetail && currentSection === 'orders' && (
         <Stack direction="row" spacing={1} justifyContent="space-between" alignItems="center">
           <Box sx={{ minWidth: 0 }}>
-            <Typography level="h3" startDecorator={<ChecklistRoundedIcon />}>Orders</Typography>
+            <Typography level="h3" startDecorator={<ChecklistRoundedIcon />}>{tr('orders.view.title')}</Typography>
           </Box>
           <Stack direction="row" spacing={{ xs: 0.5, sm: 1 }} sx={{ flexShrink: 0 }}>
             <Button
@@ -412,17 +414,17 @@ export function OrdersView() {
               startDecorator={<DescriptionRoundedIcon />}
               onClick={() => navigate(ordersRoute('/orders/templates'))}
             >
-              Templates
+              {tr('orders.view.templates')}
             </Button>
             <Button
               size="sm"
-              aria-label="New order"
+              aria-label={tr('orders.view.new-order')}
               startDecorator={<PlaylistAddRoundedIcon />}
               disabled={!canManageOrders || templates.length === 0}
               onClick={() => setCreatingOrderFor(templates[0] ?? null)}
             >
-              <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>New order</Box>
-              <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>New</Box>
+              <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>{tr('orders.view.new-order')}</Box>
+              <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>{tr('orders.view.new-short')}</Box>
             </Button>
           </Stack>
         </Stack>
@@ -676,9 +678,9 @@ export function OrdersView() {
 
       <ConfirmActionDialog
         open={deleteOrderTarget != null}
-        title="Delete order?"
-        description={deleteOrderTarget ? `Delete the order "${deleteOrderTarget.name}"? This removes the order and all of its tracked print items.` : ''}
-        confirmLabel="Delete order"
+        title={tr('orders.view.delete-order-title')}
+        description={deleteOrderTarget ? tr('orders.view.delete-order-description', { name: deleteOrderTarget.name }) : ''}
+        confirmLabel={tr('orders.view.delete-order')}
         pending={deleteOrder.isPending && deleteOrder.variables === deleteOrderTarget?.id}
         onClose={() => setDeleteOrderTarget(null)}
         onConfirm={() => {
@@ -697,9 +699,9 @@ export function OrdersView() {
 
       <ConfirmActionDialog
         open={deleteTemplateTarget != null}
-        title="Delete template?"
-        description={deleteTemplateTarget ? `Delete the template "${deleteTemplateTarget.name}"? Existing orders stay intact, but this template will no longer be available for new orders.` : ''}
-        confirmLabel="Delete template"
+        title={tr('orders.view.delete-template-title')}
+        description={deleteTemplateTarget ? tr('orders.view.delete-template-description', { name: deleteTemplateTarget.name }) : ''}
+        confirmLabel={tr('orders.view.delete-template')}
         pending={deleteTemplate.isPending && deleteTemplate.variables === deleteTemplateTarget?.id}
         onClose={() => setDeleteTemplateTarget(null)}
         onConfirm={() => {
