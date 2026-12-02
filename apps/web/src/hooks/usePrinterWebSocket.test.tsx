@@ -76,13 +76,20 @@ test('websocket reconnect refreshes jobs and dispatch queries after the initial 
     assert.deepEqual(invalidatedKeys, [])
 
     openListeners[0]?.()
-    assert.deepEqual(invalidatedKeys, ['tags', 'jobs', 'job-history', 'print-dispatch'])
+    // A reopen also refetches settings: a change made while the socket was down sent an event this
+    // tab never received.
+    assert.deepEqual(invalidatedKeys, ['tags', 'jobs', 'job-history', 'print-dispatch', 'general-settings'])
     invalidatedKeys.length = 0
     jsonListeners[0]?.({ type: 'resource.changed', resource: 'jobs' })
     assert.deepEqual(invalidatedKeys, ['jobs', 'job-history', 'printer-stats', 'workspace-stats'])
     invalidatedKeys.length = 0
     jsonListeners[0]?.({ type: 'resource.changed', resource: 'tags' })
     assert.deepEqual(invalidatedKeys, ['job-history', 'tags', 'library-browse'])
+    invalidatedKeys.length = 0
+    // Another tab or member changed the workspace's settings (its currency): refetch them, so a
+    // long-open spool form shows and saves prices under the new currency.
+    jsonListeners[0]?.({ type: 'resource.changed', resource: 'settings' })
+    assert.deepEqual(invalidatedKeys, ['general-settings'])
   } finally {
     queryClient.invalidateQueries = originalInvalidateQueries
     wsClient.onOpen = originalOnOpen

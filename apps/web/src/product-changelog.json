@@ -1,6 +1,54 @@
 {
   "releases": [
     {
+      "version": "1.4.2",
+      "releasedOn": "2026-12-02",
+      "changes": [
+        "Print queue on dual-nozzle printers (H2D, H2D Pro, H2C, X2D): a queued file sliced for a single-nozzle printer now starts on a tray that feeds the right nozzle, as a direct print already does. Before, the queue could pick a left-nozzle tray, and the print was refused.",
+        "When someone changes the workspace currency, other open tabs show it right away, and a tab that was asleep or offline picks it up when it reconnects.",
+        "Spool prices can now go up to about 21 million, so currencies with large amounts, such as Lebanese pounds, are accepted.",
+        "Translations: wording is corrected in every language, and Spanish now calls Settings \"Configuración\"."
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "Druckwarteschlange bei Druckern mit zwei Düsen (H2D, H2D Pro, H2C, X2D): Eine Datei in der Warteschlange, die für einen Drucker mit einer Düse gesliced wurde, startet jetzt mit einem Slot, der die rechte Düse versorgt, wie schon beim direkten Drucken. Bisher konnte die Warteschlange einen Slot der linken Düse wählen, und der Druck wurde abgelehnt.",
+          "Wenn jemand die Währung des Workspaces ändert, zeigen andere geöffnete Tabs sie sofort an, und ein Tab, der im Ruhezustand oder offline war, übernimmt sie, sobald er wieder verbunden ist.",
+          "Spulenpreise können jetzt bis zu rund 21 Millionen betragen, sodass auch Währungen mit großen Beträgen wie das libanesische Pfund akzeptiert werden.",
+          "Übersetzungen: Formulierungen wurden in allen Sprachen korrigiert, und auf Spanisch heißen die Einstellungen jetzt „Configuración“."
+        ],
+        "es-ES": [
+          "Cola de impresión en impresoras de doble boquilla (H2D, H2D Pro, H2C, X2D): un archivo en cola laminado para una impresora de una sola boquilla ahora empieza con una ranura que alimenta la boquilla derecha, como ya ocurre al imprimir directamente. Antes, la cola podía elegir una ranura de la boquilla izquierda y la impresión se rechazaba.",
+          "Cuando alguien cambia la moneda del espacio de trabajo, las demás pestañas abiertas la muestran al momento, y una pestaña que estaba en suspensión o sin conexión la recibe al volver a conectarse.",
+          "Los precios de las bobinas ahora pueden llegar a unos 21 millones, así que se aceptan monedas con importes altos, como la libra libanesa.",
+          "Traducciones: se ha corregido la redacción en todos los idiomas, y en español «Ajustes» ahora se llama «Configuración»."
+        ],
+        "fr-FR": [
+          "File d’attente d’impression sur les imprimantes à double buse (H2D, H2D Pro, H2C, X2D) : un fichier en file d’attente tranché pour une imprimante à buse unique démarre désormais sur un emplacement qui alimente la buse droite, comme c’est déjà le cas pour une impression directe. Auparavant, la file d’attente pouvait choisir un emplacement de la buse gauche, et l’impression était refusée.",
+          "Lorsque quelqu’un modifie la devise de l’espace de travail, les autres onglets ouverts l’affichent immédiatement, et un onglet qui était en veille ou hors ligne la récupère dès qu’il se reconnecte.",
+          "Le prix d’une bobine peut désormais atteindre environ 21 millions, ce qui permet d’utiliser des devises aux montants élevés, comme la livre libanaise.",
+          "Traductions : la formulation est corrigée dans toutes les langues, et l’espagnol appelle désormais les Paramètres « Configuración »."
+        ],
+        "ja-JP": [
+          "デュアルノズルのプリンター（H2D、H2D Pro、H2C、X2D）の造形キュー：シングルノズルのプリンター用にスライスされたキュー内のファイルは、直接造形する場合と同じく、右ノズルにフィラメントを供給するトレイで開始されるようになりました。これまでは、キューが左ノズル側のトレイを選ぶことがあり、造形が拒否されていました。",
+          "ワークスペースの通貨が変更されると、開いているほかのタブにすぐに反映されます。スリープ中やオフラインだったタブには、再接続したときに反映されます。",
+          "スプールの価格を約2,100万まで入力できるようになり、レバノン・ポンドのように金額が大きくなる通貨にも対応しました。",
+          "翻訳：すべての言語で表現を修正しました。また、スペイン語では「設定」が「Configuración」と表示されるようになりました。"
+        ],
+        "pt-BR": [
+          "Fila de impressão em impressoras de bico duplo (H2D, H2D Pro, H2C, X2D): um arquivo na fila fatiado para uma impressora de bico único agora começa em um slot que alimenta o bico direito, como já acontece na impressão direta. Antes, a fila podia escolher um slot do bico esquerdo, e a impressão era recusada.",
+          "Quando alguém muda a moeda do espaço de trabalho, as outras guias abertas a mostram na hora, e uma guia que estava suspensa ou off-line a recebe quando se reconecta.",
+          "Os preços dos carretéis agora podem chegar a cerca de 21 milhões, então moedas com valores altos, como a libra libanesa, são aceitas.",
+          "Traduções: a redação foi corrigida em todos os idiomas, e o espanhol agora chama Configurações de “Configuración”."
+        ],
+        "zh-CN": [
+          "双喷嘴打印机（H2D、H2D Pro、H2C、X2D）的打印队列：为单喷嘴打印机切片的排队文件，现在会使用为右喷嘴供料的槽位开始打印，与直接打印一致。此前，队列可能选择左喷嘴的槽位，导致打印被拒绝。",
+          "有人更改工作区币种后，其他已打开的标签页会立即显示新币种；处于休眠或离线状态的标签页会在重新连接时更新。",
+          "料盘价格现在最高可达约 2100 万，因此可以使用黎巴嫩镑等金额较大的币种。",
+          "翻译：已修正所有语言中的措辞，西班牙语现将“设置”称为“Configuración”。"
+        ]
+      }
+    },
+    {
       "version": "1.4.1",
       "releasedOn": "2026-11-30",
       "changes": [

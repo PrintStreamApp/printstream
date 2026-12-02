@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { currencyCodeSchema, currencyForSignUpLanguage, DEFAULT_CURRENCY, isSupportedCurrencyCode, parseCurrencySetting } from './currency.js'
-import { spoolCreateSchema } from './filament.js'
+import { SPOOL_PRICE_MAX_CENTS, spoolCreateSchema, spoolUpdateSchema } from './filament.js'
 import { updateGeneralSettingsSchema } from './settings.js'
 
 test('a currency code is an uppercase ISO 4217 code the runtime knows', () => {
@@ -51,4 +51,12 @@ test('settings and spool writes validate the currency code', () => {
   assert.equal(updateGeneralSettingsSchema.safeParse({ currency: 'ZZZ' }).success, false)
   assert.equal(spoolCreateSchema.safeParse({ filamentType: 'PLA', costCents: 2599, currency: 'usd' }).success, true)
   assert.equal(spoolCreateSchema.safeParse({ filamentType: 'PLA', costCents: 2599, currency: 'ZZZ' }).success, false)
+})
+
+test('a spool price in a high-denomination currency fits under the cap', () => {
+  // A 20 USD spool is roughly 1.8 million Lebanese pounds: 180,000,000 hundredths.
+  assert.equal(spoolCreateSchema.safeParse({ filamentType: 'PLA', costCents: 180_000_000 }).success, true)
+  assert.equal(spoolCreateSchema.safeParse({ filamentType: 'PLA', costCents: SPOOL_PRICE_MAX_CENTS }).success, true)
+  assert.equal(spoolCreateSchema.safeParse({ filamentType: 'PLA', costCents: SPOOL_PRICE_MAX_CENTS + 1 }).success, false)
+  assert.equal(spoolUpdateSchema.safeParse({ costCents: SPOOL_PRICE_MAX_CENTS + 1 }).success, false)
 })

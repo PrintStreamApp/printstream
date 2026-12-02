@@ -1,9 +1,10 @@
 /**
  * The workspace currency for code that shows money (`lib/money.ts`).
  *
- * Read from the same `['general-settings']` React Query cache App.tsx owns, so it adds no fetch,
- * and it follows a change on save because the settings mutation writes the response back into
- * that cache. USD until settings load, and always on a host with no workspace (the public editor),
+ * Read from the same `['general-settings']` React Query cache App.tsx owns, so it adds no fetch.
+ * It follows a change on save because the settings mutation writes the response back into that
+ * cache, and a change made in another tab or by another member through the `settings` resource
+ * event, which invalidates it. USD until settings load, and always on a host with no workspace (the public editor),
  * matching the server's default.
  */
 import { DEFAULT_CURRENCY } from '@printstream/shared'

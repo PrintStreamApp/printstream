@@ -1855,6 +1855,9 @@ model QueueItem {
   // for display in the queue list (matches what the file would show when printed).
   plateType             String?
   nozzleDiametersJson   String?
+  // Extruders in the file's printer preset at add time, so the matcher can tell a single-nozzle
+  // file apart when it names no known model; null on older rows and when the file does not say.
+  projectExtruderCount  Int?
   status                String    @default("queued")
   label                 String?
   createdById           String?

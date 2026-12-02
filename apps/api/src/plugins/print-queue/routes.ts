@@ -116,6 +116,7 @@ export function registerQueueRoutes(context: ApiPluginContext): void {
         compatibleModelsJson: JSON.stringify(plate.compatibleModels),
         plateType: plate.plateType,
         nozzleDiametersJson: JSON.stringify(plate.nozzleDiameters),
+        projectExtruderCount: plate.projectExtruderCount,
         amsMappingJson: parsed.data.amsMapping?.length ? JSON.stringify(parsed.data.amsMapping) : null,
         label: normalizeLabel(parsed.data.label),
         orderId: orderLink?.orderId ?? null,
@@ -174,6 +175,7 @@ export function registerQueueRoutes(context: ApiPluginContext): void {
     let inspectedCompatibleModels: string[] | undefined
     let inspectedPlateType: string | null | undefined
     let inspectedNozzleDiameters: string[] | undefined
+    let inspectedProjectExtruderCount: number | null | undefined
     if (parsed.data.plate !== undefined && parsed.data.plate !== existing.plateIndex) {
       if (!existing.libraryFileId) throw notFound(text('error.print-queue.library-file-queued-item'))
       const file = await prisma.libraryFile.findUnique({ where: { id: existing.libraryFileId } })
@@ -186,6 +188,7 @@ export function registerQueueRoutes(context: ApiPluginContext): void {
       inspectedCompatibleModels = plate.compatibleModels
       inspectedPlateType = plate.plateType
       inspectedNozzleDiameters = plate.nozzleDiameters
+      inspectedProjectExtruderCount = plate.projectExtruderCount
     }
 
     // Grams come from the slice, not the user's identity override: source them from the freshly-inspected
@@ -221,6 +224,7 @@ export function registerQueueRoutes(context: ApiPluginContext): void {
         compatibleModelsJson: inspectedCompatibleModels !== undefined ? JSON.stringify(inspectedCompatibleModels) : undefined,
         plateType: inspectedPlateType !== undefined ? inspectedPlateType : undefined,
         nozzleDiametersJson: inspectedNozzleDiameters !== undefined ? JSON.stringify(inspectedNozzleDiameters) : undefined,
+        projectExtruderCount: inspectedProjectExtruderCount,
         amsMappingJson,
         label: parsed.data.label !== undefined ? normalizeLabel(parsed.data.label) : undefined,
         status: parsed.data.status ?? undefined

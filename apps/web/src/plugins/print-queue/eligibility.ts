@@ -34,7 +34,8 @@ export function toQueuePlacement(item: QueueItem): QueueItemPlacement {
     targetPrinterId: item.target.printerId ?? null,
     targetModel: item.target.model ?? null,
     requiredFilaments: item.requiredFilaments,
-    compatibleModels: item.compatibleModels
+    compatibleModels: item.compatibleModels,
+    projectExtruderCount: item.projectExtruderCount ?? null
   }
 }
 

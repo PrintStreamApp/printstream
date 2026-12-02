@@ -37,7 +37,7 @@ import {
 import { amsTrayIndex, isPhysicalAmsTrayIndex } from './ams-tray-index.js'
 import { effectiveAmsNozzleId } from './filament-track-switch.js'
 import { isPrinterModelCompatible } from './print-compatibility.js'
-import { fileNozzleLayout, withPrintNozzleIds } from './filament-print-nozzle.js'
+import { fileNozzleLayout, withPrintNozzleIds, type FileNozzleLayout } from './filament-print-nozzle.js'
 import { normalizeHexColor } from './filament-color.js'
 import { isGenuineBambuTray } from './filament-identity.js'
 import { filamentPresetNameFromId } from './bambu-filament-presets.js'
@@ -409,11 +409,17 @@ export interface QueueItemPlacement {
   /** Printer models the (sliced) file is compatible with; empty = no model constraint. */
   compatibleModels: string[]
   /**
-   * Extruders in the file's printer preset, when the caller has the 3MF index at hand. Absent on
-   * stored queue rows, which fall back to `compatibleModels` to tell a single-nozzle file apart
-   * (see `fileNozzleLayout`).
+   * Extruders in the file's printer preset, recorded when the item was queued or re-inspected.
+   * Null on rows queued before it was recorded and when the file does not say; those fall back
+   * to `compatibleModels` to tell a single-nozzle file apart (see `fileNozzleLayout`).
    */
   projectExtruderCount?: number | null
+  /**
+   * The person consented to printing on a model the file was not sliced for, so placement skips
+   * the `compatibleModels` check. The list still classifies the file's nozzle layout: a
+   * single-nozzle file prints on the right nozzle whatever printer it is sent to.
+   */
+  allowPrinterModelMismatch?: boolean
 }
 
 export interface QueuePrinterEligibility {
@@ -435,6 +441,16 @@ export interface QueuePlacementConstraints {
 }
 
 /**
+ * How many nozzles a queued item's file was set up for (see `fileNozzleLayout`): its recorded
+ * extruder count, else its compatible-model list. The one way every queue surface classifies an
+ * item, the server matcher, the web's eligibility summary, the start dialog and its printer chips,
+ * so they cannot disagree about whether the right-nozzle rule applies.
+ */
+export function queueItemNozzleLayout(item: Pick<QueueItemPlacement, 'compatibleModels' | 'projectExtruderCount'>): FileNozzleLayout {
+  return fileNozzleLayout({ projectExtruderCount: item.projectExtruderCount, compatiblePrinterModels: item.compatibleModels })
+}
+
+/**
  * The placement checks that don't depend on loaded material: target/model pin, sliced-model
  * compatibility, and online state. Shared by {@link evaluateQueueItemForPrinter} (which then also
  * matches material) and the single-item manual-override dispatch (which lets the user choose the AMS
@@ -451,7 +467,7 @@ export function evaluateQueuePlacementConstraints(
   if (item.targetKind === 'model' && item.targetModel && printer.model !== item.targetModel) {
     return { eligible: false, idle, reason: text('queue.blocked.pinned-model', { model: item.targetModel }) }
   }
-  if (item.compatibleModels.length > 0 && !isPrinterModelCompatible(item.compatibleModels as PrinterModel[], printer.model as PrinterModel)) {
+  if (!item.allowPrinterModelMismatch && item.compatibleModels.length > 0 && !isPrinterModelCompatible(item.compatibleModels as PrinterModel[], printer.model as PrinterModel)) {
     return { eligible: false, idle, reason: text('queue.blocked.sliced-for', { models: item.compatibleModels.join(' / ') }) }
   }
   if (!printer.status.online) {
@@ -471,10 +487,11 @@ export function evaluateQueueItemForPrinter(
     return { printerId: printer.printerId, eligible: false, idle: base.idle, amsMapping: null, reason: base.reason, missing: [] }
   }
   // A single-nozzle file prints only on the right nozzle of a dual-nozzle printer, so its
-  // unbound filaments are bound to that nozzle for THIS candidate before matching.
+  // unbound filaments are bound to that nozzle for THIS candidate before matching. The model list
+  // classifies the file even when the model check above was waived.
   const required = withPrintNozzleIds(
     item.requiredFilaments,
-    fileNozzleLayout({ projectExtruderCount: item.projectExtruderCount, compatiblePrinterModels: item.compatibleModels }),
+    queueItemNozzleLayout(item),
     printer.model
   )
   const { matched, amsMapping, missing } = evaluateQueueMatch(required, loadedSlotsFromStatus(printer.status), {
@@ -761,6 +778,11 @@ export const queueItemSchema = z.object({
   requiredFilaments: z.array(queueRequiredFilamentSchema),
   /** Printer models the file is compatible with (empty = no model constraint). */
   compatibleModels: z.array(z.string()),
+  /**
+   * Extruders in the file's printer preset (see `QueueItemPlacement.projectExtruderCount`); null
+   * when unknown. Optional so a client keeps parsing an older server's items.
+   */
+  projectExtruderCount: z.number().int().positive().nullish(),
   /** Bed/plate type the file was sliced for (e.g. "Textured PEI Plate"); null for plain gcode. */
   plateType: z.string().nullable(),
   /** Nozzle diameters the file was sliced for (e.g. ["0.4"]); empty for plain gcode. */

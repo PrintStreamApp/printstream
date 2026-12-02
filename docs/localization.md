@@ -62,6 +62,8 @@ Every translation is drafted with AI assistance and marked unreviewed until a na
 
 Translations keep these as written in every language: PrintStream, PrintStream Cloud, Bridge (PrintStream's bridge program), the edition names Free, Pro, Lifetime and Community, Bambu Lab, Bambu Studio, Bambu Handy, MakerWorld, Printables, Home Assistant, Model Studio, AMS and its variants, Micro Lidar, Filament Track Switch where a language has no Bambu Lab term for it, printer model names, file formats (3MF, STL, STEP, OBJ, glTF, AMF, FBX, SVG, G-code), material names (PLA, PETG and the rest), and anything inside a placeholder, a tag, a command or a code value. Printer terms follow Bambu Studio's own translation in each language where it reads correctly. German uses "du", Spanish "tú", Brazilian Portuguese "você", and French follows France's typography for both French identities.
 
+The app family's shared terms (app-standards LOC-15) win over any choice here: Spanish "Configuración" for the Settings screen, Japanese "サインイン" for sign in, French "courriel" for email, and German "Infobereich" for the notification area.
+
 ## What stays English
 
 These are deliberate, not missed (LOC-13):

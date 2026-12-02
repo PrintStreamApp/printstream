@@ -17,6 +17,7 @@ import { HttpError } from '../lib/http-error.js'
 import { listAllWorkspaceSupportPermissions } from '../lib/support-access.js'
 import { installWorkspaceContext } from '../lib/workspace-context.js'
 import { pricedRecordSources, type PricedRecordSource } from '../lib/priced-record-registry.js'
+import { wsBroadcaster } from '../lib/ws-server.js'
 
 const p = prisma as unknown as Record<string, Record<string, unknown>>
 const rp = rootPrisma as unknown as Record<string, Record<string, unknown>>
@@ -483,7 +484,7 @@ function fakePricedRecords(pricedCount: number) {
       inTransaction = false
     }
   }) as unknown as typeof prisma.$transaction
-  return { relabels, off }
+  return { relabels, off, inTransaction: () => inTransaction }
 }
 
 test('a currency change requires settings.manage, like every other general setting', async () => {
@@ -535,6 +536,40 @@ test('a currency change saves the code and relabels the workspace\'s prices in t
     assert.deepEqual([...writes.values()], ['CAD'])
     assert.deepEqual(records.relabels, [{ workspaceId: 'workspace-1', currency: 'CAD', inTransaction: true }])
   } finally {
+    records.off()
+  }
+})
+
+test('a currency change tells the workspace\'s other open tabs to refetch settings, after the commit', async () => {
+  prisma.setting.upsert = ((async () => ({})) as unknown) as typeof prisma.setting.upsert
+  prisma.setting.findUnique = ((async () => null) as unknown) as typeof prisma.setting.findUnique
+  const records = fakePricedRecords(1)
+  const sent: Array<{ event: unknown; workspaceId: string | null; transactionOpen: boolean }> = []
+  const originalBroadcast = wsBroadcaster.broadcast
+  wsBroadcaster.broadcast = (event, workspaceId) => {
+    sent.push({ event, workspaceId, transactionOpen: records.inTransaction() })
+  }
+  try {
+    await withSettingsApp({
+      authEnabled: true,
+      actor: WORKSPACE_ACTOR,
+      permissions: [SETTINGS_MANAGE_PERMISSION],
+      runtimePolicy: { demoMode: false }
+    }, async (baseUrl) => {
+      const response = await fetch(`${baseUrl}/api/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currency: 'JPY' })
+      })
+      assert.equal(response.status, 200)
+    })
+    assert.deepEqual(sent, [{
+      event: { type: 'resource.changed', resource: 'settings', printerId: undefined, pluginName: undefined },
+      workspaceId: 'workspace-1',
+      transactionOpen: false
+    }])
+  } finally {
+    wsBroadcaster.broadcast = originalBroadcast
     records.off()
   }
 })

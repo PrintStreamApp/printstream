@@ -1,6 +1,9 @@
 /** Regression coverage for nullable spool fields that must remain clearable on update, and for spool prices. */
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { SPOOL_PRICE_MAX_CENTS } from '@printstream/shared'
 import type { AnyPrismaClient } from '../../lib/prisma.js'
 import { countPricedSpools, reconcileSpoolPriceCurrencies, relabelSpoolPrices, spoolPriceData, updateSpoolRow } from './store.js'
 
@@ -111,4 +114,13 @@ test('on start, every workspace with priced spools is brought to its own currenc
     { workspaceId: 'workspace-1', currency: 'CAD' },
     { workspaceId: 'workspace-2', currency: 'USD' }
   ])
+})
+
+test('the largest accepted spool price fits the price column', () => {
+  // The cap is the column's own limit: a 32-bit integer. Widening the cap past it without
+  // widening the column would turn a validated save into a database error.
+  const schema = readFileSync(fileURLToPath(new URL('../../../prisma/schema.prisma', import.meta.url)), 'utf8')
+  const spoolModel = /model FilamentSpool \{[\s\S]*?\n\}/.exec(schema)?.[0] ?? ''
+  assert.match(spoolModel, /\n\s*costCents\s+Int\?/)
+  assert.equal(SPOOL_PRICE_MAX_CENTS, 2 ** 31 - 1)
 })

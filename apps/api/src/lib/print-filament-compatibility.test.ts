@@ -680,3 +680,19 @@ test('the printer-storage guard refuses a left-nozzle tray for a single-nozzle f
   await assert.rejects(assertAutomaticPrintCompatibility({ ...input, amsMapping: [2] }), RIGHT_NOZZLE_REFUSAL)
   await assert.doesNotReject(assertAutomaticPrintCompatibility({ ...input, amsMapping: [128] }))
 })
+
+test('a unit behind a Track Switch is not refused for a stale left-nozzle binding', async () => {
+  // The left AMS was bound to the left nozzle before the switch was fitted, and the status parser
+  // kept that binding when a later report omitted it. The picker offers it (it feeds either nozzle).
+  const status = dualNozzleStatus()
+  status.ams[0] = { ...status.ams[0]!, switchInput: 'A' }
+  const index = buildIndex({ projectExtruderCount: 1, compatiblePrinterModels: ['P1S'] })
+  const input = { ...SCOPE, plate: 1, printerModel: 'H2D' as const, printerStatus: status, allowPrinterModelMismatch: true }
+
+  await assert.doesNotReject(assertLibraryPrintCompatibilityForIndex(index, { ...input, amsMapping: [0] }))
+  await assert.doesNotReject(assertAutomaticPrintCompatibility({ ...input, index, useAms: true, amsMapping: [0] }))
+
+  // A file that binds its filament to the right nozzle is not refused that unit either.
+  const bound = buildIndex({ projectExtruderCount: 2, compatiblePrinterModels: ['H2D'], filaments: [{ id: 1, nozzleId: 0 }] })
+  await assert.doesNotReject(assertLibraryPrintCompatibilityForIndex(bound, { ...input, amsMapping: [0] }))
+})

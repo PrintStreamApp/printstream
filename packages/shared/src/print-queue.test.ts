@@ -7,6 +7,7 @@ import {
   evaluateQueuePlacementConstraints,
   loadedSlotsFromStatus,
   normalizeHexColor,
+  queueItemNozzleLayout,
   queueDispatchSchema,
   queueItemCreateSchema,
   queuePrintOptionsSchema,
@@ -474,4 +475,65 @@ test('queueAmsMappingSchema accepts the unmapped sentinel and rejects a bogus tr
   assert.equal(parse([160]), false)
   assert.equal(parse([-2]), false)
   assert.equal(parse([1.5]), false)
+})
+
+/** An H2D-like status: a left AMS (tray 0, nozzle 1) and a right AMS (tray 4, nozzle 0), both white PLA. */
+function dualNozzlePrinter(): QueuePrinterContext {
+  const slot = { slot: 0, filamentType: 'PLA', color: '#FFFFFF', remainPercent: 100, trayUuid: null }
+  return {
+    printerId: 'h2d',
+    model: 'H2D',
+    status: {
+      online: true,
+      stage: 'idle',
+      externalSpools: [],
+      ams: [
+        { unitId: 0, type: 'ams-2-pro', nozzleId: 1, slots: [slot] },
+        { unitId: 1, type: 'ams-2-pro', nozzleId: 0, slots: [slot] }
+      ]
+    } as unknown as PrinterStatus
+  }
+}
+
+test('a waived model check still places a single-nozzle file on the right nozzle of a dual-nozzle printer', () => {
+  // A P1S-sliced file stored without an extruder count: only its model list says single-nozzle.
+  const placement: QueueItemPlacement = {
+    targetKind: 'any',
+    targetPrinterId: null,
+    targetModel: null,
+    requiredFilaments: [{ id: 1, filamentType: 'PLA', color: '#FFFFFF' }],
+    compatibleModels: ['P1S'],
+    projectExtruderCount: null
+  }
+
+  // Without consent the model list rules the H2D out.
+  assert.equal(evaluateQueueItemForPrinter(placement, dualNozzlePrinter(), EXACT).eligible, false)
+
+  // With consent the H2D is eligible, and the match skips the lower-index left tray.
+  const waived = evaluateQueueItemForPrinter({ ...placement, allowPrinterModelMismatch: true }, dualNozzlePrinter(), EXACT)
+  assert.equal(waived.eligible, true)
+  assert.deepEqual(waived.amsMapping, [4])
+})
+
+test('a stored extruder count binds a file that names no known model to the right nozzle', () => {
+  const placement: QueueItemPlacement = {
+    targetKind: 'any',
+    targetPrinterId: null,
+    targetModel: null,
+    requiredFilaments: [{ id: 1, filamentType: 'PLA', color: '#FFFFFF' }],
+    compatibleModels: [],
+    projectExtruderCount: 1
+  }
+  assert.deepEqual(evaluateQueueItemForPrinter(placement, dualNozzlePrinter(), EXACT).amsMapping, [4])
+
+  // Without the count nothing says single-nozzle, so the plain lowest-index pick stands.
+  assert.deepEqual(evaluateQueueItemForPrinter({ ...placement, projectExtruderCount: null }, dualNozzlePrinter(), EXACT).amsMapping, [0])
+})
+
+test('a queued item is classified by its recorded extruder count, else its model list', () => {
+  assert.equal(queueItemNozzleLayout({ compatibleModels: [], projectExtruderCount: 1 }), 'single')
+  assert.equal(queueItemNozzleLayout({ compatibleModels: ['P1S'], projectExtruderCount: 2 }), 'multi')
+  assert.equal(queueItemNozzleLayout({ compatibleModels: ['P1S'], projectExtruderCount: null }), 'single')
+  // An item from an older server carries no count at all.
+  assert.equal(queueItemNozzleLayout({ compatibleModels: [] }), 'unknown')
 })

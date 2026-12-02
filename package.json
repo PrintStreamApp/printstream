@@ -1,6 +1,6 @@
 {
   "name": "printstream",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
   "packageManager": "npm@10.9.9",
@@ -61,6 +61,23 @@
   "dependencies": {
     "@types/multer": "^1.4.13",
     "multer": "^2.1.1"
+  },
+  "allowScripts": {
+    "@embedded-postgres/darwin-arm64@18.4.0-beta.17": true,
+    "@embedded-postgres/darwin-x64@18.4.0-beta.17": true,
+    "@embedded-postgres/linux-arm@18.4.0-beta.17": true,
+    "@embedded-postgres/linux-arm64@18.4.0-beta.17": true,
+    "@embedded-postgres/linux-ia32@18.4.0-beta.17": true,
+    "@embedded-postgres/linux-ppc64@18.4.0-beta.17": true,
+    "@embedded-postgres/linux-x64@18.4.0-beta.17": true,
+    "@embedded-postgres/windows-x64@18.4.0-beta.17": true,
+    "@prisma/client@6.19.3": true,
+    "@prisma/engines@6.19.3": true,
+    "esbuild@0.25.12": true,
+    "esbuild@0.28.2": true,
+    "fsevents": false,
+    "prisma@6.19.3": true,
+    "github:Dynamic-Solutions-Canada/devkit": true
   },
   "overrides": {
     "esbuild": "^0.25.0",

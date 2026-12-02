@@ -57,6 +57,23 @@ export function formatDayIntervalInline(days: number): string {
 }
 
 /**
+ * A print-hour interval as the first item in a list ("Every 50 print hours"). Exactly one hour
+ * gets its own key, like Daily and Weekly, because some languages' singular plural form also
+ * covers fractions (French and Portuguese use it for 1.5), so "every print hour" cannot be a
+ * plural form.
+ */
+export function formatPrintHourInterval(hours: number): string {
+  if (hours === 1) return tr('maintenance.interval.every-print-hour')
+  return tr('maintenance.interval.every-print-hours', { count: hours, hours: formatNumber(hours) })
+}
+
+/** `formatPrintHourInterval` as it reads after the first interval in a list ("..., or every 50 print hours"). */
+export function formatPrintHourIntervalInline(hours: number): string {
+  if (hours === 1) return tr('maintenance.interval.every-print-hour-inline')
+  return tr('maintenance.interval.every-print-hours-inline', { count: hours, hours: formatNumber(hours) })
+}
+
+/**
  * The interval line under a task title, e.g. "Every 3 months, or every 3 kg of
  * filament". Multiple intervals are joined with "or" because whichever elapses
  * first wins: "and" would read as needing both.
@@ -67,10 +84,9 @@ export function formatIntervals(task: Pick<MaintenanceTaskDto, 'intervals'>): st
   const { days, printHours, filamentKilograms } = task.intervals
   if (days != null) parts.push({ leading: () => formatDayInterval(days), inline: () => formatDayIntervalInline(days) })
   if (printHours != null) {
-    const values = { count: printHours, hours: formatNumber(printHours) }
     parts.push({
-      leading: () => tr('maintenance.interval.every-print-hours', values),
-      inline: () => tr('maintenance.interval.every-print-hours-inline', values)
+      leading: () => formatPrintHourInterval(printHours),
+      inline: () => formatPrintHourIntervalInline(printHours)
     })
   }
   if (filamentKilograms != null) {

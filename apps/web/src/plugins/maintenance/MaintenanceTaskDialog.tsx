@@ -26,7 +26,7 @@ import { useMemo, useState } from 'react'
 import type { MaintenanceLubricant, MaintenanceTaskDto, MaintenanceTaskPatchRequest } from '@printstream/shared'
 import { DialogSection } from '../../components/DialogSection'
 import { FormDialog } from '../../components/FormDialog'
-import { formatDayIntervalInline } from './maintenancePresentation'
+import { formatDayIntervalInline, formatPrintHourIntervalInline } from './maintenancePresentation'
 import { useTr } from '../../localization/i18n'
 
 interface IntervalFieldState {
@@ -74,7 +74,7 @@ export function MaintenanceTaskDialog({ task, busy, error, onClose, onSave, onRe
     const parts: string[] = []
     const { days: catalogDays, printHours: catalogHours, filamentKilograms: catalogKilograms } = task.catalogIntervals
     if (catalogDays != null) parts.push(formatDayIntervalInline(catalogDays))
-    if (catalogHours != null) parts.push(tr('maintenance.interval.every-print-hours-inline', { count: catalogHours, hours: catalogHours }))
+    if (catalogHours != null) parts.push(formatPrintHourIntervalInline(catalogHours))
     if (catalogKilograms != null) parts.push(tr('maintenance.interval.every-kilograms-inline', { count: catalogKilograms, kilograms: catalogKilograms }))
     return parts.length > 0
       ? parts.reduce((joined, part) => tr('maintenance.interval.either', { first: joined, second: part }))

@@ -13,9 +13,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { Alert, Button, Checkbox, DialogActions, DialogContent, DialogTitle, FormControl, FormLabel, ModalClose, ModalDialog, Stack, Typography } from '@mui/joy'
 import {
   evaluateQueueMatch,
-  fileNozzleLayout,
   mergeAmsMapping,
   printsOnRightNozzleOnly,
+  queueItemNozzleLayout,
   singleNozzleFileRightNozzleMessage,
   withPrintNozzleIds,
   type Printer,
@@ -102,10 +102,10 @@ export function QueueStartDialog({
 }) {
   const { tr } = useTr()
   const filaments = useMemo(() => toMappingFilaments(item), [item])
-  // A stored row has no extruder count, so a single-nozzle file is recognised by its model list.
-  // Such a file prints on the right nozzle only of a dual-nozzle printer (`filament-print-nozzle.ts`),
-  // which this dialog can reach through its printer-model override.
-  const nozzleLayout = fileNozzleLayout({ compatiblePrinterModels: item.compatibleModels })
+  // A single-nozzle file (by its recorded extruder count, else its model list) prints on the right
+  // nozzle only of a dual-nozzle printer (`filament-print-nozzle.ts`), which this dialog can reach
+  // through its printer-model override. Classified exactly as the server matcher does.
+  const nozzleLayout = queueItemNozzleLayout(item)
 
   // Grams each required filament needs (from the slice), keyed by project filament id, so the slot picker
   // can show "how much is needed" and grade each slot's remaining quantity against it.

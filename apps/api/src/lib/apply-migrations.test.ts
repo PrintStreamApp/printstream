@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { test, type TestContext } from 'node:test'
+import { test } from 'node:test'
 import { Client } from 'pg'
 import {
   ROLLBACK_RECOVERY_PROBES,
@@ -15,6 +15,7 @@ import {
   migrationChecksum,
   selectPendingMigrations
 } from './apply-migrations.js'
+import { migrationTestAdminUrl, withDatabaseName } from '../test-utils/migration-test-database.js'
 
 test('migrationChecksum is a stable 64-char hex sha256', () => {
   const checksum = migrationChecksum('CREATE TABLE "x" ();')
@@ -169,60 +170,6 @@ test('applyPendingMigrations baselines a fresh database then is a no-op', async 
     await admin.end().catch(() => undefined)
   }
 })
-
-/** Swap whatever database a URL points at for the `postgres` maintenance DB. */
-function toMaintenanceUrl(databaseUrl: string | undefined): string | undefined {
-  if (!databaseUrl) return undefined
-  return withDatabaseName(databaseUrl, 'postgres')
-}
-
-/**
- * Returns a reachable administrator URL, skipping only for an explicitly targeted test run.
- * The full validation launcher sets its requirement flag so losing PostgreSQL can never turn a
- * required integration assertion into a green skip.
- */
-async function migrationTestAdminUrl(
-  t: TestContext,
-  options: {
-    adminUrl?: string
-    required?: boolean
-    connect?: (databaseUrl: string) => Promise<boolean>
-  } = {}
-): Promise<string | undefined> {
-  const adminUrl = options.adminUrl
-    ?? process.env.TEST_ADMIN_DATABASE_URL
-    ?? toMaintenanceUrl(process.env.DATABASE_URL)
-  const connect = options.connect ?? canConnect
-  if (adminUrl && await connect(adminUrl)) return adminUrl
-
-  const reason = 'no reachable Postgres (set TEST_ADMIN_DATABASE_URL)'
-  const required = options.required ?? process.env.PRINTSTREAM_REQUIRE_TEST_DATABASE === '1'
-  if (required) {
-    assert.fail(`Full validation requires the migration test database: ${reason}`)
-  }
-
-  t.skip(reason)
-  return undefined
-}
-
-function withDatabaseName(databaseUrl: string, dbName: string): string {
-  const url = new URL(databaseUrl)
-  url.pathname = `/${dbName}`
-  return url.toString()
-}
-
-async function canConnect(databaseUrl: string): Promise<boolean> {
-  const client = new Client({ connectionString: databaseUrl, connectionTimeoutMillis: 1500 })
-  try {
-    await client.connect()
-    await client.query('SELECT 1')
-    return true
-  } catch {
-    return false
-  } finally {
-    await client.end().catch(() => undefined)
-  }
-}
 
 /**
  * The pre-squash upgrade, which is what every deployed database does exactly

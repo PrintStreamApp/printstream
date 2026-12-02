@@ -52,7 +52,7 @@ import { getAppBuildInfo } from './app-build-info.js'
 import { listMigrationFiles } from './apply-migrations.js'
 import { libpqCompatibleUrl, resolvePgTools, runPgTool } from './server-backup-tools.js'
 
-const SNAPSHOT_DIR_PREFIX = 'server-backup-'
+export const SNAPSHOT_DIR_PREFIX = 'server-backup-'
 const MANIFEST_VERSION = 1
 /** Data files with an mtime newer than this are treated as still-in-flight. */
 const QUIESCE_MS = 60_000

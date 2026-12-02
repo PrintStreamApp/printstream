@@ -13,6 +13,7 @@ import {
   blacklistProhibitions,
   buildRequiredNozzleDiametersByExtruder,
   checkPrinterFilamentBlacklist,
+  effectiveAmsNozzleId,
   filamentBlacklistRefusalMessage,
   fileNozzleLayout,
   findFilamentCompatibilityIssues,
@@ -451,6 +452,12 @@ interface LookupTray {
   external: boolean
 }
 
+/**
+ * Every tray the printer reports, by its mapping value. An AMS unit's nozzle is its EFFECTIVE
+ * binding (`effectiveAmsNozzleId`), the one the pickers and the queue matcher use: a unit behind a
+ * Filament Track Switch feeds either nozzle, even when the status still carries the left binding
+ * it reported before the switch was fitted, so no check here can refuse a tray the picker offered.
+ */
 function buildTrayLookup(status: PrinterStatus): Map<number, LookupTray> {
   const trays = new Map<number, LookupTray>()
 
@@ -468,7 +475,7 @@ function buildTrayLookup(status: PrinterStatus): Map<number, LookupTray> {
       trays.set(amsTrayIndex(unit.type, unit.unitId, slot.slot), {
         filamentType: slot.filamentType,
         label: amsSlotLabelText(unit.unitId, slot.slot),
-        nozzleId: unit.nozzleId,
+        nozzleId: effectiveAmsNozzleId(unit),
         external: false
       })
     }

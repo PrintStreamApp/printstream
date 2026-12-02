@@ -30,6 +30,9 @@ export function usePrinterWebSocket(enabled = true, scopeKey = 'default'): void 
         void queryClient.invalidateQueries({ queryKey: ['jobs'] })
         void queryClient.invalidateQueries({ queryKey: ['job-history'] })
         void queryClient.invalidateQueries({ queryKey: ['print-dispatch'] })
+        // Events are not replayed, so a tab that slept through a settings change (its currency,
+        // say) catches up here rather than saving prices under the old one.
+        void queryClient.invalidateQueries({ queryKey: ['general-settings'] })
         return
       }
 
@@ -162,6 +165,10 @@ export function usePrinterWebSocket(enabled = true, scopeKey = 'default'): void 
           // of staleness that reads as a bug in the numbers rather than in the cache.
           void queryClient.invalidateQueries({ queryKey: ['printer-stats'] })
           void queryClient.invalidateQueries({ queryKey: ['workspace-stats'] })
+        }
+        if (event.resource === 'settings') {
+          // Another tab or member saved the workspace's general settings (its currency, say).
+          void queryClient.invalidateQueries({ queryKey: ['general-settings'] })
         }
         if (event.resource === 'logs') {
           void queryClient.invalidateQueries({ queryKey: ['logs'] })

@@ -64,7 +64,8 @@ export const filamentManagerPlugin: ApiPlugin = {
     // Spool prices follow the workspace currency: a currency change relabels them in the
     // settings write's own transaction, so core never reaches into this plugin's table. No
     // spools-changed broadcast: it would fire before the commit, and the web shows prices in the
-    // workspace currency it already holds, not each row's stored code.
+    // workspace currency, not each row's stored code; the settings route's own `settings` event
+    // brings every open tab that currency after the commit.
     const offPricedRecords = context.registerPricedRecords({
       countPriced: (db, workspaceId) => countPricedSpools(db, workspaceId),
       relabel: (db, workspaceId, currency) => relabelSpoolPrices(db, workspaceId, currency)

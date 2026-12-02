@@ -34,6 +34,7 @@ import {
   serverBackupMaxAgeDays,
   serverBackupUsage
 } from './server-backup-store.js'
+import { expireLooseBackups } from './server-backup-expiry.js'
 import { readPendingRestoreMarker } from './server-backup-restore.js'
 import { resolvePgTools } from './server-backup-tools.js'
 
@@ -215,8 +216,15 @@ async function runIfDue(): Promise<void> {
         console.warn('[server-backup] Pending restore is blocking cloud retention; complete the restore promptly.')
         return
       }
-      const count = await pruneServerBackups(serverBackupsDir()!, Date.now(), serverBackupMaxAgeDays(), false)
+      const maxAgeDays = serverBackupMaxAgeDays()
+      const count = await pruneServerBackups(serverBackupsDir()!, Date.now(), maxAgeDays, false)
       if (count > 0) console.log(`[server-backup] cloud retention removed ${count} expired snapshots`)
+      // Deploy and migration-repair dumps share the folder and the 30-day promise, and would
+      // otherwise wait for the next deploy (or forever) to be deleted.
+      if (maxAgeDays !== null) {
+        const looseCount = await expireLooseBackups(serverBackupsDir()!, Date.now(), maxAgeDays)
+        if (looseCount > 0) console.log(`[server-backup] cloud retention removed ${looseCount} expired dumps or unreadable snapshots`)
+      }
     } catch (error) {
       console.error(`[server-backup] cloud retention failed: ${(error as Error).message}`)
     }

@@ -115,8 +115,10 @@ export function resolveDispatchTarget(
   explicitAmsMapping?: number[],
   allowPrinterModelMismatch = false
 ): DispatchTarget {
+  // The consent waives only the sliced-for model check; the model list still tells the matcher
+  // a single-nozzle file apart, so its right-nozzle rule keeps applying.
   const effectivePlacement = allowPrinterModelMismatch
-    ? { ...placement, compatibleModels: [] }
+    ? { ...placement, allowPrinterModelMismatch: true }
     : placement
   if (explicitAmsMapping) {
     if (!explicitPrinterId) return { ok: false, reason: text('error.print-queue.dispatch.choose-printer') }

@@ -9,6 +9,7 @@ import { AUTH_MANAGE_SUPPORT_ACCESS_PERMISSION, SETTINGS_MANAGE_PERMISSION, curr
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
 import { authProviderRegistry } from '../lib/auth-registry.js'
 import { broadcastAuthChangedForWorkspace } from '../lib/auth-change-events.js'
+import { broadcastGeneralSettingsChanged } from '../lib/ws-resource-events.js'
 import { requestHasPermission } from '../lib/auth-context.js'
 import { assertSettingsMutationsAllowed } from '../lib/demo-mode.js'
 import { requireRecentUserSession } from '../lib/auth-session.js'
@@ -139,6 +140,12 @@ settingsRouter.put('/', async (request, response) => {
   }
 
   const { settings: updated, relabelledPriceCount } = await saveGeneralSettings(parsed.data, request.workspace?.id ?? null)
+  // Other tabs and members hold these settings in a long-lived cache; a stale currency would
+  // label prices they save with the old one. The save has committed by now. A workspaceless
+  // (platform) save is not broadcast: a null workspace would reach every workspace's sockets.
+  if (request.workspace) {
+    broadcastGeneralSettingsChanged(request.workspace.id)
+  }
   if (parsed.data.language !== undefined && request.workspace) {
     // Connected bridges show their own text (tray, `status`) in the workspace's language.
     bridgeSessionManager.sendToWorkspace(request.workspace.id, {

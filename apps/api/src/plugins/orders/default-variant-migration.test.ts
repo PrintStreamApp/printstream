@@ -8,28 +8,22 @@
  * can leave the columns in place without the migration's history row).
  */
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { test, type TestContext } from 'node:test'
-import { Client } from 'pg'
+import { test } from 'node:test'
+import type { Client } from 'pg'
+import { withThrowawayDatabase } from '../../test-utils/migration-test-database.js'
 
 const MIGRATION_SQL = readFileSync(
   fileURLToPath(new URL('../../../prisma/migrations/20261127000000_order_default_variant/migration.sql', import.meta.url)),
   'utf8'
 )
 
-test('the default-variant backfill marks only what the old name rule meant, and a second run changes nothing', async (t) => {
-  const adminUrl = await migrationTestAdminUrl(t)
-  if (!adminUrl) return
-  const dbName = `printstream_order_default_${randomUUID().replace(/-/g, '')}`
-  const admin = new Client({ connectionString: adminUrl })
-  await admin.connect()
-  await admin.query(`CREATE DATABASE "${dbName}"`)
-  const target = new Client({ connectionString: withDatabaseName(adminUrl, dbName) })
-  try {
-    await target.connect()
+/** Start of each throwaway database's name, so a leftover is traceable to this file. */
+const DATABASE_PREFIX = 'printstream_order_default'
 
+test('the default-variant backfill marks only what the old name rule meant, and a second run changes nothing', async (t) => {
+  await withThrowawayDatabase(t, DATABASE_PREFIX, async (target) => {
     // The two tables as they were before the migration, with only the columns it reads.
     await target.query(`CREATE TABLE "OrderTemplateVariant" (
       "id" TEXT PRIMARY KEY, "templateId" TEXT NOT NULL, "name" TEXT NOT NULL,
@@ -74,15 +68,11 @@ test('the default-variant backfill marks only what the old name rule meant, and 
     await target.query(MIGRATION_SQL)
     assert.deepEqual(await flaggedVariants(target), variantsAfterFirstRun)
     assert.deepEqual(await flaggedSelections(target), selectionsAfterFirstRun)
-  } finally {
-    await target.end()
-    await admin.query(`DROP DATABASE IF EXISTS "${dbName}"`)
-    await admin.end()
-  }
+  })
 })
 
 test('a template that already has a default does not get a second one from a first variant named "Default"', async (t) => {
-  await withThrowawayDatabase(t, async (target) => {
+  await withThrowawayDatabase(t, DATABASE_PREFIX, async (target) => {
     // The columns already exist (a rollback-and-forward), and this template's second variant is
     // its flagged default while its first variant happens to be named "Default".
     await createTablesWithFlags(target)
@@ -100,7 +90,7 @@ test('a template that already has a default does not get a second one from a fir
 })
 
 test('known re-run behavior: rows written between two runs that still match the old name rule are marked by the second run', async (t) => {
-  await withThrowawayDatabase(t, async (target) => {
+  await withThrowawayDatabase(t, DATABASE_PREFIX, async (target) => {
     await createTablesWithoutFlags(target)
     await target.query(MIGRATION_SQL)
 
@@ -125,28 +115,6 @@ test('known re-run behavior: rows written between two runs that still match the 
     assert.deepEqual(await flaggedSelections(target), { 'later-lone': true })
   })
 })
-
-/**
- * Runs `body` against a new, empty PostgreSQL database, dropped afterwards. Skips the test (or
- * fails it under full validation) when no database server is reachable.
- */
-async function withThrowawayDatabase(t: TestContext, body: (target: Client) => Promise<void>): Promise<void> {
-  const adminUrl = await migrationTestAdminUrl(t)
-  if (!adminUrl) return
-  const dbName = `printstream_order_default_${randomUUID().replace(/-/g, '')}`
-  const admin = new Client({ connectionString: adminUrl })
-  await admin.connect()
-  await admin.query(`CREATE DATABASE "${dbName}"`)
-  const target = new Client({ connectionString: withDatabaseName(adminUrl, dbName) })
-  try {
-    await target.connect()
-    await body(target)
-  } finally {
-    await target.end()
-    await admin.query(`DROP DATABASE IF EXISTS "${dbName}"`)
-    await admin.end()
-  }
-}
 
 /** The two tables as they were before the migration, with only the columns it reads. */
 async function createTablesWithoutFlags(client: Client): Promise<void> {
@@ -177,46 +145,4 @@ async function flaggedSelections(client: Client): Promise<Record<string, boolean
     'SELECT "id", "templateVariantIsDefault" FROM "OrderVariantSelection" ORDER BY "id"'
   )
   return Object.fromEntries(result.rows.map((row) => [row.id, row.templateVariantIsDefault]))
-}
-
-/**
- * A reachable administrator URL for creating a throwaway database, or undefined after skipping
- * the test. Mirrors `apply-migrations.test.ts`: full validation sets
- * PRINTSTREAM_REQUIRE_TEST_DATABASE, so a missing PostgreSQL fails there instead of skipping.
- */
-async function migrationTestAdminUrl(t: TestContext): Promise<string | undefined> {
-  const adminUrl = process.env.TEST_ADMIN_DATABASE_URL ?? toMaintenanceUrl(process.env.DATABASE_URL)
-  if (adminUrl && await canConnect(adminUrl)) return adminUrl
-
-  const reason = 'no reachable Postgres (set TEST_ADMIN_DATABASE_URL)'
-  if (process.env.PRINTSTREAM_REQUIRE_TEST_DATABASE === '1') {
-    assert.fail(`Full validation requires the migration test database: ${reason}`)
-  }
-  t.skip(reason)
-  return undefined
-}
-
-/** The same server's `postgres` maintenance database, where test databases are created. */
-function toMaintenanceUrl(databaseUrl: string | undefined): string | undefined {
-  if (!databaseUrl) return undefined
-  return withDatabaseName(databaseUrl, 'postgres')
-}
-
-function withDatabaseName(databaseUrl: string, dbName: string): string {
-  const url = new URL(databaseUrl)
-  url.pathname = `/${dbName}`
-  return url.toString()
-}
-
-async function canConnect(databaseUrl: string): Promise<boolean> {
-  const client = new Client({ connectionString: databaseUrl, connectionTimeoutMillis: 1500 })
-  try {
-    await client.connect()
-    await client.query('SELECT 1')
-    return true
-  } catch {
-    return false
-  } finally {
-    await client.end().catch(() => undefined)
-  }
 }

@@ -37,6 +37,15 @@ export type FilamentSpoolStatus = z.infer<typeof filamentSpoolStatusSchema>
 const gramsSchema = z.number().nonnegative().max(100_000)
 const tempSchema = z.number().int().min(0).max(500)
 
+/**
+ * The largest spool price accepted, in hundredths of a major unit (the unit in every currency).
+ * It is the largest value the `FilamentSpool.costCents` column (a 32-bit integer) can hold,
+ * 21,474,836.47 major units, so high-denomination currencies the picker offers fit: a 20 USD spool
+ * is roughly 1.8 million Lebanese pounds. A currency-aware cap would buy nothing, since the
+ * column's limit is the same in every currency; a larger cap needs a wider column first.
+ */
+export const SPOOL_PRICE_MAX_CENTS = 2_147_483_647
+
 /** Editable fields shared by create and update. */
 const spoolWritableShape = {
   brand: optionalText(120).optional(),
@@ -60,7 +69,7 @@ const spoolWritableShape = {
   spoolCoreGrams: z.number().int().nonnegative().max(100_000).nullable().optional(),
   remainingGrams: gramsSchema.optional(),
   remainSource: filamentRemainSourceSchema.optional(),
-  costCents: z.number().int().nonnegative().max(100_000_000).nullable().optional(),
+  costCents: z.number().int().nonnegative().max(SPOOL_PRICE_MAX_CENTS).nullable().optional(),
   /**
    * Accepted for older clients but not trusted: the server stamps the workspace currency on every
    * price it stores, and clears it with the price.

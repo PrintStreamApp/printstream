@@ -59,6 +59,8 @@ host ownership:
 docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/workspace" --workdir /workspace node:22.23.4-bookworm npm ci
 ```
 
+The root `package.json` lists which dependencies may run their install scripts in `allowScripts`. Approved: Prisma's client, engines and CLI, esbuild, the embedded PostgreSQL binaries, and Devkit (a git dependency, approved unpinned). Denied: fsevents (it ships a prebuilt binary). The pinned npm 10 ignores the field and runs every install script; npm 11 honours it and skips any unlisted script with a warning, so the list takes effect with the move to npm 11. The keys name exact versions, so a bump of an approved package updates its key in the same commit.
+
 ## Validation
 
 Run `npm run validate` on the host after `nvm use`. The command uses Devkit to start and provision

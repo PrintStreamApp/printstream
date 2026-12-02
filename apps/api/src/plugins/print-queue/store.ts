@@ -79,6 +79,8 @@ interface InspectedThreeMfIndex {
     filaments: Array<{ id: number; filamentType: string | null; filamentName: string | null; color: string | null; usedGrams: number | null; nozzleId: number | null }>
   }>
   compatiblePrinterModels: string[]
+  /** Extruders in the project's printer preset; absent or null from an older bridge's parser. */
+  projectExtruderCount?: number | null
 }
 
 export interface InspectedQueuePlate {
@@ -92,6 +94,11 @@ export interface InspectedQueuePlate {
   plateType: string | null
   /** Nozzle diameters the plate was sliced for (e.g. ["0.4"]); empty when unknown. */
   nozzleDiameters: string[]
+  /**
+   * Extruders in the file's printer preset, which tells the matcher a single-nozzle file apart
+   * even when it names no known model (see `fileNozzleLayout`); null when unknown.
+   */
+  projectExtruderCount: number | null
 }
 
 /**
@@ -210,6 +217,7 @@ export function toQueueItemDto(row: QueueItemRow): QueueItemDto {
     targetPrinterName: row.targetPrinter?.name ?? null,
     requiredFilaments: parseRequiredFilaments(row.requiredFilamentsJson),
     compatibleModels: parseCompatibleModels(row.compatibleModelsJson),
+    projectExtruderCount: row.projectExtruderCount ?? null,
     plateType: row.plateType ?? null,
     nozzleDiameters: parseNozzleDiameters(row.nozzleDiametersJson),
     amsMapping: parseAmsMapping(row.amsMappingJson),
@@ -229,13 +237,14 @@ export function toQueueItemDto(row: QueueItemRow): QueueItemDto {
 }
 
 /** Reduce a row to just what the shared matcher needs to place it on a printer. */
-export function toQueueItemPlacement(row: Pick<QueueItemRow, 'targetKind' | 'targetPrinterId' | 'targetModel' | 'requiredFilamentsJson' | 'compatibleModelsJson'>): QueueItemPlacement {
+export function toQueueItemPlacement(row: Pick<QueueItemRow, 'targetKind' | 'targetPrinterId' | 'targetModel' | 'requiredFilamentsJson' | 'compatibleModelsJson' | 'projectExtruderCount'>): QueueItemPlacement {
   return {
     targetKind: row.targetKind as QueueTargetKind,
     targetPrinterId: row.targetPrinterId,
     targetModel: row.targetModel,
     requiredFilaments: parseRequiredFilaments(row.requiredFilamentsJson),
-    compatibleModels: parseCompatibleModels(row.compatibleModelsJson)
+    compatibleModels: parseCompatibleModels(row.compatibleModelsJson),
+    projectExtruderCount: row.projectExtruderCount
   }
 }
 
@@ -253,22 +262,24 @@ export async function inspectQueuePlate(
   logger: PluginLogger
 ): Promise<InspectedQueuePlate> {
   if (getPrintSourceKind(file.name) !== '3mf') {
-    return { plateExists: plate === 1, plateName: null, requiredFilaments: [], compatibleModels: [], plateType: null, nozzleDiameters: [] }
+    return { plateExists: plate === 1, plateName: null, requiredFilaments: [], compatibleModels: [], plateType: null, nozzleDiameters: [], projectExtruderCount: null }
   }
   try {
     const index: InspectedThreeMfIndex = file.ownerBridgeId
       ? await inspectBridgeLibraryThreeMf(file)
       : await readPlateIndex(await resolveLibraryFileToLocalPath(file))
     const compatibleModels = index.compatiblePrinterModels ?? []
+    const projectExtruderCount = index.projectExtruderCount ?? null
     const plateEntry = index.plates.find((entry) => entry.index === plate)
-    if (!plateEntry) return { plateExists: false, plateName: null, requiredFilaments: [], compatibleModels, plateType: null, nozzleDiameters: [] }
+    if (!plateEntry) return { plateExists: false, plateName: null, requiredFilaments: [], compatibleModels, plateType: null, nozzleDiameters: [], projectExtruderCount }
     return {
       plateExists: true,
       plateName: plateEntry.name?.trim() || null,
       requiredFilaments: plateEntry.filaments.map(queueRequiredFilamentFromPlate),
       compatibleModels,
       plateType: plateEntry.plateType?.trim() || null,
-      nozzleDiameters: plateEntry.nozzleSizes ?? []
+      nozzleDiameters: plateEntry.nozzleSizes ?? [],
+      projectExtruderCount
     }
   } catch (error) {
     logger.warn('Could not inspect 3MF for queued plate; treating as unconstrained', {
@@ -276,6 +287,6 @@ export async function inspectQueuePlate(
       plate,
       error
     })
-    return { plateExists: true, plateName: null, requiredFilaments: [], compatibleModels: [], plateType: null, nozzleDiameters: [] }
+    return { plateExists: true, plateName: null, requiredFilaments: [], compatibleModels: [], plateType: null, nozzleDiameters: [], projectExtruderCount: null }
   }
 }

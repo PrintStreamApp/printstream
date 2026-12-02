@@ -97,6 +97,9 @@ export const wsResourceChangedEventSchema = z.object({
     'plugin.settings',
     'print-dispatch',
     'print-queue',
+    // The workspace's general settings (`/api/settings`) changed, such as its currency: other
+    // tabs and members refetch them, so money is never shown or saved under a stale currency.
+    'settings',
     'slicing',
     // The slicer PROFILE catalogue (machines/processes/filaments). Emitted only when profiles
     // actually change (custom profile create/delete), NOT on slice progress, so the slow profiles

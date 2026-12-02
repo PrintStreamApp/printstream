@@ -24,6 +24,7 @@ type ResourceName =
   | 'plugins'
   | 'print-dispatch'
   | 'print-queue'
+  | 'settings'
   | 'slicing'
   | 'slicing.profiles'
   | 'printer.storage'
@@ -118,6 +119,14 @@ export function broadcastPrintDispatchChanged(workspaceId?: string | null): void
 
 export function broadcastQueueChanged(workspaceId?: string | null): void {
   broadcastResourceChange({ resource: 'print-queue', workspaceId })
+}
+
+/**
+ * A workspace's general settings changed. Sent after the save commits, so a tab that refetches
+ * on it reads the new values; the saving tab already holds them and refetches the same data.
+ */
+export function broadcastGeneralSettingsChanged(workspaceId: string): void {
+  broadcastResourceChange({ resource: 'settings', workspaceId })
 }
 
 export function broadcastSlicingChanged(workspaceId?: string | null): void {
