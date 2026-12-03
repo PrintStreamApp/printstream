@@ -23,6 +23,7 @@
  * carries `intervalsCleared`.
  */
 import { z } from 'zod'
+import { validationMessage } from './messages/validation.js'
 
 export const maintenanceLubricantSchema = z.enum(['oil', 'grease', 'none'])
 export const maintenanceStatusSchema = z.enum(['disabled', 'not-logged', 'ok', 'due-soon', 'due'])
@@ -143,15 +144,23 @@ export const maintenanceCompleteRequestSchema = z.object({
 export type MaintenanceCompleteRequest = z.infer<typeof maintenanceCompleteRequestSchema>
 
 /**
+ * An interval in days or print hours. Both columns hold whole numbers and the database drops a
+ * fraction silently (0.5 would be stored as 0, an interval that never comes due), so a fraction is
+ * refused here. Filament kilograms are stored with decimals and may be fractional.
+ */
+export const maintenanceWholeIntervalSchema = z.number().positive().int(validationMessage('validation.maintenance.whole-interval'))
+
+/**
  * A nullable interval that distinguishes three intents: absent = leave alone,
  * `null` = clear it (never due on this measure), a number = use this value.
  */
-const intervalPatchSchema = z.number().positive().nullable().optional()
+const wholeIntervalPatchSchema = maintenanceWholeIntervalSchema.nullable().optional()
+const kilogramIntervalPatchSchema = z.number().positive().nullable().optional()
 
 export const maintenanceTaskPatchRequestSchema = z.object({
-  intervalDays: intervalPatchSchema,
-  intervalPrintHours: intervalPatchSchema,
-  intervalFilamentKilograms: intervalPatchSchema,
+  intervalDays: wholeIntervalPatchSchema,
+  intervalPrintHours: wholeIntervalPatchSchema,
+  intervalFilamentKilograms: kilogramIntervalPatchSchema,
   disabled: z.boolean().optional(),
   /** Custom tasks only: the catalog owns wording for its own tasks. */
   title: z.string().trim().min(1).max(120).optional(),
@@ -166,9 +175,9 @@ export type MaintenanceTaskPatchRequest = z.infer<typeof maintenanceTaskPatchReq
 export const maintenanceCustomTaskRequestSchema = z.object({
   title: z.string().trim().min(1).max(120),
   lubricant: maintenanceLubricantSchema.default('none'),
-  intervalDays: z.number().positive().nullable().optional(),
-  intervalPrintHours: z.number().positive().nullable().optional(),
-  intervalFilamentKilograms: z.number().positive().nullable().optional()
+  intervalDays: wholeIntervalPatchSchema,
+  intervalPrintHours: wholeIntervalPatchSchema,
+  intervalFilamentKilograms: kilogramIntervalPatchSchema
 })
 export type MaintenanceCustomTaskRequest = z.infer<typeof maintenanceCustomTaskRequestSchema>
 

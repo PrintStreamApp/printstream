@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { mock, test } from 'node:test'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { expireLooseBackups } from './server-backup-expiry.js'
+import { pruneServerBackups } from './server-backup-store.js'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -124,5 +125,33 @@ test('expireLooseBackups leaves unrelated files in the folder alone', async () =
 test('expireLooseBackups treats a missing backups folder as empty', async () => {
   await withBackupsDir(async (backupsDir) => {
     assert.equal(await expireLooseBackups(path.join(backupsDir, 'missing'), Date.now(), 30), 0)
+  })
+})
+
+test('a refused delete of an expired backup is logged as an error, for loose dumps and snapshots alike', async (context) => {
+  if (process.platform === 'win32' || process.getuid?.() === 0) {
+    context.skip('folder permissions do not refuse this delete here')
+    return
+  }
+
+  await withBackupsDir(async (backupsDir) => {
+    const now = Date.now()
+    const oldMs = now - 31 * DAY_MS
+    const dump = writeEntry(backupsDir, `pre-deploy-${compactStamp(oldMs)}-sha-abc1234.sql.gz`, oldMs)
+    const snapshot = writeEntry(backupsDir, `server-backup-${dashedStamp(oldMs)}`, oldMs, { directory: true, manifest: manifestJson(oldMs) })
+    const errors: string[] = []
+    const consoleError = mock.method(console, 'error', (message: string) => { errors.push(message) })
+    chmodSync(backupsDir, 0o555)
+    try {
+      assert.equal(await expireLooseBackups(backupsDir, now, 30), 0)
+      assert.equal(await pruneServerBackups(backupsDir, now, 30, false), 0)
+    } finally {
+      chmodSync(backupsDir, 0o755)
+      consoleError.mock.restore()
+    }
+
+    assert.equal(errors.length, 2)
+    assert.ok(errors[0]!.includes(dump))
+    assert.ok(errors[1]!.includes(snapshot))
   })
 })

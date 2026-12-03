@@ -48,6 +48,12 @@ export interface WorkspaceLandingReadyInput {
   authBootstrapReady: boolean
   sharedSettingsReady: boolean
   deviceLandingPageOverrideLoaded: boolean
+  /**
+   * False while the landing page is a plugin page and the plugin catalog has
+   * not answered yet. Until it does no plugin counts as enabled, so resolving
+   * then would silently swap a plugin landing page (Orders) for the fallback.
+   */
+  landingPluginCatalogSettled: boolean
 }
 
 export function pluginBasePath(path: string): string {
@@ -111,7 +117,24 @@ export function resolveWorkspaceLandingPath(input: WorkspaceLandingPathInput): s
   return '/printers'
 }
 
+/**
+ * Whether a landing page can only be resolved once the plugin catalog is known.
+ * Core pages are gated by permissions alone; anything else is a plugin page.
+ */
+export function landingPageNeedsPluginCatalog(path: string): boolean {
+  return !isCoreLandingPath(path)
+}
+
+/**
+ * Whether the root landing redirect has everything it needs to pick a page.
+ * Firing early is not harmless: the redirect replaces history, so a page
+ * resolved from incomplete state sticks.
+ */
 export function isWorkspaceLandingReady(input: WorkspaceLandingReadyInput): boolean {
+  if (!input.landingPluginCatalogSettled) {
+    return false
+  }
+
   if (input.routeWorkspaceSlug == null) {
     // Never ready before the auth bootstrap resolves: the landing redirect
     // would fire with no workspace context, sending `/` to a bare slug-less
@@ -130,6 +153,14 @@ export function isWorkspaceLandingReady(input: WorkspaceLandingReadyInput): bool
 function readPathname(path: string): string {
   const [pathname] = path.split(/[?#]/, 1)
   return pathname && pathname.length > 0 ? pathname : '/'
+}
+
+/** Whether a landing path is a core page rather than a plugin page. */
+function isCoreLandingPath(path: string): boolean {
+  if (path === '/printers' || path.startsWith('/printers/')) {
+    return true
+  }
+  return ['/library', '/jobs', '/settings', '/stats', '/get-started'].includes(path)
 }
 
 function pathIsAvailable(path: string, input: WorkspaceLandingPathInput): boolean {

@@ -95,7 +95,7 @@ import { getBrowserEnv } from './lib/browserEnv'
 import { buildDocumentTitle, getDeploymentEnvironment } from './lib/deploymentEnvironment'
 import { publishAuthBootstrapData, publishPluginCatalogData } from './lib/appShellQueryData'
 import { PluginCatalogQueryProvider, usePluginCatalogQuery } from './lib/pluginCatalogQuery'
-import { isWorkspaceLandingReady, pluginBasePath, resolveDefaultWorkspaceRoute, resolveWorkspaceRouteRedirect, resolveWorkspaceLandingPath, resolveWorkspaceSwitchDestination, shouldClearPendingWorkspaceRoute } from './lib/workspaceSwitch'
+import { isWorkspaceLandingReady, landingPageNeedsPluginCatalog, pluginBasePath, resolveDefaultWorkspaceRoute, resolveWorkspaceRouteRedirect, resolveWorkspaceLandingPath, resolveWorkspaceSwitchDestination, shouldClearPendingWorkspaceRoute } from './lib/workspaceSwitch'
 import {
   buildPlatformWorkspacePath, buildWorkspacePath, buildWorkspaceSelectionPath, isPlatformWorkspacePath, isWorkspaceCandidatePath, parseWorkspacePathname, workspaceChooserLabel } from './lib/workspaceRoute'
 import {
@@ -680,12 +680,22 @@ export function App() {
   // bootstrap reports global auth enabled, which would otherwise render the
   // sign-in wall synchronously before the route element can run.
   const isPrivatePublicRoute = routeWorkspaceSlug == null && marketingRoutes.some((route) => route.path === appPathname)
+  // A plugin landing page (Orders) is only "enabled" once the plugin catalog
+  // answers; hold the redirect until then instead of falling back to Printers.
+  // A failed or disabled catalog query counts as settled (`pluginCatalogResolving`
+  // is false), so the fallback still applies and the page never hangs.
+  const landingPluginCatalogSettled = !(
+    quickStartDismissed
+    && landingPageNeedsPluginCatalog(effectiveLandingPage)
+    && pluginCatalogResolving
+  )
   const workspaceLandingRouteReady = isWorkspaceLandingReady({
     routeWorkspaceSlug,
     activeWorkspaceSlug,
     authBootstrapReady,
     sharedSettingsReady: generalSettingsQuery.data != null,
-    deviceLandingPageOverrideLoaded
+    deviceLandingPageOverrideLoaded,
+    landingPluginCatalogSettled
   })
   const authRouteState = resolveAuthRouteState({
     authBootstrapReady,

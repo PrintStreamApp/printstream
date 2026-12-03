@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { isWorkspaceLandingReady, resolveDefaultWorkspaceRoute, resolveWorkspaceRouteRedirect, resolveWorkspaceLandingPath, resolveWorkspaceSwitchDestination, shouldClearPendingWorkspaceRoute } from './workspaceSwitch'
+import { isWorkspaceLandingReady, landingPageNeedsPluginCatalog, resolveDefaultWorkspaceRoute, resolveWorkspaceRouteRedirect, resolveWorkspaceLandingPath, resolveWorkspaceSwitchDestination, shouldClearPendingWorkspaceRoute } from './workspaceSwitch'
 
 const baseInput = {
   currentPath: '/printers',
@@ -248,7 +248,8 @@ test('isWorkspaceLandingReady waits for workspace-scoped auth state before resol
     activeWorkspaceSlug: null,
     authBootstrapReady: false,
     sharedSettingsReady: true,
-    deviceLandingPageOverrideLoaded: true
+    deviceLandingPageOverrideLoaded: true,
+    landingPluginCatalogSettled: true
   }), false)
 
   assert.equal(isWorkspaceLandingReady({
@@ -256,7 +257,8 @@ test('isWorkspaceLandingReady waits for workspace-scoped auth state before resol
     activeWorkspaceSlug: 'beta',
     authBootstrapReady: true,
     sharedSettingsReady: true,
-    deviceLandingPageOverrideLoaded: true
+    deviceLandingPageOverrideLoaded: true,
+    landingPluginCatalogSettled: true
   }), false)
 
   assert.equal(isWorkspaceLandingReady({
@@ -264,7 +266,8 @@ test('isWorkspaceLandingReady waits for workspace-scoped auth state before resol
     activeWorkspaceSlug: 'alpha',
     authBootstrapReady: true,
     sharedSettingsReady: true,
-    deviceLandingPageOverrideLoaded: true
+    deviceLandingPageOverrideLoaded: true,
+    landingPluginCatalogSettled: true
   }), true)
 })
 
@@ -276,7 +279,8 @@ test('isWorkspaceLandingReady allows non-workspace routes to proceed once settin
     activeWorkspaceSlug: null,
     authBootstrapReady: false,
     sharedSettingsReady: false,
-    deviceLandingPageOverrideLoaded: false
+    deviceLandingPageOverrideLoaded: false,
+    landingPluginCatalogSettled: true
   }), false)
 
   assert.equal(isWorkspaceLandingReady({
@@ -284,7 +288,8 @@ test('isWorkspaceLandingReady allows non-workspace routes to proceed once settin
     activeWorkspaceSlug: null,
     authBootstrapReady: true,
     sharedSettingsReady: false,
-    deviceLandingPageOverrideLoaded: false
+    deviceLandingPageOverrideLoaded: false,
+    landingPluginCatalogSettled: true
   }), true)
 
   assert.equal(isWorkspaceLandingReady({
@@ -292,7 +297,8 @@ test('isWorkspaceLandingReady allows non-workspace routes to proceed once settin
     activeWorkspaceSlug: 'alpha',
     authBootstrapReady: true,
     sharedSettingsReady: false,
-    deviceLandingPageOverrideLoaded: true
+    deviceLandingPageOverrideLoaded: true,
+    landingPluginCatalogSettled: true
   }), false)
 
   assert.equal(isWorkspaceLandingReady({
@@ -300,6 +306,29 @@ test('isWorkspaceLandingReady allows non-workspace routes to proceed once settin
     activeWorkspaceSlug: 'alpha',
     authBootstrapReady: true,
     sharedSettingsReady: true,
-    deviceLandingPageOverrideLoaded: true
+    deviceLandingPageOverrideLoaded: true,
+    landingPluginCatalogSettled: true
   }), true)
+})
+
+test('isWorkspaceLandingReady holds a plugin landing page until the plugin catalog settles', () => {
+  // Resolving before the catalog answers treats every plugin as disabled and
+  // replaces an Orders landing page with Printers for good.
+  const ready = {
+    routeWorkspaceSlug: 'alpha',
+    activeWorkspaceSlug: 'alpha',
+    authBootstrapReady: true,
+    sharedSettingsReady: true,
+    deviceLandingPageOverrideLoaded: true
+  }
+  assert.equal(isWorkspaceLandingReady({ ...ready, landingPluginCatalogSettled: false }), false)
+  assert.equal(isWorkspaceLandingReady({ ...ready, routeWorkspaceSlug: null, landingPluginCatalogSettled: false }), false)
+  assert.equal(isWorkspaceLandingReady({ ...ready, landingPluginCatalogSettled: true }), true)
+})
+
+test('landingPageNeedsPluginCatalog is true only for plugin pages', () => {
+  assert.equal(landingPageNeedsPluginCatalog('/orders'), true)
+  for (const corePath of ['/printers', '/printers/views/abc', '/library', '/jobs', '/stats', '/settings']) {
+    assert.equal(landingPageNeedsPluginCatalog(corePath), false, corePath)
+  }
 })

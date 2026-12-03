@@ -7332,6 +7332,7 @@
   "validation.library.prepared-slicing-snapshot-required": "El laminado preparado requiere subir una instantánea.",
   "validation.license.email-required": "Introduce la dirección de correo electrónico a la que enviar la clave.",
   "validation.license.key-required": "Se necesita una clave de licencia.",
+  "validation.maintenance.whole-interval": "Los días y las horas de impresión deben ser números enteros.",
   "validation.mobile.canonical-origin": "El origen canónico debe ser un origen HTTP(S) sin credenciales, ruta, consulta ni fragmento.",
   "validation.more-than": "El campo {{field}} debe ser mayor que {{min}}.",
   "validation.not-a-number": "El campo {{field}} debe ser un número.",

@@ -7332,6 +7332,7 @@
   "validation.library.prepared-slicing-snapshot-required": "O fatiamento preparado requer o envio de um snapshot.",
   "validation.license.email-required": "Digite o endereço de e-mail para o qual enviar a chave.",
   "validation.license.key-required": "É necessária uma chave de licença.",
+  "validation.maintenance.whole-interval": "Os dias e as horas de impressão devem ser números inteiros.",
   "validation.mobile.canonical-origin": "A origem canônica deve ser uma origem HTTP(S) sem credenciais, caminho, consulta ou fragmento.",
   "validation.more-than": "O campo {{field}} deve ser maior que {{min}}.",
   "validation.not-a-number": "O campo {{field}} deve ser um número.",

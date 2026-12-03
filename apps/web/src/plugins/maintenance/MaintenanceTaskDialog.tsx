@@ -27,6 +27,7 @@ import type { MaintenanceLubricant, MaintenanceTaskDto, MaintenanceTaskPatchRequ
 import { DialogSection } from '../../components/DialogSection'
 import { FormDialog } from '../../components/FormDialog'
 import { formatDayIntervalInline, formatPrintHourIntervalInline } from './maintenancePresentation'
+import { parseIntervalInput, wholeIntervalError } from './maintenanceIntervalInput'
 import { useTr } from '../../localization/i18n'
 
 interface IntervalFieldState {
@@ -44,8 +45,8 @@ function toFieldState(value: number | null): IntervalFieldState {
  */
 function toPatchValue(field: IntervalFieldState, original: number | null): number | null | undefined {
   if (!field.enabled) return original == null ? undefined : null
-  const parsed = Number(field.value)
-  if (!Number.isFinite(parsed) || parsed <= 0) return undefined
+  const parsed = parseIntervalInput(field.value)
+  if (parsed === null) return undefined
   return parsed === original ? undefined : parsed
 }
 
@@ -81,6 +82,10 @@ export function MaintenanceTaskDialog({ task, busy, error, onClose, onSave, onRe
       : null
   }, [isCustom, task.catalogIntervals, tr])
 
+  // A measure that is switched off is cleared whatever its box holds, so it cannot be in error.
+  const daysError = days.enabled ? wholeIntervalError(days.value) : null
+  const printHoursError = printHours.enabled ? wholeIntervalError(printHours.value) : null
+
   const handleSubmit = () => {
     onSave({
       intervalDays: toPatchValue(days, task.intervals.days),
@@ -101,6 +106,7 @@ export function MaintenanceTaskDialog({ task, busy, error, onClose, onSave, onRe
       error={error}
       submitLabel={tr('common.save')}
       onSubmit={handleSubmit}
+      submitDisabled={daysError !== null || printHoursError !== null}
     >
       <Stack spacing={2}>
         {isCustom && (
@@ -138,6 +144,8 @@ export function MaintenanceTaskDialog({ task, busy, error, onClose, onSave, onRe
               label={tr('maintenance.add.every-days')}
               helper={tr('maintenance.dialog.days-helper')}
               field={days}
+              step={1}
+              error={daysError}
               onChange={setDays}
               disabled={busy}
             />
@@ -145,6 +153,8 @@ export function MaintenanceTaskDialog({ task, busy, error, onClose, onSave, onRe
               label={tr('maintenance.add.every-print-hours')}
               helper={tr('maintenance.dialog.print-hours-helper')}
               field={printHours}
+              step={1}
+              error={printHoursError}
               onChange={setPrintHours}
               disabled={busy}
             />
@@ -152,6 +162,7 @@ export function MaintenanceTaskDialog({ task, busy, error, onClose, onSave, onRe
               label={tr('maintenance.add.every-kilograms')}
               helper={tr('maintenance.dialog.kilograms-helper')}
               field={filamentKilograms}
+              step="any"
               onChange={setFilamentKilograms}
               disabled={busy}
             />
@@ -192,19 +203,27 @@ function IntervalField({
   label,
   helper,
   field,
+  step,
+  error = null,
   onChange,
   disabled
 }: {
   label: string
   helper: string
   field: IntervalFieldState
+  /** 1 for a measure that takes whole numbers only, `any` for one that may be fractional. */
+  step: 1 | 'any'
+  /** Why the value cannot be saved; shown in place of the helper text. */
+  error?: string | null
   onChange: (next: IntervalFieldState) => void
   disabled: boolean
 }) {
   return (
-    <FormControl>
+    <FormControl error={error !== null}>
       <Stack direction="row" spacing={1} alignItems="center">
+        {/* Its own color, or the switch would turn red along with the input. */}
         <Switch
+          color={field.enabled ? 'primary' : 'neutral'}
           checked={field.enabled}
           onChange={(event) => onChange({ ...field, enabled: event.target.checked })}
           disabled={disabled}
@@ -213,13 +232,15 @@ function IntervalField({
           <FormLabel sx={{ mb: 0.5 }}>{label}</FormLabel>
           <Input
             type="number"
-            slotProps={{ input: { min: 1, step: 'any' } }}
+            slotProps={{ input: { min: 1, step } }}
             value={field.value}
             onChange={(event) => onChange({ ...field, value: event.target.value })}
             disabled={disabled || !field.enabled}
             size="sm"
           />
-          <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>{helper}</Typography>
+          {error !== null
+            ? <FormHelperText>{error}</FormHelperText>
+            : <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>{helper}</Typography>}
         </Stack>
       </Stack>
     </FormControl>

@@ -19,6 +19,18 @@ export const DEV_PORTS = Object.freeze({
 })
 
 export default {
+  /**
+   * The dev runner, the lifecycle npm scripts, the deploy script and the edit guard are
+   * PrintStream's own, so devkit-init generates none of them here. They are on by default, so each
+   * must stay named.
+   */
+  generated: {
+    runner: false,
+    scripts: false,
+    deploy: false,
+    guard: false,
+  },
+
   // Private worktree volumes removed by archive; shared caches remain.
   cleanup: { volumes: ["{project}_slicer-data", "{project}_slicer-work"] },
 

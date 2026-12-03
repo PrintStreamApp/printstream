@@ -37,7 +37,13 @@ import {
 import { amsTrayIndex, isPhysicalAmsTrayIndex } from './ams-tray-index.js'
 import { effectiveAmsNozzleId } from './filament-track-switch.js'
 import { isPrinterModelCompatible } from './print-compatibility.js'
-import { fileNozzleLayout, withPrintNozzleIds, type FileNozzleLayout } from './filament-print-nozzle.js'
+import {
+  fileNozzleLayout,
+  printsOnRightNozzleOnly,
+  singleNozzleFileRightNozzleMessage,
+  withPrintNozzleIds,
+  type FileNozzleLayout
+} from './filament-print-nozzle.js'
 import { normalizeHexColor } from './filament-color.js'
 import { isGenuineBambuTray } from './filament-identity.js'
 import { filamentPresetNameFromId } from './bambu-filament-presets.js'
@@ -431,6 +437,11 @@ export interface QueuePrinterEligibility {
   reason: LocalizedText | null
   /** Required filaments with no matching loaded slot on this printer (empty unless material-blocked). */
   missing: QueueRequiredFilament[]
+  /**
+   * Every filament is loaded, but the right-nozzle rule for single-nozzle files rules its tray out.
+   * `missing` is then empty, so no surface asks for a spool that is already there.
+   */
+  wrongNozzle?: boolean
 }
 
 /** Non-material placement check for one printer: target pin, model pin, sliced-model fit, online. */
@@ -489,19 +500,31 @@ export function evaluateQueueItemForPrinter(
   // A single-nozzle file prints only on the right nozzle of a dual-nozzle printer, so its
   // unbound filaments are bound to that nozzle for THIS candidate before matching. The model list
   // classifies the file even when the model check above was waived.
+  const nozzleLayout = queueItemNozzleLayout(item)
   const required = withPrintNozzleIds(
     item.requiredFilaments,
-    queueItemNozzleLayout(item),
+    nozzleLayout,
     printer.model
   )
-  const { matched, amsMapping, missing } = evaluateQueueMatch(required, loadedSlotsFromStatus(printer.status), {
+  const loadedSlots = loadedSlotsFromStatus(printer.status)
+  const matchOptions: QueueMatchOptions = {
     ...options,
     // Auto-refill is printer truth, not a caller preference: derive it from the
     // status this evaluation already targets. (Optional chain: test stubs and
     // older cached statuses may omit amsSettings.)
     autoRefillEnabled: printer.status.amsSettings?.autoRefill === true
-  })
+  }
+  const { matched, amsMapping, missing: unmatched } = evaluateQueueMatch(required, loadedSlots, matchOptions)
   if (!matched) {
+    // A filament that matches once the right-nozzle binding is lifted is loaded, only on the wrong
+    // side, so it is never reported as needed. When that is all that stands in the way, say which
+    // nozzle the tray has to feed.
+    const missing = printsOnRightNozzleOnly(nozzleLayout, printer.model)
+      ? evaluateQueueMatch(item.requiredFilaments, loadedSlots, matchOptions).missing
+      : unmatched
+    if (missing.length === 0) {
+      return { printerId: printer.printerId, eligible: false, idle: base.idle, amsMapping: null, reason: singleNozzleFileRightNozzleMessage(), missing: [], wrongNozzle: true }
+    }
     return { printerId: printer.printerId, eligible: false, idle: base.idle, amsMapping: null, reason: text('queue.blocked.needs-filaments', { filaments: describeMissingFilaments(missing) }), missing }
   }
   return { printerId: printer.printerId, eligible: true, idle: base.idle, amsMapping, reason: null, missing: [] }
@@ -541,8 +564,10 @@ export function summarizeQueueItemEligibility(
   const recommended = idleEligible[0] ?? eligible[0] ?? null
   const blocked = eligible.length === 0
   // The representative material-block (first printer that's only missing filament) drives the rich
-  // "Needs ..." chip; a non-material block (model/nozzle/offline) leaves missingFilaments empty.
-  const materialBlock = blocked ? evaluations.find((entry) => entry.missing.length > 0) ?? null : null
+  // "Needs ..." chip; a non-material block (model/nozzle/offline) leaves missingFilaments empty, and so
+  // does a printer with everything loaded on the wrong nozzle, since nothing then needs loading.
+  const wrongNozzleBlock = blocked ? evaluations.find((entry) => entry.wrongNozzle) ?? null : null
+  const materialBlock = blocked && !wrongNozzleBlock ? evaluations.find((entry) => entry.missing.length > 0) ?? null : null
   return {
     eligiblePrinterIds: eligible.map((entry) => entry.printerId),
     idlePrinterIds: idleEligible.map((entry) => entry.printerId),
@@ -557,7 +582,10 @@ export function summarizeQueueItemEligibility(
 
 function pickBlockedReason(printers: QueuePrinterContext[], evaluations: QueuePrinterEligibility[]): LocalizedText {
   if (printers.length === 0) return text('queue.blocked.no-printers')
-  // A material block is the most useful to report: the one thing a person can fix by loading a spool.
+  // A spool that only has to move to the right nozzle is the closest to printing, so it comes first.
+  const wrongNozzle = evaluations.find((entry) => entry.wrongNozzle)
+  if (wrongNozzle) return wrongNozzle.reason ?? text('queue.blocked.no-eligible-printer')
+  // Then a material block: the one thing a person can fix by loading a spool.
   const materialMiss = evaluations.find((entry) => entry.missing.length > 0)
   return materialMiss?.reason ?? evaluations[0]?.reason ?? text('queue.blocked.no-eligible-printer')
 }

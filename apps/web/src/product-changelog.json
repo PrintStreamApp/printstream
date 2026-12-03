@@ -1,6 +1,47 @@
 {
   "releases": [
     {
+      "version": "1.4.3",
+      "releasedOn": "2026-12-03",
+      "changes": [
+        "Print queue on dual-nozzle printers (H2D, H2D Pro, H2C, X2D): when a file sliced for a single-nozzle printer has its filament loaded only on the left nozzle, the queue now says it needs a tray that feeds the right nozzle. Before, it asked for filament that was already loaded.",
+        "If your default page belongs to a plugin, such as Orders, PrintStream now opens it reliably instead of sometimes opening Printers.",
+        "Printer maintenance: custom intervals in days and print hours now accept whole numbers only. Before, a fraction was silently rounded down, so 0.5 became 0 and the reminder never came. If you entered a fraction, check that interval."
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "Druckwarteschlange bei Druckern mit zwei Düsen (H2D, H2D Pro, H2C, X2D): Wenn das Filament einer Datei, die für einen Drucker mit einer Düse gesliced wurde, nur an der linken Düse geladen ist, meldet die Warteschlange jetzt, dass ein Slot nötig ist, der die rechte Düse versorgt. Bisher verlangte sie Filament, das bereits geladen war.",
+          "Wenn deine Startseite zu einem Plug-in gehört, etwa „Bestellungen“, öffnet PrintStream sie jetzt zuverlässig, statt manchmal „Drucker“ zu öffnen.",
+          "Druckerwartung: Eigene Intervalle in Tagen und Druckstunden akzeptieren jetzt nur noch ganze Zahlen. Bisher wurde eine Dezimalzahl stillschweigend abgerundet, sodass aus 0,5 eine 0 wurde und die Erinnerung nie kam. Wenn du eine Dezimalzahl eingegeben hast, prüfe dieses Intervall."
+        ],
+        "es-ES": [
+          "Cola de impresión en impresoras de doble boquilla (H2D, H2D Pro, H2C, X2D): cuando un archivo laminado para una impresora de una sola boquilla tiene su filamento cargado solo en la boquilla izquierda, la cola ahora indica que necesita una ranura que alimente la boquilla derecha. Antes, pedía un filamento que ya estaba cargado.",
+          "Si tu página predeterminada pertenece a un complemento, como «Pedidos», PrintStream ahora la abre de forma fiable en lugar de abrir a veces «Impresoras».",
+          "Mantenimiento de la impresora: los intervalos personalizados en días y horas de impresión ahora solo aceptan números enteros. Antes, los decimales se redondeaban hacia abajo sin avisar, así que 0,5 se convertía en 0 y el recordatorio nunca llegaba. Si has introducido un número con decimales, comprueba ese intervalo."
+        ],
+        "fr-FR": [
+          "File d’attente d’impression sur les imprimantes à double buse (H2D, H2D Pro, H2C, X2D) : lorsque le filament d’un fichier tranché pour une imprimante à buse unique est chargé uniquement sur la buse gauche, la file d’attente indique désormais qu’il faut un emplacement qui alimente la buse droite. Auparavant, elle demandait un filament déjà chargé.",
+          "Si votre page par défaut appartient à un plug-in, comme « Commandes », PrintStream l’ouvre désormais de manière fiable au lieu d’ouvrir parfois « Imprimantes ».",
+          "Entretien de l’imprimante : les intervalles personnalisés en jours et en heures d’impression n’acceptent désormais que des nombres entiers. Auparavant, un nombre décimal était arrondi à l’entier inférieur sans avertissement : 0,5 devenait 0 et le rappel n’arrivait jamais. Si vous avez saisi un nombre décimal, vérifiez cet intervalle."
+        ],
+        "ja-JP": [
+          "デュアルノズルのプリンター（H2D、H2D Pro、H2C、X2D）の造形キュー：シングルノズルのプリンター用にスライスされたファイルのフィラメントが左ノズル側にのみロードされている場合、右ノズルにフィラメントを供給するトレイが必要であることがキューに表示されるようになりました。これまでは、すでにロードされているフィラメントを求めていました。",
+          "デフォルトのページが「注文」などのプラグインのページである場合、PrintStream が確実にそのページを開くようになりました。これまでは「プリンター」が開くことがありました。",
+          "プリンターのメンテナンス：日数と造形時間のカスタム間隔に入力できるのは整数のみになりました。これまでは小数が通知なしに切り捨てられていたため、0.5 は 0 になり、リマインダーが届きませんでした。小数を入力したことがある場合は、その間隔を確認してください。"
+        ],
+        "pt-BR": [
+          "Fila de impressão em impressoras de bico duplo (H2D, H2D Pro, H2C, X2D): quando um arquivo fatiado para uma impressora de bico único tem o filamento carregado somente no bico esquerdo, a fila agora informa que precisa de um slot que alimente o bico direito. Antes, ela pedia um filamento que já estava carregado.",
+          "Se a sua página padrão pertence a um plug-in, como “Pedidos”, o PrintStream agora a abre de forma confiável em vez de às vezes abrir “Impressoras”.",
+          "Manutenção da impressora: os intervalos personalizados em dias e horas de impressão agora aceitam somente números inteiros. Antes, um número decimal era arredondado para baixo sem aviso, então 0,5 virava 0 e o lembrete nunca chegava. Se você inseriu um número decimal, verifique esse intervalo."
+        ],
+        "zh-CN": [
+          "双喷嘴打印机（H2D、H2D Pro、H2C、X2D）的打印队列：为单喷嘴打印机切片的文件，如果其耗材仅装入左喷嘴一侧，队列现在会提示需要为右喷嘴供料的槽位。此前，队列会要求提供已装入的耗材。",
+          "如果默认页面属于某个插件（例如“订单”），PrintStream 现在会可靠地打开该页面，而不是有时打开“打印机”。",
+          "打印机维护：以天数和打印小时数设置的自定义间隔现在只接受整数。此前，小数会在没有提示的情况下向下取整，因此 0.5 会变成 0，提醒也就从未出现。如果您输入过小数，请检查相应的间隔。"
+        ]
+      }
+    },
+    {
       "version": "1.4.2",
       "releasedOn": "2026-12-02",
       "changes": [

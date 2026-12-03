@@ -7,23 +7,19 @@
  * an update. It also covers a shop's own routines, which Bambu will never
  * publish.
  */
-import { FormControl, FormLabel, Input, Option, Select, Stack, Typography } from '@mui/joy'
+import { FormControl, FormHelperText, FormLabel, Input, Option, Select, Stack, Typography } from '@mui/joy'
 import { useState } from 'react'
 import type { MaintenanceCustomTaskRequest, MaintenanceLubricant } from '@printstream/shared'
 import { DialogSection } from '../../components/DialogSection'
 import { FormDialog } from '../../components/FormDialog'
 import { useTr } from '../../localization/i18n'
+import { parseIntervalInput, wholeIntervalError } from './maintenanceIntervalInput'
 
 interface AddMaintenanceTaskDialogProps {
   busy: boolean
   error: string | null
   onClose: () => void
   onCreate: (request: MaintenanceCustomTaskRequest) => void
-}
-
-function parseInterval(value: string): number | null {
-  const parsed = Number(value)
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null
 }
 
 export function AddMaintenanceTaskDialog({ busy, error, onClose, onCreate }: AddMaintenanceTaskDialogProps) {
@@ -34,13 +30,16 @@ export function AddMaintenanceTaskDialog({ busy, error, onClose, onCreate }: Add
   const [printHours, setPrintHours] = useState('')
   const [filamentKilograms, setFilamentKilograms] = useState('')
 
+  const daysError = wholeIntervalError(days)
+  const printHoursError = wholeIntervalError(printHours)
+
   const handleSubmit = () => {
     onCreate({
       title: title.trim(),
       lubricant,
-      intervalDays: parseInterval(days),
-      intervalPrintHours: parseInterval(printHours),
-      intervalFilamentKilograms: parseInterval(filamentKilograms)
+      intervalDays: parseIntervalInput(days),
+      intervalPrintHours: parseIntervalInput(printHours),
+      intervalFilamentKilograms: parseIntervalInput(filamentKilograms)
     })
   }
 
@@ -53,7 +52,7 @@ export function AddMaintenanceTaskDialog({ busy, error, onClose, onCreate }: Add
       error={error}
       submitLabel={tr('maintenance.add.submit')}
       onSubmit={handleSubmit}
-      submitDisabled={title.trim().length === 0}
+      submitDisabled={title.trim().length === 0 || daysError !== null || printHoursError !== null}
     >
       <Stack spacing={2}>
         <DialogSection title={tr('maintenance.add.section-task')}>
@@ -88,13 +87,15 @@ export function AddMaintenanceTaskDialog({ busy, error, onClose, onCreate }: Add
 
         <DialogSection title={tr('maintenance.add.section-remind')} description={tr('maintenance.add.section-remind-description')}>
           <Stack spacing={1.5}>
-            <FormControl>
+            <FormControl error={daysError !== null}>
               <FormLabel>{tr('maintenance.add.every-days')}</FormLabel>
-              <Input type="number" size="sm" slotProps={{ input: { min: 1 } }} value={days} onChange={(event) => setDays(event.target.value)} disabled={busy} />
+              <Input type="number" size="sm" slotProps={{ input: { min: 1, step: 1 } }} value={days} onChange={(event) => setDays(event.target.value)} disabled={busy} />
+              {daysError && <FormHelperText>{daysError}</FormHelperText>}
             </FormControl>
-            <FormControl>
+            <FormControl error={printHoursError !== null}>
               <FormLabel>{tr('maintenance.add.every-print-hours')}</FormLabel>
-              <Input type="number" size="sm" slotProps={{ input: { min: 1 } }} value={printHours} onChange={(event) => setPrintHours(event.target.value)} disabled={busy} />
+              <Input type="number" size="sm" slotProps={{ input: { min: 1, step: 1 } }} value={printHours} onChange={(event) => setPrintHours(event.target.value)} disabled={busy} />
+              {printHoursError && <FormHelperText>{printHoursError}</FormHelperText>}
             </FormControl>
             <FormControl>
               <FormLabel>{tr('maintenance.add.every-kilograms')}</FormLabel>

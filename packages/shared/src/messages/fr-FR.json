@@ -7332,6 +7332,7 @@
   "validation.library.prepared-slicing-snapshot-required": "Le tranchage préparé nécessite le téléversement d’un instantané.",
   "validation.license.email-required": "Saisissez l’adresse de courriel à laquelle envoyer la clé.",
   "validation.license.key-required": "Une clé de licence est obligatoire.",
+  "validation.maintenance.whole-interval": "Les jours et les heures d’impression doivent être des nombres entiers.",
   "validation.mobile.canonical-origin": "L’origine canonique doit être une origine HTTP(S) sans identifiants, chemin, requête ni fragment.",
   "validation.more-than": "Le champ {{field}} doit être supérieur à {{min}}.",
   "validation.not-a-number": "Le champ {{field}} doit être un nombre.",

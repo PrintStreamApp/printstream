@@ -305,6 +305,28 @@ export function restoreBlockedReason(
 }
 
 /**
+ * Deletes one backup that is past the cloud age limit.
+ *
+ * A refused delete (usually the folder's permissions) is an ERROR, not a warning: the backup is
+ * being kept past the limit the cloud promises. It is logged on every pass until it succeeds, and
+ * never throws, so one stuck entry does not stop the rest from being deleted.
+ *
+ * @param entryPath The file or snapshot folder to delete.
+ * @returns Whether it was deleted.
+ */
+export async function removeExpiredBackup(entryPath: string): Promise<boolean> {
+  try {
+    await rm(entryPath, { recursive: true, force: true })
+    return true
+  } catch (error) {
+    console.error(
+      `[server-backup] could not delete ${path.basename(entryPath)}, which is past the backup age limit; delete it by hand or fix the folder's permissions: ${(error as Error).message}`
+    )
+    return false
+  }
+}
+
+/**
  * Applies the shared scheduled-snapshot ladder. Cloud additionally expires ALL
  * completed snapshots after 30 days, including manual/pre-restore snapshots, to
  * honor account deletion. Self-hosted manual snapshots remain keep-until-deleted.
@@ -325,6 +347,10 @@ export async function pruneServerBackups(
     const expired = maxAgeDays !== null && createdAt <= nowMs - maxAgeDays * 86_400_000
     const scheduledPrune = entry.manifest.trigger === 'scheduled' && timesToPrune.has(createdAt)
     if (!expired && !scheduledPrune) continue
+    if (expired) {
+      if (await removeExpiredBackup(entry.dir)) pruned += 1
+      continue
+    }
     try {
       await rm(entry.dir, { recursive: true, force: true })
       pruned += 1

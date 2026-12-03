@@ -17,6 +17,7 @@ import {
   type QueuePrinterContext,
   type QueueRequiredFilament
 } from './print-queue.js'
+import { singleNozzleFileRightNozzleMessage } from './filament-print-nozzle.js'
 import type { PrinterStage, PrinterStatus } from './printer.js'
 import { renderText, type LocalizedText } from './messages/catalogs.js'
 
@@ -513,6 +514,52 @@ test('a waived model check still places a single-nozzle file on the right nozzle
   const waived = evaluateQueueItemForPrinter({ ...placement, allowPrinterModelMismatch: true }, dualNozzlePrinter(), EXACT)
   assert.equal(waived.eligible, true)
   assert.deepEqual(waived.amsMapping, [4])
+})
+
+/** A single-nozzle file needing white PLA, and an H2D whose only white PLA feeds the left nozzle. */
+function leftOnlyScenario(): { item: QueueItemPlacement; printer: QueuePrinterContext } {
+  const printer = dualNozzlePrinter()
+  const leftOnly = { ...printer.status, ams: printer.status.ams.slice(0, 1) }
+  return {
+    item: placement({ requiredFilaments: [required(1, 'PLA', '#FFFFFF')], projectExtruderCount: 1 }),
+    printer: { ...printer, status: leftOnly }
+  }
+}
+
+test('a spool loaded only on the left nozzle blocks with the right-nozzle sentence, not as missing', () => {
+  const { item, printer } = leftOnlyScenario()
+
+  const evaluation = evaluateQueueItemForPrinter(item, printer, EXACT)
+  assert.equal(evaluation.eligible, false)
+  assert.deepEqual(evaluation.reason, singleNozzleFileRightNozzleMessage())
+  assert.deepEqual(evaluation.missing, [])
+
+  // The queue card shows "Needs ..." from `missingFilaments`, so it has to be empty there too, and
+  // an offline printer listed first must not hide the sentence.
+  const offline: QueuePrinterContext = { printerId: 'offline', model: 'X1C', status: status({ online: false }) }
+  const summary = summarizeQueueItemEligibility(item, [offline, printer], EXACT)
+  assert.equal(summary.blocked, true)
+  assert.deepEqual(summary.missingFilaments, [])
+  assert.deepEqual(summary.blockedReason, singleNozzleFileRightNozzleMessage())
+
+  // Nor may another printer with nothing loaded turn it back into "Needs PLA".
+  const empty: QueuePrinterContext = { printerId: 'empty', model: 'X1C', status: status({ ams: [] }) }
+  const fleet = summarizeQueueItemEligibility(item, [empty, printer], EXACT)
+  assert.deepEqual(fleet.missingFilaments, [])
+  assert.deepEqual(fleet.blockedReason, singleNozzleFileRightNozzleMessage())
+})
+
+test('a filament that is loaded nowhere is still reported as needed on a dual-nozzle printer', () => {
+  const { item, printer } = leftOnlyScenario()
+  const absent = { ...item, requiredFilaments: [required(1, 'PLA', '#1A1A1A')] }
+
+  const evaluation = evaluateQueueItemForPrinter(absent, printer, EXACT)
+  assert.equal(english(evaluation.reason), 'Needs PLA #1A1A1A')
+  assert.equal(evaluation.missing.length, 1)
+
+  // With one filament absent and one on the left, only the absent one is named.
+  const both = { ...item, requiredFilaments: [required(1, 'PLA', '#FFFFFF'), required(2, 'PETG', '#000000')] }
+  assert.equal(english(evaluateQueueItemForPrinter(both, printer, EXACT).reason), 'Needs PETG #000000')
 })
 
 test('a stored extruder count binds a file that names no known model to the right nozzle', () => {

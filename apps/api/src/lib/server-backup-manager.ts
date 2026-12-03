@@ -22,7 +22,7 @@
  */
 import type { ServerBackupStatus } from '@printstream/shared'
 import { env } from './env.js'
-import { isSelfHostedDeployment } from './deployment-mode.js'
+import { deploymentKind, isSelfHostedDeployment, type DeploymentKind } from './deployment-mode.js'
 import { emitPlatformNotification } from './platform-notification-events.js'
 import { rootPrisma } from './prisma.js'
 import {
@@ -56,11 +56,38 @@ let activeRun: Promise<void> | null = null
 let warnedUnavailable = false
 
 /**
+ * Why a hosted server cannot enforce the cloud's 30-day backup limit, or null when it can.
+ *
+ * With `BACKUPS_DIR` unset every retention pass returns before it looks at anything, so old dumps
+ * would be kept forever without a word. Self-hosted installs may leave it unset (backups are then
+ * off, and no limit applies), and so may a development server running the full private tree.
+ *
+ * A pure function of its inputs so every deployment can be exercised in one process, like
+ * `resolveDeploymentKind`.
+ */
+export function missingCloudRetentionReason(input: {
+  kind: DeploymentKind
+  nodeEnv: string
+  backupsDir: string | null
+}): string | null {
+  if (input.kind !== 'cloud' || input.nodeEnv !== 'production') return null
+  if (input.backupsDir) return null
+  return 'BACKUPS_DIR is not set, so cloud retention cannot run: backups and database dumps older than 30 days are NOT being deleted. Set it to the mounted backups folder and restart.'
+}
+
+/**
  * Seeds `lastBackupAt` from snapshots already on disk and starts the
- * due-check timers. Cloud retention runs even when scheduled backups are disabled.
+ * due-check timers. Cloud retention runs even when scheduled backups are disabled; a hosted
+ * server where it cannot run says so here, once per start rather than on every due-check.
  */
 export function startServerBackups(): void {
   if (scheduleTimer || initialTimer) return
+  const retentionProblem = missingCloudRetentionReason({
+    kind: deploymentKind(),
+    nodeEnv: env.NODE_ENV,
+    backupsDir: serverBackupsDir()
+  })
+  if (retentionProblem) console.error(`[server-backup] ${retentionProblem}`)
   void seedLastBackupAt()
   if (env.BACKUP_INTERVAL_HOURS <= 0 && isSelfHostedDeployment()) return
   initialTimer = setTimeout(() => { void runIfDue() }, INITIAL_SCHEDULE_DELAY_MS)

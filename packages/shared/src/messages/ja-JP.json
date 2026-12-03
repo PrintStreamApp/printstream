@@ -6824,6 +6824,7 @@
   "validation.library.prepared-slicing-snapshot-required": "準備済みのスライスには、スナップショットのアップロードが必要です。",
   "validation.license.email-required": "キーの送信先メールアドレスを入力してください。",
   "validation.license.key-required": "ライセンスキーが必要です。",
+  "validation.maintenance.whole-interval": "日数と造形時間は整数にしてください。",
   "validation.mobile.canonical-origin": "正規オリジンは、認証情報、パス、クエリ、フラグメントを含まない HTTP(S) オリジンである必要があります。",
   "validation.more-than": "{{field}}は {{min}} より大きくする必要があります。",
   "validation.not-a-number": "{{field}}は数値で入力してください。",

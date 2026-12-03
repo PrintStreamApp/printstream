@@ -179,7 +179,7 @@ void finalizeApp()
       console.error('Failed to start app update checks', error)
     }
     try {
-      // No-op on cloud; self-hosted installs get the scheduled backup due-check.
+      // The scheduled backup due-check, plus the 30-day backup retention on cloud.
       startServerBackups()
     } catch (error) {
       console.error('Failed to start server backups', error)

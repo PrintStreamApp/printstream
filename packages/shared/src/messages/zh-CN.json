@@ -6824,6 +6824,7 @@
   "validation.library.prepared-slicing-snapshot-required": "预处理切片需要上传快照。",
   "validation.license.email-required": "请输入接收密钥的电子邮件地址。",
   "validation.license.key-required": "需要许可证密钥。",
+  "validation.maintenance.whole-interval": "天数和打印小时数必须为整数。",
   "validation.mobile.canonical-origin": "规范源必须是 HTTP(S) 源，且不含凭据、路径、查询或片段。",
   "validation.more-than": "{{field}} 必须大于 {{min}}。",
   "validation.not-a-number": "{{field}} 必须是数字。",

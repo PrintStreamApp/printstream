@@ -7078,6 +7078,7 @@
   "validation.library.prepared-slicing-snapshot-required": "Vorbereitetes Slicen erfordert das Hochladen eines Snapshots.",
   "validation.license.email-required": "Gib die E-Mail-Adresse ein, an die der Schlüssel gesendet werden soll.",
   "validation.license.key-required": "Ein Lizenzschlüssel ist erforderlich.",
+  "validation.maintenance.whole-interval": "Tage und Druckstunden müssen ganze Zahlen sein.",
   "validation.mobile.canonical-origin": "Der kanonische Ursprung muss ein HTTP(S)-Ursprung ohne Zugangsdaten, Pfad, Abfrage oder Fragment sein.",
   "validation.more-than": "{{field}} muss größer als {{min}} sein.",
   "validation.not-a-number": "{{field}} muss eine Zahl sein.",

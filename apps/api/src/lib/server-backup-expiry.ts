@@ -17,8 +17,8 @@
  * by design, and the owner decides what to keep. Callers pass the cloud limit only.
  */
 import path from 'node:path'
-import { readdir, rm, stat } from 'node:fs/promises'
-import { readSnapshotManifests, SNAPSHOT_DIR_PREFIX } from './server-backup-store.js'
+import { readdir, stat } from 'node:fs/promises'
+import { readSnapshotManifests, removeExpiredBackup, SNAPSHOT_DIR_PREFIX } from './server-backup-store.js'
 
 const DAY_MS = 86_400_000
 
@@ -91,8 +91,9 @@ function isExpired(nameTimeMs: number | null, modifiedMs: number, cutoffMs: numb
  * for what counts as loose). Completed snapshots with a readable manifest are skipped: the
  * snapshot retention owns those.
  *
- * Each entry is best-effort: one that cannot be read or removed is logged and skipped, so a
- * single stuck file never stops the rest from being expired.
+ * Each entry is best-effort: one that cannot be read (a warning) or deleted (an error, see
+ * {@link removeExpiredBackup}) is logged and skipped, so a single stuck file never stops the rest
+ * from being expired.
  *
  * @param backupsDir The `BACKUPS_DIR` folder.
  * @param nowMs The current time, in epoch ms.
@@ -133,12 +134,12 @@ export async function expireLooseBackups(backupsDir: string, nowMs: number, maxA
       if (!isExpired(kind.nameTimeMs(name), mtimeMs, cutoffMs)) {
         continue
       }
-
-      await rm(entryPath, { recursive: true, force: true })
-      removed += 1
     } catch (error) {
-      console.warn(`[server-backup] failed to expire ${name}: ${(error as Error).message}`)
+      console.warn(`[server-backup] could not check the age of ${name}: ${(error as Error).message}`)
+      continue
     }
+
+    if (await removeExpiredBackup(entryPath)) removed += 1
   }
 
   return removed

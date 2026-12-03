@@ -303,8 +303,15 @@ function EligibilityBadge({
         </Chip>
       )
     }
+    // A reason can be a full sentence, which a chip keeps on one line, past a phone card's edge.
     return (
-      <Chip size="sm" variant="soft" color="warning" startDecorator={<WarningAmberRounded />}>
+      <Chip
+        size="sm"
+        variant="soft"
+        color="warning"
+        startDecorator={<WarningAmberRounded />}
+        sx={{ maxWidth: '100%', height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal', overflowWrap: 'anywhere' } }}
+      >
         {summary.blockedReason ? humanizeFilamentColorsInText(trText(summary.blockedReason)) : tr('queue.card.no-eligible-printer')}
       </Chip>
     )

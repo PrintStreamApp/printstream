@@ -7078,6 +7078,7 @@
   "validation.library.prepared-slicing-snapshot-required": "Prepared slicing requires a snapshot upload.",
   "validation.license.email-required": "Enter the email address to send the key to.",
   "validation.license.key-required": "A license key is required.",
+  "validation.maintenance.whole-interval": "Days and print hours must be whole numbers.",
   "validation.mobile.canonical-origin": "Canonical origin must be an HTTP(S) origin without credentials, path, query, or fragment.",
   "validation.more-than": "{{field}} must be more than {{min}}.",
   "validation.not-a-number": "{{field}} must be a number.",

@@ -1,6 +1,6 @@
 {
   "name": "printstream",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
   "packageManager": "npm@10.9.9",
@@ -45,7 +45,7 @@
     "version:check": "node scripts/ci/product-version.mjs"
   },
   "devDependencies": {
-    "@dynamic-solutions-canada/devkit": "github:Dynamic-Solutions-Canada/devkit#v0.32.0",
+    "@dynamic-solutions-canada/devkit": "github:Dynamic-Solutions-Canada/devkit#v0.34.0",
     "@eslint/js": "^9.24.0",
     "@resvg/resvg-js": "2.6.2",
     "@typescript/native": "npm:typescript@^7.0.2",
