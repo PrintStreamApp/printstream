@@ -244,6 +244,8 @@ export interface ChunkedLibraryUploadOptions {
     slicerTargetId?: string | null
     configurationBaseVersionId?: string | null
     target: import('@printstream/shared').SlicingTarget
+    /** The source project's process nozzle layout, so the server can check re-laid overrides. */
+    processOverridesLayout?: import('@printstream/shared').ProcessVariantLayout | null
   }
   onProgress?: (progress: ChunkedLibraryUploadProgress) => void
   /**

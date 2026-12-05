@@ -1815,6 +1815,21 @@ export const createSlicingJobSchema = z.object({
 export type CreateSlicingJob = z.infer<typeof createSlicingJobSchema>
 
 /**
+ * The process nozzle layout (`print_extruder_variant` + `print_extruder_id`) a prepared project's
+ * process overrides were authored against: the source project's, before any printer switch.
+ *
+ * Sent beside a prepared project so the server can redo Bambu Studio's per-nozzle transfer
+ * (`layProcessOverrideOnto`) when it checks the overrides, instead of expecting the authored width
+ * verbatim on a printer with a different nozzle layout. Deliberately not part of the target, so it
+ * stays out of the proof digest that pairs a staged project with its later slicing job.
+ */
+export const processVariantLayoutSchema = z.object({
+  print_extruder_variant: z.array(z.string().min(1)).min(1).max(64),
+  print_extruder_id: z.array(z.string().min(1)).min(1).max(64),
+  master_extruder_id: z.string().regex(/^\d+$/).max(4).optional()
+}).refine((value) => value.print_extruder_variant.length === value.print_extruder_id.length)
+
+/**
  * Engine request for an anonymous, browser-prepared project.
  *
  * It deliberately has no workspace, library, bridge, printer, history, or source-lineage id. The
@@ -1823,6 +1838,8 @@ export type CreateSlicingJob = z.infer<typeof createSlicingJobSchema>
  */
 export const publicSlicingExecutionRequestSchema = z.object({
   preparedProject: z.object({ contractVersion: z.literal(1) }),
+  /** See {@link processVariantLayoutSchema}; absent or null when the source declares none. */
+  processOverridesLayout: processVariantLayoutSchema.nullable().optional(),
   slicerTargetId: z.string().trim().min(1).optional(),
   target: slicingManualProfileTargetSchema,
   /** 0 slices all plates; positive values are 1-based plate indexes. */

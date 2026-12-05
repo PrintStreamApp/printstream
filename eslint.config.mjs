@@ -12,6 +12,7 @@ export default tseslint.config(
       '**/node_modules/**',
       // Nested task worktrees are separate checkouts with their own lint runs.
       '.worktrees/**',
+      '.claude/worktrees/**',
       // Build output (LAYOUT-10): packaged apps and SEA bundles.
       '.artifacts/**',
       'tmp/**',

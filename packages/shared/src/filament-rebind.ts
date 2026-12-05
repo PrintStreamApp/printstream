@@ -28,7 +28,8 @@
  * `apps/api/src/lib/save-retarget.ts`; this module never fetches.
  */
 import { canonicalBambuModelKey } from './bambu-model-keys.js'
-import { withFilamentPressureAdvance } from './filament-pressure-advance.js'
+import { dropEngineHostileOverrides } from './settings-value-guard.js'
+import { pressureAdvanceOverridesAsWritten, withFilamentPressureAdvance } from './filament-pressure-advance.js'
 import { filamentKeyWidth, filamentVariantRowsPerSlot, isFilamentVariantOption } from './variant-options.js'
 import { filamentRowsBySlot, readFilamentVariantRows } from './filament-variant-rows.js'
 import { filamentIdForPresetName } from './repairs/filament-ids.js'
@@ -93,6 +94,28 @@ function scalarAt(value: unknown, index: number): string | null {
 }
 
 /**
+ * One slot's selected overrides as {@link applyFilamentSlotOverrides} writes them: only recognised,
+ * non-identity filament settings with engine-hostile values dropped, after the pressure-advance
+ * rewrite.
+ *
+ * For the prepared-slicing proof check, which must compare a browser-written project with the
+ * selection that produced it. Comparing the selection verbatim refused every slice that carried a
+ * saved pressure-advance calibration: the internal mode key is never written, and the K block is
+ * appended to the start script. Keep this beside the writer so the two cannot drift.
+ *
+ * @throws when a selected pressure-advance K is out of range, as the writer does
+ */
+export function filamentSlotOverridesAsWritten(
+  record: Record<string, unknown>,
+  overrides: Record<string, string | string[]>
+): Record<string, string | string[]> {
+  const written = pressureAdvanceOverridesAsWritten(record, dropEngineHostileOverrides(overrides, filamentSettingsCatalog))
+  return Object.fromEntries(Object.entries(written).filter(([key]) => (
+    FILAMENT_SETTING_KEYS.has(key) && !isFilamentIdentitySettingKey(key)
+  )))
+}
+
+/**
  * Persist per-material tune-dialog overrides into a project's `project_settings.config`: the
  * save-side counterpart of the slice path's `settingOverrides` collapse ("Save in this 3MF" was
  * previously a session-only override that vanished on save/reopen). For every overridden key the
@@ -119,7 +142,7 @@ export function applyFilamentSlotOverrides(
   const positions = Object.keys(overridesByPosition).map(Number).filter((position) => Number.isInteger(position) && position >= 1 && position <= identityCount)
   if (positions.length === 0) return record
 
-  overridesByPosition = withFilamentPressureAdvance(record, overridesByPosition, slotConfigs)
+  overridesByPosition = withFilamentPressureAdvance(record, guardFilamentOverrides(overridesByPosition), slotConfigs)
 
   const variantRows = filamentVariantRowsPerSlot(record, identityCount)
 
@@ -272,6 +295,33 @@ export function selectFilamentRebindTargets(input: {
       ?? null
     return { slotName, target }
   })
+}
+
+/**
+ * How many slots a per-slot rebind or override list must cover: every slot the project declares,
+ * and any slot a mapping names beyond that.
+ *
+ * {@link rebindProjectFilamentPhysics} leaves the record alone unless its list covers every
+ * project slot. Sizing the list from the highest MAPPED slot instead silently skipped the whole
+ * rebind whenever the last slot had no mapping (a mixed-filament recipe slot is never mapped), so
+ * no material preset was written and the prepared slice was refused. Unmapped slots stay null,
+ * which keeps their values.
+ */
+/**
+ * Drop engine-hostile values (a cleared numeric box sends `""`) from each slot's overrides, with
+ * the FILAMENT catalog. The process and machine writers already did this; the filament writer did
+ * not, so a cleared nozzle temperature reached the engine as an empty per-variant vector, which it
+ * silently turns into 0 or reads out of bounds.
+ */
+function guardFilamentOverrides(overridesByPosition: Record<number, ProcessConfig>): Record<number, ProcessConfig> {
+  return Object.fromEntries(Object.entries(overridesByPosition).map(([position, overrides]) => [
+    position,
+    dropEngineHostileOverrides(overrides as Record<string, string | string[]>, filamentSettingsCatalog) as ProcessConfig
+  ]))
+}
+
+export function filamentRebindSlotCount(record: Record<string, unknown>, mappedSlotIds: readonly number[]): number {
+  return Math.max(filamentSlotCount(record), ...mappedSlotIds)
 }
 
 export function rebindProjectFilamentPhysics(

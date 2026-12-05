@@ -423,7 +423,7 @@ function setInheritsGroupSlot(record: ProfileRecord, slot: 'process' | 'machine'
  * overrides on top. Process keys are disjoint from machine keys, so this composes after the machine
  * retarget without clobbering it. The project's filament selection and layout are untouched.
  *
- * Overrides are laid onto the final process columns by (extruder id, variant), from the layout they
+ * Overrides are laid onto the final process columns by variant name, from the layout they
  * were authored against (`layProcessOverrideOnto`). That layout defaults to the incoming project's;
  * a caller that has ALREADY retargeted the machine must pass the pre-retarget layout as
  * `options.overridesLayout`, because the retarget re-indexed the project's own columns and the

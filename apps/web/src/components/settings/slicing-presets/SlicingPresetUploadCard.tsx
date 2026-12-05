@@ -14,6 +14,7 @@ import { usePromptDialog } from '../../PromptDialogProvider'
 import { useTr } from '../../../localization/i18n'
 import { buildSlicingPresetUpload } from './slicingPresetUpload'
 import { useRefreshSlicingPresets } from '../useRefreshSlicingPresets'
+import { fileInputAccept } from '../../../lib/fileInputAccept'
 
 export function SlicingPresetUploadCard(): JSX.Element {
   const { tr } = useTr()
@@ -98,7 +99,7 @@ export function SlicingPresetUploadCard(): JSX.Element {
           <Box
             component="input"
             type="file"
-            accept="application/json,.json,.bbscfg,.bbsflmt,.zip"
+            accept={fileInputAccept(['application/json', '.json', '.bbscfg', '.bbsflmt', '.zip'])}
             ref={inputRef}
             sx={{ display: 'none' }}
             onChange={(event) => {

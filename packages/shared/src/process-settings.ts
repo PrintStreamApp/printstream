@@ -16,7 +16,7 @@
 import type { SettingsBaselineOrigin } from './settings-baseline.js'
 import { z } from 'zod'
 import { text, type LocalizedText } from './messages/localized-text.js'
-import { alignProcessConfigToLayout } from './process-variant-layout.js'
+import { alignProcessConfigToLayout, layProcessOverrideOnto } from './process-variant-layout.js'
 import { processSettingsCatalog } from './generated/process-settings.generated.js'
 
 export type ProcessSettingType =
@@ -1000,7 +1000,15 @@ export function resolvedProcessModifiedKeys(
   overrides: ProcessConfig = {}
 ): string[] {
   const { effective, baseline } = resolvedProcessConfigBaselines(response)
-  const finalConfig = { ...effective, ...overrides }
+  // A carried per-nozzle override can be narrower than this preset (an X1C wall speed shown against
+  // an X2D preset). Merged verbatim it never equals the 6-column baseline, so it always read as
+  // modified. Lay it onto the preset's columns first, as the slicer does when the source layout is
+  // unknown (`layProcessOverrideOnto`).
+  const laidOverrides = Object.fromEntries(Object.entries(overrides).map(([key, value]) => [
+    key,
+    Array.isArray(value) ? layProcessOverrideOnto(value.map(String), null, effective, key) : value
+  ])) as ProcessConfig
+  const finalConfig = { ...effective, ...laidOverrides }
   const declared = new Set(response.overriddenKeys ?? [])
   // No preset resolved, so there is no value to diff against: the file's own record is the only
   // evidence a setting was changed, and it is taken at its word. See the filament twin.

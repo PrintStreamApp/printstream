@@ -10,11 +10,15 @@ import {
   canonicalCurrBedType,
   collectSettingsRepairReasons,
   dropEngineHostileOverrides,
+  filamentSlotOverridesAsWritten,
+  machineSettingsCatalog,
   filamentKeyWidth,
   filamentSlotCount,
   filamentVariantRowsPerSlot,
   isFilamentVariantOption,
   parseSlicingPresetId,
+  processOverrideWasWritten,
+  type ProcessVariantLayout,
   type SlicingTarget
 } from '@printstream/shared'
 import {
@@ -42,6 +46,12 @@ export interface PreparedSlicingValidationInput {
   printerModel?: string | null
   /** Optional tighter host-specific archive budget, such as the anonymous queue's limit. */
   maxUncompressedBytes?: number
+  /**
+   * The nozzle layout the process overrides were authored against (the source project's). The
+   * bake re-lays per-nozzle overrides onto the final printer's columns, so the check redoes that
+   * transfer from this layout. Null or absent falls back to positional matching.
+   */
+  processOverridesLayout?: ProcessVariantLayout | null
 }
 
 /** Fail closed unless `projectPath` is a complete, target-consistent browser-prepared-v1 project. */
@@ -94,7 +104,7 @@ export async function validatePreparedSlicingProject(input: PreparedSlicingValid
 
   assertCompleteProjectSettings(settings, projectSettingsJson, modelSettingsXml)
   assertNoPostProcessingScripts(settings)
-  assertFrozenTarget(settings, modelSettingsXml, input.target, input.printerModel)
+  assertFrozenTarget(settings, modelSettingsXml, input.target, input.printerModel, input.processOverridesLayout ?? null)
 }
 
 /** Host commands can never inherit the public caller's consent, so they must be absent server-side. */
@@ -134,7 +144,8 @@ function assertFrozenTarget(
   settings: Record<string, unknown>,
   modelSettingsXml: string,
   target: SlicingTarget,
-  printerModel?: string | null
+  printerModel: string | null | undefined,
+  processOverridesLayout: ProcessVariantLayout | null
 ): void {
   const machineProfileId = target.printerProfileId
   if (!machineProfileId) fail('The prepared slicing target does not identify a printer preset.')
@@ -155,8 +166,9 @@ function assertFrozenTarget(
     fail('The prepared project does not match the selected build plate.')
   }
 
-  assertTopLevelOverrides(settings, dropEngineHostileOverrides(target.processSettingOverrides ?? {}), 'process')
-  assertTopLevelOverrides(settings, target.machineSettingOverrides ?? {}, 'machine')
+  assertProcessOverrides(settings, dropEngineHostileOverrides(target.processSettingOverrides ?? {}), processOverridesLayout)
+  // The writer drops engine-hostile values (a cleared box) with the machine catalog; so must this.
+  assertMachineOverrides(settings, dropEngineHostileOverrides(target.machineSettingOverrides ?? {}, machineSettingsCatalog))
   assertFilamentMappings(settings, modelSettingsXml, target)
 }
 
@@ -173,14 +185,26 @@ function assertPresetIdentity(
   }
 }
 
-function assertTopLevelOverrides(
+/** Process overrides as the bake writes them: per-nozzle vectors re-laid as Bambu Studio does. */
+function assertProcessOverrides(
   settings: Record<string, unknown>,
   overrides: Record<string, string | string[]>,
-  domain: 'machine' | 'process'
+  authoredLayout: ProcessVariantLayout | null
+): void {
+  for (const [key, expected] of Object.entries(overrides)) {
+    if (!processOverrideWasWritten(settings, key, expected, authoredLayout)) {
+      fail(`The prepared project is missing the selected process setting ${key}.`)
+    }
+  }
+}
+
+function assertMachineOverrides(
+  settings: Record<string, unknown>,
+  overrides: Record<string, string | string[]>
 ): void {
   for (const [key, expected] of Object.entries(overrides)) {
     if (!sameConfigValue(settings[key], expected)) {
-      fail(`The prepared project is missing the selected ${domain} setting ${key}.`)
+      fail(`The prepared project is missing the selected machine setting ${key}.`)
     }
   }
 }
@@ -228,11 +252,19 @@ function assertFilamentMappings(
       fail(`Material ${slot} is not assigned to the selected nozzle.`)
     }
 
-    const effectiveOverrides = {
+    const selectedOverrides = {
       ...(target.filamentSettingOverrides ?? {}),
       ...(mapping.settingOverrides ?? {})
     }
-    assertFilamentOverrides(settings, slot, slotCount, effectiveOverrides)
+    // Compare what the writer writes, not the raw selection: it drops internal keys and appends
+    // the pressure-advance block to the start script.
+    let writtenOverrides: Record<string, string | string[]>
+    try {
+      writtenOverrides = filamentSlotOverridesAsWritten(settings, selectedOverrides)
+    } catch {
+      fail(`Material ${slot} has an invalid pressure advance value.`)
+    }
+    assertFilamentOverrides(settings, slot, slotCount, writtenOverrides)
   }
 
   const expectedManual = buildManualNozzleAssignment(settings, mappings)
@@ -258,7 +290,7 @@ function assertFilamentOverrides(
   overrides: Record<string, string | string[]>
 ): void {
   const variantRows = filamentVariantRowsPerSlot(settings, slotCount)
-  for (const [key, expected] of Object.entries(dropEngineHostileOverrides(overrides))) {
+  for (const [key, expected] of Object.entries(overrides)) {
     if (!variantRows && isFilamentVariantOption(key)) {
       fail('The prepared project has an unreadable material-variant layout.')
     }

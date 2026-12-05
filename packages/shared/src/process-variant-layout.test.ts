@@ -1,7 +1,7 @@
 /** Synthetic dual-nozzle layouts reproduce the CHM comparison without retaining customer data. */
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { alignProcessConfigToLayout, layProcessOverrideOnto } from './process-variant-layout.js'
+import { alignProcessConfigToLayout, layProcessOverrideOnto, processOverrideWasWritten, readProcessVariantLayoutFromJson } from './process-variant-layout.js'
 import { diffProcessConfig, resolvedProcessConfigBaselines, resolvedProcessModifiedKeys, resolvedProcessPresetOverrideKeys } from './process-settings.js'
 import { extractProjectProcessConfig } from './three-mf-project-config.js'
 import { applyProcessPresetBinding } from './process-preset-binding.js'
@@ -74,7 +74,7 @@ test('custom-parent emphasis and native metadata exclude unused nozzle variants 
 
 // An X1C project's process override carried onto an X2D. Verbatim, the 2-column X1C vector left
 // the X2D's Bowden columns out of range, and the engine read the X1C value (150) where the X2D
-// preset says 50. Studio transfers by (extruder id, variant) and keeps the preset elsewhere.
+// preset says 50. Studio transfers by variant name and keeps the preset elsewhere.
 const X1C_LAYOUT = {
   print_extruder_variant: ['Direct Drive Standard', 'Direct Drive High Flow'],
   print_extruder_id: ['1', '1']
@@ -85,7 +85,7 @@ const X2D_PRESET = {
   outer_wall_speed: ['200', '500', '500', '50', '50', '50']
 }
 
-test('a carried override transfers by extruder and variant, and the preset keeps every other column', () => {
+test('a carried override transfers by variant, and the preset keeps every other column', () => {
   assert.deepEqual(
     layProcessOverrideOnto(['150', '350'], X1C_LAYOUT, X2D_PRESET, 'outer_wall_speed'),
     ['150', '350', '500', '50', '50', '50']
@@ -104,4 +104,77 @@ test('with no known authoring layout the override keeps its columns and the pres
     ['150', '350', '500', '50', '50', '50']
   )
   assert.deepEqual(layProcessOverrideOnto(['150'], null, X2D_PRESET, 'outer_wall_speed'), ['150'], 'a single value is the engine\'s broadcast form')
+})
+
+test('an override counts as written when the record holds its Studio-style transfer', () => {
+  const written = { ...X2D_PRESET, outer_wall_speed: ['150', '350', '500', '50', '50', '50'] }
+  assert.equal(processOverrideWasWritten(written, 'outer_wall_speed', ['150', '350'], X1C_LAYOUT), true)
+  assert.equal(processOverrideWasWritten(written, 'outer_wall_speed', ['150', '999'], X1C_LAYOUT), false)
+  assert.equal(processOverrideWasWritten({ wall_loops: '3' }, 'wall_loops', '3', null), true)
+  assert.equal(processOverrideWasWritten({ wall_loops: '2' }, 'wall_loops', '3', null), false)
+})
+
+test('a source layout is read from raw project settings, and unreadable text gives null', () => {
+  assert.deepEqual(readProcessVariantLayoutFromJson(JSON.stringify(X1C_LAYOUT)), X1C_LAYOUT)
+  assert.equal(readProcessVariantLayoutFromJson('{not json'), null)
+  assert.equal(readProcessVariantLayoutFromJson(null), null)
+})
+
+// Studio copies a variant edit to EVERY column with the same variant name, on either extruder
+// (`Tab::remap_variant_cache`): a single-nozzle wall speed reaches both H2D direct-drive nozzles.
+test('a carried override reaches every target nozzle with the same variant, as Studio transfers it', () => {
+  const h2d = {
+    print_extruder_variant: ['Direct Drive Standard', 'Direct Drive High Flow', 'Direct Drive Standard', 'Direct Drive High Flow'],
+    print_extruder_id: ['1', '1', '2', '2'],
+    outer_wall_speed: ['200', '300', '200', '300']
+  }
+  assert.deepEqual(
+    layProcessOverrideOnto(['150', '350'], X1C_LAYOUT, h2d, 'outer_wall_speed'),
+    ['150', '350', '150', '350']
+  )
+  const singleVariant = { print_extruder_variant: ['Direct Drive Standard'], print_extruder_id: ['1'] }
+  assert.deepEqual(
+    layProcessOverrideOnto(['150'], singleVariant, X2D_PRESET, 'outer_wall_speed'),
+    ['150', '500', '500', '50', '50', '50'],
+    'a variant the source never had keeps the preset'
+  )
+})
+
+// Studio's `best_source_idx`: when a dual-nozzle source holds DIFFERENT values for one variant
+// name, the master extruder's value is the one carried (the H2D and H2C declare extruder 2).
+test('a per-nozzle source carries its master extruder value where same-named columns disagree', () => {
+  const h2dSource = {
+    print_extruder_variant: ['Direct Drive Standard', 'Direct Drive High Flow', 'Direct Drive Standard', 'Direct Drive High Flow'],
+    print_extruder_id: ['1', '1', '2', '2']
+  }
+  const x1c = { ...X1C_LAYOUT, outer_wall_speed: ['200', '300'] }
+  assert.deepEqual(
+    layProcessOverrideOnto(['100', '110', '120', '130'], { ...h2dSource, master_extruder_id: '2' }, x1c, 'outer_wall_speed'),
+    ['120', '130']
+  )
+  assert.deepEqual(
+    layProcessOverrideOnto(['100', '110', '120', '130'], { ...h2dSource, master_extruder_id: '1' }, x1c, 'outer_wall_speed'),
+    ['100', '110']
+  )
+  assert.deepEqual(readProcessVariantLayoutFromJson(JSON.stringify({ ...h2dSource, master_extruder_id: '2' }))?.master_extruder_id, '2')
+})
+
+test('a supplied layout that shares no variant with the written file proves nothing and is refused', () => {
+  const written = { ...X2D_PRESET, outer_wall_speed: ['1', '2', '3', '4', '5', '6'] }
+  const forged = { print_extruder_variant: ['zz', 'yy'], print_extruder_id: ['9', '9'] }
+  assert.equal(processOverrideWasWritten(written, 'outer_wall_speed', ['250', '320'], forged), false)
+})
+
+// Equal width is not the same columns: an H2D at 0.2 mm and an X2D at 0.2 mm both have 4, and the
+// verbatim write put the left nozzle's direct-drive speeds onto the X2D's Bowden columns.
+test('an override of the same width but different columns is still transferred by variant', () => {
+  const h2dSmall = { print_extruder_variant: ['Direct Drive Standard', 'Direct Drive High Flow', 'Direct Drive Standard', 'Direct Drive High Flow'], print_extruder_id: ['1', '1', '2', '2'] }
+  const x2dSmall = {
+    print_extruder_variant: ['Direct Drive Standard', 'Direct Drive High Flow', 'Bowden Standard', 'Bowden High Flow'],
+    print_extruder_id: ['1', '1', '2', '2'],
+    outer_wall_speed: ['200', '500', '50', '50']
+  }
+  assert.deepEqual(layProcessOverrideOnto(['251', '301', '251', '301'], h2dSmall, x2dSmall, 'outer_wall_speed'), ['251', '301', '50', '50'])
+  assert.equal(processOverrideWasWritten({ ...x2dSmall, outer_wall_speed: ['251', '301', '251', '301'] }, 'outer_wall_speed', ['251', '301', '251', '301'], h2dSmall), true,
+    'a verbatim match is still accepted: that is what an older bake wrote')
 })

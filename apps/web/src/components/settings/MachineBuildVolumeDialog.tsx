@@ -23,6 +23,7 @@ import {
 } from '@printstream/shared'
 import { FormDialog } from '../FormDialog'
 import { trText, useTr } from '../../localization/i18n'
+import { fileInputAccept } from '../../lib/fileInputAccept'
 
 export function MachineBuildVolumeDialog({
   config,
@@ -165,7 +166,7 @@ function BedAssetField({
   const pathValue = config[kind === 'model' ? 'bed_custom_model' : 'bed_custom_texture']
   const existingPath = typeof pathValue === 'string' && pathValue.trim() ? pathValue : null
   const label = kind === 'model' ? tr('settings.build-volume.bed-model') : tr('settings.build-volume.bed-texture')
-  const accept = kind === 'model' ? '.stl' : '.png,.svg'
+  const accept = kind === 'model' ? fileInputAccept(['.stl']) : '.png,.svg'
 
   const pick = async (file: File): Promise<void> => {
     onError(null)

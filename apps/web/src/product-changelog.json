@@ -1,6 +1,75 @@
 {
   "releases": [
     {
+      "version": "1.4.4",
+      "releasedOn": "2026-12-05",
+      "changes": [
+        "Slicing a project for a different printer no longer fails with \"missing the selected process setting\" when its speeds were tuned, for example a file saved for a P-series printer sliced for an X2D. Tuned per-nozzle settings now carry over to each matching nozzle, as in Bambu Studio.",
+        "Slicing no longer fails when a material has a saved pressure advance (K) calibration.",
+        "Slicing after switching printers no longer fails when the project's last material is a mixed-filament recipe, or when you cleared a printer setting. A cleared material setting now keeps its previous value instead of being sent to the slicer empty.",
+        "Slicing from the Library now places tuned per-nozzle speeds the same way the editor does, and a setting that matches the new printer's preset no longer shows as changed.",
+        "Printer settings on dual-nozzle printers (H2D, H2D Pro, H2C, X2D): the Extruder 2 column now shows and edits that nozzle's own retraction and similar values. Before, it could show the left nozzle's High Flow value.",
+        "On Android, the built-in Files app can now select 3MF, G-code and preset files when you upload. Before, they were greyed out.",
+        "On phones, settings boxes no longer run past the edge of their card."
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "Das Slicen eines Projekts für einen anderen Drucker schlägt nicht mehr mit „missing the selected process setting“ fehl, wenn dessen Geschwindigkeiten angepasst wurden, etwa bei einer Datei, die für einen P-series-Drucker gespeichert wurde und für einen X2D gesliced wird. Angepasste Einstellungen pro Düse werden jetzt wie in Bambu Studio auf die jeweils passende Düse übernommen.",
+          "Das Slicen schlägt nicht mehr fehl, wenn für ein Material eine gespeicherte Kalibrierung für Pressure Advance (K) vorhanden ist.",
+          "Das Slicen nach einem Druckerwechsel schlägt nicht mehr fehl, wenn das letzte Material des Projekts ein Mischmaterial-Rezept ist oder wenn du eine Druckereinstellung geleert hast. Eine geleerte Materialeinstellung behält jetzt ihren vorherigen Wert, statt leer an den Slicer gesendet zu werden.",
+          "Beim Slicen aus der „Bibliothek“ werden angepasste Geschwindigkeiten pro Düse jetzt genauso zugeordnet wie im Editor, und eine Einstellung, die dem Profil des neuen Druckers entspricht, wird nicht mehr als geändert angezeigt.",
+          "Druckereinstellungen bei Druckern mit zwei Düsen (H2D, H2D Pro, H2C, X2D): Die Spalte „Extruder 2“ zeigt und bearbeitet jetzt die eigenen Werte dieser Düse für Rückzug und Ähnliches. Bisher konnte sie den Wert für „Hoher Fluss“ der linken Düse anzeigen.",
+          "Unter Android kann die integrierte App „Dateien“ beim Hochladen jetzt 3MF-, G-code- und Profildateien auswählen. Bisher waren sie ausgegraut.",
+          "Auf Smartphones ragen Eingabefelder in den Einstellungen nicht mehr über den Rand ihrer Karte hinaus."
+        ],
+        "es-ES": [
+          "Laminar un proyecto para otra impresora ya no falla con «missing the selected process setting» cuando se han personalizado sus velocidades, por ejemplo, un archivo guardado para una impresora P-series y laminado para una X2D. Los ajustes personalizados por boquilla ahora se trasladan a cada boquilla correspondiente, como en Bambu Studio.",
+          "El laminado ya no falla cuando un material tiene guardada una calibración de avance de presión (K).",
+          "Laminar después de cambiar de impresora ya no falla cuando el último material del proyecto es una receta de material mixto o cuando has borrado un ajuste de la impresora. Un ajuste de material borrado ahora conserva su valor anterior en lugar de enviarse vacío al laminador.",
+          "Al laminar desde la «Biblioteca», las velocidades personalizadas por boquilla ahora se asignan igual que en el editor, y un ajuste que coincide con el preajuste de la nueva impresora ya no aparece como modificado.",
+          "Ajustes de la impresora en impresoras de doble boquilla (H2D, H2D Pro, H2C, X2D): la columna «Extrusor 2» ahora muestra y edita los valores propios de esa boquilla para la retracción y otros similares. Antes, podía mostrar el valor de «Flujo alto» de la boquilla izquierda.",
+          "En Android, la aplicación «Archivos» integrada ahora puede seleccionar archivos 3MF, G-code y de preajustes al subirlos. Antes, aparecían atenuados.",
+          "En los móviles, los campos de configuración ya no se salen del borde de su tarjeta."
+        ],
+        "fr-FR": [
+          "Trancher un projet pour une autre imprimante n’échoue plus avec « missing the selected process setting » lorsque ses vitesses ont été ajustées, par exemple pour un fichier enregistré pour une imprimante P-series et tranché pour une X2D. Les paramètres ajustés par buse sont désormais reportés sur chaque buse correspondante, comme dans Bambu Studio.",
+          "Le tranchage n’échoue plus lorsqu’un matériau possède une calibration d’avance à la pression (K) enregistrée.",
+          "Le tranchage après un changement d’imprimante n’échoue plus lorsque le dernier matériau du projet est une recette de matériau mixte, ou lorsque vous avez vidé un paramètre de l’imprimante. Un paramètre de matériau vidé conserve désormais sa valeur précédente au lieu d’être envoyé vide au trancheur.",
+          "Lorsque vous tranchez depuis la « Bibliothèque », les vitesses ajustées par buse sont désormais réparties de la même manière que dans l’éditeur, et un paramètre qui correspond au préréglage de la nouvelle imprimante n’apparaît plus comme modifié.",
+          "Paramètres de l’imprimante sur les imprimantes à double buse (H2D, H2D Pro, H2C, X2D) : la colonne « Extrudeur 2 » affiche et modifie désormais les valeurs propres à cette buse pour la rétraction et les réglages similaires. Auparavant, elle pouvait afficher la valeur « Haut débit » de la buse gauche.",
+          "Sur Android, l’application « Fichiers » intégrée peut désormais sélectionner les fichiers 3MF, G-code et de préréglages lors d’un téléversement. Auparavant, ils étaient grisés.",
+          "Sur les téléphones, les champs des paramètres ne dépassent plus du bord de leur carte."
+        ],
+        "ja-JP": [
+          "速度を調整したプロジェクトを別のプリンター用にスライスしても、「missing the selected process setting」で失敗しなくなりました（例：P-series のプリンター用に保存したファイルを X2D 用にスライスする場合）。調整したノズルごとの設定は、Bambu Studio と同じく、対応する各ノズルに引き継がれるようになりました。",
+          "材料に保存済みの圧力進行（K）キャリブレーションがある場合でも、スライスが失敗しなくなりました。",
+          "プリンターを切り替えた後のスライスが、プロジェクトの最後の材料が混合材料のレシピである場合や、プリンターの設定を空欄にした場合でも失敗しなくなりました。空欄にした材料設定は、空のままスライサーに送られるのではなく、以前の値を保持するようになりました。",
+          "「ライブラリ」からスライスする場合、調整したノズルごとの速度がエディターと同じ方法で割り当てられるようになりました。また、新しいプリンターのプリセットと一致する設定が、変更済みとして表示されなくなりました。",
+          "デュアルノズルのプリンター（H2D、H2D Pro、H2C、X2D）のプリンター設定：「押出機 2」列で、そのノズル自身のリトラクションなどの値を表示・編集できるようになりました。これまでは、左ノズルの「高流量」の値が表示されることがありました。",
+          "Android で、アップロード時に標準の「ファイル」アプリで 3MF、G-code、プリセットのファイルを選択できるようになりました。これまではグレー表示になっていました。",
+          "スマートフォンで、設定の入力欄がカードの端からはみ出さなくなりました。"
+        ],
+        "pt-BR": [
+          "Fatiar um projeto para outra impressora não falha mais com “missing the selected process setting” quando as velocidades foram ajustadas, por exemplo, um arquivo salvo para uma impressora P-series e fatiado para uma X2D. As configurações ajustadas por bico agora são transferidas para cada bico correspondente, como no Bambu Studio.",
+          "O fatiamento não falha mais quando um material tem uma calibração de avanço de pressão (K) salva.",
+          "Fatiar depois de trocar de impressora não falha mais quando o último material do projeto é uma receita de material misto ou quando você apagou uma configuração da impressora. Uma configuração de material apagada agora mantém o valor anterior em vez de ser enviada vazia ao fatiador.",
+          "Ao fatiar a partir da “Biblioteca”, as velocidades ajustadas por bico agora são distribuídas da mesma forma que no editor, e uma configuração que corresponde à predefinição da nova impressora não aparece mais como alterada.",
+          "Configurações da impressora em impressoras de bico duplo (H2D, H2D Pro, H2C, X2D): a coluna “Extrusora 2” agora mostra e edita os próprios valores de retração e similares desse bico. Antes, ela podia mostrar o valor de “Alto fluxo” do bico esquerdo.",
+          "No Android, o aplicativo “Arquivos” integrado agora consegue selecionar arquivos 3MF, G-code e de predefinição ao fazer upload. Antes, eles apareciam esmaecidos.",
+          "Em celulares, os campos das configurações não ultrapassam mais a borda do cartão."
+        ],
+        "zh-CN": [
+          "将调整过速度的项目为其他打印机切片时，不再因“missing the selected process setting”而失败，例如将为 P-series 打印机保存的文件为 X2D 切片。调整过的各喷嘴设置现在会沿用到对应的每个喷嘴，与 Bambu Studio 一致。",
+          "当材料已保存压力提升（K）校准时，切片不再失败。",
+          "切换打印机后切片时，如果项目的最后一个材料是混色材料配方，或者您清空了某项打印机设置，切片不再失败。清空的材料设置现在会保留之前的值，而不会以空值发送给切片软件。",
+          "从“文件库”切片时，调整过的各喷嘴速度现在会按与编辑器相同的方式分配；与新打印机预设一致的设置也不再显示为已更改。",
+          "双喷嘴打印机（H2D、H2D Pro、H2C、X2D）的打印机设置：“挤出机 2”列现在会显示并编辑该喷嘴自身的回抽等数值。此前，该列可能显示左喷嘴的“高流量”数值。",
+          "在 Android 上，上传时系统自带的“文件”应用现在可以选择 3MF、G-code 和预设文件。此前，这些文件显示为灰色。",
+          "在手机上，设置中的输入框不再超出所在卡片的边缘。"
+        ]
+      }
+    },
+    {
       "version": "1.4.3",
       "releasedOn": "2026-12-03",
       "changes": [

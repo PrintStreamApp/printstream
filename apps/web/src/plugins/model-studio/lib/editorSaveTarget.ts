@@ -20,6 +20,8 @@
 import { tr } from '../../../localization/i18n'
 import type { ProcessConfigResolver } from '../../../components/ProcessSettingsDialog'
 import type { ExportArrangedThreeMf, LibraryFile, ProfileRecord, SaveArrangedThreeMf, SceneEdit, SlicingPresetSummary, SlicingTarget } from '@printstream/shared'
+import { readProcessVariantLayoutFromJson } from '@printstream/shared'
+import { THREE_MF_PROJECT_SETTINGS_ENTRY } from '@printstream/shared/three-mf'
 import { apiFetch } from '../../../lib/apiClient'
 import {
   uploadLibraryFileInChunks,
@@ -289,7 +291,9 @@ export function createApiSaveTarget(options: ApiSaveTargetOptions): EditorSaveTa
             sourceFileId: input.sourceFileId,
             target: input.target,
             slicerTargetId: input.slicerTargetId,
-            configurationBaseVersionId: input.configurationBaseVersionId
+            configurationBaseVersionId: input.configurationBaseVersionId,
+            // The overrides describe the opened project's nozzle columns, not the target's.
+            processOverridesLayout: readProcessVariantLayoutFromJson(archive.entryText(THREE_MF_PROJECT_SETTINGS_ENTRY))
           },
           signal,
           onProgress: input.onProgress,

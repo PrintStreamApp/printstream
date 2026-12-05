@@ -24,6 +24,7 @@ import { DUAL_NOZZLE_PRINTER_MODELS, publicDemoPrinterMutationNotice, DEMO_TEMP_
 import { ProgressBar } from '../ProgressBar'
 import { useTr } from '../../localization/i18n'
 import { plateTypeDisplayLabel } from '../../lib/slicingPresetMatching'
+import { fileInputAccept } from '../../lib/fileInputAccept'
 
 /**
  * Printer add/edit form modal and its supporting types/constants.
@@ -159,7 +160,7 @@ export function LocalFilePrintGate({
       <input
         ref={inputRef}
         type="file"
-        accept=".gcode,.gcode.3mf"
+        accept={fileInputAccept(['.gcode', '.gcode.3mf'])}
         hidden
         onChange={(event) => {
           const file = event.target.files?.[0]

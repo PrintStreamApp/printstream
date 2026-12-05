@@ -122,10 +122,11 @@ test('the import picker takes its accept list from the store', async () => {
   const normalized = (await readFile(path.join(PLUGIN_ROOT, 'EditorView.tsx'), 'utf8')).replace(/\s+/g, ' ')
   // Both halves matter: the input must read the derived value, AND that value must come from the
   // store. Checking only the first let a literal be reintroduced one line up.
-  assert.match(normalized, /accept=\{`\$\{importAccept\},\.mtl,\.png,\.jpg,\.jpeg`\}/)
+  assert.match(normalized, /accept=\{importAccept\}/)
   // Anchored on the closing paren of the memo body: an unanchored prefix match accepted
-  // `importFileAccept(importStore) + ',.step,.stp,.3mf'`, which puts the whole bug back.
-  assert.match(normalized, /const importAccept = useMemo\(\s*\(\) => importFileAccept\(importStore\),/)
+  // `importFileAccept(importStore) + ',.step,.stp,.3mf'`, which puts the whole bug back. The only
+  // additions allowed are the sidecar companions, passed through the helper rather than appended.
+  assert.match(normalized, /const importAccept = useMemo\(\s*\(\) => importFileAccept\(importStore, \['\.mtl', '\.png', '\.jpg', '\.jpeg'\]\),/)
   // The alternation is DERIVED from the catalogue, not a restatement of three of its members. Left
   // as `(?:stl|step|stp|3mf)` it stopped covering the formats added since, so reintroducing
   // `accept=".obj,.gltf,.glb,.amf"` -- the exact bug this test exists to prevent -- matched nothing

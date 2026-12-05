@@ -373,3 +373,18 @@ test('an empty native changed record does not hide effective project edits when 
   assert.deepEqual(resolvedProcessModifiedKeys({ config: { layer_height: '0.28' }, baseConfig: { layer_height: '0.2' },
     declaresOverrides: true, overriddenKeys: [] }), ['layer_height'])
 })
+
+// An X1C wall speed carried onto an X2D preset that already holds those values is not a change.
+// Merged verbatim, the 2-column override never equalled the 6-column baseline and always read as
+// modified after a printer switch.
+test('a carried per-nozzle override equal to the new preset is not counted as modified', async () => {
+  const { resolvedProcessModifiedKeys } = await import('./process-settings.js')
+  const x2d = {
+    print_extruder_variant: ['Direct Drive Standard', 'Direct Drive High Flow', 'Direct Drive E3D High Flow', 'Bowden Standard', 'Bowden High Flow', 'Bowden E3D High Flow'],
+    print_extruder_id: ['1', '1', '1', '2', '2', '2'],
+    outer_wall_speed: ['200', '500', '500', '50', '50', '50']
+  }
+  const response = { config: x2d, baseConfig: x2d }
+  assert.deepEqual(resolvedProcessModifiedKeys(response, { outer_wall_speed: ['200', '500'] }), [])
+  assert.deepEqual(resolvedProcessModifiedKeys(response, { outer_wall_speed: ['250', '500'] }), ['outer_wall_speed'])
+})

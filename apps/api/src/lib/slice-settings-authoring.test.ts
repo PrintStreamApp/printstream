@@ -346,6 +346,43 @@ test('runtime-only authoring preserves browser-authored settings and changes onl
   }
 })
 
+// A library slice of an X1C project for an H2D. The machine step runs first and re-indexes the
+// project's columns, so the layout read inside authoring is already the H2D's and the carried wall
+// speed was laid by position (left nozzle tuned, right nozzle on the preset). The source layout read
+// before the machine step lays it by variant name, as Bambu Studio does.
+test('a carried per-nozzle override is laid from the source layout read before the machine step', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'authoring-variant-'))
+  try {
+    const h2dLayout = {
+      print_extruder_variant: ['Direct Drive Standard', 'Direct Drive High Flow', 'Direct Drive Standard', 'Direct Drive High Flow'],
+      print_extruder_id: ['1', '1', '2', '2']
+    }
+    const projectPath = path.join(dir, 'part.3mf')
+    await writeProject(projectPath, { print_settings_id: '0.20mm Standard @BBL H2D', ...h2dLayout, outer_wall_speed: ['200', '300', '200', '300'] })
+    stubNoCustomPresets()
+    slicerClient.resolveProcessConfig = (async () => ({
+      name: '0.20mm Standard @BBL H2D', ...h2dLayout, outer_wall_speed: ['200', '300', '200', '300']
+    })) as typeof slicerClient.resolveProcessConfig
+
+    const authoredPath = await authorSliceSettingsIntoProject({
+      workspaceId: 'workspace-1',
+      slicerTargetId: 'bambustudio-2-7-1',
+      target: makeTarget({
+        processProfileId: buildBuiltinSlicingPresetId('process', '0.20mm Standard @BBL H2D'),
+        processSettingOverrides: { outer_wall_speed: ['250', '320'] }
+      }),
+      projectPath,
+      fileName: 'part.3mf',
+      processOverridesLayout: { print_extruder_variant: ['Direct Drive Standard', 'Direct Drive High Flow'], print_extruder_id: ['1', '1'] }
+    })
+
+    assert.ok(authoredPath)
+    assert.deepEqual((await readProjectSettings(authoredPath)).outer_wall_speed, ['250', '320', '250', '320'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 function makeTarget(overrides: Partial<Extract<SlicingTarget, { mode: 'manualProfile' }>>): SlicingTarget {
   return {
     mode: 'manualProfile',

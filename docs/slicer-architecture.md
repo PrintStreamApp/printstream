@@ -1026,7 +1026,10 @@ The proof also binds the contract version, slicer engine, frozen target, current
 and the exact custom-machine body when that machine must accompany the slice. The server still applies ZIP
 safety limits, verifies the required package/settings shape and target identities, resolves named
 workspace presets to confirm they remain available, but does not apply those bodies to the archive
-or recompute the browser's output. The slice endpoint accepts the prepared path only when that proof matches the
+or recompute the browser's output. Per-nozzle process overrides are the one comparison that is not
+verbatim: the bake lays them onto the selected printer's nozzle columns by variant name, as Bambu
+Studio does, so the browser sends the source project's process layout (`processOverridesLayout`,
+outside the proof digest) and the check redoes that transfer (`processOverrideWasWritten`). The slice endpoint accepts the prepared path only when that proof matches the
 request exactly; an ordinary print-history snapshot cannot claim the contract, and changing a
 target after staging requires a fresh bake. A short proof lease covers the stage-to-enqueue gap;
 once queued, the persisted job reference keeps the prepared source retriable without depending on

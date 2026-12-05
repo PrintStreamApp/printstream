@@ -44,6 +44,7 @@ import {
   removeLocalSlicingPreset,
   type LocalSlicingPreset
 } from './lib/localSlicingPresets'
+import { fileInputAccept } from '../../lib/fileInputAccept'
 
 /** Kind order matches the workspace manager's tabs, so the two read the same way. */
 const KIND_ORDER: readonly SlicingPresetKind[] = ['machine', 'process', 'filament']
@@ -142,7 +143,7 @@ export function LocalSlicingPresetsDialog({ open, onClose }: {
                   <Box
                     component="input"
                     type="file"
-                    accept="application/json,.json,.bbscfg,.bbsflmt,.zip"
+                    accept={fileInputAccept(['application/json', '.json', '.bbscfg', '.bbsflmt', '.zip'])}
                     ref={inputRef}
                     sx={{ display: 'none' }}
                     onChange={(event) => {

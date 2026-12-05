@@ -4,6 +4,7 @@ node_modules
 **/node_modules
 # Nested task worktrees (user-level rule: .worktrees/<name>/) are separate checkouts.
 .worktrees
+.claude/worktrees
 **/dist
 # The incremental state must go wherever dist goes. Excluding the OUTPUT while shipping tsc's record
 # that it was already produced makes the in-image build a silent no-op: `tsc` reads .tsbuildinfo,

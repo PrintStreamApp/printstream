@@ -580,7 +580,7 @@ function EditorView({
   // supports" and cannot drift from the store that has to honour it. Today the hosts differ only in
   // the library (a server-less one has none); the formats they stage are the same.
   const canImportFromLibrary = importStore.supportsLibrarySource
-  const importAccept = useMemo(() => importFileAccept(importStore), [importStore])
+  const importAccept = useMemo(() => importFileAccept(importStore, ['.mtl', '.png', '.jpg', '.jpeg']), [importStore])
   const {
     projectOpenPhase,
     projectDownloadProgress,
@@ -3753,7 +3753,7 @@ function EditorView({
         <input
           ref={fileInputRef}
           type="file"
-          accept={`${importAccept},.mtl,.png,.jpg,.jpeg`}
+          accept={importAccept}
           multiple
           hidden
           onChange={(event) => {

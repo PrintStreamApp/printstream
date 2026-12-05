@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { buildBuiltinSlicingPresetId, type SlicingTarget } from '@printstream/shared'
+import { applyFilamentSlotOverrides, buildBuiltinSlicingPresetId, layProcessOverrideOnto, type SlicingTarget } from '@printstream/shared'
 import yazl from 'yazl'
 import { validatePreparedSlicingProject } from './prepared-slicing-validation.js'
 import { validateZipArchiveLimits } from './three-mf-internal.js'
@@ -253,6 +253,99 @@ const UNWELDED_ROOT_MODEL = ROOT_MODEL
     '<vertex x="0" y="1" z="0"/><vertex x="0" y="0" z="0"/></vertices>'
   )
   .replace('</triangles>', '<triangle v1="3" v2="1" v3="2"/></triangles>')
+
+// The reported failure: a P-series project with a tuned wall speed, sliced for an X2D. The browser
+// lays the 2-column P-series override onto the X2D's 6 columns by variant name, keeping the
+// X2D preset in the columns the P-series never had, so the prepared file never carries the
+// override verbatim and the proof was refused with "missing the selected process setting".
+test('accepts a per-variant process override the browser re-laid onto a wider machine', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'prepared-validation-variant-'))
+  try {
+    const sourceLayout = {
+      print_extruder_variant: ['Direct Drive Standard', 'Direct Drive High Flow'],
+      print_extruder_id: ['1', '1']
+    }
+    const x2dLayout = {
+      print_extruder_variant: ['Direct Drive Standard', 'Direct Drive High Flow', 'Direct Drive E3D High Flow', 'Bowden Standard', 'Bowden High Flow', 'Bowden E3D High Flow'],
+      print_extruder_id: ['1', '1', '1', '2', '2', '2']
+    }
+    const authored = ['250', '320']
+    const written = layProcessOverrideOnto(authored, sourceLayout, {
+      ...x2dLayout,
+      outer_wall_speed: ['200', '500', '500', '50', '50', '50']
+    }, 'outer_wall_speed')
+    assert.deepEqual(written, ['250', '320', '500', '50', '50', '50'])
+
+    const projectPath = await writeProject(dir, {
+      projectSettings: JSON.stringify({ ...validSettings(), ...x2dLayout, outer_wall_speed: written })
+    })
+    const tunedTarget: SlicingTarget = { ...target, processSettingOverrides: { layer_height: '0.2', outer_wall_speed: authored } }
+    await validatePreparedSlicingProject({ projectPath, target: tunedTarget, processOverridesLayout: sourceLayout })
+    // An older client that sends no layout still passes here: the P-series columns lead the X2D's.
+    await validatePreparedSlicingProject({ projectPath, target: tunedTarget })
+
+    // The transfer is redone, not waved through: a matched column that lost the tuning is refused.
+    const dropped = await writeProject(dir, {
+      fileName: 'dropped.3mf',
+      projectSettings: JSON.stringify({ ...validSettings(), ...x2dLayout, outer_wall_speed: ['200', '320', '500', '50', '50', '50'] })
+    })
+    await assert.rejects(
+      validatePreparedSlicingProject({ projectPath: dropped, target: tunedTarget, processOverridesLayout: sourceLayout }),
+      /missing the selected process setting outer_wall_speed/
+    )
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+// The reported refusal: a saved pressure-advance calibration adds an internal mode key and a K value
+// to the material's overrides. The writer drops the key and appends a K block to the start script,
+// so a check that compared the selection verbatim refused every such slice.
+test('accepts material overrides as the writer rewrites them for pressure advance', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'prepared-validation-pa-'))
+  try {
+    const pressureAdvance = {
+      enable_pressure_advance: '1',
+      pressure_advance: '0.02',
+      printstream_pressure_advance_mode: 'native',
+      filament_start_gcode: '; user start'
+    }
+    const written = applyFilamentSlotOverrides(validSettings(), { 1: { ...pressureAdvance, nozzle_temperature: '225' } }, [null])
+    assert.match(String((written.filament_start_gcode as string[])[0]), /; user start\n; PrintStream pressure advance begin/)
+    assert.equal(written.printstream_pressure_advance_mode, undefined)
+    const projectPath = await writeProject(dir, { projectSettings: JSON.stringify(written) })
+    const mapping = { ...target.filamentMappings![0]!, settingOverrides: { ...pressureAdvance, nozzle_temperature: '225' } }
+    await validatePreparedSlicingProject({ projectPath, target: { ...target, filamentMappings: [mapping] } })
+
+    // The K is still checked: a file written for another K is refused.
+    const otherK = applyFilamentSlotOverrides(validSettings(), { 1: { ...pressureAdvance, pressure_advance: '0.04', nozzle_temperature: '225' } }, [null])
+    const otherPath = await writeProject(dir, { fileName: 'other-k.3mf', projectSettings: JSON.stringify(otherK) })
+    await assert.rejects(
+      validatePreparedSlicingProject({ projectPath: otherPath, target: { ...target, filamentMappings: [mapping] } }),
+      /missing the selected setting/
+    )
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+// A cleared settings box sends "". The writers drop engine-hostile values, so the check must too:
+// it refused a cleared machine field, and a cleared filament temperature reached the engine empty.
+test('cleared machine and material fields are dropped by the writer and by the check alike', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'prepared-validation-cleared-'))
+  try {
+    const written = applyFilamentSlotOverrides(validSettings(), { 1: { nozzle_temperature: '', filament_flow_ratio: '0.99' } }, [null])
+    assert.deepEqual(written.nozzle_temperature, ['225'], 'the cleared temperature keeps the project value')
+    const projectPath = await writeProject(dir, { projectSettings: JSON.stringify(written) })
+    const mapping = { ...target.filamentMappings![0]!, settingOverrides: { nozzle_temperature: '' } }
+    await validatePreparedSlicingProject({
+      projectPath,
+      target: { ...target, machineSettingOverrides: { printable_height: '256', nozzle_diameter: ['', '0.4'] }, filamentMappings: [mapping] }
+    })
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
 
 function validSettings(): Record<string, unknown> {
   return {

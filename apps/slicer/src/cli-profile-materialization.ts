@@ -8,7 +8,7 @@
  */
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { layProcessOverrideOnto, type ProcessConfig, type SlicingPresetFile } from '@printstream/shared'
+import { layProcessOverrideOnto, readProcessVariantLayout, type ProcessConfig, type SlicingPresetFile } from '@printstream/shared'
 import { buildFilamentSlotCoverage, type FilamentSlotRequest } from './filament-slot-coverage.js'
 import { materializePortableBedAssets } from './portable-bed-assets.js'
 import { sanitizeProfileFileName } from './profile-file-name.js'
@@ -46,6 +46,18 @@ export async function prepareProfileArgs(input: {
   const filamentSettingOverrides = input.filamentSettingOverrides ?? {}
   const perMaterialFilamentOverrides = input.perMaterialFilamentOverrides ?? {}
 
+  // Read lazily and once: prepared input never needs it, and must not pay for it.
+  let embeddedRead: Promise<Record<string, unknown> | null> | null = null
+  const readEmbeddedSettings = (): Promise<Record<string, unknown> | null> => {
+    embeddedRead ??= readThreeMfProjectSettings(input.inputPath).catch((error: unknown) => {
+      // Not fatal, the request's own mappings still give a slot count, but it costs us
+      // the per-slot preset names, so say so rather than silently degrading coverage.
+      console.warn('[slicer] could not read embedded project settings for slot coverage and per-nozzle overrides', (error as Error).message)
+      return null
+    })
+    return embeddedRead
+  }
+
   // Non-filament presets materialize once each; filaments materialize PER SLOT below,
   // because two slots may share a preset yet carry different per-material tunes.
   const filamentFilesById = new Map<string, SlicingPresetFile>()
@@ -61,7 +73,8 @@ export async function prepareProfileArgs(input: {
     const presetOverrides = profile.kind === 'process'
       ? processSettingOverrides
       : profile.kind === 'machine' ? machineSettingOverrides : undefined
-    settingsPaths.push(await materializeProfileFile(profile, customDir, input.profileDir, presetOverrides))
+    const needsProject = profile.kind === 'process' && Object.values(processSettingOverrides).some(Array.isArray)
+    settingsPaths.push(await materializeProfileFile(profile, customDir, input.profileDir, presetOverrides, needsProject ? await readEmbeddedSettings() : null))
   }
 
   if (input.includeFilamentProfiles === false) {
@@ -72,12 +85,7 @@ export async function prepareProfileArgs(input: {
   // Pushing only the presets the request resolved to a file sent a short list
   // whenever a slot stayed on the project's own preset, which BambuStudio then
   // broadcast across every slot before segfaulting (issue #66).
-  const embeddedSettings = await readThreeMfProjectSettings(input.inputPath).catch((error: unknown) => {
-    // Not fatal, the request's own mappings still give a slot count, but it costs us
-    // the per-slot preset names, so say so rather than silently degrading coverage.
-    console.warn('[slicer] could not read embedded project settings for filament slot coverage', (error as Error).message)
-    return null
-  })
+  const embeddedSettings = await readEmbeddedSettings()
   const embeddedPresetNames = stringArrayValue(embeddedSettings?.filament_settings_id)
   // Supplied filament files indexed by their preset NAME, so a slot that stayed on the project's
   // own preset can still be covered by it: the API sends the workspace presets a project names, and
@@ -136,7 +144,8 @@ async function materializeProfileFile(
   profile: SlicingPresetFile,
   outputDir: string,
   profileDir: string,
-  overrides?: Record<string, string | string[]>
+  overrides?: Record<string, string | string[]>,
+  embeddedSettings?: Record<string, unknown> | null
 ): Promise<string> {
   await mkdir(outputDir, { recursive: true })
   const profilePath = path.join(outputDir, `${sanitizeProfileFileName(profile.id)}.json`)
@@ -148,7 +157,7 @@ async function materializeProfileFile(
     )
     const sanitized = sanitizeBuiltinSlicerProfileJson(builtinContent)
     if (overrides && Object.keys(overrides).length > 0) {
-      await writeFile(profilePath, applyProfileSettingOverrides(sanitized, overrides, profile.kind))
+      await writeFile(profilePath, applyProfileSettingOverrides(sanitized, overrides, profile.kind, embeddedSettings))
       return profilePath
     }
     await writeFile(profilePath, sanitized)
@@ -164,7 +173,7 @@ async function materializeProfileFile(
   // system base before handing it to the CLI.
   let resolved = await resolveCustomProfileConfig(profile.content, profile.kind, profileDir, profile.name) as ProcessConfig
   if (overrides && Object.keys(overrides).length > 0) {
-    resolved = layOverridesOntoPreset(resolved, overrides, profile.kind) as ProcessConfig
+    resolved = layOverridesOntoPreset(resolved, overrides, profile.kind, embeddedSettings) as ProcessConfig
   }
   if (profile.kind === 'machine') {
     resolved = await materializePortableBedAssets(resolved, outputDir)
@@ -174,26 +183,64 @@ async function materializeProfileFile(
 }
 
 /** Apply override values to serialized builtin profile JSON. */
-function applyProfileSettingOverrides(profileJson: string, overrides: Record<string, string | string[]>, kind: SlicingPresetFile['kind']): string {
+function applyProfileSettingOverrides(
+  profileJson: string,
+  overrides: Record<string, string | string[]>,
+  kind: SlicingPresetFile['kind'],
+  embeddedSettings?: Record<string, unknown> | null
+): string {
   const parsed = JSON.parse(profileJson) as Record<string, unknown>
-  return `${JSON.stringify(layOverridesOntoPreset(parsed, overrides, kind), null, 2)}\n`
+  return `${JSON.stringify(layOverridesOntoPreset(parsed, overrides, kind, embeddedSettings), null, 2)}\n`
 }
 
 /**
  * Write overrides over a materialized preset. A PROCESS override can be carried from another
  * machine's columns; written verbatim, its missing tail columns were read out of range by the
- * engine (an X1C wall speed reached an X2D's Bowden nozzle). The project this path sees is
- * already retargeted, so the authoring layout is unknown here: the override keeps its columns in
+ * engine (an X1C wall speed reached an X2D's Bowden nozzle).
+ *
+ * The API authors the project before this runs and lays such an override with the SOURCE layout,
+ * by variant name as Bambu Studio does. This path cannot see that layout, so when the project it
+ * loads was authored with THIS preset (same `print_settings_id`) and declares the preset's exact
+ * columns, the project's value for the key IS the transferred override and is used as is.
+ * Otherwise (authoring failed, or it named another preset) the override keeps its columns in
  * position and the preset supplies the rest (`layProcessOverrideOnto`).
  */
 function layOverridesOntoPreset(
   preset: Record<string, unknown>,
   overrides: Record<string, string | string[]>,
-  kind: SlicingPresetFile['kind']
+  kind: SlicingPresetFile['kind'],
+  embeddedSettings?: Record<string, unknown> | null
 ): Record<string, unknown> {
   const next = { ...preset }
+  const authored = kind === 'process' && embeddedSettings && authoredWithPreset(embeddedSettings, next) ? embeddedSettings : null
   for (const [key, value] of Object.entries(overrides)) {
-    next[key] = kind === 'process' && Array.isArray(value) ? layProcessOverrideOnto(value, null, next, key) : value
+    if (kind !== 'process' || !Array.isArray(value)) {
+      next[key] = value
+      continue
+    }
+    const laid = layProcessOverrideOnto(value, null, next, key)
+    const fromProject = authored?.[key]
+    const usable = Array.isArray(fromProject) && fromProject.length === laid.length
+      && fromProject.every((entry) => typeof entry === 'string')
+    next[key] = usable ? [...fromProject as string[]] : laid
   }
   return next
+}
+
+/** Whether the project was authored with this process preset, on the preset's exact columns. */
+function authoredWithPreset(project: Record<string, unknown>, preset: Record<string, unknown>): boolean {
+  const projectPreset = firstString(project.print_settings_id)
+  const presetName = firstString(preset.name)
+  if (!projectPreset || projectPreset !== presetName) return false
+  const a = readProcessVariantLayout(project)
+  const b = readProcessVariantLayout(preset)
+  return a != null && b != null
+    && a.print_extruder_id.join('\u0000') === b.print_extruder_id.join('\u0000')
+    && a.print_extruder_variant.join('\u0000') === b.print_extruder_variant.join('\u0000')
+}
+
+function firstString(value: unknown): string | null {
+  if (typeof value === 'string') return value.trim() || null
+  if (Array.isArray(value) && typeof value[0] === 'string') return value[0].trim() || null
+  return null
 }

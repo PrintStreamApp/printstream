@@ -39,6 +39,10 @@ import {
   applyProcessProfileToProjectSettings,
   canonicalCurrBedType,
   dropEngineHostileOverrides,
+  layProcessOverrideOnto,
+  readProcessVariantLayoutFromJson,
+  type ProcessVariantLayout,
+  filamentRebindSlotCount,
   serializeProcessBool,
   rebindProjectFilamentPhysics,
   type FilamentSlotRebind,
@@ -72,6 +76,28 @@ export interface AuthorSliceSettingsInput {
    * machine, process, filament, override, and plate settings are already authoritative.
    */
   runtimeOnly?: boolean
+  /**
+   * The source project's process nozzle layout, read BEFORE the machine was authored in. Carried
+   * per-nozzle overrides describe those columns; the machine step has already re-indexed the
+   * project's own, so reading the layout here would lay the overrides by position. Omitted keeps
+   * the old behaviour (the project's current layout).
+   */
+  processOverridesLayout?: ProcessVariantLayout | null
+}
+
+/**
+ * The process nozzle layout a project declares, or null when it declares none or cannot be read.
+ * Read before the machine step so carried per-nozzle overrides keep their source identity.
+ */
+export async function readProjectProcessLayout(projectPath: string): Promise<ProcessVariantLayout | null> {
+  try {
+    return readProcessVariantLayoutFromJson((await readEntry(projectPath, PROJECT_SETTINGS_ENTRY)).toString('utf8'))
+  } catch (error) {
+    // Best-effort: without the layout, carried per-nozzle overrides fall back to positional
+    // placement, which is how every slice behaved before. Say so rather than degrade silently.
+    console.warn('[slice-authoring] could not read the project process layout; per-nozzle overrides will be placed by position', (error as Error).message)
+    return null
+  }
 }
 
 /**
@@ -124,13 +150,25 @@ export async function authorSliceSettingsIntoProject(input: AuthorSliceSettingsI
       // loaded process preset overrides the project's embedded process values outright. Carrying
       // the project's deltas forward here would leave the kept project describing a print that
       // never happened, and they would be equally inert on a re-slice.
-      settings = applyProcessProfileToProjectSettings(settings, processConfig, input.target.processSettingOverrides ?? {})
+      settings = applyProcessProfileToProjectSettings(
+        settings,
+        processConfig,
+        input.target.processSettingOverrides ?? {},
+        undefined,
+        input.processOverridesLayout !== undefined ? { overridesLayout: input.processOverridesLayout } : {}
+      )
     } else if (input.target.processSettingOverrides) {
       // No resolvable preset (a project preset), but the overrides still happened: write them over
       // the project's own process values so they are not silently lost with the preset.
       // Same empty-numeric guard the bake applies (`@printstream/shared` `settings-value-guard.ts`):
       // a cleared field written as "" makes the engine abandon every key after it, silently.
-      for (const [key, value] of Object.entries(dropEngineHostileOverrides(input.target.processSettingOverrides))) settings[key] = value
+      // Per-nozzle vectors are laid onto the project's columns as the preset path does, or a
+      // P-series speed kept its 2 columns under an X2D's 6 and the Bowden nozzle read it.
+      for (const [key, value] of Object.entries(dropEngineHostileOverrides(input.target.processSettingOverrides))) {
+        settings[key] = Array.isArray(value)
+          ? layProcessOverrideOnto(value, input.processOverridesLayout ?? null, settings, key)
+          : value
+      }
     }
 
     // The project's OWN machine settings, on top of the machine authored in by the step before this
@@ -203,7 +241,7 @@ async function applyFilamentSelection(
   const mappings = input.target.filamentMappings ?? []
   if (mappings.length === 0) return settings
 
-  const slotCount = Math.max(...mappings.map((mapping) => mapping.projectFilamentId))
+  const slotCount = filamentRebindSlotCount(settings, mappings.map((mapping) => mapping.projectFilamentId))
   const configs: Array<ProcessConfig | null> = new Array(slotCount).fill(null)
   const rebinds: FilamentSlotRebind[] = new Array(slotCount).fill(null).map(() => ({ config: null }))
   const slotOverrides: Record<number, ProcessConfig> = {}

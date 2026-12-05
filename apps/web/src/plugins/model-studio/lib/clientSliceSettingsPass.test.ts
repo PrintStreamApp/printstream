@@ -1,7 +1,7 @@
 /** Browser slice authoring must describe the frozen target, not preserve save-time settings. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { SceneEdit, SlicingTarget } from '@printstream/shared'
+import { processOverrideWasWritten, readProcessVariantLayoutFromJson, type SceneEdit, type SlicingTarget } from '@printstream/shared'
 import { THREE_MF_MODEL_SETTINGS_ENTRY, THREE_MF_PROJECT_SETTINGS_ENTRY, THREE_MF_SLICE_INFO_ENTRY } from '@printstream/shared/three-mf'
 import { applyClientSliceSettings } from './clientSliceSettingsPass'
 import type { RetargetResolvers } from './browserMachineRetarget'
@@ -310,4 +310,94 @@ test('a purge grid edited for the selected dual-nozzle printer survives the reta
   })
   const settings = JSON.parse(decoder.decode(output[THREE_MF_PROJECT_SETTINGS_ENTRY])) as Record<string, unknown>
   assert.deepEqual(settings.flush_volumes_matrix, ['0', '111', '222', '0', '0', '333', '444', '0'])
+})
+
+// The reported refusal, end to end: a P-series project with a tuned wall speed, sliced for an X2D.
+// The bake lays the carried override onto the X2D's six nozzle columns; the server's proof check
+// must accept exactly what the bake wrote, given the layout the browser sends beside the project.
+test('a per-nozzle override the bake re-lays for an X2D passes the prepared-project check', async () => {
+  const sourceLayout = {
+    print_extruder_variant: ['Direct Drive Standard', 'Direct Drive High Flow'],
+    print_extruder_id: ['1', '1']
+  }
+  const output = p1pProject({ ...sourceLayout, outer_wall_speed: ['200', '300'] })
+  const sourceLayoutSent = readProcessVariantLayoutFromJson(decoder.decode(output[THREE_MF_PROJECT_SETTINGS_ENTRY]))
+  const x2dMachine = {
+    ...X2D_CONFIG,
+    extruder_variant_list: ['Direct Drive Standard,Direct Drive High Flow,Direct Drive E3D High Flow', 'Bowden Standard,Bowden High Flow,Bowden E3D High Flow']
+  }
+  const resolvers: RetargetResolvers = {
+    ...dualMachineResolvers(x2dMachine),
+    process: async () => ({
+      config: {
+        name: '0.20mm Standard @BBL X2D',
+        print_extruder_variant: ['Direct Drive Standard', 'Direct Drive High Flow', 'Direct Drive E3D High Flow', 'Bowden Standard', 'Bowden High Flow', 'Bowden E3D High Flow'],
+        print_extruder_id: ['1', '1', '1', '2', '2', '2'],
+        outer_wall_speed: ['200', '500', '500', '50', '50', '50']
+      },
+      baseConfig: {},
+      overriddenKeys: []
+    })
+  }
+  const authored = ['250', '320']
+  await applyClientSliceSettings(output, { plates: [] } as unknown as SceneEdit, {
+    target: { ...X2D_TARGET, processProfileId: 'process:x2d', processSettingOverrides: { outer_wall_speed: authored } },
+    slicerTargetId: null,
+    resolvers
+  })
+  const settings = JSON.parse(decoder.decode(output[THREE_MF_PROJECT_SETTINGS_ENTRY])) as Record<string, unknown>
+
+  assert.deepEqual(settings.outer_wall_speed, ['250', '320', '500', '50', '50', '50'], 'tuning lands on the matching X2D nozzle columns')
+  assert.deepEqual(sourceLayoutSent, sourceLayout)
+  assert.equal(processOverrideWasWritten(settings, 'outer_wall_speed', authored, sourceLayoutSent), true)
+})
+
+// A project whose last slot has no mapping (a mixed-filament recipe slot is never mapped). The
+// rebind list was sized from the highest MAPPED slot, the shared rebind refuses a list that does not
+// cover every project slot, and so no material preset was written at all and the slice was refused.
+test('a material preset is written even when the last project slot has no mapping', async () => {
+  const output = p1pProject()
+  const resolvers: RetargetResolvers = {
+    ...dualMachineResolvers(X2D_CONFIG),
+    filament: async () => ({
+      config: { name: 'Bambu PLA Basic @BBL X2D', filament_type: ['PLA'], nozzle_temperature: ['220'] },
+      baseConfig: {},
+      overriddenKeys: []
+    })
+  }
+  await applyClientSliceSettings(output, { plates: [] } as unknown as SceneEdit, {
+    target: {
+      ...X2D_TARGET,
+      filamentMappings: [{ projectFilamentId: 1, profileId: 'filament:pla', materialType: 'PLA', color: '#FFFFFF', source: 'manual' }]
+    },
+    slicerTargetId: null,
+    resolvers
+  })
+  const settings = JSON.parse(decoder.decode(output[THREE_MF_PROJECT_SETTINGS_ENTRY])) as Record<string, unknown>
+  assert.deepEqual(settings.filament_settings_id, ['Bambu PLA Basic @BBL X2D', 'Generic PETG'], 'slot 1 rebound, slot 2 kept')
+})
+
+// With no resolvable process preset (a preset saved inside the project) the overrides were written
+// verbatim after the machine switch: a P-series speed kept 2 columns under the X2D's 6.
+test('without a resolvable process preset, a per-nozzle override is still laid onto the new columns', async () => {
+  const sourceLayout = {
+    print_extruder_variant: ['Direct Drive Standard', 'Direct Drive High Flow'],
+    print_extruder_id: ['1', '1']
+  }
+  const output = p1pProject({ ...sourceLayout, outer_wall_speed: ['200', '300'] })
+  const x2dMachine = {
+    ...X2D_CONFIG,
+    extruder_variant_list: ['Direct Drive Standard,Direct Drive High Flow,Direct Drive E3D High Flow', 'Bowden Standard,Bowden High Flow,Bowden E3D High Flow']
+  }
+  const base = dualMachineResolvers(x2dMachine)
+  await applyClientSliceSettings(output, { plates: [] } as unknown as SceneEdit, {
+    target: { ...X2D_TARGET, processProfileId: 'project:process', processSettingOverrides: { outer_wall_speed: ['250', '320'] } },
+    slicerTargetId: null,
+    resolvers: { ...base, canResolve: (id) => !id.startsWith('project:') }
+  })
+  const settings = JSON.parse(decoder.decode(output[THREE_MF_PROJECT_SETTINGS_ENTRY])) as Record<string, unknown>
+  const written = settings.outer_wall_speed as string[]
+  assert.equal(written.length, 6, 'one value per X2D column')
+  assert.deepEqual(written.slice(0, 2), ['250', '320'])
+  assert.equal(processOverrideWasWritten(settings, 'outer_wall_speed', ['250', '320'], sourceLayout), true)
 })

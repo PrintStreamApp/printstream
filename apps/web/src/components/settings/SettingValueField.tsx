@@ -18,6 +18,15 @@ import { useTr } from '../../localization/i18n'
  */
 export const SCALAR_CONTROL_WIDTH = 200
 
+/**
+ * The sizing every scalar control uses: {@link SCALAR_CONTROL_WIDTH} wherever it fits, shrinking
+ * only when its row is narrower. A labelled per-extruder field is about 300px wide (label, gap,
+ * control, reset), which is more than a settings card leaves on a 375px phone, so a fixed width
+ * pushed the boxes past the card's edge. Desktop rows are wider than the control, so they keep the
+ * aligned 200px.
+ */
+const SCALAR_CONTROL_SX = { width: SCALAR_CONTROL_WIDTH, maxWidth: '100%', minWidth: 0 } as const
+
 /** A project material offered by filament-index settings ("Support/raft base" etc.). */
 export interface SettingFilamentChoice {
   /** 1-based filament index as the config stores it (position in the project's material list). */
@@ -154,7 +163,7 @@ function SettingControl(props: SettingValueFieldProps): JSX.Element {
         placeholder={mixed ? tr('settings.value.mixed') : undefined}
         disabled={!enabled}
         onChange={(_event, value) => { if (typeof value === 'string') onScalarChange(settingKey, value) }}
-        sx={{ width: SCALAR_CONTROL_WIDTH }}
+        sx={SCALAR_CONTROL_SX}
       >
         <Option value="0">{tr('settings.value.default')}</Option>
         {filamentChoices.map((choice) => (
@@ -177,7 +186,7 @@ function SettingControl(props: SettingValueFieldProps): JSX.Element {
   // source of truth and can still be cleared.
   if (option.guiType === 'color') {
     return (
-      <Stack direction="row" spacing={0.75} alignItems="center" sx={{ width: SCALAR_CONTROL_WIDTH }}>
+      <Stack direction="row" spacing={0.75} alignItems="center" sx={SCALAR_CONTROL_SX}>
         <Box
           component="input"
           type="color"
@@ -235,7 +244,7 @@ function SettingControl(props: SettingValueFieldProps): JSX.Element {
         placeholder={mixed ? tr('settings.value.mixed') : undefined}
         disabled={!enabled}
         onChange={(_event, value) => { if (typeof value === 'string') onScalarChange(settingKey, value) }}
-        sx={{ width: SCALAR_CONTROL_WIDTH }}
+        sx={SCALAR_CONTROL_SX}
       >
         {values.map((value) => {
           const labelIndex = labels.indexOf(value)
@@ -318,7 +327,7 @@ function SettingControl(props: SettingValueFieldProps): JSX.Element {
       // and point fields used to stretch to 280 and vectors were capped at 180, so a row's controls
       // were three different lengths depending on the option's type. A row with several controls
       // (per-extruder variants) wraps rather than shrinking them out of alignment.
-      sx={{ width: SCALAR_CONTROL_WIDTH }}
+      sx={SCALAR_CONTROL_SX}
     />
   )
 }
@@ -355,7 +364,7 @@ export function SettingValueField(props: SettingValueFieldProps): JSX.Element {
     </Typography>
   )
   return (
-    <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
+    <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0, maxWidth: '100%' }}>
       {props.original
         ? <Tooltip title={`${props.original.label}: ${props.original.value}`} variant="soft" disableInteractive>{label}</Tooltip>
         : label}

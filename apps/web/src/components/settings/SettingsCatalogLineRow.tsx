@@ -119,7 +119,9 @@ export function SettingsCatalogLineRow(props: SettingsCatalogLineRowProps): JSX.
                 direction="row"
                 spacing={0.25}
                 alignItems="center"
-                sx={spansRow ? { flex: 1, minWidth: 0 } : undefined}
+                // Allowed to shrink so a labelled field narrows on a phone instead of overhanging
+                // the card (see SCALAR_CONTROL_SX); at desktop widths it never needs to.
+                sx={spansRow ? { flex: 1, minWidth: 0 } : { minWidth: 0, maxWidth: '100%' }}
               >
                 {column.prefix}
                 <SettingValueField

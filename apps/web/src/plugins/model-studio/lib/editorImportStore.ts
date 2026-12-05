@@ -19,6 +19,7 @@
 import { importFormatExtensions } from '@printstream/shared'
 import type { ImportedObjectInput } from '@printstream/shared/three-mf'
 import type { ImportNormalization, SceneEdit, StagedImport, StagedImportFormat } from '@printstream/shared'
+import { fileInputAccept } from '../../../lib/fileInputAccept'
 
 export type { ImportNormalization }
 
@@ -37,8 +38,8 @@ export type { ImportNormalization }
  * picker that offers an extension the detector does not recognise refuses the file after the dialog
  * closes, which is the exact failure this function's own doc comment already warned about.
  */
-export function importFileAccept(store: EditorImportStore): string {
-  return importFormatExtensions(store.importableFormats).join(',')
+export function importFileAccept(store: EditorImportStore, companions: readonly string[] = []): string {
+  return fileInputAccept([...importFormatExtensions(store.importableFormats), ...companions])
 }
 
 export interface EditorImportStore {

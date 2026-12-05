@@ -132,6 +132,7 @@ import { SliceFileModal } from '../components/library/SliceFileModal'
 import { SliceResultModal, SliceThenPrintModal } from '../components/library/SliceThenPrintModal'
 import { ListSkeleton } from '../components/ListSkeleton'
 import { libraryGroupKey, librarySortKey, libraryViewModeKey } from '../lib/storageKeys'
+import { fileInputAccept } from '../lib/fileInputAccept'
 
 /**
  * What the library's file picker offers: every staged-import format, plus G-code.
@@ -144,7 +145,7 @@ import { libraryGroupKey, librarySortKey, libraryViewModeKey } from '../lib/stor
  */
 // MTL is a companion resource rather than an importable model, but it must be uploadable beside an
 // OBJ so a later library-backed editor import can resolve the OBJ's `mtllib` reference.
-const LIBRARY_UPLOAD_ACCEPT = ['.gcode', '.mtl', ...importFormatExtensions(STAGED_IMPORT_FORMATS)].join(',')
+const LIBRARY_UPLOAD_ACCEPT = fileInputAccept(['.gcode', '.mtl', ...importFormatExtensions(STAGED_IMPORT_FORMATS)])
 
 type LibraryContextMenuState =
   | { kind: 'file'; file: LibraryFile; x: number; y: number }

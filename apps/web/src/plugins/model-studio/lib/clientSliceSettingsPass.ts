@@ -12,6 +12,8 @@ import {
   applyMachineSettingOverrides,
   applyProcessProfileToProjectSettings,
   canonicalCurrBedType,
+  filamentRebindSlotCount,
+  layProcessOverrideOnto,
   firstProfileString,
   parseBuiltinSlicingPresetId,
   readProcessVariantLayout,
@@ -88,10 +90,14 @@ export async function applyClientSliceSettings(
       { overridesLayout: sourceProcessLayout }
     )
   } else if (pass.target.processSettingOverrides) {
-    settings = parseSettings(applyGlobalProcessOverrides(
-      JSON.stringify(settings),
-      pass.target.processSettingOverrides
-    ))
+    // No resolvable preset, but the machine may still have changed: lay per-nozzle vectors onto
+    // the new columns from the source layout, as the preset path does. Verbatim, a P-series speed
+    // kept 2 columns under an X2D's 6 and the Bowden nozzle read it.
+    const laid = Object.fromEntries(Object.entries(pass.target.processSettingOverrides).map(([key, value]) => [
+      key,
+      Array.isArray(value) ? layProcessOverrideOnto(value, sourceProcessLayout, settings, key) : value
+    ]))
+    settings = parseSettings(applyGlobalProcessOverrides(JSON.stringify(settings), laid))
   }
 
   settings = applyMachineSettingOverrides(
@@ -163,7 +169,7 @@ async function applyFilamentTarget(
   const mappings = pass.target.filamentMappings ?? []
   if (mappings.length === 0) return settings
 
-  const slotCount = Math.max(...mappings.map((mapping) => mapping.projectFilamentId))
+  const slotCount = filamentRebindSlotCount(settings, mappings.map((mapping) => mapping.projectFilamentId))
   const configs: Array<ProcessConfig | null> = new Array(slotCount).fill(null)
   const rebinds: Array<{ config: ProcessConfig | null; settingsId?: string | null }> = new Array(slotCount)
     .fill(null)

@@ -2,7 +2,7 @@
  * Which settings BambuStudio stores PER EXTRUDER VARIANT: the authority for every array width in a
  * project config.
  *
- * OWNS the variant-width rule for BOTH domains. A project's arrays are not one uniform shape: a key
+ * OWNS the variant-width rule for the filament, process and printer domains. A project's arrays are not one uniform shape: a key
  * in {@link FILAMENT_OPTIONS_WITH_VARIANT} carries one value per (slot x variant) and every other
  * filament key one per slot; the process side splits the same way on
  * {@link PRINT_OPTIONS_WITH_VARIANT}. On a dual-nozzle H2D project with 3 materials that is 6
@@ -118,6 +118,60 @@ export const PRINT_OPTIONS_WITH_VARIANT: ReadonlySet<string> = new Set([
   'print_extruder_id',
   'print_extruder_variant',
   'top_solid_infill_flow_ratio'
+])
+
+/**
+ * BambuStudio's `printer_options_with_variant_1`: MACHINE settings stored one value per
+ * `printer_extruder_variant` row (an X2D has 6 rows: 3 direct-drive, 3 Bowden), not one per
+ * extruder. Verbatim from `PrintConfig.cpp` at 2.8.3.66.
+ */
+export const PRINTER_OPTIONS_WITH_VARIANT: ReadonlySet<string> = new Set([
+  'nozzle_volume',
+  'retraction_length',
+  'z_hop',
+  'retract_lift_above',
+  'retract_lift_below',
+  'z_hop_types',
+  'retraction_speed',
+  'deretraction_speed',
+  'retraction_minimum_travel',
+  'retract_when_changing_layer',
+  'wipe',
+  'wipe_distance',
+  'retract_before_wipe',
+  'retract_length_toolchange',
+  'retract_restart_extra',
+  'retract_restart_extra_toolchange',
+  'long_retractions_when_cut',
+  'retraction_distances_when_cut',
+  'nozzle_type',
+  'printer_extruder_id',
+  'printer_extruder_variant',
+  'hotend_cooling_rate',
+  'hotend_heating_rate',
+  'nozzle_flush_dataset'
+])
+
+/**
+ * BambuStudio's `printer_options_with_variant_2`: motion limits stored TWO values (Normal, Silent)
+ * per `printer_extruder_variant` row. Verbatim from `PrintConfig.cpp` at 2.8.3.66.
+ */
+export const PRINTER_OPTIONS_WITH_SILENT_VARIANT: ReadonlySet<string> = new Set([
+  'machine_max_acceleration_x',
+  'machine_max_acceleration_y',
+  'machine_max_acceleration_z',
+  'machine_max_acceleration_e',
+  'machine_max_acceleration_extruding',
+  'machine_max_acceleration_retracting',
+  'machine_max_acceleration_travel',
+  'machine_max_speed_x',
+  'machine_max_speed_y',
+  'machine_max_speed_z',
+  'machine_max_speed_e',
+  'machine_max_jerk_x',
+  'machine_max_jerk_y',
+  'machine_max_jerk_z',
+  'machine_max_jerk_e'
 ])
 
 /** Whether a FILAMENT setting is stored one value per extruder variant. */

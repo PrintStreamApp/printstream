@@ -19,6 +19,7 @@
  */
 import { lazy, useCallback, useMemo, useRef, useState } from 'react'
 import { Box } from '@mui/joy'
+import { readProcessVariantLayoutFromJson } from '@printstream/shared'
 import EditorView from './EditorView'
 import { slicingTargetWithSavedMaterials } from '../../lib/slicingTargetMaterials'
 import { useMobileViewport } from '../../components/useMobileViewport'
@@ -108,6 +109,8 @@ export function LocalEditorSurface({ project, projectFile, importStore, archiveR
         project.fileName,
         {
           preparedProject: { contractVersion: 1 },
+          // The overrides describe the opened project's nozzle columns, not the target's.
+          processOverridesLayout: readProcessVariantLayoutFromJson(project.archive.indexEntries().projectSettingsJson),
           slicerTargetId: controller.selectedSlicerTargetId || undefined,
           target: safeTarget,
           plate: options.plate,

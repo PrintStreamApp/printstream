@@ -8,7 +8,7 @@
 import { rm } from 'node:fs/promises'
 import type { Request } from 'express'
 import { z } from 'zod'
-import { slicingTargetSchema, text } from '@printstream/shared'
+import { processVariantLayoutSchema, slicingTargetSchema, text } from '@printstream/shared'
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
 import { authorizePreparedSlicingConfiguration, preparedSlicingConfigurationDigest, preparedSlicingSourceExpiry } from '../lib/prepared-slicing-source.js'
 import { validatePreparedSlicingProject } from '../lib/prepared-slicing-validation.js'
@@ -52,7 +52,9 @@ export const chunkUploadCompleteSchema = z.object({
     sourceFileId: z.string().trim().min(1),
     slicerTargetId: z.string().trim().min(1).nullable().optional(),
     configurationBaseVersionId: z.string().trim().min(1).nullable().optional(),
-    target: slicingTargetSchema
+    target: slicingTargetSchema,
+    /** The source's process nozzle layout; see `processVariantLayoutSchema`. */
+    processOverridesLayout: processVariantLayoutSchema.nullable().optional()
   }).optional()
 }).superRefine((value, context) => {
   if (!value.preparedSlicing) return
@@ -361,7 +363,8 @@ async function stageLibraryUploadSnapshot(input: {
     await validatePreparedSlicingProject({
       projectPath: input.sourcePath,
       target: input.preparedSlicing.target,
-      printerModel: authorization.printerModel
+      printerModel: authorization.printerModel,
+      processOverridesLayout: input.preparedSlicing.processOverridesLayout ?? null
     })
   }
   const snapshot = await ensureLibrarySnapshotFromLocalPath({

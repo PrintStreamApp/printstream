@@ -16,6 +16,7 @@
  */
 import { downloadBlob } from '../../../lib/downloadBlob'
 import { tr } from '../../../localization/i18n'
+import { fileInputAccept } from '../../../lib/fileInputAccept'
 
 /**
  * Minimal structural typings for the File System Access API, which the bundled DOM lib does not
@@ -105,7 +106,7 @@ export function pickLocalProjectFileViaInput(): Promise<LocalProjectFile | null>
   return new Promise((resolve) => {
     const input = document.createElement('input')
     input.type = 'file'
-    input.accept = '.3mf'
+    input.accept = fileInputAccept(['.3mf'])
     input.style.display = 'none'
     document.body.appendChild(input)
     const settle = (file: File | null) => { input.remove(); resolve(file ? localProjectFileFromFile(file) : null) }

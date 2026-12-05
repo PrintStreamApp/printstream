@@ -26,7 +26,7 @@ import { conflict, HttpError, notFound } from './http-error.js'
 import { persistHistoryThumbnailFromLibrary } from './job-history-thumbnail-source.js'
 import { discardHiddenSlicedOutput, persistLibraryFileFromLocalPath } from './library-files.js'
 import { printerManager } from './printer-manager.js'
-import { authorSliceSettingsIntoProject } from './slice-settings-authoring.js'
+import { authorSliceSettingsIntoProject, readProjectProcessLayout } from './slice-settings-authoring.js'
 import { preserveSlicedProject } from './sliced-project-preservation.js'
 import { deletePrintJobThumbnail } from './print-job-thumbnails.js'
 import { authorProjectMachineFromProfile } from './save-retarget.js'
@@ -999,6 +999,9 @@ export class SlicingJobs {
       // authoring and must not be rewritten here. Never rely on the slicer to retarget or on built-in
       // profile fallbacks surviving; best-effort, so an unresolvable machine degrades to the old
       // behaviour.
+      // Read before the machine is authored: carried per-nozzle process overrides describe these
+      // columns, and the machine step re-indexes them.
+      const processOverridesLayout = job.request.preparedSource ? null : await readProjectProcessLayout(sourcePath)
       if (!job.request.preparedSource) {
         const machineProfile = job.profileFiles.find((profile) => profile.kind === 'machine')
         if (machineProfile) {
@@ -1052,7 +1055,8 @@ export class SlicingJobs {
           hasFilamentTrackSwitch,
           // The browser-prepared-v1 contract makes every editor-owned setting in the snapshot
           // authoritative. Only the live printer fact above may still be authored here.
-          runtimeOnly: job.request.preparedSource?.contractVersion === 1
+          runtimeOnly: job.request.preparedSource?.contractVersion === 1,
+          processOverridesLayout
         }).catch((error: unknown) => {
           this.logJobEvent(job, 'warn', `Could not author the slice settings into the project: ${(error as Error).message}`)
           return null

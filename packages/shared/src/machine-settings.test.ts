@@ -8,6 +8,7 @@ import {
   machineExtruderCount,
   machineSettingsCatalog,
   machineSupportsSilentMode,
+  machineVariantRow,
   setMachineColumnValue
 } from './machine-settings.js'
 import { applyRectangularMachineBuildVolume } from './machine-build-volume.js'
@@ -228,4 +229,34 @@ test('a saved printer preset carries a per-extruder edit as a full vector', () =
   })
   assert.deepEqual(saved.retraction_length, ['0.8', '2.4'])
   assert.deepEqual(saved.extruder_offset, ['0x0', '20x0'])
+})
+
+// Real X2D 0.4 values (BambuStudio 2.8.3.66). Retraction is stored per nozzle-type row, so element 1
+// is the left nozzle's High Flow row: the "Extruder 2" column showed 0.8 where the Bowden nozzle
+// really retracts 2, and an edit there changed the wrong nozzle.
+const X2D_MACHINE = {
+  nozzle_diameter: ['0.4', '0.4'],
+  printer_extruder_variant: ['Direct Drive Standard', 'Direct Drive High Flow', 'Direct Drive E3D High Flow', 'Bowden Standard', 'Bowden High Flow', 'Bowden E3D High Flow'],
+  printer_extruder_id: ['1', '1', '1', '2', '2', '2'],
+  extruder_type: ['Direct Drive', 'Bowden'],
+  default_nozzle_volume_type: ['Standard', 'Standard'],
+  retraction_length: ['0.8', '0.8', '0.8', '2', '2', '2'],
+  machine_max_speed_x: ['1000', '900', '1000', '900', '1000', '900', '1000', '900', '1000', '900', '1000', '900'],
+  silent_mode: '1'
+}
+
+test('per-nozzle-type machine settings show and edit the row for each extruder, as Bambu Studio does', () => {
+  const columns = machineColumnsForPage('retraction_length', 'extruder', X2D_MACHINE)
+  assert.deepEqual(columns.map((column) => column.index), [0, 3])
+  assert.equal(machineColumnValue(X2D_MACHINE.retraction_length, columns[1]!.index), '2', 'the Bowden nozzle')
+  assert.deepEqual(setMachineColumnValue(X2D_MACHINE.retraction_length, columns[1]!.index, '2.5'), ['0.8', '0.8', '0.8', '2.5', '2', '2'])
+  // An extruder-indexed option on the same page keeps the plain extruder index.
+  assert.deepEqual(machineColumnsForPage('nozzle_diameter', 'extruder', X2D_MACHINE).map((column) => column.index), [0, 1])
+})
+
+test('an installed High Flow nozzle selects its own row, and motion limits read that row Normal then Silent', () => {
+  const highFlow = { ...X2D_MACHINE, nozzle_volume_type: ['High Flow', 'Standard'] }
+  assert.deepEqual(machineColumnsForPage('retraction_length', 'extruder', highFlow).map((column) => column.index), [1, 3])
+  assert.deepEqual(machineColumnsForPage('machine_max_speed_x', 'motion-ability', highFlow).map((column) => column.index), [2, 3])
+  assert.equal(machineVariantRow({ nozzle_diameter: ['0.4'] }, 0), null, 'no layout: callers keep the plain index')
 })
