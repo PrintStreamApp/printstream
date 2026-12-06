@@ -48,7 +48,7 @@ import { assertRequestPermission, requireRequestPermission } from '../lib/author
 import { requireRequestWorkspaceId, requireRouteParam, sendModelBuffer } from '../lib/request-helpers.js'
 import { slicingJobs } from '../lib/slicing-jobs.js'
 import { broadcastJobsChanged, broadcastPrintDispatchChanged } from '../lib/ws-resource-events.js'
-import { readRecordedPrintStartOptions } from '../lib/print-job-options.js'
+import { readRecordedPrintStartOptions, readRecordedSkippedInstances } from '../lib/print-job-options.js'
 import { readRecordedPrintPauseSchedule } from '../lib/print-pause-schedule-scan.js'
 import { parseAmsMapping, reprintJobFromRow, toPrintJobKind } from '../lib/print-reprint.js'
 import { invalidRequest } from '../lib/validation-error.js'
@@ -105,6 +105,7 @@ interface ModernJobRow extends JobRowBase {
   sourceProjectFileId: string | null
   sliceSettingsJson: string | null
   printOptionsJson: string | null
+  skippedInstanceIdsJson: string | null
   printSetupJson: string | null
   printer: { name: string }
   file: {
@@ -382,6 +383,7 @@ async function listJobs(workspaceId: string, printerId: string | undefined): Pro
         bedLevel: true,
         amsMapping: true,
         printOptionsJson: true,
+        skippedInstanceIdsJson: true,
         printSetupJson: true,
         pauseScheduleJson: true,
         progressPercent: true,
@@ -475,6 +477,7 @@ async function toPrintJobDto(row: PrintJobRow, activity: AuditLogEntry[], faults
     // Shared with `reprintJobFromRow`, so the print dialog and an override-less
     // `POST /jobs/:id/reprint` restore this job's options identically.
     printOptions: readRecordedPrintStartOptions(row),
+    skippedInstanceIds: 'skippedInstanceIdsJson' in row ? readRecordedSkippedInstances(row) : null,
     // Only the FALLBACK set of pause markers: the printer's own `p_list` outranks it wherever the
     // firmware reports one, so the browser resolves between the two rather than trusting this.
     pauseSchedule: 'pauseScheduleJson' in row ? readRecordedPrintPauseSchedule(row) : null,

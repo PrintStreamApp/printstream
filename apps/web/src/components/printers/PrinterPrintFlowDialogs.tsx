@@ -84,6 +84,7 @@ export function PrinterPrintFlowDialogs({
           defaultPlate={printTarget.defaultPlate}
           defaultPrintOptions={printTarget.defaultPrintOptions}
           defaultAmsMapping={printTarget.defaultAmsMapping}
+          defaultSkipInstances={printTarget.defaultSkipInstances}
           submitPrint={printTarget.submitPrint}
           onSubmitted={() => {
             void queryClient.invalidateQueries({ queryKey: ['jobs'] })

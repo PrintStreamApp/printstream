@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { readRecordedPrintStartOptions, serializeRecordedPrintStartOptions } from './print-job-options.js'
+import {
+  readRecordedPrintStartOptions,
+  readRecordedSkippedInstances,
+  serializeRecordedPrintStartOptions,
+  serializeRecordedSkippedInstances
+} from './print-job-options.js'
 
 const CHOICE = {
   bedLevel: 'auto',
@@ -53,4 +58,22 @@ test('a corrupt or foreign column reads as nothing known rather than throwing', 
 test('a missing selection leaves the column null rather than storing "null"', () => {
   assert.equal(serializeRecordedPrintStartOptions(null), null)
   assert.equal(serializeRecordedPrintStartOptions(undefined), null)
+})
+
+test('skipped instances survive the round trip through their column', () => {
+  const skippedInstanceIdsJson = serializeRecordedSkippedInstances([41, 42, 41])
+
+  assert.deepEqual(readRecordedSkippedInstances({ skippedInstanceIdsJson }), [41, 42])
+})
+
+test('a print that skipped nothing records no selection', () => {
+  assert.equal(serializeRecordedSkippedInstances([]), null)
+  assert.equal(serializeRecordedSkippedInstances(null), null)
+  assert.equal(readRecordedSkippedInstances({ skippedInstanceIdsJson: null }), null)
+  assert.equal(readRecordedSkippedInstances({}), null)
+})
+
+test('an unreadable skipped-instances column degrades to no selection', () => {
+  assert.equal(readRecordedSkippedInstances({ skippedInstanceIdsJson: '{not json' }), null)
+  assert.equal(readRecordedSkippedInstances({ skippedInstanceIdsJson: '["a"]' }), null)
 })

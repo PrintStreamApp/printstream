@@ -1,5 +1,6 @@
 /**
- * The codec for `PrintJob.printOptionsJson`: what a print was started with, and how a
+ * The codec for `PrintJob.printOptionsJson` and `PrintJob.skippedInstanceIdsJson`: what a
+ * print was started with (its options and the objects left out), and how a
  * re-print gets it back.
  *
  * Owns BOTH directions in one module on purpose. The jobs DTO (what the print dialog
@@ -15,6 +16,7 @@
  */
 import { printStartOptionSelectionSchema, renderText, zodErrorText } from '@printstream/shared'
 import type { PrintStartOptionSelection } from '@printstream/shared'
+import { z } from 'zod'
 
 /**
  * What a `PrintJob` row records about its print-start options. A field is ABSENT when the
@@ -96,5 +98,53 @@ function parseRecordedPrintStartOptions(json: string | null | undefined): Record
  */
 function warnUnreadableRecordedOptions(reason: string): null {
   console.warn(`[print-job-options] ignoring unreadable PrintJob.printOptionsJson: ${reason}`)
+  return null
+}
+
+/**
+ * The subset of a `PrintJob` row the skipped-objects codec reads. Optional so the legacy jobs
+ * query (raw SQL that predates the column) still satisfies it.
+ */
+export interface RecordedSkippedInstancesRow {
+  skippedInstanceIdsJson?: string | null
+}
+
+/**
+ * Serialize the instance `identify_id`s a print skipped at start (the dispatcher's resolved
+ * union of the request's `skipObjects` and `skipInstances`). Null when nothing was skipped, so
+ * "every object printed" and "never recorded" both read back as no selection.
+ */
+export function serializeRecordedSkippedInstances(identifyIds: readonly number[] | null | undefined): string | null {
+  if (!identifyIds || identifyIds.length === 0) return null
+  return JSON.stringify([...new Set(identifyIds)])
+}
+
+/**
+ * Read back the instance `identify_id`s a print skipped at start, or null when it skipped none
+ * or the row never recorded any. The ids name placements in THIS job's file and plate, so a
+ * caller restoring them onto another plate must drop them.
+ *
+ * Like the options above, an unreadable value degrades to null (print everything) rather than
+ * failing the history page or the re-print.
+ */
+export function readRecordedSkippedInstances(row: RecordedSkippedInstancesRow): number[] | null {
+  const json = row.skippedInstanceIdsJson
+  if (!json) return null
+  let raw: unknown
+  try {
+    raw = JSON.parse(json)
+  } catch {
+    return warnUnreadableSkippedInstances('invalid JSON')
+  }
+  const parsed = recordedSkippedInstancesSchema.safeParse(raw)
+  if (!parsed.success) return warnUnreadableSkippedInstances(renderText('en-US', zodErrorText(parsed.error)))
+  return parsed.data.length > 0 ? parsed.data : null
+}
+
+const recordedSkippedInstancesSchema = z.array(z.number().int().positive())
+
+/** See {@link warnUnreadableRecordedOptions}; the column holds object ids, never a secret. */
+function warnUnreadableSkippedInstances(reason: string): null {
+  console.warn(`[print-job-options] ignoring unreadable PrintJob.skippedInstanceIdsJson: ${reason}`)
   return null
 }

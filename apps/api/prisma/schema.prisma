@@ -584,6 +584,11 @@ model PrintJob {
   /// exactly as a fresh print would. Null for rows written before this column and for
   /// externally started prints, where the choices were never ours to see.
   printOptionsJson       String?
+  /// Serialized JSON array of the instance `identify_id`s deselected in the print dialog and
+  /// skipped at start, so re-printing this job starts with the same objects left out. Ids are
+  /// specific to this job's file and plate. Null when every object printed, for rows written
+  /// before this column, and for externally started prints.
+  skippedInstanceIdsJson String?
   /// Serialized `PrintPauseSchedule` scanned out of the G-code this job DISPATCHED, so the live
   /// progress bar can mark the pauses coming up. Snapshot, not live: it describes the bytes that
   /// were sent, because the library file moves on afterwards (a slice's pause edits are never

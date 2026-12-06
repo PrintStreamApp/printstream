@@ -833,6 +833,7 @@ class PrintDispatcher {
       bedLevel: job.options.bedLevel !== 'off',
       amsMapping: job.options.amsMapping ?? null,
       printOptions: job.selectedPrintOptions,
+      skippedInstanceIds: job.postStartSkipObjectIds,
       calibrationOption: null
     }
   }

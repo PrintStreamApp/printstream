@@ -426,6 +426,7 @@ export function PrintersView() {
                 defaultPlate: reprintJob.plate ?? 1,
                 defaultPrintOptions: reprintJob.printOptions,
                 defaultAmsMapping: reprintJob.amsMapping,
+                defaultSkipInstances: reprintJob.skippedInstanceIds,
                 submitPrint: async ({ printerId, body }) => {
                   await restartJob.mutateAsync({
                     jobId: reprintJob.id,

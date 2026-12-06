@@ -1,6 +1,40 @@
 {
   "releases": [
     {
+      "version": "1.4.6",
+      "releasedOn": "2026-12-05",
+      "changes": [
+        "History: re-printing a plate now leaves out the same objects the original print left out, instead of printing every object. You can still tick objects back in before printing. Prints made before this update start with every object selected.",
+        "Print queue: an object left out of a queued item saved by an earlier version can now be ticked back in."
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "Verlauf: Beim erneuten Drucken einer Druckplatte werden jetzt dieselben Objekte weggelassen wie beim ursprünglichen Druck, statt alle Objekte zu drucken. Du kannst Objekte vor dem Drucken weiterhin wieder anhaken. Bei Drucken, die vor diesem Update entstanden sind, sind zu Beginn alle Objekte ausgewählt.",
+          "Druckwarteschlange: Ein Objekt, das in einem von einer früheren Version gespeicherten Eintrag der Warteschlange weggelassen wurde, kann jetzt wieder angehakt werden."
+        ],
+        "es-ES": [
+          "Historial: al reimprimir una placa, ahora se dejan fuera los mismos objetos que dejó fuera la impresión original, en lugar de imprimir todos los objetos. Aún puedes volver a marcar objetos antes de imprimir. Las impresiones hechas antes de esta actualización empiezan con todos los objetos seleccionados.",
+          "Cola de impresión: un objeto que se dejó fuera de un elemento en cola guardado por una versión anterior ahora se puede volver a marcar."
+        ],
+        "fr-FR": [
+          "Historique : réimprimer une plaque laisse désormais de côté les mêmes objets que l’impression d’origine, au lieu d’imprimer tous les objets. Vous pouvez toujours recocher des objets avant d’imprimer. Pour les impressions effectuées avant cette mise à jour, tous les objets sont sélectionnés au départ.",
+          "File d’attente d’impression : un objet laissé de côté dans un élément en file d’attente enregistré par une version précédente peut désormais être recoché."
+        ],
+        "ja-JP": [
+          "履歴：プレートを再造形すると、すべてのオブジェクトを造形するのではなく、元の造形で除外されていたものと同じオブジェクトが除外されるようになりました。造形前にオブジェクトのチェックを入れ直すこともできます。このアップデートより前の造形では、最初はすべてのオブジェクトが選択された状態になります。",
+          "造形キュー：以前のバージョンで保存されたキュー内の項目で除外されていたオブジェクトに、再びチェックを入れられるようになりました。"
+        ],
+        "pt-BR": [
+          "Histórico: reimprimir uma placa agora deixa de fora os mesmos objetos que a impressão original deixou de fora, em vez de imprimir todos os objetos. Você ainda pode marcar objetos de novo antes de imprimir. Impressões feitas antes desta atualização começam com todos os objetos selecionados.",
+          "Fila de impressão: um objeto deixado de fora de um item na fila salvo por uma versão anterior agora pode ser marcado de novo."
+        ],
+        "zh-CN": [
+          "历史记录：重新打印某个盘时，现在会排除与原打印相同的对象，而不是打印所有对象。打印前仍可重新勾选对象。对于此次更新之前的打印，初始会选中所有对象。",
+          "打印队列：由旧版本保存的队列项目中被排除的对象，现在可以重新勾选。"
+        ]
+      }
+    },
+    {
       "version": "1.4.5",
       "releasedOn": "2026-12-05",
       "changes": [

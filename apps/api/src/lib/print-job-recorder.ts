@@ -35,7 +35,7 @@ import { printerEvents } from './printer-events.js'
 import { printerManager } from './printer-manager.js'
 import { rootPrisma } from './prisma.js'
 import { isMissingColumnError } from './prisma-errors.js'
-import { serializeRecordedPrintStartOptions } from './print-job-options.js'
+import { serializeRecordedPrintStartOptions, serializeRecordedSkippedInstances } from './print-job-options.js'
 import { ensurePrintJobSnapshot } from './print-job-snapshots.js'
 import { readLibraryThreeMfPlateDetails } from './library-three-mf.js'
 import { resolvePrinterCoverPath } from './printer-cover-source.js'
@@ -388,6 +388,7 @@ export async function createPrintJobStartRecord(input: {
     bedLevel: input.metadata?.bedLevel ?? null,
     amsMapping: input.metadata?.amsMapping ? JSON.stringify(input.metadata.amsMapping) : null,
     printOptionsJson: serializeRecordedPrintStartOptions(input.metadata?.printOptions),
+    skippedInstanceIdsJson: serializeRecordedSkippedInstances(input.metadata?.skippedInstanceIds),
     startedAt: input.startedAt ?? new Date(),
     sourceType: mapStoredJobKind(input.metadata?.jobKind ?? 'external'),
     calibrationOption: input.metadata?.calibrationOption ?? null,
@@ -494,6 +495,7 @@ export async function upsertTrackedPrintJobRecord(input: {
         bedLevel: input.metadata.bedLevel,
         amsMapping: input.metadata.amsMapping ? JSON.stringify(input.metadata.amsMapping) : null,
         printOptionsJson: serializeRecordedPrintStartOptions(input.metadata.printOptions),
+        skippedInstanceIdsJson: serializeRecordedSkippedInstances(input.metadata.skippedInstanceIds),
         startedAt: new Date(),
         finishedAt: null,
         progressPercent: null,

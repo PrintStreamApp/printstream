@@ -21,13 +21,12 @@ import {
   Typography
 } from '@mui/joy'
 import { BackAwareModal } from '../../components/BackAwareModal'
+import { usePlateObjectDeselection } from '../../hooks/usePlateObjectDeselection'
 import { useQuery } from '@tanstack/react-query'
 import {
   evaluateQueueMatch,
   getPrinterPrintStartOptions,
   isPrinterModelCompatible,
-  platePrintDeselectedKeys,
-  platePrintSkipSelection,
   platePrintUnits,
   queuePrintOptionsSchema,
   queueRequiredFilamentFromPlate,
@@ -35,7 +34,6 @@ import {
   printsOnRightNozzleOnly,
   singleNozzleFileRightNozzleMessage,
   withPrintNozzleIds,
-  type PlatePrintSkipSelection,
   type PrinterModel,
   type PrinterPrintStartOptions,
   type PrinterStatus,
@@ -153,21 +151,6 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
   // Overrides default to null = "follow the file/printer"; set once the user edits.
   const [mappingOverride, setMappingOverride] = useState<number[] | null>(item?.amsMapping ?? null)
   const [materialsOverride, setMaterialsOverride] = useState<QueueRequiredFilament[] | null>(item?.requiredFilaments ?? null)
-  /**
-   * Per-COPY deselection (sliced plates with a real object list only). Held in the WIRE shape
-   * rather than as row keys, because it is persisted on the queued item (`options.skipObjects` +
-   * `options.skipInstances`) and has to seed itself before the plate's objects have loaded. The
-   * row keys are derived from it once the units are known. Passed through to dispatch, where the
-   * server maps both id spaces to instance identify_ids for the start command (plus the mid-print
-   * fallback). Plate-specific, so a selection stored against another plate resolves to no rows.
-   */
-  const [skipSelection, setSkipSelection] = useState<PlatePrintSkipSelection>({
-    skipInstances: item?.options.skipInstances ?? []
-  })
-  // Read separately from `skipSelection` because it is only ever RESTORED, never produced: items
-  // queued before instance granularity named whole models, and reopening one must still show
-  // every copy of those checked.
-  const storedSkipObjects = useMemo(() => item?.options.skipObjects ?? [], [item])
 
   const addItem = useAddQueueItem()
   const updateItem = useUpdateQueueItem()
@@ -240,16 +223,19 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
   const plateObjects = useMemo(() => activePlate?.objects ?? [], [activePlate])
   const plateUnits = useMemo(() => platePrintUnits(plateObjects), [plateObjects])
   const showObjectSelection = plateHasSliceData(activePlate) && plateUnits.length >= 2
-  const deselectedUnitKeySet = useMemo(
-    () => platePrintDeselectedKeys(plateUnits, { ...skipSelection, skipObjects: storedSkipObjects }),
-    [plateUnits, skipSelection, storedSkipObjects]
-  )
-  const toggleObjectSelected = (key: string, selected: boolean) => {
-    const next = new Set(deselectedUnitKeySet)
-    if (selected) next.delete(key)
-    else next.add(key)
-    setSkipSelection(platePrintSkipSelection(plateUnits, next))
-  }
+  /**
+   * Per-COPY deselection (sliced plates with a real object list only), seeded from the item's
+   * stored options on the item's own plate. Items queued before instance granularity named whole
+   * models (`skipObjects`), and reopening one must still show every copy of those unticked.
+   * Passed through to dispatch, where the server maps both id spaces to instance identify_ids.
+   */
+  const objectDeselection = usePlateObjectDeselection({
+    units: plateUnits,
+    plateKey: String(activePlate?.index ?? plateIndex),
+    seed: item
+      ? { plateKey: String(item.plateIndex), skipObjects: item.options.skipObjects, skipInstances: item.options.skipInstances }
+      : null
+  })
 
   // A single-nozzle file prints on the right nozzle only of a dual-nozzle printer
   // (`filament-print-nozzle.ts`), so the target printer's auto match and slot picker resolve it.
@@ -292,7 +278,6 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
     // The new plate has its own filaments and objects; drop overrides so they re-seed from it.
     setMappingOverride(null)
     setMaterialsOverride(null)
-    setSkipSelection({ skipInstances: [] })
   }
   const changeTarget = (next: string) => {
     setTargetValue(next)
@@ -363,9 +348,7 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
     const plate = activePlate?.index ?? plateIndex
     // Re-resolved through the active plate's units so a selection stored against another plate
     // can never be persisted.
-    const { skipInstances } = showObjectSelection
-      ? platePrintSkipSelection(plateUnits, deselectedUnitKeySet)
-      : { skipInstances: [] }
+    const { skipInstances } = showObjectSelection ? objectDeselection.skipSelection : { skipInstances: [] }
     const submittedOptions: QueuePrintOptions = {
       ...options,
       externalFilamentChangeAssist:
@@ -500,8 +483,8 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
               {showObjectSelection && (
                 <PrintObjectsSection
                   units={plateUnits}
-                  deselectedKeys={deselectedUnitKeySet}
-                  onToggle={toggleObjectSelected}
+                  deselectedKeys={objectDeselection.deselectedKeys}
+                  onToggle={objectDeselection.toggle}
                 />
               )}
 

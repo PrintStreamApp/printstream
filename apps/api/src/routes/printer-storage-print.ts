@@ -185,6 +185,7 @@ export function registerPrinterStoragePrintRoute(router: Router): void {
         amsMapping: parsed.data.amsMapping ?? null,
         // The user's selection, not `normalizedOptions`. See `print-job-options.ts`.
         printOptions: printStartOptionSelectionSchema.parse(parsed.data),
+        skippedInstanceIds: skipIdentifyIds,
         calibrationOption: null
       },
       publish: () => printerManager.publishCommand(printer.id, {

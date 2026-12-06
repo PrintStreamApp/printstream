@@ -22,7 +22,7 @@
 import { printFromLibrarySchema, text } from '@printstream/shared'
 import type { PrintDispatchJob, PrintFromLibrary } from '@printstream/shared'
 import { badRequest, conflict, notFound } from './http-error.js'
-import { readRecordedPrintStartOptions } from './print-job-options.js'
+import { readRecordedPrintStartOptions, readRecordedSkippedInstances } from './print-job-options.js'
 import { prisma } from './prisma.js'
 import { printerManager } from './printer-manager.js'
 import { printGuards } from './print-guards.js'
@@ -46,6 +46,8 @@ export interface ReprintJobRow {
   amsMapping: string | null
   /** Serialized print-start selection; see {@link readRecordedPrintStartOptions}. */
   printOptionsJson?: string | null
+  /** Serialized instance ids skipped at start; see {@link readRecordedSkippedInstances}. */
+  skippedInstanceIdsJson?: string | null
 }
 
 /**
@@ -122,6 +124,7 @@ export function buildReprintOptions(
 ): Omit<PrintFromLibrary, 'fileId'> {
   const recorded = readRecordedPrintStartOptions(row) ?? {}
   const printerId = overrides.printerId ?? row.printerId
+  const plate = overrides.plate ?? row.plate ?? 1
   return printFromLibrarySchema.omit({ fileId: true }).parse({
     printerId,
     useAms: overrides.useAms ?? row.useAms ?? true,
@@ -143,17 +146,41 @@ export function buildReprintOptions(
     allowBlacklistedFilament: overrides.allowBlacklistedFilament,
     currentPlateType: overrides.currentPlateType,
     currentNozzleDiameters: overrides.currentNozzleDiameters,
-    plate: overrides.plate ?? row.plate ?? 1,
+    plate,
     // `?? undefined`, not the raw parse: `amsMapping` is optional on the wire but NOT
     // nullable, so handing it an explicit null makes the whole parse throw. The browser
     // always sends its own mapping and so never hit this; an override-less API re-print of
     // a job that recorded no mapping did, and failed before it could dispatch.
     amsMapping: overrides.amsMapping ?? recordedAmsMappingFor(row, printerId) ?? undefined,
-    // Passed straight through: the print dialog offers object deselection on a re-print too,
-    // and dropping these here printed every object the user had unticked.
-    skipObjects: overrides.skipObjects,
-    skipInstances: overrides.skipInstances
+    ...reprintSkipSelection(row, overrides, plate)
   })
+}
+
+/**
+ * Which objects a re-print leaves out.
+ *
+ * A request that names a selection (either field, even an empty one meaning "print every
+ * object") is passed straight through: the print dialog offers object deselection on a re-print
+ * too, and dropping it printed every object the user had unticked. A request that names neither
+ * a selection nor a plate (an API re-print with no body) repeats what the job recorded, so
+ * re-printing a plate printed with one object left out does not print them all.
+ *
+ * A request that names a plate but no selection prints every object. That is what a dialog from
+ * before skips were recorded sends when everything is ticked, and a tab still running that build
+ * must not skip objects its screen shows as ticked. The current dialog always sends both fields.
+ */
+function reprintSkipSelection(
+  row: ReprintJobRow,
+  overrides: ReprintJobInput,
+  plate: number
+): Pick<PrintFromLibrary, 'skipObjects' | 'skipInstances'> {
+  if (overrides.skipObjects !== undefined || overrides.skipInstances !== undefined) {
+    return { skipObjects: overrides.skipObjects, skipInstances: overrides.skipInstances }
+  }
+  // The recorded ids belong to the job's own plate; another plate starts with every object.
+  if (overrides.plate !== undefined || plate !== row.plate) return {}
+  const recorded = readRecordedSkippedInstances(row)
+  return recorded ? { skipInstances: recorded } : {}
 }
 
 /**

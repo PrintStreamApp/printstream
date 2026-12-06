@@ -236,10 +236,13 @@ test('createPrintJobStartRecord stores the print-start selection for re-print', 
       bedLevel: true,
       amsMapping: null,
       printOptions,
+      skippedInstanceIds: [41, 42],
       calibrationOption: null
     }
   })
 
+  // The dialog's object deselection is recorded too, so a re-print leaves the same objects out.
+  assert.equal((stored as unknown as { skippedInstanceIdsJson: string | null }).skippedInstanceIdsJson, '[41,42]')
   assert.deepEqual(
     readRecordedPrintStartOptions({
       printOptionsJson: (stored as unknown as { printOptionsJson: string | null }).printOptionsJson,

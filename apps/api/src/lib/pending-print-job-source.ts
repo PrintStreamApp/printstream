@@ -43,6 +43,12 @@ export interface PendingPrintJobSource {
    * options were chosen on the printer or in Studio and are never reported to us.
    */
   printOptions?: PrintStartOptionSelection | null
+  /**
+   * Instance `identify_id`s deselected in the print dialog and skipped at start, recorded so
+   * re-printing this job leaves the same objects out. Optional for the same reason as
+   * `printOptions`; null or empty when every object printed.
+   */
+  skippedInstanceIds?: number[] | null
   calibrationOption: number | null
 }
 

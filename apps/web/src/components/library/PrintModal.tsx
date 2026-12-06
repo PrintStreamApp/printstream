@@ -58,7 +58,6 @@ import {
   isPlateTypeCompatible,
   isPrinterModelCompatible,
   mergeAmsMapping,
-  platePrintSkipSelection,
   platePrintUnits,
   printsOnRightNozzleOnly,
   resolvePrinterNozzleDiameters,
@@ -91,6 +90,7 @@ import { PrintStartOptionsFields } from './PrintStartOptionsFields'
 import { usePromptDialog } from '../PromptDialogProvider'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../ScrollableDialog'
 import { PluginSlot } from '../../plugin/PluginSlot'
+import { usePlateObjectDeselection } from '../../hooks/usePlateObjectDeselection'
 import { formatLibraryFileName } from '../../lib/libraryDisplay'
 import { filterTrayGroupsForFilament, sanitizeTrayMapping } from '../../lib/printerTrayMapping'
 import {
@@ -154,6 +154,11 @@ interface PrintModalProps {
    */
   defaultPrintOptions?: Partial<PrintStartOptionSelection> | null
   defaultAmsMapping?: number[] | null
+  /**
+   * Instance `identify_id`s to open unticked on `defaultPlate`: how a re-print restores the
+   * objects the original print left out. Ignored on any other plate.
+   */
+  defaultSkipInstances?: number[] | null
   projectFilamentOverrides?: ThreeMfProjectFilament[]
   selectionMode?: 'single' | 'multiple'
   submitPrint?: (input: {
@@ -209,6 +214,7 @@ export function PrintModal({
   defaultPlate,
   defaultPrintOptions,
   defaultAmsMapping,
+  defaultSkipInstances,
   projectFilamentOverrides,
   selectionMode = 'multiple',
   submitPrint,
@@ -373,18 +379,15 @@ export function PrintModal({
   const plateObjects = useMemo(() => activePlate?.objects ?? [], [activePlate])
   const plateUnits = useMemo(() => platePrintUnits(plateObjects), [plateObjects])
   const showObjectSelection = activePlateIsSliced && plateUnits.length >= 2
-  const [deselectedUnitKeys, setDeselectedUnitKeys] = useState<string[]>([])
-  const deselectedUnitKeySet = useMemo(() => new Set(deselectedUnitKeys), [deselectedUnitKeys])
   const activePlateIndex = activePlate?.index ?? null
-  useEffect(() => {
-    setDeselectedUnitKeys([])
-  }, [file.id, versionId, activePlateIndex])
-  const toggleObjectSelected = (key: string, selected: boolean) => {
-    setDeselectedUnitKeys((current) => {
-      if (selected) return current.filter((entry) => entry !== key)
-      return current.includes(key) ? current : [...current, key]
-    })
-  }
+  // A re-print opens with the objects the original print left out, on that print's plate only.
+  const objectDeselection = usePlateObjectDeselection({
+    units: plateUnits,
+    plateKey: `${file.id}|${versionId ?? ''}|${activePlateIndex ?? ''}`,
+    seed: defaultSkipInstances && defaultSkipInstances.length > 0
+      ? { plateKey: `${file.id}|${versionId ?? ''}|${defaultPlate ?? 1}`, skipInstances: defaultSkipInstances }
+      : null
+  })
   /**
    * Per-filament gram usage for the active plate. Used by the printer
    * mapping rows to show "this print needs 12g of #1 PLA" so the user
@@ -1012,9 +1015,7 @@ export function PrintModal({
     try {
       // Resolved against the units currently on screen, so a key left over from another plate
       // can never reach the dispatch.
-      const { skipInstances } = showObjectSelection
-        ? platePrintSkipSelection(plateUnits, deselectedUnitKeySet)
-        : { skipInstances: [] }
+      const { skipInstances } = showObjectSelection ? objectDeselection.skipSelection : { skipInstances: [] }
       const next: Record<string, string> = {}
       const submittedPrinterIds: string[] = []
       await Promise.all(
@@ -1078,8 +1079,10 @@ export function PrintModal({
               ),
               plate: activePlate?.index ?? 1,
               amsMapping: sanitizeTrayMapping(effectiveMappings[printerId]),
-              // The same deselection applies to every selected printer.
-              ...(skipInstances.length > 0 ? { skipInstances } : {})
+              // The same deselection applies to every selected printer. Sent even when empty
+              // while the checklist is shown: a re-print treats an absent field as "repeat what
+              // the original print left out", so re-ticking every object must say so.
+              ...(showObjectSelection || skipInstances.length > 0 ? { skipInstances } : {})
             } satisfies Omit<StartOrderPrintInput, 'printerId'>
 
             if (submitPrint) {
@@ -1421,8 +1424,8 @@ export function PrintModal({
           {showObjectSelection && (
             <PrintObjectsSection
               units={plateUnits}
-              deselectedKeys={deselectedUnitKeySet}
-              onToggle={toggleObjectSelected}
+              deselectedKeys={objectDeselection.deselectedKeys}
+              onToggle={objectDeselection.toggle}
             />
           )}
 

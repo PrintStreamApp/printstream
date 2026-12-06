@@ -23,6 +23,7 @@ function makeJob(overrides: Partial<PrintJob>): PrintJob {
     bedLevel: true,
     amsMapping: null,
     printOptions: null,
+    skippedInstanceIds: null,
     pauseSchedule: null,
     activity: [],
     jobKind: 'file',

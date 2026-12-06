@@ -37,7 +37,6 @@ import {
   getPrinterPrintStartOptions,
   loadedSlotsFromStatus,
   mergeAmsMapping,
-  platePrintSkipSelection,
   platePrintUnits,
   fileNozzleLayout,
   printsOnRightNozzleOnly,
@@ -89,6 +88,7 @@ import { PrinterMapping } from './library/PrinterMapping'
 import { filterTrayGroupsForFilament, sanitizeTrayMapping } from '../lib/printerTrayMapping'
 import { formatList, trText, useTr } from '../localization/i18n'
 import { localizedNozzleLabel } from '../lib/nozzleLabel'
+import { usePlateObjectDeselection } from '../hooks/usePlateObjectDeselection'
 
 /** A translator, as `useTr` returns. */
 type Translate = ReturnType<typeof useTr>['tr']
@@ -224,20 +224,15 @@ export function StoragePrintModal({
   const plateObjects = useMemo(() => activePlate?.objects ?? [], [activePlate])
   const plateUnits = useMemo(() => platePrintUnits(plateObjects), [plateObjects])
   const showObjectSelection = plateHasSliceData(activePlate) && plateUnits.length >= 2
-  const [deselectedUnitKeys, setDeselectedUnitKeys] = useState<string[]>([])
-  const deselectedUnitKeySet = useMemo(() => new Set(deselectedUnitKeys), [deselectedUnitKeys])
   const activePlateIndex = activePlate?.index ?? null
+  const objectDeselection = usePlateObjectDeselection({
+    units: plateUnits,
+    plateKey: `${filePath}|${activePlateIndex ?? ''}`
+  })
   useEffect(() => {
-    setDeselectedUnitKeys([])
-    // The explicit tray picks are per-plate too; the auto layer re-derives on its own.
+    // The explicit tray picks are per-plate, like the object selection; the auto layer re-derives on its own.
     setExplicitMapping([])
   }, [filePath, activePlateIndex])
-  const toggleObjectSelected = (key: string, selected: boolean) => {
-    setDeselectedUnitKeys((current) => {
-      if (selected) return current.filter((entry) => entry !== key)
-      return current.includes(key) ? current : [...current, key]
-    })
-  }
   const filamentEntries = useMemo<ThreeMfProjectFilament[]>(() => {
     if (projectFilaments.length > 0) return projectFilaments
     return (activePlate?.filaments ?? []).map((filament) => ({
@@ -521,8 +516,8 @@ export function StoragePrintModal({
           {showObjectSelection && (
             <PrintObjectsSection
               units={plateUnits}
-              deselectedKeys={deselectedUnitKeySet}
-              onToggle={toggleObjectSelected}
+              deselectedKeys={objectDeselection.deselectedKeys}
+              onToggle={objectDeselection.toggle}
             />
           )}
           {hasPrintSettings && (
@@ -665,9 +660,7 @@ export function StoragePrintModal({
             onClick={() => {
               // Resolved against the units on screen so a key left over from another plate can
               // never reach the request.
-              const { skipInstances } = showObjectSelection
-                ? platePrintSkipSelection(plateUnits, deselectedUnitKeySet)
-                : { skipInstances: [] }
+              const { skipInstances } = showObjectSelection ? objectDeselection.skipSelection : { skipInstances: [] }
               onSubmit({
                 // Submit the actually-selected plate's index: the picker can resolve to a
                 // plate whose number differs from the 1-based default (e.g. a single-plate

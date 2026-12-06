@@ -1285,6 +1285,12 @@ export const printJobSchema = z.object({
    */
   printOptions: printStartOptionSelectionSchema.partial().nullable().default(null),
   /**
+   * Instance `identify_id`s this print left out at start (the print dialog's object
+   * deselection), so a re-print can start from the same selection. They name placements in this
+   * job's file and plate only. Null when every object printed or nothing was recorded.
+   */
+  skippedInstanceIds: z.array(z.number().int().positive()).nullable().default(null),
+  /**
    * Baked pauses scanned out of the G-code this job DISPATCHED, for marking them on the live
    * progress bar. The FALLBACK producer only: a printer reporting `print.p_list` outranks this
    * (see `PrinterStatus.pauseSchedule`), and the browser chooses between them with

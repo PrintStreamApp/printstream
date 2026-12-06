@@ -19,6 +19,8 @@ type PrintTarget = {
   defaultPlate?: number
   defaultPrintOptions?: Partial<PrintStartOptionSelection> | null
   defaultAmsMapping?: number[] | null
+  /** Objects a re-print opens unticked; see `PrintModal`'s `defaultSkipInstances`. */
+  defaultSkipInstances?: number[] | null
   submitPrint?: (input: {
     printerId: string
     body: Omit<StartOrderPrintInput, 'printerId'>

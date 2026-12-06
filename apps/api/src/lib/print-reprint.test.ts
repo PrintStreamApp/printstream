@@ -203,6 +203,58 @@ test('a re-print keeps the objects the user deselected', () => {
 // a file job whose file is MISSING, not a foreign one: collapsing it to 'external' made the card
 // claim "Started outside PrintStream" for a print PrintStream dispatched, and made the re-print
 // route refuse it as externally started rather than as unavailable.
+// The reported bug: a plate printed with one object kept was re-printed with every object,
+// because the deselection was never recorded on the job.
+test('an override-less re-print leaves out the objects the original print skipped', () => {
+  const options = buildReprintOptions(makeRow({ skippedInstanceIdsJson: '[41,42]' }), {})
+
+  assert.deepEqual(options.skipInstances, [41, 42])
+  assert.equal(options.skipObjects, undefined)
+})
+
+test('an explicit empty selection prints every object despite the recorded skips', () => {
+  const options = buildReprintOptions(makeRow({ skippedInstanceIdsJson: '[41,42]' }), { skipInstances: [] })
+
+  assert.deepEqual(options.skipInstances, [])
+})
+
+test('a request naming only whole objects replaces the recorded skips', () => {
+  const options = buildReprintOptions(makeRow({ skippedInstanceIdsJson: '[41,42]' }), { skipObjects: [3] })
+
+  assert.deepEqual(options.skipObjects, [3])
+  assert.equal(options.skipInstances, undefined)
+})
+
+test('a re-print of another plate does not carry the recorded skips over', () => {
+  // identify_ids name placements on the job's own plate; on another plate they would reject the
+  // dispatch or, worse, skip unrelated objects.
+  const options = buildReprintOptions(makeRow({ plate: 2, skippedInstanceIdsJson: '[41]' }), { plate: 3 })
+
+  assert.equal(options.skipInstances, undefined)
+})
+
+test('a re-print onto another printer keeps the recorded skips', () => {
+  // The ids belong to the file, not the printer.
+  const options = buildReprintOptions(makeRow({ skippedInstanceIdsJson: '[41]' }), { printerId: 'printer-2' })
+
+  assert.deepEqual(options.skipInstances, [41])
+})
+
+test('a request naming the plate but no selection prints every object', () => {
+  // What a browser tab from before this change sends with every box ticked: honouring the
+  // recorded skips would leave out objects its screen shows as ticked.
+  const options = buildReprintOptions(makeRow({ skippedInstanceIdsJson: '[41]' }), { plate: 1 })
+
+  assert.equal(options.skipInstances, undefined)
+})
+
+test('a job that recorded no skips re-prints every object', () => {
+  const options = buildReprintOptions(makeRow({ skippedInstanceIdsJson: null }), {})
+
+  assert.equal(options.skipInstances, undefined)
+  assert.equal(options.skipObjects, undefined)
+})
+
 test('a library job whose stored file was reclaimed stays a file job', () => {
   assert.equal(toPrintJobKind('library'), 'file')
 })
