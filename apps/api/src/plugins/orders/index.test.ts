@@ -127,8 +127,9 @@ test('orders routes create templates, expand order prints, and complete the orde
 
     const persistedStartedPrint = state.orderPrints.find((print) => print.id === firstPrintId)
     assert.ok(persistedStartedPrint?.startedAt)
+    assert.equal(persistedStartedPrint.lastDispatchJobId, 'dispatch-1')
     state.printJobs.push({
-      id: 'job-1',
+      id: 'dispatch-1',
       printerId: 'printer-1',
       fileName: 'widget.gcode',
       plate: 1,
@@ -666,6 +667,243 @@ test('orders can be deleted', async () => {
   })
 })
 
+/**
+ * Build one active order holding a single print of `widget.gcode` plate 1, for the
+ * cross-order sync tests. `print` overrides the print's lifecycle fields.
+ */
+function sharedPlateOrder(
+  suffix: string,
+  print: Partial<OrdersState['orderPrints'][number]>
+): { order: OrdersState['orders'][number]; print: OrdersState['orderPrints'][number] } {
+  const createdAt = new Date('2026-11-18T14:39:00.000Z')
+  return {
+    order: {
+      id: `order-${suffix}`,
+      templateId: 'template-1',
+      templateName: 'Hat Machine',
+      templateCode: null,
+      templateDescription: null,
+      name: `Order ${suffix}`,
+      notes: null,
+      status: 'active',
+      completedAt: null,
+      createdAt,
+      updatedAt: createdAt
+    },
+    print: {
+      id: `order-print-${suffix}`,
+      orderId: `order-${suffix}`,
+      templatePrintId: null,
+      libraryFileId: 'file-1',
+      libraryFileName: 'widget.gcode',
+      plate: 1,
+      notes: null,
+      groupPosition: 0,
+      sequenceNumber: 1,
+      sequenceCount: 1,
+      status: 'pending',
+      completionSource: null,
+      attemptCount: 0,
+      startedPrinterId: null,
+      startedAt: null,
+      lastDispatchJobId: null,
+      lastPrintJobId: null,
+      lastPrintResult: null,
+      lastPrintFinishedAt: null,
+      completedAt: null,
+      createdAt,
+      updatedAt: createdAt,
+      ...print
+    }
+  }
+}
+
+/** Read the orders list and return each print's activity state and job, keyed by print id. */
+async function readPrintActivity(baseUrl: string): Promise<Map<string, { activityState: string; lastPrintJobId: string | null }>> {
+  const response = await fetch(`${baseUrl}/api/plugins/orders/orders`)
+  assert.equal(response.status, 200)
+  const body = await response.json() as {
+    orders: Array<{ prints: Array<{ id: string; activityState: string; lastPrintJobId: string | null }> }>
+  }
+  return new Map(body.orders.flatMap((order) => order.prints).map((print) => [
+    print.id,
+    { activityState: print.activityState, lastPrintJobId: print.lastPrintJobId }
+  ]))
+}
+
+test('a later print of the same plate for another order never changes an order print awaiting confirmation', async () => {
+  // Order A printed plate 1 and waits for confirmation; order B then printed the same file
+  // and plate on the same printer, and that print failed; a library print of it followed.
+  const first = sharedPlateOrder('a', {
+    status: 'started',
+    attemptCount: 1,
+    startedPrinterId: 'printer-1',
+    startedAt: new Date('2026-11-24T23:22:00.000Z'),
+    lastDispatchJobId: 'job-a'
+  })
+  const second = sharedPlateOrder('b', {
+    status: 'started',
+    attemptCount: 1,
+    startedPrinterId: 'printer-1',
+    startedAt: new Date('2026-12-02T14:49:00.000Z'),
+    lastDispatchJobId: 'job-b'
+  })
+  const state = createOrdersState({
+    orders: [first.order, second.order],
+    orderPrints: [first.print, second.print],
+    printJobs: [
+      { id: 'job-a', printerId: 'printer-1', fileName: 'widget.gcode', plate: 1, startedAt: new Date('2026-11-24T23:22:05.000Z'), finishedAt: new Date('2026-11-25T11:30:00.000Z'), result: 'success' },
+      { id: 'job-b', printerId: 'printer-1', fileName: 'widget.gcode', plate: 1, startedAt: new Date('2026-12-02T14:49:05.000Z'), finishedAt: new Date('2026-12-02T16:00:00.000Z'), result: 'failed' },
+      { id: 'job-library', printerId: 'printer-1', fileName: 'widget.gcode', plate: 1, startedAt: new Date('2026-12-05T20:02:40.000Z'), finishedAt: null, result: 'unknown' }
+    ]
+  })
+
+  await withRegisteredPluginApp({ plugin: createOrdersPlugin(), prisma: createPrismaStub(state) }, async ({ baseUrl }) => {
+    const activity = await readPrintActivity(baseUrl)
+
+    assert.deepEqual(activity.get('order-print-a'), { activityState: 'awaiting-confirmation', lastPrintJobId: 'job-a' })
+    assert.deepEqual(activity.get('order-print-b'), { activityState: 'failed', lastPrintJobId: 'job-b' })
+  })
+})
+
+test('an order print started before dispatch ids existed takes the first job no other order print holds, then keeps it', async () => {
+  // Job 1 belongs to order A. Order B's print predates dispatch ids, so it matches by
+  // content: it must skip job 1, take job 2, and ignore job 3 that starts afterwards.
+  const first = sharedPlateOrder('a', {
+    status: 'completed',
+    completionSource: 'confirmed',
+    attemptCount: 1,
+    lastPrintJobId: 'job-1',
+    lastPrintResult: 'success',
+    lastPrintFinishedAt: new Date('2026-12-01T12:00:00.000Z'),
+    completedAt: new Date('2026-12-01T13:00:00.000Z')
+  })
+  const second = sharedPlateOrder('b', {
+    status: 'started',
+    attemptCount: 1,
+    startedPrinterId: 'printer-1',
+    startedAt: new Date('2026-11-30T10:00:00.000Z')
+  })
+  const state = createOrdersState({
+    orders: [first.order, second.order],
+    orderPrints: [first.print, second.print],
+    printJobs: [
+      { id: 'job-1', printerId: 'printer-1', fileName: 'widget.gcode', plate: 1, startedAt: new Date('2026-12-01T10:00:00.000Z'), finishedAt: new Date('2026-12-01T12:00:00.000Z'), result: 'success' },
+      { id: 'job-2', printerId: 'printer-1', fileName: 'widget.gcode', plate: 1, startedAt: new Date('2026-12-02T10:00:00.000Z'), finishedAt: new Date('2026-12-02T12:00:00.000Z'), result: 'success' }
+    ]
+  })
+
+  await withRegisteredPluginApp({ plugin: createOrdersPlugin(), prisma: createPrismaStub(state) }, async ({ baseUrl }) => {
+    assert.deepEqual((await readPrintActivity(baseUrl)).get('order-print-b'), { activityState: 'awaiting-confirmation', lastPrintJobId: 'job-2' })
+
+    state.printJobs.push({ id: 'job-3', printerId: 'printer-1', fileName: 'widget.gcode', plate: 1, startedAt: new Date('2026-12-03T10:00:00.000Z'), finishedAt: new Date('2026-12-03T10:30:00.000Z'), result: 'failed' })
+
+    assert.deepEqual((await readPrintActivity(baseUrl)).get('order-print-b'), { activityState: 'awaiting-confirmation', lastPrintJobId: 'job-2' })
+  })
+})
+
+test('an order print whose upload failed returns to pending, and a dispatcher retry takes it back to printing', async () => {
+  const { order, print } = sharedPlateOrder('a', {
+    status: 'started',
+    attemptCount: 1,
+    startedPrinterId: 'printer-1',
+    startedAt: new Date('2026-12-05T10:00:00.000Z'),
+    lastDispatchJobId: 'dispatch-a'
+  })
+  const dispatch = { id: 'dispatch-a', printerId: 'printer-1', status: 'failed', finishedAt: new Date('2026-12-05T10:05:00.000Z'), updatedAt: new Date('2026-12-05T10:05:00.000Z') }
+  const state = createOrdersState({ orders: [order], orderPrints: [print], dispatchJobs: [dispatch] })
+
+  await withRegisteredPluginApp({ plugin: createOrdersPlugin(), prisma: createPrismaStub(state) }, async ({ baseUrl }) => {
+    assert.deepEqual((await readPrintActivity(baseUrl)).get('order-print-a'), { activityState: 'failed', lastPrintJobId: null })
+
+    // Retry in the dispatcher re-runs the same dispatch id; its start reserves the job row.
+    dispatch.status = 'sent'
+    state.printJobs.push({ id: 'dispatch-a', printerId: 'printer-1', fileName: 'widget.gcode', plate: 1, startedAt: new Date('2026-12-05T11:00:00.000Z'), finishedAt: null, result: 'unknown' })
+
+    assert.deepEqual((await readPrintActivity(baseUrl)).get('order-print-a'), { activityState: 'printing', lastPrintJobId: 'dispatch-a' })
+  })
+})
+
+test('an order print whose dispatch was interrupted by a restart returns to pending for a fresh start', async () => {
+  const { order, print } = sharedPlateOrder('a', {
+    status: 'started',
+    attemptCount: 1,
+    startedPrinterId: 'printer-1',
+    startedAt: new Date('2026-12-05T10:00:00.000Z'),
+    lastDispatchJobId: 'dispatch-a'
+  })
+  const state = createOrdersState({
+    orders: [order],
+    orderPrints: [print],
+    dispatchJobs: [{ id: 'dispatch-a', printerId: 'printer-1', status: 'interrupted', finishedAt: new Date('2026-12-05T10:02:00.000Z'), updatedAt: new Date('2026-12-05T10:02:00.000Z') }]
+  })
+
+  await withRegisteredPluginApp({ plugin: createOrdersPlugin(), prisma: createPrismaStub(state) }, async ({ baseUrl }) => {
+    assert.deepEqual((await readPrintActivity(baseUrl)).get('order-print-a'), { activityState: 'failed', lastPrintJobId: null })
+    assert.equal(state.orderPrints[0]?.lastDispatchJobId, null)
+  })
+})
+
+test('an older order print the old sync linked to another order’s print finds its own print again', async () => {
+  // Neptune's part started first and printed job 1; Midnight's part, started later, printed
+  // job 2, which the old newest-match sync also wrote onto Neptune's waiting part.
+  const midnight = sharedPlateOrder('midnight', {
+    status: 'completed',
+    completionSource: 'confirmed',
+    attemptCount: 1,
+    lastPrintJobId: 'job-2',
+    lastPrintResult: 'success',
+    lastPrintFinishedAt: new Date('2026-12-03T02:57:00.000Z'),
+    completedAt: new Date('2026-12-05T20:01:00.000Z')
+  })
+  const neptune = sharedPlateOrder('neptune', {
+    status: 'started',
+    attemptCount: 1,
+    startedPrinterId: 'printer-1',
+    startedAt: new Date('2026-11-24T23:21:59.000Z'),
+    lastPrintJobId: 'job-2',
+    lastPrintResult: 'success',
+    lastPrintFinishedAt: new Date('2026-12-03T02:57:00.000Z')
+  })
+  const state = createOrdersState({
+    orders: [midnight.order, neptune.order],
+    orderPrints: [midnight.print, neptune.print],
+    printJobs: [
+      { id: 'job-1', printerId: 'printer-1', fileName: 'widget.gcode', plate: 1, startedAt: new Date('2026-11-24T23:22:05.000Z'), finishedAt: new Date('2026-11-25T11:30:33.000Z'), result: 'success' },
+      { id: 'job-2', printerId: 'printer-1', fileName: 'widget.gcode', plate: 1, startedAt: new Date('2026-12-02T14:49:00.000Z'), finishedAt: new Date('2026-12-03T02:57:00.000Z'), result: 'success' }
+    ]
+  })
+
+  await withRegisteredPluginApp({ plugin: createOrdersPlugin(), prisma: createPrismaStub(state) }, async ({ baseUrl }) => {
+    assert.deepEqual((await readPrintActivity(baseUrl)).get('order-print-neptune'), { activityState: 'awaiting-confirmation', lastPrintJobId: 'job-1' })
+  })
+})
+
+test('a finished part keeps its recorded success when its print is deleted from history', async () => {
+  const { order, print } = sharedPlateOrder('a', {
+    status: 'started',
+    attemptCount: 1,
+    startedPrinterId: 'printer-1',
+    startedAt: new Date('2026-12-05T10:00:00.000Z'),
+    lastDispatchJobId: 'dispatch-a',
+    // The history delete nulled the job link; the recorded result stays.
+    lastPrintJobId: null,
+    lastPrintResult: 'success',
+    lastPrintFinishedAt: new Date('2026-12-05T14:00:00.000Z')
+  })
+  const state = createOrdersState({
+    orders: [order],
+    orderPrints: [print],
+    dispatchJobs: [{ id: 'dispatch-a', printerId: 'printer-1', status: 'sent', finishedAt: new Date('2026-12-05T10:05:00.000Z'), updatedAt: new Date('2026-12-05T10:05:00.000Z') }]
+  })
+
+  await withRegisteredPluginApp({ plugin: createOrdersPlugin(), prisma: createPrismaStub(state) }, async ({ baseUrl }) => {
+    assert.deepEqual((await readPrintActivity(baseUrl)).get('order-print-a'), { activityState: 'awaiting-confirmation', lastPrintJobId: null })
+    const confirm = await fetch(`${baseUrl}/api/plugins/orders/orders/order-a/prints/order-print-a/confirm`, { method: 'POST' })
+    assert.equal(confirm.status, 200)
+  })
+})
+
 test('completed order prints can be reopened back to pending', async () => {
   const completedAt = new Date('2026-04-29T12:10:00.000Z')
   const state = createOrdersState({
@@ -846,6 +1084,7 @@ type OrdersState = {
     attemptCount: number
     startedPrinterId: string | null
     startedAt: Date | null
+    lastDispatchJobId?: string | null
     lastPrintJobId: string | null
     lastPrintResult: string | null
     lastPrintFinishedAt: Date | null
@@ -861,6 +1100,15 @@ type OrdersState = {
     startedAt: Date
     finishedAt: Date | null
     result: string
+    taskId?: string | null
+  }>
+  /** Dispatch journal rows, keyed by dispatch id. */
+  dispatchJobs?: Array<{
+    id: string
+    printerId: string
+    status: string
+    finishedAt: Date | null
+    updatedAt: Date
   }>
 }
 
@@ -1153,8 +1401,28 @@ function createPrismaStub(state: OrdersState) {
       }
     },
     orderPrint: {
-      async findMany({ where, select }: { where?: { status?: string }; select?: Record<string, boolean> }) {
-        const rows = state.orderPrints.filter((row) => where?.status === undefined || row.status === where.status)
+      async findMany({ where, select }: {
+        where?: {
+          status?: string
+          id?: { not: string }
+          libraryFileName?: string
+          plate?: number
+          NOT?: { status: string; lastDispatchJobId: null }
+          OR?: Array<{ status: string; lastDispatchJobId?: { not: null } }>
+        }
+        select?: Record<string, boolean>
+      }) {
+        const rows = state.orderPrints.filter((row) => (
+          (where?.status === undefined || row.status === where.status)
+          && (where?.id === undefined || row.id !== where.id.not)
+          && (where?.libraryFileName === undefined || row.libraryFileName === where.libraryFileName)
+          && (where?.plate === undefined || row.plate === where.plate)
+          && (where?.NOT === undefined || !(row.status === where.NOT.status && !row.lastDispatchJobId))
+          && (where?.OR === undefined || where.OR.some((clause) => (
+            row.status === clause.status
+            && (clause.lastDispatchJobId === undefined || Boolean(row.lastDispatchJobId))
+          )))
+        ))
         if (!select) return rows
         return rows.map((row) => Object.fromEntries(Object.entries(select).map(([key]) => [key, row[key as keyof typeof row]])))
       },
@@ -1185,11 +1453,35 @@ function createPrismaStub(state: OrdersState) {
         return state.orderPrints.filter((row) => row.orderId === where.orderId && row.status !== where.status.not).length
       }
     },
+    dispatchJob: {
+      async findFirst({ where }: { where: { id: string } }) {
+        return state.dispatchJobs?.find((row) => row.id === where.id) ?? null
+      }
+    },
     printJob: {
-      async findFirst({ where }: { where: { printerId: string; fileName: string; plate: number; startedAt: { gte: Date } } }) {
+      async findFirst({ where }: {
+        where: { id: string } | {
+          printerId: string
+          fileName: string
+          plate: number
+          startedAt: { gte: Date }
+          id: { notIn: string[] }
+        }
+      }) {
+        if (typeof where.id === 'string') {
+          const boundId = where.id
+          return state.printJobs.find((job) => job.id === boundId) ?? null
+        }
+        const match = where as Exclude<typeof where, { id: string }>
         return state.printJobs
-          .filter((job) => job.printerId === where.printerId && job.fileName === where.fileName && job.plate === where.plate && job.startedAt.getTime() >= where.startedAt.gte.getTime())
-          .sort((left, right) => right.startedAt.getTime() - left.startedAt.getTime())[0] ?? null
+          .filter((job) => (
+            job.printerId === match.printerId
+            && job.fileName === match.fileName
+            && job.plate === match.plate
+            && job.startedAt.getTime() >= match.startedAt.gte.getTime()
+            && !match.id.notIn.includes(job.id)
+          ))
+          .sort((left, right) => left.startedAt.getTime() - right.startedAt.getTime())[0] ?? null
       }
     }
   }

@@ -4,7 +4,8 @@ import type { Printer } from '@printstream/shared'
 import { usePrismaStubs } from '../../test-utils/prisma-stubs.js'
 import { rootPrisma } from '../../lib/prisma.js'
 import { printerManager } from '../../lib/printer-manager.js'
-import { createQueueCompletionHandlers } from './completion.js'
+import { createQueueCompletionHandlers, failEndedQueueDispatches } from './completion.js'
+import type { AnyPrismaClient } from '../../lib/prisma.js'
 
 const stub = usePrismaStubs()
 
@@ -82,4 +83,75 @@ test('events for a disabled workspace are ignored', async () => {
   const { updates } = stubItem({ id: 'q1', quantity: 1, completedCount: 0, pinned: false })
   await handlers(() => false).onFinished({ jobId: 'job-1', printer, jobName: 'plate.gcode.3mf', result: 'success' })
   assert.equal(updates.length, 0)
+})
+
+/**
+ * Stub a queue item that only the printer + job-name fallback would find (no id match),
+ * with `dispatchedJobIds` naming the jobs the dispatcher created.
+ */
+function stubNameOnlyItem(dispatchedJobIds: string[]) {
+  const updates: Array<Record<string, unknown>> = []
+  stub(printerManager, 'getWorkspaceId', () => 'workspace-1')
+  stub(rootPrisma.queueItem, 'findFirst', async ({ where }: { where: { OR?: unknown } }) => (
+    where.OR ? null : { id: 'q1', quantity: 2, completedCount: 0, pinned: false }
+  ))
+  stub(rootPrisma.dispatchJob, 'findFirst', async ({ where }: { where: { id: string } }) => (
+    dispatchedJobIds.includes(where.id) ? { id: where.id } : null
+  ))
+  stub(rootPrisma.queueItem, 'update', async ({ data }: { data: Record<string, unknown> }) => {
+    updates.push(data)
+    return {}
+  })
+  return { updates }
+}
+
+test('a dispatched print made for something else never counts against a queue item with the same job name', async () => {
+  // A library print or an order's direct start of the same file on the same printer.
+  const { updates } = stubNameOnlyItem(['library-job'])
+  await handlers().onFinished({ jobId: 'library-job', printer, jobName: 'plate.gcode.3mf', result: 'failed' })
+  assert.equal(updates.length, 0)
+})
+
+test('a print started on the printer itself can still be matched to a queue item by job name', async () => {
+  const { updates } = stubNameOnlyItem([])
+  await handlers().onFinished({ jobId: 'external-job', printer, jobName: 'plate.gcode.3mf', result: 'success' })
+  assert.equal(updates[0]?.completedCount, 1)
+})
+
+test('a queue item whose dispatch ended without printing is marked failed instead of staying dispatching', async () => {
+  const updates: Array<{ where: Record<string, unknown>; data: Record<string, unknown> }> = []
+  const items = [
+    { id: 'upload-failed', lastDispatchJobId: 'd-failed', lastDispatchedAt: new Date('2026-12-05T10:00:00.000Z'), updatedAt: new Date() },
+    { id: 'still-uploading', lastDispatchJobId: 'd-uploading', lastDispatchedAt: new Date('2026-12-05T10:00:00.000Z'), updatedAt: new Date() }
+  ]
+  const journals: Record<string, { status: string; printerId: string; finishedAt: Date | null; updatedAt: Date }> = {
+    'd-failed': { status: 'failed', printerId: 'printer-1', finishedAt: new Date('2026-12-05T10:04:00.000Z'), updatedAt: new Date() },
+    'd-uploading': { status: 'uploading', printerId: 'printer-1', finishedAt: null, updatedAt: new Date() }
+  }
+  const db = {
+    queueItem: {
+      findMany: async () => items,
+      updateMany: async (args: { where: Record<string, unknown>; data: Record<string, unknown> }) => { updates.push(args); return { count: 1 } }
+    },
+    printJob: { findFirst: async () => null },
+    dispatchJob: { findFirst: async ({ where }: { where: { id: string } }) => journals[where.id] ?? null }
+  } as unknown as AnyPrismaClient
+
+  assert.equal(await failEndedQueueDispatches(db), 1)
+  assert.equal(updates.length, 1)
+  assert.equal(updates[0]?.where.id, 'upload-failed')
+  assert.equal(updates[0]?.data.status, 'failed')
+  assert.equal(updates[0]?.data.lastResult, 'failed')
+})
+
+test('a dispatcher retry of a failed queue dispatch is still matched to its item by id', async () => {
+  const lookups: Array<{ status: { in: string[] } }> = []
+  stub(printerManager, 'getWorkspaceId', () => 'workspace-1')
+  stub(rootPrisma.queueItem, 'findFirst', async ({ where }: { where: { status: { in: string[] } } }) => {
+    lookups.push(where)
+    return { id: 'q1', quantity: 1, completedCount: 0, pinned: false }
+  })
+  stub(rootPrisma.queueItem, 'update', async () => ({}))
+  await handlers().onStarted({ jobId: 'd-failed', printer, jobName: 'plate.gcode.3mf' })
+  assert.ok(lookups[0]?.status.in.includes('failed'))
 })

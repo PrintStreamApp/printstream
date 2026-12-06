@@ -1,6 +1,61 @@
 {
   "releases": [
     {
+      "version": "1.4.5",
+      "releasedOn": "2026-12-05",
+      "changes": [
+        "Orders: a part waiting for confirmation no longer takes over a later print of the same plate made for another order or from the Library, and is no longer reset to not started when that print fails. Parts already linked to another order's print are corrected automatically.",
+        "Orders: only prints started from an order (Start print or the print queue) count toward its parts. A plate printed from the Library or from the printer's screen no longer counts.",
+        "Orders: a part whose upload failed, or whose print was interrupted by a server restart, now returns to not started instead of staying queued. Retrying the failed upload marks the part as printing again.",
+        "Print queue: printing the same file from the Library or from an order no longer counts as a finished copy of a queued item, and an item whose upload failed now shows as failed instead of staying stuck.",
+        "Calibration: another print finishing on the same printer no longer moves a calibration to Awaiting result."
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "Bestellungen: Ein Teil, das auf Bestätigung wartet, beansprucht nicht mehr einen späteren Druck derselben Druckplatte für sich, der für eine andere Bestellung oder aus der „Bibliothek“ gestartet wurde, und wird nicht mehr auf „nicht gestartet“ zurückgesetzt, wenn dieser Druck fehlschlägt. Teile, die bereits mit dem Druck einer anderen Bestellung verknüpft sind, werden automatisch korrigiert.",
+          "Bestellungen: Nur Drucke, die aus einer Bestellung gestartet wurden (mit „Druck starten“ oder über die Druckwarteschlange), zählen für deren Teile. Eine Druckplatte, die aus der „Bibliothek“ oder am Display des Druckers gedruckt wird, zählt nicht mehr.",
+          "Bestellungen: Ein Teil, dessen Upload fehlgeschlagen ist oder dessen Druck durch einen Neustart des Servers unterbrochen wurde, kehrt jetzt zu „nicht gestartet“ zurück, statt in der Warteschlange zu bleiben. Wenn du den fehlgeschlagenen Upload erneut versuchst, wird das Teil wieder als „Druckt“ markiert.",
+          "Druckwarteschlange: Wenn dieselbe Datei aus der „Bibliothek“ oder aus einer Bestellung gedruckt wird, zählt das nicht mehr als fertiges Exemplar eines Eintrags in der Warteschlange, und ein Eintrag, dessen Upload fehlgeschlagen ist, wird jetzt als fehlgeschlagen angezeigt, statt hängen zu bleiben.",
+          "Kalibrierung: Wenn ein anderer Druck auf demselben Drucker fertig wird, wechselt eine Kalibrierung nicht mehr zu „Wartet auf Ergebnis“."
+        ],
+        "es-ES": [
+          "Pedidos: una pieza pendiente de confirmar ya no se apropia de una impresión posterior de la misma placa hecha para otro pedido o desde la «Biblioteca», y ya no vuelve a «sin iniciar» cuando esa impresión falla. Las piezas que ya estaban vinculadas a la impresión de otro pedido se corrigen automáticamente.",
+          "Pedidos: solo cuentan para las piezas de un pedido las impresiones iniciadas desde ese pedido (con «Iniciar impresión» o desde la cola de impresión). Una placa impresa desde la «Biblioteca» o desde la pantalla de la impresora ya no cuenta.",
+          "Pedidos: una pieza cuya subida falló, o cuya impresión se interrumpió por un reinicio del servidor, ahora vuelve a «sin iniciar» en lugar de quedarse en cola. Al reintentar la subida fallida, la pieza vuelve a aparecer como imprimiéndose.",
+          "Cola de impresión: imprimir el mismo archivo desde la «Biblioteca» o desde un pedido ya no cuenta como una copia terminada de un elemento en cola, y un elemento cuya subida falló ahora aparece como fallido en lugar de quedarse atascado.",
+          "Calibración: que termine otra impresión en la misma impresora ya no pasa una calibración a «Pendiente de resultado»."
+        ],
+        "fr-FR": [
+          "Commandes : une pièce en attente de confirmation ne s’approprie plus une impression ultérieure de la même plaque lancée pour une autre commande ou depuis la « Bibliothèque », et n’est plus remise à « non démarrée » lorsque cette impression échoue. Les pièces déjà liées à l’impression d’une autre commande sont corrigées automatiquement.",
+          "Commandes : seules les impressions lancées depuis une commande (avec « Lancer l’impression » ou via la file d’attente d’impression) comptent pour ses pièces. Une plaque imprimée depuis la « Bibliothèque » ou depuis l’écran de l’imprimante ne compte plus.",
+          "Commandes : une pièce dont le téléversement a échoué, ou dont l’impression a été interrompue par un redémarrage du serveur, revient désormais à « non démarrée » au lieu de rester en file d’attente. Relancer le téléversement qui a échoué la fait de nouveau apparaître comme en cours d’impression.",
+          "File d’attente d’impression : imprimer le même fichier depuis la « Bibliothèque » ou depuis une commande ne compte plus comme un exemplaire terminé d’un élément en file d’attente, et un élément dont le téléversement a échoué apparaît désormais en échec au lieu de rester bloqué.",
+          "Calibration : la fin d’une autre impression sur la même imprimante ne fait plus passer une calibration à « En attente du résultat »."
+        ],
+        "ja-JP": [
+          "注文：確認待ちのパーツが、別の注文や「ライブラリ」から開始された同じプレートの後続の造形を取り込まなくなりました。また、その造形が失敗しても未開始に戻らなくなりました。すでに別の注文の造形に関連付けられていたパーツは自動的に修正されます。",
+          "注文：注文のパーツとして数えられるのは、その注文から開始した造形（「造形開始」または造形キューから）だけになりました。「ライブラリ」やプリンターの画面から造形したプレートは数えられなくなりました。",
+          "注文：アップロードに失敗したパーツや、サーバーの再起動で造形が中断されたパーツは、キュー待ちのままにならず未開始に戻るようになりました。失敗したアップロードを再試行すると、パーツは再び造形中として表示されます。",
+          "造形キュー：「ライブラリ」や注文から同じファイルを造形しても、キュー内の項目の完了した1個として数えられなくなりました。また、アップロードに失敗した項目は止まったままにならず、失敗として表示されるようになりました。",
+          "キャリブレーション：同じプリンターで別の造形が終了しても、キャリブレーションが「結果待ち」に移らなくなりました。"
+        ],
+        "pt-BR": [
+          "Pedidos: uma peça aguardando confirmação não assume mais uma impressão posterior da mesma placa feita para outro pedido ou a partir da “Biblioteca”, e não volta mais para “não iniciada” quando essa impressão falha. Peças que já estavam vinculadas à impressão de outro pedido são corrigidas automaticamente.",
+          "Pedidos: só contam para as peças de um pedido as impressões iniciadas a partir dele (com “Iniciar impressão” ou pela fila de impressão). Uma placa impressa a partir da “Biblioteca” ou da tela da impressora não conta mais.",
+          "Pedidos: uma peça cujo envio falhou, ou cuja impressão foi interrompida por uma reinicialização do servidor, agora volta para “não iniciada” em vez de ficar na fila. Ao tentar novamente o envio que falhou, a peça volta a aparecer como imprimindo.",
+          "Fila de impressão: imprimir o mesmo arquivo a partir da “Biblioteca” ou de um pedido não conta mais como uma cópia concluída de um item na fila, e um item cujo envio falhou agora aparece com falha em vez de ficar travado.",
+          "Calibração: quando outra impressão termina na mesma impressora, uma calibração não passa mais para “Aguardando resultado”."
+        ],
+        "zh-CN": [
+          "订单：等待确认的零件不再将之后为其他订单或从“文件库”进行的同一盘打印归为己有，该打印失败时也不再被重置为未开始。已关联到其他订单打印的零件会自动更正。",
+          "订单：只有从订单开始的打印（通过“开始打印”或打印队列）才计入其零件。从“文件库”或打印机屏幕打印的盘不再计入。",
+          "订单：上传失败或打印因服务器重启而中断的零件，现在会恢复为未开始，而不是一直停留在排队中。重试失败的上传后，该零件会再次显示为打印中。",
+          "打印队列：从“文件库”或订单打印同一文件不再算作队列项目已完成的一份；上传失败的项目现在会显示为失败，而不是一直卡住。",
+          "校准：同一台打印机上的其他打印完成时，校准不再转为“等待结果”。"
+        ]
+      }
+    },
+    {
       "version": "1.4.4",
       "releasedOn": "2026-12-05",
       "changes": [

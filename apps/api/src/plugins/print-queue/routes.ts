@@ -63,6 +63,7 @@ import {
   type QueueItemRow
 } from './store.js'
 import { invalidRequest } from '../../lib/validation-error.js'
+import { failEndedQueueDispatches } from './completion.js'
 
 const DISPATCHABLE_STATUSES = new Set(['queued', 'failed'])
 /** Statuses whose details can still be edited (i.e. before the print has started). */
@@ -497,6 +498,7 @@ export function registerQueueRoutes(context: ApiPluginContext): void {
 }
 
 async function listQueueItems(prisma: AnyPrismaClient) {
+  await failEndedQueueDispatches(prisma)
   const rows = await prisma.queueItem.findMany({
     orderBy: [{ sortKey: 'asc' }, { createdAt: 'asc' }],
     include: queueItemInclude
@@ -567,7 +569,8 @@ async function applyDispatch(
       orderPrintId: item.orderPrintId,
       printerId,
       fileName: item.fileName,
-      plate: item.plateIndex
+      plate: item.plateIndex,
+      printJobId: job.printJobId
     })
   }
   return job

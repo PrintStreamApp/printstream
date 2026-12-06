@@ -70,6 +70,7 @@ export interface RunPatch {
   status?: CalibrationRunStatus
   slicingJobId?: string | null
   outputFileId?: string | null
+  printJobId?: string | null
   /** Replaces the stored reason; `errorText` goes with it and is cleared when not given. */
   errorMessage?: string | null
   errorText?: LocalizedText | null
@@ -87,6 +88,7 @@ export async function updateRun(db: AnyPrismaClient, workspaceId: string, id: st
   if (patch.status !== undefined) data.status = patch.status
   if (patch.slicingJobId !== undefined) data.slicingJobId = patch.slicingJobId
   if (patch.outputFileId !== undefined) data.outputFileId = patch.outputFileId
+  if (patch.printJobId !== undefined) data.printJobId = patch.printJobId
   if (patch.errorMessage !== undefined) {
     // The two always change together, so a new English reason never shows an older text.
     data.errorMessage = patch.errorMessage

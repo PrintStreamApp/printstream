@@ -70,11 +70,11 @@ export const calibrationPlugin: ApiPlugin = {
       ? true : { allowed: false, reason: 'Automatic pressure advance calibration is in progress' })
     registerCalibrationRoutes(context, deps, automatic)
 
-    const onPrintFinished = (event: { printer: { id: string }; result: 'success' | 'failed' | 'cancelled' }) => {
+    const onPrintFinished = (event: { jobId: string; printer: { id: string }; result: 'success' | 'failed' | 'cancelled' }) => {
       if (event.result !== 'success') return
       const workspaceId = printerManager.getWorkspaceId(event.printer.id)
       if (!workspaceId) return
-      void handlePrintFinished(rootPrisma, workspaceId, event.printer.id, null).catch((error) => {
+      void handlePrintFinished(rootPrisma, workspaceId, event.printer.id, event.jobId).catch((error) => {
         context.logger.warn('Failed to advance calibration run on print finish', error instanceof Error ? error.message : error)
       })
     }

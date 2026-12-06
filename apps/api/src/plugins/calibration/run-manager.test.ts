@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { amsTrayIndex } from '@printstream/shared'
 import type { AnyPrismaClient } from '../../lib/prisma.js'
-import { calibrationAmsMapping, saveRunResult, type CalibrationRunManagerDeps } from './run-manager.js'
+import { calibrationAmsMapping, handlePrintFinished, saveRunResult, type CalibrationRunManagerDeps } from './run-manager.js'
 
 test('a failed second target keeps all result and run writes inside the transaction', async () => {
   const run = { id: 'run-1', kind: 'flowRatio', status: 'saved', resultValue: 1,
@@ -162,4 +162,25 @@ test('saveRunResult can repair an unidentified AMS filament after the print', as
     where: { id: 'run-1', workspaceId: 'workspace-1' },
     data: { brand: 'Polymaker', filamentType: 'PETG', materialSubtype: null, colorName: null }
   })
+})
+
+test('a print finishing advances only the calibration run it belongs to', async () => {
+  const parametersJson = { kind: 'flowRatio', currentFlowRatio: 0.98, pass: 1, offsets: [-5, 0, 5] }
+  const runs = [
+    { id: 'bound-other', printJobId: 'job-other', parametersJson },
+    { id: 'bound-this', printJobId: 'job-this', parametersJson },
+    // Printed before runs were bound: keeps the old any-print-on-this-printer rule.
+    { id: 'legacy', printJobId: null, parametersJson }
+  ]
+  const advanced: string[] = []
+  const db = {
+    calibrationRun: {
+      findMany: async () => runs,
+      updateMany: async ({ where }: { where: { id: string } }) => { advanced.push(where.id); return { count: 1 } }
+    }
+  } as unknown as AnyPrismaClient
+
+  await handlePrintFinished(db, 'workspace-1', 'printer-1', 'job-this')
+
+  assert.deepEqual(advanced, ['bound-this', 'legacy'])
 })

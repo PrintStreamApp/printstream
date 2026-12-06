@@ -55,6 +55,7 @@ import type { AnyPrismaClient } from '../../lib/prisma.js'
 import { getCurrentWorkspace } from '../../lib/workspace-context.js'
 import { readPlateIndex, type ThreeMfIndex } from '../../lib/three-mf.js'
 import { createOrderQueueLinkHandlers } from './queue-link.js'
+import { syncOrderPrintState } from './print-sync.js'
 import { invalidRequest } from '../../lib/validation-error.js'
 
 type OrdersPluginDeps = {
@@ -480,6 +481,9 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
             attemptCount: { increment: 1 },
             startedPrinterId: parsed.data.printerId,
             startedAt: new Date(),
+            // Bind this attempt to the exact job the dispatcher created, so result sync
+            // never picks up a later print of the same file and plate.
+            lastDispatchJobId: job.printJobId,
             lastPrintJobId: null,
             lastPrintResult: null,
             lastPrintFinishedAt: null,
@@ -533,7 +537,9 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
           return
         }
 
-        if (!synced.lastPrintJobId || synced.lastPrintResult !== 'success' || !synced.lastPrintFinishedAt) {
+        // The job id is not required: a part whose finished job was later deleted from history
+        // keeps its recorded success and can still be confirmed.
+        if (synced.lastPrintResult !== 'success' || !synced.lastPrintFinishedAt) {
           throw conflict(confirmBlockMessage(deriveActivityState(synced)))
         }
 
@@ -636,6 +642,7 @@ export function createOrdersPlugin(deps: Partial<OrdersPluginDeps> = {}): ApiPlu
             completedAt: null,
             startedPrinterId: null,
             startedAt: null,
+            lastDispatchJobId: null,
             lastPrintJobId: null,
             lastPrintResult: null,
             lastPrintFinishedAt: null
@@ -681,11 +688,22 @@ async function listTemplates(prismaClient: AnyPrismaClient): Promise<ReturnType<
 }
 
 async function listOrders(prismaClient: AnyPrismaClient): Promise<Array<Awaited<ReturnType<typeof readOrder>>>> {
-  const started = await prismaClient.orderPrint.findMany({
-    where: { status: 'started' },
+  // Started prints follow their job; pending ones still holding a dispatch id are checked
+  // for a dispatcher retry. One at a time, oldest start first, so two legacy prints that
+  // match the same job by content resolve deterministically.
+  const syncable = await prismaClient.orderPrint.findMany({
+    where: {
+      OR: [
+        { status: 'started' },
+        { status: 'pending', lastDispatchJobId: { not: null } }
+      ]
+    },
+    orderBy: { startedAt: 'asc' },
     select: { id: true }
   })
-  await Promise.all(started.map((row) => syncOrderPrintState(prismaClient, row.id)))
+  for (const row of syncable) {
+    await syncOrderPrintState(prismaClient, row.id)
+  }
 
   const orders = await prismaClient.order.findMany({ orderBy: { createdAt: 'desc' } })
   return Promise.all(orders.map((order) => readOrder(prismaClient, order.id)))
@@ -997,81 +1015,6 @@ async function readTemplateItemIndex(
 
   const resolvedPath = await deps.resolveLibraryFileToLocalPath(file)
   return await deps.readPlateIndex(resolvedPath)
-}
-
-/**
- * Reconcile a started order print against the real `PrintJob` history and
- * mirror the latest matching job's result onto it.
- *
- * Order prints are not linked to a job by id (the print is started before the
- * printer reports a task id), so the match is by content: the newest `PrintJob`
- * for the same printer, library file name, and plate whose `startedAt` is at or
- * after the order print's own start. That job's finished/result state is copied
- * onto `lastPrint*`; a no-op when nothing changed. Only meaningful while the
- * order print is `started`: other states return unchanged.
- */
-async function syncOrderPrintState(prismaClient: AnyPrismaClient, orderPrintId: string) {
-  const existing = await prismaClient.orderPrint.findUnique({ where: { id: orderPrintId } })
-  if (!existing) throw notFound(text('error.orders.order-print-not-found'))
-  if (existing.status !== 'started' || !existing.startedAt || !existing.startedPrinterId) return existing
-
-  const latestJob = await prismaClient.printJob.findFirst({
-    where: {
-      printerId: existing.startedPrinterId,
-      fileName: existing.libraryFileName,
-      plate: existing.plate,
-      startedAt: { gte: existing.startedAt }
-    },
-    orderBy: { startedAt: 'desc' }
-  })
-
-  if (!latestJob) {
-    return existing
-  }
-
-  if (!latestJob.finishedAt) {
-    if (existing.lastPrintJobId === latestJob.id && existing.lastPrintResult == null && existing.lastPrintFinishedAt == null) {
-      return existing
-    }
-    return prismaClient.orderPrint.update({
-      where: { id: existing.id },
-      data: {
-        lastPrintJobId: latestJob.id,
-        lastPrintResult: null,
-        lastPrintFinishedAt: null
-      }
-    })
-  }
-
-  if (latestJob.result === 'success') {
-    if (
-      existing.lastPrintJobId === latestJob.id
-      && existing.lastPrintResult === 'success'
-      && existing.lastPrintFinishedAt?.getTime() === latestJob.finishedAt.getTime()
-    ) {
-      return existing
-    }
-    return prismaClient.orderPrint.update({
-      where: { id: existing.id },
-      data: {
-        lastPrintJobId: latestJob.id,
-        lastPrintResult: 'success',
-        lastPrintFinishedAt: latestJob.finishedAt
-      }
-    })
-  }
-
-  return prismaClient.orderPrint.update({
-    where: { id: existing.id },
-    data: {
-      status: 'pending',
-      startedPrinterId: null,
-      startedAt: null,
-      lastPrintJobId: latestJob.id,
-      lastPrintResult: latestJob.result,
-      lastPrintFinishedAt: latestJob.finishedAt
-    }
-  })
 }
 
 async function syncOrderStatus(prismaClient: AnyPrismaClient, orderId: string): Promise<void> {

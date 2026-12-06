@@ -57,7 +57,8 @@ export interface PrinterEvents {
    * - `order-print.queued`: the print was added to the queue (mark it queued).
    * - `order-print.unqueued`: removed from the queue before dispatch (revert).
    * - `order-print.dispatched`: dispatched from the queue onto `printerId` as
-   *   `fileName`/`plate` (orders records the started print and then syncs its result).
+   *   `fileName`/`plate`, creating `printJobId` (orders records the started print
+   *   and then syncs that exact job's result).
    */
   'order-print.queued': (event: { workspaceId: string; orderPrintId: string }) => void
   'order-print.unqueued': (event: { workspaceId: string; orderPrintId: string }) => void
@@ -67,6 +68,7 @@ export interface PrinterEvents {
     printerId: string
     fileName: string
     plate: number
+    printJobId: string
   }) => void
   /**
    * A bridge reported that its previous run crashed (restarted without a clean

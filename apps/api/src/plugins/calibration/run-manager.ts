@@ -361,7 +361,7 @@ export async function printRun(deps: CalibrationRunManagerDeps, db: AnyPrismaCli
     ? deps.resolveTrayIndex?.(synced.printerId, synced.amsId, synced.slotId) ?? null
     : null
   const amsMapping = calibrationAmsMapping(trayIndex)
-  await enqueueLibraryPrint({
+  const job = await enqueueLibraryPrint({
     fileId: synced.outputFileId,
     printerId: synced.printerId,
     plate: 1,
@@ -396,19 +396,23 @@ export async function printRun(deps: CalibrationRunManagerDeps, db: AnyPrismaCli
     // make the one flow that damages a nozzle the one flow with no guard.
     allowBlacklistedFilament: false
   }, workspaceId)
-  await updateRun(db, workspaceId, runId, { status: 'printing' })
+  await updateRun(db, workspaceId, runId, { status: 'printing', printJobId: job.printJobId })
 }
 
 /**
- * Advance any `printing` run for this printer whose sliced output matches the
- * finished job to `awaitingResult`. Called from the `print-job.finished` bus
- * listener (best-effort: the user can also enter a result manually).
+ * Advance the `printing` run on this printer that the finished job belongs to, to
+ * `awaitingResult`. Called from the `print-job.finished` bus listener (best-effort: the
+ * user can also enter a result manually).
+ *
+ * A run bound to its print (`printJobId`) advances only for that job, so an unrelated
+ * print finishing on the same printer leaves it alone. A run printed before the binding
+ * existed keeps the old rule and advances on any successful print on its printer.
  */
-export async function handlePrintFinished(db: AnyPrismaClient, workspaceId: string, printerId: string, outputFileId: string | null): Promise<void> {
+export async function handlePrintFinished(db: AnyPrismaClient, workspaceId: string, printerId: string, jobId: string): Promise<void> {
   const runs = await db.calibrationRun.findMany({ where: { workspaceId, printerId, status: 'printing' } })
   for (const run of runs) {
     if (isAutomaticPressureAdvance(toCalibrationRunParameters(run))) continue
-    if (outputFileId && run.outputFileId && run.outputFileId !== outputFileId) continue
+    if (run.printJobId && run.printJobId !== jobId) continue
     await updateRun(db, workspaceId, run.id, { status: 'awaitingResult' })
   }
 }

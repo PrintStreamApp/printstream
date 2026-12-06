@@ -1603,6 +1603,10 @@ model OrderPrint {
   attemptCount             Int       @default(0)
   startedPrinterId         String?
   startedAt                DateTime?
+  /// The PrintJob id the dispatcher returned for the current attempt. Result sync follows this
+  /// exact job, so a later print of the same file and plate (another order, or a library print)
+  /// is never attributed to this order print. Null for attempts started before it existed.
+  lastDispatchJobId        String?
   lastPrintJobId           String?
   lastPrintResult          String?
   lastPrintFinishedAt      DateTime?
@@ -1751,6 +1755,9 @@ model CalibrationRun {
   // Pipeline linkage: the slicing job and its hidden sliced artifact.
   slicingJobId    String?
   outputFileId    String?
+  /// The print dispatch (and PrintJob) id of this run's print. A print finishing advances
+  /// only the run it belongs to. Null for runs printed before it existed.
+  printJobId      String?
   errorMessage    String?
   // The same failure as catalog text (a key and its values), when PrintStream worded it.
   errorText       Json?
