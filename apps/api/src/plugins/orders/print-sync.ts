@@ -11,6 +11,7 @@
  * Sync is lazy: the orders list, and each per-print action, run it before reading.
  */
 import { resolveDispatchAttempt } from '../../lib/dispatch-attempt.js'
+import { LATE_START_ADOPTION_WINDOW_MS } from '../../lib/print-job-recorder.js'
 import { notFound } from '../../lib/http-error.js'
 import type { AnyPrismaClient } from '../../lib/prisma.js'
 import { text } from '@printstream/shared'
@@ -103,20 +104,32 @@ async function applyJobResult(prismaClient: AnyPrismaClient, existing: OrderPrin
     })
   }
 
-  // The attempt ended without a usable part. A failed start keeps the dispatch id, since
-  // the dispatcher's Retry reopens this same job row.
+  // The attempt ended without a usable part. A start that never ran keeps the dispatch id:
+  // the dispatcher's Retry reopens this same job row, and so does the recorder when the
+  // printer picks up an unconfirmed start late. Either way `readoptRetriedDispatch` takes
+  // the print back to started.
   return prismaClient.orderPrint.update({
     where: { id: existing.id },
     data: {
       status: 'pending',
       startedPrinterId: null,
       startedAt: null,
-      lastDispatchJobId: job.result === 'failed' ? existing.lastDispatchJobId : null,
+      lastDispatchJobId: jobMayReopen(job) ? existing.lastDispatchJobId : null,
       lastPrintJobId: job.id,
       lastPrintResult: job.result,
       lastPrintFinishedAt: job.finishedAt
     }
   })
+}
+
+/**
+ * Whether a finished job may still be reopened under the same id: a failed start (the
+ * dispatcher can retry it) or a start the printer never confirmed (closed `unknown` with no
+ * task id; the printer may still pick it up). A job the printer ran to an end is final.
+ */
+function jobMayReopen(job: PrintJobRow): boolean {
+  if (job.result === 'failed') return true
+  return job.result === 'unknown' && job.taskId == null
 }
 
 /** Return a started order print to pending after its dispatch ended without a printer job. */
@@ -140,10 +153,11 @@ async function endAttempt(
 }
 
 /**
- * A pending order print whose last attempt failed still holds that dispatch id. If the
- * dispatcher retried it (its job row reopened, or its journal is back in flight), the
- * part is being printed again: take it back to started so the result is attributed and
- * Start stays blocked. If the dispatch has ended for good, drop the id.
+ * A pending order print whose last attempt never ran (a failed or unconfirmed start) still
+ * holds that dispatch id. If the dispatcher retried it, or the printer picked it up late
+ * (its job row reopened, or its journal is back in flight), the part is being printed
+ * again: take it back to started so the result is attributed and Start stays blocked. If
+ * the dispatch has ended for good, drop the id.
  */
 async function readoptRetriedDispatch(
   prismaClient: AnyPrismaClient,
@@ -179,8 +193,12 @@ async function readoptRetriedDispatch(
     })
   }
   // A job the printer actually ran (it has a task id) failed on the printer, which the
-  // dispatcher cannot retry; like a dispatch that ended for good, stop watching it.
-  const finalJob = attempt.state === 'recorded' && attempt.job.taskId != null
+  // dispatcher cannot retry; like a dispatch that ended for good, stop watching it. So is an
+  // unconfirmed start once the printer can no longer be credited with a late pickup of it.
+  const finalJob = attempt.state === 'recorded' && (
+    attempt.job.taskId != null
+    || (attempt.job.result === 'unknown' && Date.now() - attempt.job.startedAt.getTime() > LATE_START_ADOPTION_WINDOW_MS)
+  )
   if (attempt.state === 'ended' || finalJob) {
     return prismaClient.orderPrint.update({ where: { id: existing.id }, data: { lastDispatchJobId: null } })
   }

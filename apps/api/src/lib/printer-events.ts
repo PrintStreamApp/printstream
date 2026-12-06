@@ -46,8 +46,9 @@ export interface PrinterEvents {
    * recorder closes the row quietly as `unknown` (no `print-job.finished`: a print that never
    * ran is not a failed print); the print dispatcher listens so the send ends `failed` instead
    * of reading as "sent". The counterpart of
-   * `print-job.started` for the same `jobId`; at most one of the two fires per start (neither,
-   * when the printer stays offline until the pending start expires).
+   * `print-job.started` for the same `jobId`: usually one of the two fires per start (neither,
+   * when the printer stays offline until the pending start expires). A `print-job.started` can
+   * still follow this one when the printer picks the start up late and the recorder adopts it.
    */
   'print-job.start-unconfirmed': (event: { printerId: string; jobId: string }) => void
   /**

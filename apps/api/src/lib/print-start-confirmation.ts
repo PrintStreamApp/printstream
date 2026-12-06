@@ -8,11 +8,15 @@
  * 2023, https://community.home-assistant.io/t/bambu-lab-x1-x1c-mqtt/489510?page=35 : the
  * workaround there was a pause between the FTP upload and the command), so even a
  * reply would not prove it. The only evidence is the printer's own status, which the print-job
- * recorder (`print-job-recorder.ts`, the counterpart) already watches and turns into at most one
- * of two events for the tracked job id:
+ * recorder (`print-job-recorder.ts`, the counterpart) already watches and turns into events for
+ * the tracked job id:
  *
  * - `print-job.started`: the printer left its terminal stage within the start grace.
  * - `print-job.start-unconfirmed`: it was still reporting a terminal stage once the grace ran out.
+ *
+ * Only the first one settles this watcher. A `print-job.started` can still follow an unconfirmed
+ * start, when the printer picks the upload up late and the recorder adopts it; the dispatcher
+ * handles that case itself (`onRecordedJobStarted`).
  *
  * Neither fires while the printer is offline or silent, so a backstop timer ends the wait as
  * `unknown` instead: "could not confirm" is a different claim from "did not start", and only the

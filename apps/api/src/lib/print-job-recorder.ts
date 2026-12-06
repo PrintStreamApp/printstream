@@ -18,6 +18,12 @@
  * a live status update back to its row. A reserved row starts `result:'unknown'`
  * until a finish event resolves it to success/failed/cancelled.
  *
+ * A reserved row the printer never confirmed has no task id yet. Two rules keep it from
+ * being confused with another print: a print first seen after the start grace is recorded
+ * on it only when the printer reports that start's exact archive, soon after
+ * (`adoptLateTrackedStart`); and a terminal status matched to no row by task id gives it a
+ * result only with the same evidence (`terminalStatusDescribesRow`), else `unknown`.
+ *
  * All persistence uses `rootPrisma`: recording runs from event-bus handlers
  * outside any workspace request context, and the workspace is resolved from the
  * printer row. Metadata-column writes tolerate a DB still missing the newest
@@ -69,6 +75,15 @@ const trackedStartGraceUntil = new Map<string, number>()
 const delayedThumbnailPersists = new Set<ReturnType<typeof setTimeout>>()
 const PRINT_JOB_THUMBNAIL_PERSIST_DELAY_MS = 10_000
 const TRACKED_START_GRACE_MS = 60_000
+/**
+ * How long after a PrintStream start was reserved the printer may still pick it up and have
+ * the print recorded on that start's own row (see {@link readAdoptableTrackedStart}). Order
+ * prints stop waiting for such a pickup once it has passed. Equal to how long the dispatcher
+ * keeps a post-start object skip armed (`POST_START_SKIP_TIMEOUT_MS`), so a start adopted in
+ * the same server process still has its deselected objects skipped; after a restart that
+ * in-memory hook is gone and the pickup prints every object.
+ */
+export const LATE_START_ADOPTION_WINDOW_MS = 30 * 60_000
 let started = false
 
 interface PrintJobStartRecord {
@@ -245,7 +260,8 @@ export async function startTrackedPrintJob(input: {
 }
 
 /**
- * Close a reserved row whose start never landed and drop its pending source.
+ * Close a reserved row whose start never landed and drop its pending source. Returns false
+ * when the row was already finished or has since been seen running, so nothing was closed.
  *
  * `result` defaults to `failed` (the start command could not be sent at all). An unclaimed
  * start passes `unknown`: a `failed` row is counted as a failed print in printer stats with
@@ -255,15 +271,18 @@ export async function failTrackedPrintJobStart(input: {
   printerId: string
   jobId: string
   result?: 'failed' | 'unknown'
-}): Promise<void> {
+}): Promise<boolean> {
   const pending = peekPendingPrintJobSource(input.printerId)
   if (pending?.jobId === input.jobId) {
     clearPendingPrintJobSource(input.printerId)
   }
   await clearPendingDispatchedPrintSource(input.printerId, input.jobId)
-  await finishTrackedPrintJobRecord({
+  // Only a start the printer has not picked up meanwhile: a late pickup adopted while this
+  // close was on its way gave the row a task id, and that print is running.
+  const closed = await finishTrackedPrintJobRecord({
     jobId: input.jobId,
-    result: input.result ?? 'failed'
+    result: input.result ?? 'failed',
+    onlyIfNeverRan: true
   })
 
   const superseded = supersededActiveJobs.get(input.printerId)
@@ -273,6 +292,7 @@ export async function failTrackedPrintJobStart(input: {
     activeJobPrinterFilePaths.set(input.printerId, superseded.printerFilePath)
     supersededActiveJobs.delete(input.printerId)
   }
+  return closed
 }
 
 export async function resolveRelevantPrintJobId(printerId: string): Promise<string | null> {
@@ -605,7 +625,13 @@ async function recordStartedPrintJobSetup(input: {
   }
 }
 
-/** Persist the terminal result without changing the setup frozen when printing started. */
+/**
+ * Persist the terminal result without changing the setup frozen when printing started.
+ *
+ * `onlyIfNeverRan` writes only while the row is still open with no task id, for closing a
+ * start the printer never confirmed without racing a late pickup that reopened it. Returns
+ * whether the row was written.
+ */
 async function updateFinishedPrintJob(jobId: string, data: {
   finishedAt: Date
   progressPercent: number | null
@@ -613,9 +639,15 @@ async function updateFinishedPrintJob(jobId: string, data: {
   filamentUsedGrams: number | null
   filamentUsedMeters: number | null
   result: 'success' | 'failed' | 'cancelled' | 'unknown'
-}): Promise<void> {
+  taskId?: string
+}, options: { onlyIfNeverRan?: boolean } = {}): Promise<boolean> {
+  if (options.onlyIfNeverRan) {
+    const written = await rootPrisma.printJob.updateMany({ where: { id: jobId, finishedAt: null, taskId: null }, data })
+    return written.count > 0
+  }
   const job = await rootPrisma.printJob.update({ where: { id: jobId }, data })
   if (job?.workspaceId && job?.printerId) await linkPrintJobFaults(job.workspaceId, job.printerId, jobId)
+  return true
 }
 
 function mapStoredJobKind(jobKind: PendingPrintJobSource['jobKind']): 'library' | 'calibration' | 'external' {
@@ -777,18 +809,31 @@ function mapTerminalStatusResult(stage: PrinterStatus['stage']): 'success' | 'fa
   return 'unknown'
 }
 
-/** Recovery may select only rows that existed at the captured terminal observation. */
+/**
+ * Close the open rows a terminal status could not be matched to by task id, typically after
+ * a server restart.
+ *
+ * Recovery may select only rows that existed at the captured terminal observation. The
+ * printer's stage is recorded as the preferred row's result only when the status can be tied
+ * to that row ({@link terminalStatusDescribesRow}); otherwise every row closes as `unknown`.
+ * Without that check a start that never ran took the result of whatever print the printer
+ * last reported, so an order could show a part awaiting confirmation that was never printed.
+ */
 async function reconcileTerminalStatusWithoutMatchingTask(status: PrinterStatus, finishedAt: Date): Promise<void> {
   const rows = await readAllUnfinishedPrintJobRows(status.printerId, finishedAt)
   const preferred = pickPreferredUnfinishedPrintJob(rows)
   if (!preferred) return
 
+  const describesRow = await terminalStatusDescribesRow(status, preferred)
   await finishTrackedPrintJobRecord({
     jobId: preferred.id,
     observedFinishedAt: finishedAt.toISOString(),
-    result: mapTerminalStatusResult(status.stage),
+    result: describesRow ? mapTerminalStatusResult(status.stage) : 'unknown',
     progressPercent: normalizeProgressPercent(status.progressPercent),
-    captureSnapshot: true
+    captureSnapshot: true,
+    // Recorded with the result, so the owner check below refuses this task to a later
+    // start of the same file.
+    taskId: describesRow ? normalizeActivePrintTaskId(status.taskId) : null
   })
   await closeStaleUnfinishedPrintJobsForPrinter({
     printerId: status.printerId,
@@ -797,13 +842,60 @@ async function reconcileTerminalStatusWithoutMatchingTask(status: PrinterStatus,
   })
 }
 
+/**
+ * Whether a terminal status that matched no open row by task id still reports how `row`'s
+ * print ended.
+ *
+ * - Both sides name a task: only the same task.
+ * - The printer names a different archive than the row printed: never.
+ * - The row was seen running (it holds a task id) and nothing contradicts it: yes. This is
+ *   the restored printer that finished, or dropped its task id, while the server was away.
+ * - The row was never seen running (a start that was not confirmed): only when the printer
+ *   reports that row's exact archive under a task no other row has already recorded. A
+ *   printer still showing the previous print's stage says nothing about a start that never
+ *   ran, and without a task id it cannot be told apart from an earlier print of the same file
+ *   (a re-dispatch reuses the remote file name).
+ *
+ * Only the printer's own report counts: a path inferred from the job name could be an
+ * earlier copy of the same upload.
+ */
+async function terminalStatusDescribesRow(status: PrinterStatus, row: UnfinishedPrintJobRow): Promise<boolean> {
+  const statusTaskId = normalizeActivePrintTaskId(status.taskId)
+  const rowTaskId = normalizeActivePrintTaskId(row.taskId)
+  if (statusTaskId && rowTaskId) return statusTaskId === rowTaskId
+
+  const statusPath = normalizeExactPrinterFilePath(status.gcodeFile)
+  const rowPath = normalizeExactPrinterFilePath(row.printerFilePath)
+  if (statusPath && rowPath && statusPath !== rowPath) return false
+  if (rowTaskId) return true
+
+  if (!statusPath || statusPath !== rowPath || !statusTaskId) return false
+  const owner = await rootPrisma.printJob.findFirst({
+    where: { printerId: status.printerId, taskId: statusTaskId },
+    select: { id: true }
+  })
+  return owner == null
+}
+
+/**
+ * Finish a history row with `result`, then record stats, the final camera frame and the
+ * finish event as the result calls for.
+ *
+ * @param onlyIfNeverRan Close only a row that is still open and was never seen running (see
+ *   `updateFinishedPrintJob`).
+ * @param taskId The printer task the result was observed under, stored on a row that had
+ *   none, so a later start of the same file cannot be given that task's result again.
+ * @returns Whether the row was finished by this call.
+ */
 export async function finishTrackedPrintJobRecord(input: {
   jobId: string
   result: 'success' | 'failed' | 'cancelled' | 'unknown'
   progressPercent?: number | null
   captureSnapshot?: boolean
   observedFinishedAt?: string
-}): Promise<void> {
+  onlyIfNeverRan?: boolean
+  taskId?: string | null
+}): Promise<boolean> {
   const existing = await rootPrisma.printJob.findUnique({
     where: { id: input.jobId },
     select: {
@@ -820,11 +912,11 @@ export async function finishTrackedPrintJobRecord(input: {
       printer: { select: { model: true } }
     }
   })
-  if (!existing) return
+  if (!existing) return false
 
   const finishedAt = existing.finishedAt ?? new Date(input.observedFinishedAt ?? new Date().toISOString())
   // An observed terminal event cannot finish a later reservation of the same row.
-  if (existing.startedAt > finishedAt) return
+  if (existing.startedAt > finishedAt) return false
   const plateDetails = input.result === 'unknown'
     ? null
     : await resolvePrintJobPlateDetails({
@@ -836,7 +928,8 @@ export async function finishTrackedPrintJobRecord(input: {
       sliceSettingsJson: existing.sliceSettingsJson ?? null
     })
 
-  await updateFinishedPrintJob(input.jobId, {
+  const storedTaskId = !existing.taskId && input.taskId ? input.taskId : null
+  const written = await updateFinishedPrintJob(input.jobId, {
       finishedAt,
       progressPercent: input.progressPercent ?? null,
       durationSeconds: existing.startedAt
@@ -844,8 +937,10 @@ export async function finishTrackedPrintJobRecord(input: {
         : null,
       filamentUsedGrams: plateDetails?.usedGrams ?? null,
       filamentUsedMeters: plateDetails?.usedMeters ?? null,
-      result: input.result
-  })
+      result: input.result,
+      ...(storedTaskId ? { taskId: storedTaskId } : {})
+  }, { onlyIfNeverRan: input.onlyIfNeverRan })
+  if (!written) return false
 
   if (existing.taskId) {
     await closeDuplicateUnfinishedPrintJobs({
@@ -889,6 +984,7 @@ export async function finishTrackedPrintJobRecord(input: {
   }
 
   broadcastJobsChanged(await readPrinterWorkspaceId(existing.printerId))
+  return true
 }
 
 export async function cancelTrackedPrintJobRecord(input: {
@@ -1135,7 +1231,8 @@ async function onStatus(status: PrinterStatus): Promise<void> {
  * The visible failure belongs to the dispatch (failed, with Retry), which the event drives.
  *
  * Positive evidence only: an offline printer never reaches here, and a non-terminal stage
- * (the printer is busy, perhaps with a late start) is left to the existing paths. File prints
+ * (the printer is busy, perhaps with a late start) is left to the existing paths. If the
+ * printer picks the start up after all, `adoptLateTrackedStart` reopens the row. File prints
  * only (dispatcher, SD-card reprint, printer-storage print); calibrations are left alone.
  *
  * Returns true when it handled the status. Emits `print-job.start-unconfirmed` so the
@@ -1154,12 +1251,18 @@ async function failUnclaimedTrackedStart(status: PrinterStatus): Promise<boolean
   // so it keeps the plain reconcile rather than risk a false "print failed" alarm.
   if (pending.jobKind !== 'file') return false
 
+  // The printer is idle or finished, so whatever print the reservation displaced is not
+  // running either. Restoring it as the active job would write a late pickup of this start
+  // onto that earlier row; dropping it leaves the pickup to `adoptLateTrackedStart`.
+  supersededActiveJobs.delete(status.printerId)
   const waitedSeconds = Math.round((Date.now() - graceUntil + TRACKED_START_GRACE_MS) / 1000)
   console.warn(
     `[print-job] printer ${status.printerId} still ${status.stage} ${waitedSeconds}s after the start command for job ${pending.jobId}; the print never started`
   )
   try {
-    await failTrackedPrintJobStart({ printerId: status.printerId, jobId: pending.jobId, result: 'unknown' })
+    const closed = await failTrackedPrintJobStart({ printerId: status.printerId, jobId: pending.jobId, result: 'unknown' })
+    // Nothing closed: the printer picked the start up while this ran, so it did start.
+    if (!closed) return true
   } catch (error) {
     console.error('Failed to close an unclaimed print start', error)
   }
@@ -1401,6 +1504,16 @@ async function activateExternalPrintJob(input: {
       return existing.id
     }
 
+    const adopted = await adoptLateTrackedStart({
+      printerId: input.printerId,
+      taskId: input.taskId,
+      // The printer's own report only, never the path inferred from the job name: that
+      // lookup can name an earlier copy of this upload for a print another app started.
+      printerFilePath: normalizeExactPrinterFilePath(input.observedPrinterFilePath),
+      observedAt: firstObservedAt
+    })
+    if (adopted) return adopted
+
     const created = await createPrintJobStartRecord({
       startedAt: firstObservedAt,
       printerId: input.printerId,
@@ -1454,6 +1567,134 @@ async function activateExternalPrintJob(input: {
       externalJobActivations.delete(activationKey)
     }
   }
+}
+
+/**
+ * Find the PrintStream start that a print the recorder has just seen is a late pickup of.
+ *
+ * A start the printer did not confirm inside the start grace is closed as `unknown` (see
+ * {@link failUnclaimedTrackedStart}), and one reserved just before a server restart is left
+ * open with no task id. Either way, if the printer then starts that very upload, the print
+ * belongs on the start's own row: that row carries the dispatch id an order part, queue item
+ * or calibration is bound to, and its metadata (file, plate, skipped objects) for re-print.
+ *
+ * Evidence required, all of it:
+ * - the row is the newest one on the printer, so no other print was recorded since;
+ * - it never ran (no task id) and is still open or closed as `unknown`;
+ * - it was a PrintStream start of a printer archive, reserved within
+ *   {@link LATE_START_ADOPTION_WINDOW_MS} of this observation;
+ * - the printer itself reports that exact archive path. A printer that reports no exact path
+ *   (or only `Metadata/plate_N.gcode`) proves nothing, and adopting then could hand a print
+ *   started at the printer's screen to an order.
+ *
+ * Returns the row, or null when the observed print is not such a pickup.
+ */
+async function readAdoptableTrackedStart(input: {
+  printerId: string
+  printerFilePath: string | null
+  observedAt: Date
+}): Promise<{ id: string; jobName: string; fileId: string | null; plate: number | null } | null> {
+  if (!input.printerFilePath) return null
+
+  const latest = await rootPrisma.printJob.findFirst({
+    where: { printerId: input.printerId, startedAt: { lte: input.observedAt } },
+    orderBy: { startedAt: 'desc' },
+    select: {
+      id: true,
+      taskId: true,
+      sourceType: true,
+      printerFilePath: true,
+      startedAt: true,
+      finishedAt: true,
+      result: true,
+      jobName: true,
+      fileId: true,
+      plate: true
+    }
+  })
+  if (!latest) return null
+
+  const neverRan = normalizeActivePrintTaskId(latest.taskId) == null
+  const stillAdoptable = latest.finishedAt == null || latest.result === 'unknown'
+  const sameArchive = normalizeExactPrinterFilePath(latest.printerFilePath) === input.printerFilePath
+  const recent = input.observedAt.getTime() - latest.startedAt.getTime() <= LATE_START_ADOPTION_WINDOW_MS
+  if (latest.sourceType === 'external' || !neverRan || !stillAdoptable || !sameArchive || !recent) return null
+
+  return { id: latest.id, jobName: latest.jobName, fileId: latest.fileId, plate: latest.plate }
+}
+
+/**
+ * Record a newly observed print on the PrintStream start it is a late pickup of, if it is one
+ * (see {@link readAdoptableTrackedStart}): reopen that row under the printer's task id, make it
+ * the active job, and announce it started under its own id, so the dispatcher, order parts,
+ * the print queue and the post-start object skip all see their print begin.
+ *
+ * Returns the adopted row id, or null when the caller should record a new external print.
+ */
+async function adoptLateTrackedStart(input: {
+  printerId: string
+  taskId: string
+  printerFilePath: string | null
+  observedAt: Date
+}): Promise<string | null> {
+  const row = await readAdoptableTrackedStart(input)
+  if (!row) return null
+
+  // A closed `unknown` row recorded no stats, filament or finish event, so reopening it has
+  // nothing to undo; the guard keeps a concurrent finish from being overwritten.
+  // `taskId: null` also keeps a pending activation that claimed the row first from being
+  // announced twice. The start time moves to when the printer began, so the duration is the
+  // print's own.
+  const reopened = await rootPrisma.printJob.updateMany({
+    where: { id: row.id, taskId: null, OR: [{ finishedAt: null }, { result: 'unknown' }] },
+    data: {
+      taskId: input.taskId,
+      startedAt: input.observedAt,
+      finishedAt: null,
+      result: 'unknown',
+      progressPercent: null,
+      durationSeconds: null
+    }
+  })
+  if (reopened.count === 0) return null
+
+  console.warn(`[print-job-recorder] printer ${input.printerId} started tracked job ${row.id} late; recording it on that job`)
+  // A start still registered as pending (its grace ran out while the printer was busy, not
+  // idle) is claimed now, so a later status cannot try to activate it a second time.
+  if (peekPendingPrintJobSource(input.printerId)?.jobId === row.id) clearPendingPrintJobSource(input.printerId)
+  trackedStartGraceUntil.delete(input.printerId)
+  // As when a pending start is confirmed: the row this start displaced is no longer running.
+  const superseded = supersededActiveJobs.get(input.printerId)
+  supersededActiveJobs.delete(input.printerId)
+  if (superseded && superseded.jobId !== row.id) {
+    await rootPrisma.printJob.updateMany({
+      where: { id: superseded.jobId, finishedAt: null },
+      data: { finishedAt: new Date(), progressPercent: null, result: 'unknown' }
+    })
+    await broadcastClosedJobs(input.printerId, [superseded.jobId])
+  }
+  await assignPendingDispatchedPrintSourceTask(input.printerId, row.id, input.taskId)
+  assignObservedActiveJob(input.printerId, input.taskId, row.id, input.printerFilePath)
+  await closeDuplicateUnfinishedPrintJobs({
+    printerId: input.printerId,
+    taskId: input.taskId,
+    preferredJobId: row.id
+  })
+  const workspaceId = await readPrinterWorkspaceId(input.printerId)
+  if (workspaceId) await linkPrintJobFaults(workspaceId, input.printerId, row.id)
+  if (row.fileId) {
+    scheduleDelayedThumbnailPersist({
+      jobId: row.id,
+      printerId: input.printerId,
+      jobName: row.jobName,
+      gcodeFile: input.printerFilePath,
+      fileId: row.fileId,
+      plate: row.plate
+    })
+  }
+  emitRecordedJobStarted({ jobId: row.id, printerId: input.printerId, jobName: row.jobName })
+  broadcastJobsChanged(workspaceId)
+  return row.id
 }
 
 async function persistJobThumbnail(input: {

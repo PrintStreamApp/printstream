@@ -121,8 +121,8 @@ test('a print started on the printer itself can still be matched to a queue item
 test('a queue item whose dispatch ended without printing is marked failed instead of staying dispatching', async () => {
   const updates: Array<{ where: Record<string, unknown>; data: Record<string, unknown> }> = []
   const items = [
-    { id: 'upload-failed', lastDispatchJobId: 'd-failed', lastDispatchedAt: new Date('2026-12-05T10:00:00.000Z'), updatedAt: new Date() },
-    { id: 'still-uploading', lastDispatchJobId: 'd-uploading', lastDispatchedAt: new Date('2026-12-05T10:00:00.000Z'), updatedAt: new Date() }
+    { id: 'upload-failed', status: 'dispatching', lastPrintJobId: null, lastDispatchJobId: 'd-failed', lastDispatchedAt: new Date('2026-12-05T10:00:00.000Z'), updatedAt: new Date() },
+    { id: 'still-uploading', status: 'dispatching', lastPrintJobId: null, lastDispatchJobId: 'd-uploading', lastDispatchedAt: new Date('2026-12-05T10:00:00.000Z'), updatedAt: new Date() }
   ]
   const journals: Record<string, { status: string; printerId: string; finishedAt: Date | null; updatedAt: Date }> = {
     'd-failed': { status: 'failed', printerId: 'printer-1', finishedAt: new Date('2026-12-05T10:04:00.000Z'), updatedAt: new Date() },
@@ -142,6 +142,52 @@ test('a queue item whose dispatch ended without printing is marked failed instea
   assert.equal(updates[0]?.where.id, 'upload-failed')
   assert.equal(updates[0]?.data.status, 'failed')
   assert.equal(updates[0]?.data.lastResult, 'failed')
+})
+
+test('a queue item whose start the printer never confirmed is marked failed, not left dispatching', async () => {
+  const updates: Array<{ where: Record<string, unknown>; data: Record<string, unknown> }> = []
+  const closedAt = new Date('2026-12-05T10:05:00.000Z')
+  const items = [
+    { id: 'unconfirmed', status: 'dispatching', lastDispatchJobId: 'd-unconfirmed', lastPrintJobId: null, lastDispatchedAt: new Date('2026-12-05T10:00:00.000Z'), updatedAt: new Date() },
+    { id: 'running', status: 'printing', lastDispatchJobId: 'd-running', lastPrintJobId: 'd-running', lastDispatchedAt: new Date('2026-12-05T10:00:00.000Z'), updatedAt: new Date() }
+  ]
+  const jobs: Record<string, { id: string; finishedAt: Date | null; result: string; taskId: string | null }> = {
+    'd-unconfirmed': { id: 'd-unconfirmed', finishedAt: closedAt, result: 'unknown', taskId: null },
+    // Still printing: its own finish event decides the item.
+    'd-running': { id: 'd-running', finishedAt: null, result: 'unknown', taskId: 'task-1' }
+  }
+  const db = {
+    queueItem: {
+      findMany: async () => items,
+      updateMany: async (args: { where: Record<string, unknown>; data: Record<string, unknown> }) => { updates.push(args); return { count: 1 } }
+    },
+    printJob: { findFirst: async ({ where }: { where: { id: string } }) => jobs[where.id] ?? null },
+    dispatchJob: { findFirst: async () => null }
+  } as unknown as AnyPrismaClient
+
+  assert.equal(await failEndedQueueDispatches(db), 1)
+  assert.equal(updates[0]?.where.id, 'unconfirmed')
+  assert.equal(updates[0]?.data.status, 'failed')
+  assert.equal(updates[0]?.data.lastFinishedAt, closedAt)
+})
+
+// A print whose end the recorder could not observe (closed `unknown`, for example after a
+// restart) announces no finish, so its item would otherwise stay printing.
+test('a printing queue item whose job was closed without an outcome is marked failed', async () => {
+  const updates: Array<{ where: Record<string, unknown>; data: Record<string, unknown> }> = []
+  const items = [{ id: 'printing', status: 'printing', lastDispatchJobId: null, lastPrintJobId: 'job-1', lastDispatchedAt: null, updatedAt: new Date() }]
+  const db = {
+    queueItem: {
+      findMany: async () => items,
+      updateMany: async (args: { where: Record<string, unknown>; data: Record<string, unknown> }) => { updates.push(args); return { count: 1 } }
+    },
+    printJob: { findFirst: async () => ({ id: 'job-1', finishedAt: new Date('2026-12-05T12:00:00.000Z'), result: 'unknown', taskId: 'task-1' }) },
+    dispatchJob: { findFirst: async () => null }
+  } as unknown as AnyPrismaClient
+
+  assert.equal(await failEndedQueueDispatches(db), 1)
+  assert.equal(updates[0]?.where.status, 'printing')
+  assert.equal(updates[0]?.data.status, 'failed')
 })
 
 test('a dispatcher retry of a failed queue dispatch is still matched to its item by id', async () => {

@@ -83,6 +83,7 @@ import { capturePrintJobTags } from './print-job-tag-capture.js'
 import { recordPrintDispatch } from './metrics.js'
 import { markDispatchStartAttempted, recordDispatchEnqueued, recordDispatchStatus } from './dispatch-journal.js'
 import { watchPrintStartConfirmation, type PrintStartOutcome } from './print-start-confirmation.js'
+import { printerEvents } from './printer-events.js'
 
 type DispatchStatus = PrintDispatchJob['status']
 const MAX_UPLOAD_ATTEMPTS = 3
@@ -161,6 +162,12 @@ interface DispatchJobState {
    * See `print-start-confirmation.ts`.
    */
   disposeStartConfirmation: (() => void) | null
+  /**
+   * Failed only because the printer did not confirm the start in time. The printer may still
+   * pick it up, and then the recorder announces it started (see `onRecordedJobStarted`).
+   * Runtime-only; cleared by a retry.
+   */
+  startNotConfirmed: boolean
 }
 
 interface EnqueueLibraryPrintInput extends PrintFromLibrary {
@@ -189,6 +196,30 @@ const BAMBU_STUDIO_SEND_DIALOG_DEFAULTS = {
 
 class PrintDispatcher {
   private readonly jobs = new Map<string, DispatchJobState>()
+
+  constructor() {
+    printerEvents.on('print-job.started', (event) => this.onRecordedJobStarted(event.jobId))
+  }
+
+  /**
+   * The printer started a print this dispatcher had already failed as not started: the
+   * recorder adopted a late pickup of the start (`adoptLateTrackedStart`) and announced it
+   * under this job's id. The print is running, so the send succeeded after all. Turning the
+   * failure back into `sent` also withdraws Retry, which would re-upload over the file being
+   * printed. Not counted again in the dispatch metrics: the attempt was counted when it failed.
+   */
+  private onRecordedJobStarted(jobId: string): void {
+    const job = this.jobs.get(jobId)
+    if (!job || job.status !== 'failed' || !job.startNotConfirmed) return
+
+    console.warn(`[dispatch] job ${job.id}: ${job.printerName} started the print late`)
+    job.startNotConfirmed = false
+    job.status = 'sent'
+    job.error = null
+    job.progressMessage = 'Print started late'
+    job.updatedAt = new Date()
+    void recordDispatchStatus(job.id, 'sent', { error: null, finishedAt: job.finishedAt })
+  }
   private readonly printerQueues = new Map<string, Promise<void>>()
   // Printers with a dispatch being prepared but not yet inserted into `this.jobs`.
   // The active-dispatch check runs before several awaits (replica copy, 3MF parse),
@@ -375,7 +406,8 @@ class PrintDispatcher {
       finishedAt: null,
       cancelRequested: false,
       abortController: null,
-      disposeStartConfirmation: null
+      disposeStartConfirmation: null,
+      startNotConfirmed: false
     }
     this.jobs.set(job.id, job)
     // Durable journal (best-effort): lets a restart reconcile this dispatch if it dies
@@ -484,6 +516,7 @@ class PrintDispatcher {
     job.startedAt = null
     job.finishedAt = null
     job.cancelRequested = false
+    job.startNotConfirmed = false
     job.updatedAt = new Date()
     // Re-arm the journal row: back to queued and clear the rob-1 start boundary so the
     // retry's own start attempt re-establishes it.
@@ -695,6 +728,7 @@ class PrintDispatcher {
         return
       case 'not-started':
         console.warn(`[dispatch] job ${job.id}: ${job.printerName} never started the print after the start command`)
+        job.startNotConfirmed = true
         this.finish(
           job,
           'failed',

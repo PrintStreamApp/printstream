@@ -824,6 +824,52 @@ test('an order print whose upload failed returns to pending, and a dispatcher re
   })
 })
 
+test('an order print whose start the printer confirmed late goes back to printing on its own job', async () => {
+  const { order, print } = sharedPlateOrder('a', {
+    status: 'started',
+    attemptCount: 1,
+    startedPrinterId: 'printer-1',
+    startedAt: new Date('2026-12-05T10:00:00.000Z'),
+    lastDispatchJobId: 'dispatch-a'
+  })
+  // The printer did not confirm the start in time, so the recorder closed the row as
+  // `unknown` with no task id.
+  const job = { id: 'dispatch-a', printerId: 'printer-1', fileName: 'widget.gcode', plate: 1, startedAt: new Date('2026-12-05T10:00:05.000Z'), finishedAt: new Date('2026-12-05T10:01:05.000Z') as Date | null, result: 'unknown', taskId: null as string | null }
+  const state = createOrdersState({ orders: [order], orderPrints: [print], printJobs: [job] })
+
+  await withRegisteredPluginApp({ plugin: createOrdersPlugin(), prisma: createPrismaStub(state) }, async ({ baseUrl }) => {
+    assert.equal((await readPrintActivity(baseUrl)).get('order-print-a')?.activityState, 'pending')
+    assert.equal(state.orderPrints[0]?.lastDispatchJobId, 'dispatch-a')
+
+    // The printer picks the upload up late; the recorder reopens the same row under its task.
+    job.finishedAt = null
+    job.taskId = 'task-1'
+
+    assert.deepEqual((await readPrintActivity(baseUrl)).get('order-print-a'), { activityState: 'printing', lastPrintJobId: 'dispatch-a' })
+  })
+})
+
+test('an order print stops waiting for a late pickup once the printer can no longer be credited with one', async () => {
+  const { order, print } = sharedPlateOrder('a', {
+    status: 'pending',
+    attemptCount: 1,
+    lastDispatchJobId: 'dispatch-a',
+    lastPrintJobId: 'dispatch-a',
+    lastPrintResult: 'unknown'
+  })
+  const startedAt = new Date(Date.now() - 31 * 60_000)
+  const state = createOrdersState({
+    orders: [order],
+    orderPrints: [print],
+    printJobs: [{ id: 'dispatch-a', printerId: 'printer-1', fileName: 'widget.gcode', plate: 1, startedAt, finishedAt: new Date(startedAt.getTime() + 60_000), result: 'unknown', taskId: null }]
+  })
+
+  await withRegisteredPluginApp({ plugin: createOrdersPlugin(), prisma: createPrismaStub(state) }, async ({ baseUrl }) => {
+    await readPrintActivity(baseUrl)
+    assert.equal(state.orderPrints[0]?.lastDispatchJobId, null)
+  })
+})
+
 test('an order print whose dispatch was interrupted by a restart returns to pending for a fresh start', async () => {
   const { order, print } = sharedPlateOrder('a', {
     status: 'started',

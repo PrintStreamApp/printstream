@@ -1,6 +1,47 @@
 {
   "releases": [
     {
+      "version": "1.4.7",
+      "releasedOn": "2026-12-06",
+      "changes": [
+        "Printing: if a printer starts a print after PrintStream reported that it did not start, the print is now recorded as that print. Its order part, print queue item or calibration follows it, and Retry is no longer offered. This works on printers that report the file they are printing.",
+        "Print queue: an item whose print the printer never started, or whose end PrintStream could not see, now shows as failed instead of staying stuck.",
+        "History: after a server restart, a print that never started is no longer recorded with the result of another print on the same printer."
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "Drucken: Wenn ein Drucker einen Druck startet, nachdem PrintStream gemeldet hat, dass dieser nicht gestartet wurde, wird er jetzt als genau dieser Druck erfasst. Das zugehörige Teil der Bestellung, der Eintrag in der Druckwarteschlange oder die Kalibrierung folgt ihm, und „Erneut versuchen“ wird nicht mehr angeboten. Das funktioniert bei Druckern, die melden, welche Datei sie gerade drucken.",
+          "Druckwarteschlange: Ein Eintrag, dessen Druck der Drucker nie gestartet hat oder dessen Ende PrintStream nicht erkennen konnte, wird jetzt als fehlgeschlagen angezeigt, statt hängen zu bleiben.",
+          "Verlauf: Nach einem Neustart des Servers wird ein Druck, der nie gestartet wurde, nicht mehr mit dem Ergebnis eines anderen Drucks auf demselben Drucker erfasst."
+        ],
+        "es-ES": [
+          "Impresión: si una impresora inicia una impresión después de que PrintStream indicara que no se había iniciado, ahora la impresión se registra como esa impresión. La pieza del pedido, el elemento de la cola de impresión o la calibración la siguen, y ya no se ofrece «Reintentar». Funciona en impresoras que indican el archivo que están imprimiendo.",
+          "Cola de impresión: un elemento cuya impresión la impresora nunca inició, o cuyo final PrintStream no pudo ver, ahora aparece como fallido en lugar de quedarse atascado.",
+          "Historial: tras un reinicio del servidor, una impresión que nunca se inició ya no se registra con el resultado de otra impresión de la misma impresora."
+        ],
+        "fr-FR": [
+          "Impression : si une imprimante lance une impression après que PrintStream a signalé que celle-ci n’avait pas démarré, elle est désormais enregistrée comme cette même impression. La pièce de la commande, l’élément de la file d’attente d’impression ou la calibration la suivent, et « Réessayer » n’est plus proposé. Cela fonctionne avec les imprimantes qui indiquent le fichier qu’elles impriment.",
+          "File d’attente d’impression : un élément dont l’imprimante n’a jamais lancé l’impression, ou dont PrintStream n’a pas pu voir la fin, apparaît désormais en échec au lieu de rester bloqué.",
+          "Historique : après un redémarrage du serveur, une impression qui n’a jamais démarré n’est plus enregistrée avec le résultat d’une autre impression de la même imprimante."
+        ],
+        "ja-JP": [
+          "造形：PrintStream が開始されなかったと報告した後にプリンターが造形を開始した場合、その造形として記録されるようになりました。注文のパーツ、造形キューの項目、またはキャリブレーションがその造形に追従し、「再試行」は表示されなくなります。造形中のファイルを報告するプリンターで機能します。",
+          "造形キュー：プリンターが一度も造形を開始しなかった項目や、PrintStream が終了を確認できなかった項目は、止まったままにならず、失敗として表示されるようになりました。",
+          "履歴：サーバーの再起動後、開始されなかった造形に、同じプリンターの別の造形の結果が記録されなくなりました。"
+        ],
+        "pt-BR": [
+          "Impressão: se uma impressora iniciar uma impressão depois que o PrintStream informou que ela não foi iniciada, a impressão agora é registrada como essa impressão. A peça do pedido, o item da fila de impressão ou a calibração a acompanham, e “Tentar novamente” não é mais oferecido. Isso funciona em impressoras que informam o arquivo que estão imprimindo.",
+          "Fila de impressão: um item cuja impressão a impressora nunca iniciou, ou cujo fim o PrintStream não conseguiu ver, agora aparece com falha em vez de ficar travado.",
+          "Histórico: após uma reinicialização do servidor, uma impressão que nunca foi iniciada não é mais registrada com o resultado de outra impressão na mesma impressora."
+        ],
+        "zh-CN": [
+          "打印：如果打印机在 PrintStream 报告打印未开始之后才开始打印，该打印现在会被记录为原来那次打印。对应的订单零件、打印队列项目或校准会跟随它，并且不再提供“重试”。此功能适用于会报告当前所打印文件的打印机。",
+          "打印队列：打印机从未开始打印的项目，或 PrintStream 无法确认其结束的项目，现在会显示为失败，而不是一直卡住。",
+          "历史记录：服务器重启后，从未开始的打印不再被记录为同一台打印机上另一次打印的结果。"
+        ]
+      }
+    },
+    {
       "version": "1.4.6",
       "releasedOn": "2026-12-05",
       "changes": [

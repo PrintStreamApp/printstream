@@ -374,15 +374,19 @@ test('failTrackedPrintJobStart clears the matching pending source and finishes t
     }),
     configurable: true
   })
-  Object.defineProperty(rootPrisma.printJob, 'update', {
-    value: async (input: { where: { id: string }; data: Record<string, unknown> }) => {
+  // A start that never ran is closed only while it is still open with no task id.
+  Object.defineProperty(rootPrisma.printJob, 'updateMany', {
+    value: async (input: { where: { id: string; finishedAt?: null; taskId?: null }; data: Record<string, unknown> }) => {
+      assert.equal(input.where.finishedAt, null)
+      assert.equal(input.where.taskId, null)
       finished.push({ jobId: input.where.id, result: String(input.data.result ?? '') })
-      return { id: input.where.id }
+      return { count: 1 }
     },
     configurable: true
   })
+  Object.defineProperty(rootPrisma.printerStats, 'upsert', { value: async () => ({}), configurable: true })
 
-  await failTrackedPrintJobStart({ printerId: 'printer-1', jobId: 'job-1' })
+  assert.equal(await failTrackedPrintJobStart({ printerId: 'printer-1', jobId: 'job-1' }), true)
 
   assert.equal(peekPendingPrintJobSource('printer-1'), null)
   assert.deepEqual(finished, [{ jobId: 'job-1', result: 'failed' }])
@@ -851,7 +855,7 @@ test('status reconciliation closes stale unfinished jobs when a terminal status 
   assert.equal(updateManyCalls[0]?.data.progressPercent, null)
 })
 
-test('status reconciliation closes stale unfinished jobs when the terminal task id does not match the persisted row', async () => {
+test('status reconciliation does not give a start that never ran the result of a task it was never seen running', async () => {
   const updates: Array<{ where: { id: string }; data: Record<string, unknown> }> = []
   const updateManyCalls: Array<{ where: Record<string, unknown>; data: Record<string, unknown> }> = []
   const unfinishedJobIds = new Set(['job-new', 'job-old'])
@@ -939,8 +943,10 @@ test('status reconciliation closes stale unfinished jobs when the terminal task 
     assert.equal(updateManyCalls.length, 1)
   })
 
+  // The printer reports a task no open row was seen running and names no archive, so its
+  // `finished` stage may be the previous print's: the open row closes as `unknown`.
   assert.equal(updates[0]?.where.id, 'job-new')
-  assert.equal(updates[0]?.data.result, 'success')
+  assert.equal(updates[0]?.data.result, 'unknown')
   assert.equal(updates[0]?.data.progressPercent, 100)
   assert.deepEqual(updateManyCalls[0]?.where, { id: { in: ['job-old'] }, startedAt: { lte: updates[0]?.data.finishedAt } })
   assert.equal(updateManyCalls[0]?.data.result, 'unknown')
@@ -2187,7 +2193,7 @@ test('recording after source deletion keeps the dispatch tag snapshot and cancel
 // `unknown` and the start announced, never reconciled from the printer's stage: that reconcile
 // reads the PREVIOUS print's stage, so a printer still showing `finished` would record a print
 // that never ran as a success. Not `failed` either: that counts it in failed/wasted print stats.
-async function emitUnclaimedStartAfterGrace(stage: PrinterStatus['stage'], online = true, jobKind: 'file' | 'calibration' = 'file') {
+async function emitUnclaimedStartAfterGrace(stage: PrinterStatus['stage'], online = true, jobKind: 'file' | 'calibration' = 'file', pickedUpMeanwhile = false) {
   const writes: Array<{ jobId: string; result: string }> = []
   const unconfirmed: Array<{ printerId: string; jobId: string }> = []
   const onUnconfirmed = (event: { printerId: string; jobId: string }) => unconfirmed.push(event)
@@ -2230,7 +2236,17 @@ async function emitUnclaimedStartAfterGrace(stage: PrinterStatus['stage'], onlin
     configurable: true
   })
   Object.defineProperty(rootPrisma.printJob, 'findMany', { value: async () => [], configurable: true })
-  Object.defineProperty(rootPrisma.printJob, 'updateMany', { value: async () => ({ count: 0 }), configurable: true })
+  // The close is guarded on the row still being open with no task id; `pickedUpMeanwhile`
+  // stands for a late pickup that reopened it under a task first.
+  Object.defineProperty(rootPrisma.printJob, 'updateMany', {
+    value: async (input: { where: { id: string; taskId?: null }; data: Record<string, unknown> }) => {
+      if (pickedUpMeanwhile) return { count: 0 }
+      assert.equal(input.where.taskId, null)
+      writes.push({ jobId: input.where.id, result: String(input.data.result ?? '') })
+      return { count: 1 }
+    },
+    configurable: true
+  })
   Object.defineProperty(rootPrisma.printerStats, 'upsert', { value: async () => ({}), configurable: true })
 
   startPrintJobRecorder()
@@ -2270,6 +2286,13 @@ test('an unclaimed start on a printer still showing its previous finish is not r
 
 test('an offline printer is not evidence that a start failed', async () => {
   const { writes, unconfirmed } = await emitUnclaimedStartAfterGrace('idle', false)
+
+  assert.deepEqual(writes, [])
+  assert.deepEqual(unconfirmed, [])
+})
+
+test('a start the printer picked up while it was being closed is neither closed nor announced as not started', async () => {
+  const { writes, unconfirmed } = await emitUnclaimedStartAfterGrace('idle', true, 'file', true)
 
   assert.deepEqual(writes, [])
   assert.deepEqual(unconfirmed, [])
@@ -2395,3 +2418,314 @@ for (const reportedTask of [null, 'missing-task', 'task-a']) {
     assert.ok(writes.every((write) => (write.data.finishedAt as Date).toISOString() === observedEnd.toISOString()))
   })
 }
+
+
+// --- A start the printer never confirmed, after a restart or a late pickup --------------------
+
+/**
+ * Stub one open row that was reserved for a PrintStream start and never seen running, then emit
+ * a terminal status from a restored printer. `ownerOfTask` is whichever row already recorded the
+ * reported task, if any. Returns the result the open row was closed with.
+ */
+async function reconcileNeverRanRow(input: { gcodeFile: string | null; ownerOfTask: string | null; taskId?: string | null }): Promise<Record<string, unknown> | undefined> {
+  const updates: Array<{ where: { id: string }; data: Record<string, unknown> }> = []
+  const row = {
+    id: 'dispatch-1',
+    printerId: 'printer-1',
+    taskId: null,
+    jobName: 'Cube',
+    printerFilePath: '/Cube.gcode.3mf',
+    sourceType: 'library',
+    fileId: null,
+    thumbnailPath: null,
+    startedAt: new Date('2026-12-05T10:00:00.000Z')
+  }
+  Object.defineProperty(rootPrisma.printJob, 'findMany', {
+    value: async ({ where }: { where: { taskId?: string } }) => (where.taskId ? [] : [row]),
+    configurable: true
+  })
+  Object.defineProperty(rootPrisma.printJob, 'findFirst', {
+    value: async () => (input.ownerOfTask ? { id: input.ownerOfTask } : null),
+    configurable: true
+  })
+  Object.defineProperty(rootPrisma.printJob, 'findUnique', {
+    value: async () => ({ startedAt: row.startedAt, finishedAt: null, printerId: 'printer-1', jobName: 'Cube', taskId: null, workspaceId: 'workspace-1', sourceType: 'library', fileId: null, plate: null }),
+    configurable: true
+  })
+  Object.defineProperty(rootPrisma.printJob, 'update', {
+    value: async (update: { where: { id: string }; data: Record<string, unknown> }) => {
+      updates.push(update)
+      return { id: update.where.id }
+    },
+    configurable: true
+  })
+  Object.defineProperty(rootPrisma.printJob, 'updateMany', { value: async () => ({ count: 0 }), configurable: true })
+  Object.defineProperty(rootPrisma.printerStats, 'upsert', { value: async () => ({}), configurable: true })
+
+  startPrintJobRecorder()
+  printerEvents.emit('status', {
+    printerId: 'printer-1',
+    taskId: input.taskId === undefined ? 'task-9' : input.taskId,
+    online: true,
+    stage: 'finished',
+    progressPercent: 100,
+    gcodeFile: input.gcodeFile
+  } as never)
+  await waitForAssertion(() => assert.equal(updates.length, 1))
+  return updates[0]?.data
+}
+
+test('a restored printer still showing an earlier print of the same file does not finish a start that never ran', async () => {
+  assert.equal((await reconcileNeverRanRow({ gcodeFile: '/Cube.gcode.3mf', ownerOfTask: 'earlier-print' }))?.result, 'unknown')
+})
+
+test('a restored printer reporting another archive does not finish a start that never ran', async () => {
+  assert.equal((await reconcileNeverRanRow({ gcodeFile: '/Other.gcode.3mf', ownerOfTask: null }))?.result, 'unknown')
+})
+
+test('a start that ran entirely while the server was away still records its result, under its task', async () => {
+  const written = await reconcileNeverRanRow({ gcodeFile: '/Cube.gcode.3mf', ownerOfTask: null })
+  assert.equal(written?.result, 'success')
+  // Stored so that a later start of the same file cannot be given this result again.
+  assert.equal(written?.taskId, 'task-9')
+})
+
+// A re-dispatch reuses the remote file name, so the archive alone cannot tell this start from
+// an earlier print of the same file that the printer still shows.
+test('a restored printer naming the same archive but no task does not finish a start that never ran', async () => {
+  assert.equal((await reconcileNeverRanRow({ gcodeFile: '/Cube.gcode.3mf', ownerOfTask: null, taskId: null }))?.result, 'unknown')
+})
+
+/**
+ * Stub the newest row on the printer (`latest`) and report a printer that has just started
+ * printing `gcodeFile` under a task id the recorder has never seen. Returns what the recorder
+ * wrote and announced.
+ */
+async function observeLatePickup(input: {
+  latest: Record<string, unknown> | null
+  gcodeFile: string
+}): Promise<{ creates: Array<Record<string, unknown>>; reopens: Array<{ where: Record<string, unknown>; data: Record<string, unknown> }>; started: string[] }> {
+  const creates: Array<Record<string, unknown>> = []
+  const reopens: Array<{ where: Record<string, unknown>; data: Record<string, unknown> }> = []
+  const started: string[] = []
+  const onStarted = (event: { jobId: string }) => started.push(event.jobId)
+
+  Object.defineProperty(rootPrisma.printer, 'findUnique', { value: async () => ({ workspaceId: 'workspace-1' }), configurable: true })
+  Object.defineProperty(rootPrisma.printJob, 'findFirst', {
+    // The lookup by task id finds nothing; the newest-row lookup has no task filter.
+    value: async ({ where }: { where: { taskId?: string } }) => (where.taskId ? null : input.latest),
+    configurable: true
+  })
+  Object.defineProperty(rootPrisma.printJob, 'findMany', { value: async () => [], configurable: true })
+  Object.defineProperty(rootPrisma.printJob, 'updateMany', {
+    value: async (update: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+      reopens.push(update)
+      return { count: 1 }
+    },
+    configurable: true
+  })
+  Object.defineProperty(rootPrisma.printJob, 'create', {
+    value: async ({ data }: { data: Record<string, unknown> }) => {
+      creates.push(data)
+      return { id: 'external-1', jobName: String(data.jobName ?? '') }
+    },
+    configurable: true
+  })
+  Object.defineProperty(rootPrisma.libraryFile, 'findMany', { value: async () => [], configurable: true })
+  mock.method(printerManager, 'getPrinter', () => printer)
+  mock.method(printerManager, 'getStatus', () => ({ taskId: 'task-late', gcodeFile: input.gcodeFile }) as never)
+
+  startPrintJobRecorder()
+  printerEvents.on('print-job.started', onStarted)
+  try {
+    printerEvents.emit('status', {
+      printerId: 'printer-1',
+      taskId: 'task-late',
+      online: true,
+      stage: 'printing',
+      gcodeFile: input.gcodeFile,
+      observedAt: '2026-12-05T10:04:00.000Z'
+    } as never)
+    await waitForAssertion(() => assert.equal(started.length, 1))
+  } finally {
+    printerEvents.off('print-job.started', onStarted)
+  }
+  return { creates, reopens, started }
+}
+
+const unconfirmedStart = {
+  id: 'dispatch-1',
+  taskId: null,
+  sourceType: 'library',
+  printerFilePath: '/Cube.gcode.3mf',
+  startedAt: new Date('2026-12-05T10:00:00.000Z'),
+  finishedAt: new Date('2026-12-05T10:01:00.000Z'),
+  result: 'unknown',
+  jobName: 'Cube',
+  fileId: null,
+  plate: 1
+}
+
+test('a printer that picks up an unconfirmed start late is recorded on that start, not as a new print', async () => {
+  const { creates, reopens, started } = await observeLatePickup({ latest: unconfirmedStart, gcodeFile: '/Cube.gcode.3mf' })
+
+  assert.equal(creates.length, 0)
+  assert.equal(reopens[0]?.where.id, 'dispatch-1')
+  // Guarded, so a row another path already claimed is not reopened or announced twice.
+  assert.equal((reopens[0]?.where as { taskId?: unknown }).taskId, null)
+  assert.equal(reopens[0]?.data.taskId, 'task-late')
+  assert.equal(reopens[0]?.data.finishedAt, null)
+  assert.deepEqual(started, ['dispatch-1'])
+})
+
+test('a start reserved before a restart and picked up after it is recorded on that start', async () => {
+  const { creates, started } = await observeLatePickup({ latest: { ...unconfirmedStart, finishedAt: null }, gcodeFile: '/Cube.gcode.3mf' })
+
+  assert.equal(creates.length, 0)
+  assert.deepEqual(started, ['dispatch-1'])
+})
+
+// The one live case that looked like a late start was another app's upload of the same model,
+// started 11 seconds after PrintStream's attempt was given up on.
+test('a different archive started after an unconfirmed start is recorded as its own print', async () => {
+  const { creates, started } = await observeLatePickup({ latest: unconfirmedStart, gcodeFile: '/Cube_plate_1.3mf' })
+
+  assert.equal(creates.length, 1)
+  assert.deepEqual(started, ['external-1'])
+})
+
+// A path inferred from the job name could be an earlier copy of this upload, so only the
+// printer's own report counts.
+test('a printer that reports only a plate G-code path does not have its print adopted', async () => {
+  const { creates } = await observeLatePickup({ latest: unconfirmedStart, gcodeFile: 'Metadata/plate_1.gcode' })
+
+  assert.equal(creates.length, 1)
+})
+
+test('a start the printer was already seen running, or an external print, is never adopted', async () => {
+  for (const latest of [{ ...unconfirmedStart, taskId: 'task-earlier' }, { ...unconfirmedStart, sourceType: 'external' }]) {
+    const { creates } = await observeLatePickup({ latest, gcodeFile: '/Cube.gcode.3mf' })
+    assert.equal(creates.length, 1)
+    await waitForPrintJobRecorderIdle()
+    stopPrintJobRecorder()
+    mock.restoreAll()
+  }
+})
+
+test('a start given up on long ago is not adopted by a reprint of the same file', async () => {
+  const stale = { ...unconfirmedStart, startedAt: new Date('2026-12-05T09:00:00.000Z'), finishedAt: new Date('2026-12-05T09:01:00.000Z') }
+  const { creates } = await observeLatePickup({ latest: stale, gcodeFile: '/Cube.gcode.3mf' })
+
+  assert.equal(creates.length, 1)
+})
+
+// The whole live sequence: a print is running, a new start is reserved over it, the printer
+// still shows the old print's finish when the grace runs out, then starts the new upload.
+test('a late pickup after the grace runs out reopens its own start and never touches the previous print', async () => {
+  const updates: Array<{ where: { id: string }; data: Record<string, unknown> }> = []
+  const updateManyCalls: Array<{ where: Record<string, unknown>; data: Record<string, unknown> }> = []
+  const started: string[] = []
+  const onStarted = (event: { jobId: string }) => started.push(event.jobId)
+  const reservedAt = new Date(Date.now() - 1_000)
+  let reportedTask = 'task-old'
+
+  Object.defineProperty(rootPrisma.printer, 'findUnique', { value: async () => ({ workspaceId: 'workspace-1' }), configurable: true })
+  Object.defineProperty(rootPrisma.printJob, 'findUnique', {
+    value: async ({ where }: { where: { id: string } }) => ({
+      id: where.id,
+      jobName: where.id,
+      taskId: null,
+      printerFilePath: where.id === 'dispatch-new' ? '/New.gcode.3mf' : '/Old.gcode.3mf',
+      startedAt: reservedAt,
+      finishedAt: null,
+      printerId: 'printer-1',
+      workspaceId: null,
+      sourceType: 'library',
+      fileId: null,
+      plate: 1,
+      sliceSettingsJson: null,
+      printer: { model: 'P1S' }
+    }),
+    configurable: true
+  })
+  Object.defineProperty(rootPrisma.printJob, 'findFirst', {
+    value: async ({ where }: { where: { taskId?: string } }) => (where.taskId ? null : {
+      id: 'dispatch-new',
+      taskId: null,
+      sourceType: 'library',
+      printerFilePath: '/New.gcode.3mf',
+      startedAt: reservedAt,
+      finishedAt: new Date(),
+      result: 'unknown',
+      jobName: 'dispatch-new',
+      fileId: null,
+      plate: 1
+    }),
+    configurable: true
+  })
+  Object.defineProperty(rootPrisma.printJob, 'findMany', { value: async () => [], configurable: true })
+  Object.defineProperty(rootPrisma.printJob, 'update', {
+    value: async (input: { where: { id: string }; data: Record<string, unknown> }) => {
+      updates.push(input)
+      return { id: input.where.id }
+    },
+    configurable: true
+  })
+  Object.defineProperty(rootPrisma.printJob, 'updateMany', {
+    value: async (input: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+      updateManyCalls.push(input)
+      return { count: 1 }
+    },
+    configurable: true
+  })
+  Object.defineProperty(rootPrisma.libraryFile, 'findMany', { value: async () => [], configurable: true })
+  mock.method(printerManager, 'getPrinter', () => printer)
+  mock.method(printerManager, 'getStatus', () => ({ taskId: reportedTask, gcodeFile: '/New.gcode.3mf' }) as never)
+
+  const reserve = (jobId: string) => {
+    registerPendingPrintJobSource('printer-1', {
+      jobKind: 'file',
+      jobId,
+      fileId: null,
+      fileName: `${jobId}.gcode.3mf`,
+      fileSizeBytes: 123,
+      sourceKind: '3mf',
+      plate: 1,
+      useAms: true,
+      bedLevel: true,
+      amsMapping: [0],
+      calibrationOption: null
+    })
+    printerEvents.emit('print.job.starting', { printerId: 'printer-1', jobId, taskId: null, fileName: `${jobId}.gcode.3mf` })
+  }
+
+  startPrintJobRecorder()
+  printerEvents.on('print-job.started', onStarted)
+  try {
+    // The previous print starts and is confirmed, so it becomes the active job.
+    reserve('dispatch-old')
+    printerEvents.emit('status', { printerId: 'printer-1', online: true, stage: 'printing', taskId: 'task-old', gcodeFile: '/Old.gcode.3mf' } as PrinterStatus)
+    await waitForAssertion(() => assert.deepEqual(started, ['dispatch-old']))
+
+    // A new start is reserved; the printer still shows the old print once the grace is over.
+    reserve('dispatch-new')
+    const now = Date.now()
+    mock.method(Date, 'now', () => now + 61_000)
+    printerEvents.emit('status', { printerId: 'printer-1', online: true, stage: 'finished', taskId: 'task-old', gcodeFile: '/Old.gcode.3mf' } as PrinterStatus)
+    await waitForAssertion(() => assert.ok(updateManyCalls.some((call) => call.where.id === 'dispatch-new' && call.data.result === 'unknown')))
+
+    // Then it starts the new upload.
+    reportedTask = 'task-new'
+    printerEvents.emit('status', { printerId: 'printer-1', online: true, stage: 'printing', taskId: 'task-new', gcodeFile: '/New.gcode.3mf' } as PrinterStatus)
+    await waitForAssertion(() => assert.deepEqual(started, ['dispatch-old', 'dispatch-new']))
+  } finally {
+    printerEvents.off('print-job.started', onStarted)
+  }
+
+  const reopen = updateManyCalls.find((call) => call.where.id === 'dispatch-new' && call.data.taskId != null)
+  assert.equal(reopen?.data.taskId, 'task-new')
+  assert.equal(
+    updates.some((update) => update.where.id === 'dispatch-old' && update.data.taskId === 'task-new'),
+    false
+  )
+})

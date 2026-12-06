@@ -118,32 +118,46 @@ export function createQueueCompletionHandlers(deps: QueueCompletionDeps): QueueC
 }
 
 /**
- * Mark queue items failed whose dispatch ended without the printer ever starting it.
+ * Mark queue items failed whose print ended without any finish event to say so.
  *
- * Nothing emits an event when an upload fails, the printer drops before the start, or a
- * restart interrupts a dispatch, so such an item would otherwise sit in `dispatching`
- * indefinitely, and the job-name fallback could later hand it someone else's print. Run
- * before listing. A dispatcher Retry of the same dispatch id still finds the item, since
- * id matches include `failed` items.
+ * Nothing emits an event when an upload fails, the printer drops before the start, a
+ * restart interrupts a dispatch, or the recorder closes a job as `unknown` (a start the
+ * printer never confirmed, or a print whose end it could not observe). Such an item would
+ * otherwise sit in `dispatching` or `printing` indefinitely, and the job-name fallback could
+ * later hand it someone else's print. Run before listing. A dispatcher Retry of the same
+ * dispatch id, or a late pickup the recorder adopts, still finds the item, since id matches
+ * include `failed` items.
  */
 export async function failEndedQueueDispatches(prismaClient: AnyPrismaClient): Promise<number> {
-  const dispatching = await prismaClient.queueItem.findMany({
-    where: { status: 'dispatching', lastDispatchJobId: { not: null } },
-    select: { id: true, lastDispatchJobId: true, lastDispatchedAt: true, updatedAt: true }
+  const open = await prismaClient.queueItem.findMany({
+    where: {
+      status: { in: ['dispatching', 'printing'] },
+      OR: [{ lastDispatchJobId: { not: null } }, { lastPrintJobId: { not: null } }]
+    },
+    select: { id: true, status: true, lastDispatchJobId: true, lastPrintJobId: true, lastDispatchedAt: true, updatedAt: true }
   })
 
   let failed = 0
-  for (const item of dispatching) {
-    if (!item.lastDispatchJobId) continue
-    const attempt = await resolveDispatchAttempt(prismaClient, item.lastDispatchJobId, item.lastDispatchedAt ?? item.updatedAt)
-    if (attempt.state !== 'failed' && attempt.state !== 'ended') continue
+  for (const item of open) {
+    const jobId = item.lastDispatchJobId ?? item.lastPrintJobId
+    if (!jobId) continue
+    const attempt = await resolveDispatchAttempt(prismaClient, jobId, item.lastDispatchedAt ?? item.updatedAt)
+    const closedUnknown = attempt.state === 'recorded'
+      && attempt.job.finishedAt != null
+      && attempt.job.result === 'unknown'
+    // A printing item's job exists, so only a job closed without an outcome ends it here;
+    // its real finishes arrive as events.
+    const ended = item.status === 'printing'
+      ? closedUnknown
+      : closedUnknown || attempt.state === 'failed' || attempt.state === 'ended'
+    if (!ended || attempt.state === 'in-flight') continue
 
     const result = await prismaClient.queueItem.updateMany({
-      where: { id: item.id, status: 'dispatching', lastDispatchJobId: item.lastDispatchJobId },
+      where: { id: item.id, status: item.status, lastDispatchJobId: item.lastDispatchJobId, lastPrintJobId: item.lastPrintJobId },
       data: {
         status: 'failed',
         lastResult: attempt.state === 'ended' && attempt.result === 'cancelled' ? 'cancelled' : 'failed',
-        lastFinishedAt: attempt.finishedAt
+        lastFinishedAt: attempt.state === 'recorded' ? attempt.job.finishedAt : attempt.finishedAt
       }
     })
     failed += result.count

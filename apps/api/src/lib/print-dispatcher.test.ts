@@ -655,6 +655,52 @@ test('a start the printer never acted on ends failed, with a reason, so it can b
   }
 })
 
+// The recorder can still adopt a start the printer picked up after the grace
+// (`adoptLateTrackedStart`), and announces it under the dispatch id.
+test('a start failed as not started becomes sent when the printer picks it up late', () => {
+  const job = seedStartingJob('starting-late', 'printer-start-5')
+  try {
+    printerEvents.emit('print-job.start-unconfirmed', { printerId: 'printer-start-5', jobId: 'starting-late' })
+    assert.equal(job.status, 'failed')
+
+    printerEvents.emit('print-job.started', { jobId: 'starting-late', printer: { id: 'printer-start-5' } as Printer, jobName: 'Cube' })
+
+    assert.equal(job.status, 'sent')
+    assert.equal(job.error, null)
+    assert.equal(job.progressMessage, 'Print started late')
+  } finally {
+    dispatchJobs().delete('starting-late')
+  }
+})
+
+test('a retried start no longer counts as one the printer might still pick up', () => {
+  const jobs = dispatchJobs()
+  const job = buildDispatchFixture({ id: 'late-retried', printerId: 'printer-start-7', status: 'failed' })
+  ;(job as unknown as { startNotConfirmed: boolean }).startNotConfirmed = true
+  jobs.set('late-retried', job)
+  try {
+    mock.method(printerManager, 'getStatus', () => ({ online: true, stage: 'idle' }) as PrinterStatus)
+    mock.method(printDispatcher as unknown as { enqueueForPrinter: () => void }, 'enqueueForPrinter', () => undefined)
+    printDispatcher.retry('workspace-1', 'late-retried')
+    assert.equal((job as unknown as { startNotConfirmed: boolean }).startNotConfirmed, false)
+  } finally {
+    mock.restoreAll()
+    jobs.delete('late-retried')
+  }
+})
+
+test('a dispatch that failed for another reason is not revived by a start event', () => {
+  const jobs = dispatchJobs()
+  const job = buildDispatchFixture({ id: 'upload-failed-late', printerId: 'printer-start-6', status: 'failed' })
+  jobs.set('upload-failed-late', job)
+  try {
+    printerEvents.emit('print-job.started', { jobId: 'upload-failed-late', printer: { id: 'printer-start-6' } as Printer, jobName: 'Cube' })
+    assert.equal(job.status, 'failed')
+  } finally {
+    jobs.delete('upload-failed-late')
+  }
+})
+
 test('a starting job blocks another dispatch to its printer and cannot be cancelled', async () => {
   const job = seedStartingJob('starting-guard', 'printer-start-3')
   try {
