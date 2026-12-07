@@ -479,14 +479,18 @@ export function OrdersView() {
               filesById={filesById}
               onOpenOrder={(orderId) => navigate(ordersRoute(`/orders/${orderId}`))}
               onStartPrint={launchOrderPrint}
+              onConfirmPrint={(orderId, printId) => confirmPrint.mutate({ orderId, printId })}
               onManualComplete={(orderId, printId) => manualCompletePrint.mutate({ orderId, printId })}
+              onReopenPrint={(orderId, printId) => reopenPrint.mutate({ orderId, printId })}
               onEditOrder={(order) => setEditingOrder(order)}
               onDeleteOrder={(orderId) => {
                 const order = orders.find((entry) => entry.id === orderId) ?? null
                 if (order) setDeleteOrderTarget(order)
               }}
               onToggleOrderStatus={(orderId, status) => updateOrder.mutate({ orderId, body: { status } })}
+              pendingConfirmPrintId={pendingConfirmPrintId}
               pendingManualPrintId={pendingManualPrintId}
+              pendingReopenPrintId={pendingReopenPrintId}
               pendingDeleteOrderId={pendingDeleteOrderId}
               pendingEditOrderId={pendingEditOrderId}
               pendingOrderId={pendingOrderId}

@@ -4,8 +4,9 @@
   <h1>PrintStream</h1>
   <p><strong>Monitor, control, slice, and manage your Bambu Lab printers from anywhere.</strong></p>
   <p>
-    <a href="https://play.google.com/store/apps/details?id=app.printstream"><img alt="Get it on Google Play" src="apps/web/public/store-badges/google-play.png" height="54"></a>
-    <a href="https://apps.microsoft.com/detail/9N2CJ8BB9RTZ"><img alt="Download from Microsoft Store" src="apps/web/public/store-badges/microsoft-store.svg" height="54"></a>
+    <a href="https://play.google.com/store/apps/details?id=app.printstream"><img alt="Get it on Google Play" src="apps/web/public/store-badges/google-play.png" height="83" align="middle"></a>
+    <a href="https://apps.microsoft.com/detail/9N2CJ8BB9RTZ"><img alt="Download from Microsoft Store" src="apps/web/public/store-badges/microsoft-store.svg" height="56" align="middle"></a>
+    <a href="https://printstream.app"><img alt="Open PrintStream in your browser" src="assets/badges/web.svg" height="56" align="middle"></a>
   </p>
   <p><a href="https://printstream.app">Website</a> · <a href="https://printstream.app/terms">Terms of Service</a> · <a href="https://printstream.app/privacy">Privacy Policy</a></p>
   <a href="https://printstream.app"><img src="https://printstream.app/marketing/printers.jpg" alt="PrintStream: live dashboard of your Bambu Lab printers" width="720"></a>

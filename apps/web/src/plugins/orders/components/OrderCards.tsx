@@ -1,13 +1,12 @@
 /**
  * Order and template card components for the orders plugin.
  *
- * Owns the list-row order card (`OrderListCard`) and its per-print sub-card
- * (`OrderListPrintCard`), the order-detail card (`OrderCard`), and the template
- * detail card (`TemplateDetailCard`). These compose the shared leaf components
- * from `./OrderShared` and the pure transforms from `../ordersViewHelpers`.
- *
- * These are extracted from `OrdersView.tsx` unchanged; behavior, props, and
- * markup are preserved.
+ * Owns the list-row order card (`OrderListCard`), the order-detail card
+ * (`OrderCard`), and the template detail card (`TemplateDetailCard`). Both order
+ * cards lay their prints out through the shared checklist in
+ * `./OrderPrintChecklist` with the same row actions from `./OrderPrintActions`, and
+ * compose the leaf components from `./OrderShared` and the pure transforms from
+ * `../ordersViewHelpers`.
  */
 import { useMemo } from 'react'
 import {
@@ -16,7 +15,6 @@ import {
   Card,
   CardContent,
   Chip,
-  Divider,
   IconButton,
   Sheet,
   Stack,
@@ -25,15 +23,10 @@ import {
 } from '@mui/joy'
 import DeleteRoundedIcon from '@mui/icons-material/DeleteRounded'
 import EditRoundedIcon from '@mui/icons-material/EditRounded'
-import FactCheckRoundedIcon from '@mui/icons-material/FactCheckRounded'
 import FolderOpenRoundedIcon from '@mui/icons-material/FolderOpenRounded'
 import PlaylistAddRoundedIcon from '@mui/icons-material/PlaylistAddRounded'
-import PrintRoundedIcon from '@mui/icons-material/PrintRounded'
 import TaskAltRoundedIcon from '@mui/icons-material/TaskAltRounded'
-import UndoRoundedIcon from '@mui/icons-material/UndoRounded'
 import type { LibraryFile, Order, OrderTemplate } from '@printstream/shared'
-import { PluginSlot } from '../../../plugin/PluginSlot'
-import { formatLibraryFileName } from '../../../lib/libraryDisplay'
 import { formatDateTime } from '../../../lib/time'
 import { useTr } from '../../../localization/i18n'
 import {
@@ -46,24 +39,32 @@ import {
   type OrderPrintLauncher
 } from '../ordersViewHelpers'
 import {
-  OrderPrintPlateName,
-  OrderPrintPlateThumb,
   OrderProgressChips,
   OrderRowMenu,
   OrderSelectedVariantChips,
   TemplateItemSummary
 } from './OrderShared'
+import { OrderPrintChecklist, OrderPrintChecklistRow } from './OrderPrintChecklist'
+import {
+  OrderPrintMoreMenu,
+  OrderPrintPrimaryAction,
+  type OrderPrintActionProps
+} from './OrderPrintActions'
 
 export function OrderListCard({
   order,
   filesById,
   onOpenOrder,
   onStartPrint,
+  onConfirmPrint,
   onManualComplete,
+  onReopenPrint,
   onEditOrder,
   onDeleteOrder,
   onToggleOrderStatus,
+  pendingConfirmPrintId,
   pendingManualPrintId,
+  pendingReopenPrintId,
   pendingDeleteOrderId,
   pendingEditOrderId,
   pendingOrderId,
@@ -74,11 +75,15 @@ export function OrderListCard({
   filesById: Map<string, LibraryFile>
   onOpenOrder: (orderId: string) => void
   onStartPrint: OrderPrintLauncher
+  onConfirmPrint: (printId: string) => void
   onManualComplete: (printId: string) => void
+  onReopenPrint: (printId: string) => void
   onEditOrder: (order: Order) => void
   onDeleteOrder: (orderId: string) => void
   onToggleOrderStatus: (orderId: string, status: 'active' | 'completed') => void
+  pendingConfirmPrintId: string | null
   pendingManualPrintId: string | null
+  pendingReopenPrintId: string | null
   pendingDeleteOrderId: string | null
   pendingEditOrderId: string | null
   pendingOrderId: string | null
@@ -127,158 +132,37 @@ export function OrderListCard({
             <Chip size="sm" variant="soft">{tr('orders.routes.updated-at', { date: formatDateTime(order.updatedAt) })}</Chip>
           </Stack>
 
-          <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-            {groupedPrints.map((group) => (
-              <OrderListPrintCard
-                key={group.key}
-                orderId={order.id}
-                group={group}
-                file={group.libraryFileId ? filesById.get(group.libraryFileId) ?? null : null}
-                orderIsActive={order.status === 'active'}
-                onStartPrint={onStartPrint}
-                onManualComplete={onManualComplete}
-                pendingManualPrintId={pendingManualPrintId}
-                canManageOrders={canManageOrders}
-                canStartOrderPrint={canStartOrderPrint}
-              />
-            ))}
-          </Stack>
+          <OrderPrintChecklist>
+            {groupedPrints.map((group) => {
+              const actionProps: OrderPrintActionProps = {
+                orderId: order.id,
+                group,
+                file: group.libraryFileId ? filesById.get(group.libraryFileId) ?? null : null,
+                orderIsActive: order.status === 'active',
+                onStartPrint,
+                onConfirmPrint,
+                onManualComplete,
+                onReopenPrint,
+                pendingConfirmPrintId,
+                pendingManualPrintId,
+                pendingReopenPrintId,
+                canManageOrders,
+                canStartOrderPrint
+              }
+              return (
+                <OrderPrintChecklistRow
+                  key={group.key}
+                  group={group}
+                  detail={group.notes}
+                  primaryAction={<OrderPrintPrimaryAction {...actionProps} />}
+                  menu={<OrderPrintMoreMenu {...actionProps} />}
+                />
+              )
+            })}
+          </OrderPrintChecklist>
         </Stack>
       </CardContent>
     </Card>
-  )
-}
-
-export function OrderListPrintCard({
-  orderId,
-  group,
-  file,
-  orderIsActive,
-  onStartPrint,
-  onManualComplete,
-  pendingManualPrintId,
-  canManageOrders,
-  canStartOrderPrint
-}: {
-  orderId: string
-  group: OrderPrintGroup
-  file: LibraryFile | null
-  orderIsActive: boolean
-  onStartPrint: OrderPrintLauncher
-  onManualComplete: (printId: string) => void
-  pendingManualPrintId: string | null
-  canManageOrders: boolean
-  canStartOrderPrint: boolean
-}) {
-  const { tr } = useTr()
-  const fileLabel = formatLibraryFileName(group.libraryFileName)
-
-  return (
-    <Sheet
-      variant="outlined"
-      sx={{
-        p: 1.25,
-        borderRadius: 'md',
-        width: { xs: '100%', sm: 'auto' },
-        minWidth: { sm: 240 },
-        flex: '1 1 240px',
-        display: 'flex'
-      }}
-    >
-      <Stack spacing={1} sx={{ flex: 1, minWidth: 0 }}>
-        <Stack direction="row" spacing={1} sx={{ minWidth: 0, alignItems: 'flex-start' }}>
-          <OrderPrintPlateThumb
-            libraryFileId={group.libraryFileId}
-            plate={group.plate}
-            fileAvailable={group.fileAvailable}
-            projectFilamentOverrides={group.projectFilamentOverrides}
-          />
-          <Box sx={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
-            <Typography level="title-sm" noWrap>{fileLabel}</Typography>
-            <OrderPrintPlateName
-              libraryFileId={group.libraryFileId}
-              plate={group.plate}
-              fileAvailable={group.fileAvailable}
-            />
-            <Typography level="body-xs" textColor="text.tertiary">
-              {tr('orders.cards.copies-required', { count: group.total })}
-            </Typography>
-            {group.notes && <Typography level="body-xs" sx={{ mt: 0.25 }}>{group.notes}</Typography>}
-          </Box>
-        </Stack>
-
-        <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }}>
-          <Chip size="sm" variant="soft">{tr('orders.shared.progress-done', { completed: group.completed, total: group.total })}</Chip>
-          {group.awaitingConfirmation > 0 && (
-            <Chip size="sm" color="warning" variant="soft">{tr('orders.cards.awaiting-confirmation', { count: group.awaitingConfirmation })}</Chip>
-          )}
-          {group.active > 0 && (
-            <Chip size="sm" color="primary" variant="soft">{tr('orders.shared.progress-active', { count: group.active })}</Chip>
-          )}
-          {group.pending > 0 && (
-            <Chip size="sm" color="neutral" variant="soft">{tr('orders.cards.remaining', { count: group.pending })}</Chip>
-          )}
-          {!group.fileAvailable && <Chip size="sm" color="danger" variant="soft">{tr('orders.shared.missing-file')}</Chip>}
-        </Stack>
-
-        <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', mt: 'auto', justifyContent: 'flex-start' }}>
-          {group.startablePrint && orderIsActive && (
-            <Tooltip title={tr('orders.cards.start-print')}>
-              <span>
-                <IconButton
-                  size="sm"
-                  variant="soft"
-                  color="primary"
-                  aria-label={tr('orders.cards.start-print')}
-                  disabled={!canStartOrderPrint || !file || !group.fileAvailable}
-                  onClick={() => {
-                    if (!file || !group.startablePrint) return
-                    onStartPrint(file, group.startablePrint.id, group.plate, group.startablePrint.projectFilamentOverrides)
-                  }}
-                >
-                  <PrintRoundedIcon />
-                </IconButton>
-              </span>
-            </Tooltip>
-          )}
-          {/* Optional "Add to queue" (print-queue plugin), linking the queued print to this order. */}
-          {group.startablePrint && orderIsActive && (
-            <PluginSlot
-              name="orders.itemActions"
-              context={{
-                libraryFileId: group.libraryFileId,
-                fileName: group.libraryFileName,
-                plate: group.plate,
-                orderId,
-                orderPrintId: group.startablePrint.id,
-                disabled: !canStartOrderPrint || !file || !group.fileAvailable,
-                variant: 'icon'
-              }}
-            />
-          )}
-          {group.manuallyCompletablePrint && orderIsActive && (
-            <Tooltip title={group.total > 1 ? tr('orders.cards.mark-one-done') : tr('orders.cards.mark-done-manually')}>
-              <span>
-                <IconButton
-                  size="sm"
-                  variant="soft"
-                  color="warning"
-                  aria-label={group.total > 1 ? tr('orders.cards.mark-one-done') : tr('orders.cards.mark-done-manually')}
-                  disabled={!canManageOrders}
-                  loading={pendingManualPrintId === group.manuallyCompletablePrint.id}
-                  onClick={() => {
-                    if (!group.manuallyCompletablePrint) return
-                    onManualComplete(group.manuallyCompletablePrint.id)
-                  }}
-                >
-                  <TaskAltRoundedIcon />
-                </IconButton>
-              </span>
-            </Tooltip>
-          )}
-        </Stack>
-      </Stack>
-    </Sheet>
   )
 }
 
@@ -400,6 +284,24 @@ export function OrderCard({
   const { tr } = useTr()
   const groupedPrints = useMemo(() => groupOrderPrints(order.prints), [order.prints])
 
+  /**
+   * The one detail line under a print's name on the detail page: its notes, then
+   * which printer last ran it and when it finished. One whole catalog line per
+   * printer/finish case, so translators can order printer and finish freely.
+   */
+  const formatOrderPrintDetail = (group: OrderPrintGroup): string | null => {
+    let printerLine: string | null = null
+    if (group.latestFinishedAt) {
+      printerLine = group.latestStartedPrinterName
+        ? tr('orders.cards.printer-last-finish', { printer: group.latestStartedPrinterName, date: formatDateTime(group.latestFinishedAt) })
+        : tr('orders.cards.printer-not-recorded-last-finish', { date: formatDateTime(group.latestFinishedAt) })
+    } else if (group.latestStartedPrinterName) {
+      printerLine = tr('orders.cards.printer', { printer: group.latestStartedPrinterName })
+    }
+    const parts = [group.notes, printerLine].filter((part): part is string => Boolean(part))
+    return parts.length > 0 ? parts.join(' • ') : null
+  }
+
   return (
     <Card variant="soft">
       <CardContent>
@@ -487,143 +389,34 @@ export function OrderCard({
             )}
           </Stack>
 
-          <Divider />
-
-          <Stack spacing={1}>
+          <OrderPrintChecklist>
             {groupedPrints.map((group) => {
-              const file = group.libraryFileId ? filesById.get(group.libraryFileId) ?? null : null
+              const actionProps: OrderPrintActionProps = {
+                orderId: order.id,
+                group,
+                file: group.libraryFileId ? filesById.get(group.libraryFileId) ?? null : null,
+                orderIsActive: order.status === 'active',
+                onStartPrint,
+                onConfirmPrint,
+                onManualComplete,
+                onReopenPrint,
+                pendingConfirmPrintId,
+                pendingManualPrintId,
+                pendingReopenPrintId,
+                canManageOrders,
+                canStartOrderPrint
+              }
               return (
-                <Sheet key={group.key} variant="outlined" sx={{ p: 1.25, borderRadius: 'md' }}>
-                  <Stack spacing={1} sx={{ minWidth: 0 }}>
-                    <Stack direction="row" spacing={1} justifyContent="space-between" alignItems="flex-start">
-                      <Stack direction="row" spacing={1} sx={{ minWidth: 0, flex: 1 }}>
-                        <OrderPrintPlateThumb
-                          libraryFileId={group.libraryFileId}
-                          plate={group.plate}
-                          fileAvailable={group.fileAvailable}
-                          projectFilamentOverrides={group.projectFilamentOverrides}
-                        />
-                        <Box sx={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
-                          <Typography level="title-sm" noWrap>{formatLibraryFileName(group.libraryFileName)}</Typography>
-                          <OrderPrintPlateName
-                            libraryFileId={group.libraryFileId}
-                            plate={group.plate}
-                            fileAvailable={group.fileAvailable}
-                          />
-                          <Typography level="body-xs" textColor="text.tertiary">
-                            {tr('orders.cards.copies-required', { count: group.total })}
-                          </Typography>
-                          {group.notes && <Typography level="body-xs" sx={{ mt: 0.25 }}>{group.notes}</Typography>}
-                        </Box>
-                      </Stack>
-                      <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                        <Chip size="sm" variant="soft">{tr('orders.shared.progress-done', { completed: group.completed, total: group.total })}</Chip>
-                        {group.awaitingConfirmation > 0 && (
-                          <Chip size="sm" color="warning" variant="soft">{tr('orders.cards.awaiting-confirmation', { count: group.awaitingConfirmation })}</Chip>
-                        )}
-                        {group.active > 0 && (
-                          <Chip size="sm" color="primary" variant="soft">{tr('orders.shared.progress-active', { count: group.active })}</Chip>
-                        )}
-                        {group.pending > 0 && (
-                          <Chip size="sm" color="neutral" variant="soft">{tr('orders.cards.remaining', { count: group.pending })}</Chip>
-                        )}
-                        {!group.fileAvailable && <Chip size="sm" color="danger" variant="soft">{tr('orders.shared.missing-file')}</Chip>}
-                      </Stack>
-                    </Stack>
-
-                    {(group.latestStartedPrinterName || group.latestFinishedAt) && (
-                      <Typography level="body-xs" textColor="text.tertiary">
-                        {/* One whole line per case, so translators can order printer and finish freely. */}
-                        {group.latestFinishedAt
-                          ? (group.latestStartedPrinterName
-                              ? tr('orders.cards.printer-last-finish', { printer: group.latestStartedPrinterName, date: formatDateTime(group.latestFinishedAt) })
-                              : tr('orders.cards.printer-not-recorded-last-finish', { date: formatDateTime(group.latestFinishedAt) }))
-                          : (group.latestStartedPrinterName ? tr('orders.cards.printer', { printer: group.latestStartedPrinterName }) : tr('orders.cards.printer-not-recorded'))}
-                      </Typography>
-                    )}
-
-                    <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap' }}>
-                      {group.startablePrint && order.status === 'active' && (
-                        <Button
-                          size="sm"
-                          startDecorator={<PrintRoundedIcon />}
-                          disabled={!canStartOrderPrint || !file || !group.fileAvailable}
-                          onClick={() => {
-                            if (!file || !group.startablePrint) return
-                            onStartPrint(file, group.startablePrint.id, group.plate, group.startablePrint.projectFilamentOverrides)
-                          }}
-                        >
-                          {tr('orders.cards.start-print')}
-                        </Button>
-                      )}
-                      {/* Optional "Add to queue" (print-queue plugin), linked to this order. */}
-                      {group.startablePrint && order.status === 'active' && (
-                        <PluginSlot
-                          name="orders.itemActions"
-                          context={{
-                            libraryFileId: group.libraryFileId,
-                            fileName: group.libraryFileName,
-                            plate: group.plate,
-                            orderId: order.id,
-                            orderPrintId: group.startablePrint.id,
-                            disabled: !canStartOrderPrint || !file || !group.fileAvailable,
-                            variant: 'button'
-                          }}
-                        />
-                      )}
-                      {group.confirmablePrint && (
-                        <Button
-                          size="sm"
-                          color="success"
-                          startDecorator={<FactCheckRoundedIcon />}
-                          disabled={!canManageOrders}
-                          loading={pendingConfirmPrintId === group.confirmablePrint.id}
-                          onClick={() => {
-                            if (!group.confirmablePrint) return
-                            onConfirmPrint(group.confirmablePrint.id)
-                          }}
-                        >
-                          {group.awaitingConfirmation > 1 ? tr('orders.cards.confirm-one-good') : tr('orders.cards.confirm-good')}
-                        </Button>
-                      )}
-                      {group.manuallyCompletablePrint && (
-                        <Button
-                          size="sm"
-                          variant="soft"
-                          color="warning"
-                          startDecorator={<TaskAltRoundedIcon />}
-                          disabled={!canManageOrders}
-                          loading={pendingManualPrintId === group.manuallyCompletablePrint.id}
-                          onClick={() => {
-                            if (!group.manuallyCompletablePrint) return
-                            onManualComplete(group.manuallyCompletablePrint.id)
-                          }}
-                        >
-                          {group.total > 1 ? tr('orders.cards.mark-one-done') : tr('orders.cards.mark-done-manually')}
-                        </Button>
-                      )}
-                      {group.reopenablePrint && (
-                        <Button
-                          size="sm"
-                          variant="plain"
-                          color="neutral"
-                          startDecorator={<UndoRoundedIcon />}
-                          disabled={!canManageOrders}
-                          loading={pendingReopenPrintId === group.reopenablePrint.id}
-                          onClick={() => {
-                            if (!group.reopenablePrint) return
-                            onReopenPrint(group.reopenablePrint.id)
-                          }}
-                        >
-                          {group.total > 1 ? tr('orders.cards.unmark-one-done') : tr('orders.cards.unmark-done')}
-                        </Button>
-                      )}
-                    </Stack>
-                  </Stack>
-                </Sheet>
+                <OrderPrintChecklistRow
+                  key={group.key}
+                  group={group}
+                  detail={formatOrderPrintDetail(group)}
+                  primaryAction={<OrderPrintPrimaryAction {...actionProps} />}
+                  menu={<OrderPrintMoreMenu {...actionProps} />}
+                />
               )
             })}
-          </Stack>
+          </OrderPrintChecklist>
         </Stack>
       </CardContent>
     </Card>

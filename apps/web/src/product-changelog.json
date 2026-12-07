@@ -1,6 +1,33 @@
 {
   "releases": [
     {
+      "version": "1.4.8",
+      "releasedOn": "2026-12-07",
+      "changes": [
+        "Orders: each part of an order is now one row with a progress bar, and every row has the same actions: its next step (Start print or Confirm good) as a button, and the rest in a menu. Confirm good and Unmark done can now also be used from the orders list."
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "Bestellungen: Jedes Teil einer Bestellung ist jetzt eine Zeile mit Fortschrittsbalken, und jede Zeile hat dieselben Aktionen: den nächsten Schritt („Druck starten“ oder „Als gut bestätigen“) als Schaltfläche und alles Weitere in einem Menü. „Als gut bestätigen“ und „Erledigt-Markierung aufheben“ sind jetzt auch in der Bestellliste verfügbar."
+        ],
+        "es-ES": [
+          "Pedidos: cada pieza de un pedido es ahora una fila con una barra de progreso, y todas las filas tienen las mismas acciones: el siguiente paso («Iniciar impresión» o «Confirmar como correcta») como botón y el resto en un menú. «Confirmar como correcta» y «Desmarcar como hecha» ahora también se pueden usar desde la lista de pedidos."
+        ],
+        "fr-FR": [
+          "Commandes : chaque pièce d’une commande est désormais une ligne avec une barre de progression, et chaque ligne propose les mêmes actions : l’étape suivante (« Lancer l’impression » ou « Confirmer la réussite ») sous forme de bouton, et le reste dans un menu. « Confirmer la réussite » et « Retirer le statut terminé » sont désormais aussi disponibles depuis la liste des commandes."
+        ],
+        "ja-JP": [
+          "注文：注文の各パーツが進捗バー付きの 1 行で表示されるようになり、どの行にも同じ操作が並びます。次の手順（「造形開始」または「良品として確認」）がボタンで、その他はメニューにまとめられています。「良品として確認」と「完了を取り消す」は注文一覧からも使えるようになりました。"
+        ],
+        "pt-BR": [
+          "Pedidos: cada peça de um pedido agora é uma linha com uma barra de progresso, e todas as linhas têm as mesmas ações: a próxima etapa (“Iniciar impressão” ou “Confirmar como boa”) como botão e o restante em um menu. “Confirmar como boa” e “Desmarcar como concluída” agora também podem ser usados na lista de pedidos."
+        ],
+        "zh-CN": [
+          "订单：订单中的每个零件现在显示为带进度条的一行，并且每行都有相同的操作：下一步（“开始打印”或“确认合格”）显示为按钮，其余操作放在菜单中。“确认合格”和“取消已完成标记”现在也可以在订单列表中使用。"
+        ]
+      }
+    },
+    {
       "version": "1.4.7",
       "releasedOn": "2026-12-06",
       "changes": [

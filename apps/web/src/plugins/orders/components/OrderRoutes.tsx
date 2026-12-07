@@ -81,11 +81,15 @@ export function OrdersListRoute({
   filesById,
   onOpenOrder,
   onStartPrint,
+  onConfirmPrint,
   onManualComplete,
+  onReopenPrint,
   onEditOrder,
   onDeleteOrder,
   onToggleOrderStatus,
+  pendingConfirmPrintId,
   pendingManualPrintId,
+  pendingReopenPrintId,
   pendingDeleteOrderId,
   pendingEditOrderId,
   pendingOrderId,
@@ -125,11 +129,15 @@ export function OrdersListRoute({
   filesById: Map<string, LibraryFile>
   onOpenOrder: (orderId: string) => void
   onStartPrint: OrderListPrintLauncher
+  onConfirmPrint: (orderId: string, printId: string) => void
   onManualComplete: (orderId: string, printId: string) => void
+  onReopenPrint: (orderId: string, printId: string) => void
   onEditOrder: (order: Order) => void
   onDeleteOrder: (orderId: string) => void
   onToggleOrderStatus: (orderId: string, status: 'active' | 'completed') => void
+  pendingConfirmPrintId: string | null
   pendingManualPrintId: string | null
+  pendingReopenPrintId: string | null
   pendingDeleteOrderId: string | null
   pendingEditOrderId: string | null
   pendingOrderId: string | null
@@ -174,11 +182,15 @@ export function OrdersListRoute({
             filesById={filesById}
             onOpenOrder={onOpenOrder}
             onStartPrint={onStartPrint}
+            onConfirmPrint={onConfirmPrint}
             onManualComplete={onManualComplete}
+            onReopenPrint={onReopenPrint}
             onEditOrder={onEditOrder}
             onDeleteOrder={onDeleteOrder}
             onToggleOrderStatus={onToggleOrderStatus}
+            pendingConfirmPrintId={pendingConfirmPrintId}
             pendingManualPrintId={pendingManualPrintId}
+            pendingReopenPrintId={pendingReopenPrintId}
             pendingDeleteOrderId={pendingDeleteOrderId}
             pendingEditOrderId={pendingEditOrderId}
             pendingOrderId={pendingOrderId}
@@ -209,11 +221,15 @@ export function OrdersListRoute({
             filesById={filesById}
             onOpenOrder={onOpenOrder}
             onStartPrint={onStartPrint}
+            onConfirmPrint={onConfirmPrint}
             onManualComplete={onManualComplete}
+            onReopenPrint={onReopenPrint}
             onEditOrder={onEditOrder}
             onDeleteOrder={onDeleteOrder}
             onToggleOrderStatus={onToggleOrderStatus}
+            pendingConfirmPrintId={pendingConfirmPrintId}
             pendingManualPrintId={pendingManualPrintId}
+            pendingReopenPrintId={pendingReopenPrintId}
             pendingDeleteOrderId={pendingDeleteOrderId}
             pendingEditOrderId={pendingEditOrderId}
             pendingOrderId={pendingOrderId}
@@ -452,11 +468,15 @@ export function OrdersTableSection({
   filesById,
   onOpenOrder,
   onStartPrint,
+  onConfirmPrint,
   onManualComplete,
+  onReopenPrint,
   onEditOrder,
   onDeleteOrder,
   onToggleOrderStatus,
+  pendingConfirmPrintId,
   pendingManualPrintId,
+  pendingReopenPrintId,
   pendingDeleteOrderId,
   pendingEditOrderId,
   pendingOrderId,
@@ -487,11 +507,15 @@ export function OrdersTableSection({
   filesById: Map<string, LibraryFile>
   onOpenOrder: (orderId: string) => void
   onStartPrint: OrderListPrintLauncher
+  onConfirmPrint: (orderId: string, printId: string) => void
   onManualComplete: (orderId: string, printId: string) => void
+  onReopenPrint: (orderId: string, printId: string) => void
   onEditOrder: (order: Order) => void
   onDeleteOrder: (orderId: string) => void
   onToggleOrderStatus: (orderId: string, status: 'active' | 'completed') => void
+  pendingConfirmPrintId: string | null
   pendingManualPrintId: string | null
+  pendingReopenPrintId: string | null
   pendingDeleteOrderId: string | null
   pendingEditOrderId: string | null
   pendingOrderId: string | null
@@ -548,11 +572,15 @@ export function OrdersTableSection({
                 filesById={filesById}
                 onOpenOrder={onOpenOrder}
                 onStartPrint={(file, printId, plate, projectFilamentOverrides) => onStartPrint(order.id, file, printId, plate, projectFilamentOverrides)}
+                onConfirmPrint={(printId) => onConfirmPrint(order.id, printId)}
                 onManualComplete={(printId) => onManualComplete(order.id, printId)}
+                onReopenPrint={(printId) => onReopenPrint(order.id, printId)}
                 onEditOrder={onEditOrder}
                 onDeleteOrder={onDeleteOrder}
                 onToggleOrderStatus={onToggleOrderStatus}
+                pendingConfirmPrintId={pendingConfirmPrintId}
                 pendingManualPrintId={pendingManualPrintId}
+                pendingReopenPrintId={pendingReopenPrintId}
                 pendingDeleteOrderId={pendingDeleteOrderId}
                 pendingEditOrderId={pendingEditOrderId}
                 pendingOrderId={pendingOrderId}

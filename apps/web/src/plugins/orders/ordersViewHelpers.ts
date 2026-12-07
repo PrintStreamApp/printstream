@@ -242,6 +242,70 @@ export function groupOrderPrints(prints: Order['prints']): OrderPrintGroup[] {
   }).sort((left, right) => left.groupPosition - right.groupPosition)
 }
 
+/** A state worth calling out beside a print group's progress bar. */
+export type OrderPrintGroupNotice = 'missing-file' | 'awaiting-confirmation' | 'active'
+
+/** What a print group's progress row shows: how full the bar is and what to call out beside it. */
+export interface OrderPrintGroupProgress {
+  /** Share of the group's copies that are done, 0-100. */
+  percent: number
+  /** True once every copy is done, so the bar can read as finished. */
+  complete: boolean
+  /** Notices to show, most urgent first; empty when nothing needs calling out. */
+  notices: OrderPrintGroupNotice[]
+}
+
+/**
+ * Summarizes a print group for its checklist row.
+ *
+ * The bar is the done count over the total and nothing else: a copy that is
+ * printing or awaiting confirmation is not done yet, so it is named as a notice
+ * rather than drawn as partial progress. The notices are ordered by urgency so a
+ * row too narrow to show them all keeps the one that blocks work (a missing file)
+ * and drops the purely informational one (active) first.
+ */
+export function summarizeOrderPrintGroupProgress(
+  group: Pick<OrderPrintGroup, 'total' | 'completed' | 'awaitingConfirmation' | 'active' | 'fileAvailable'>
+): OrderPrintGroupProgress {
+  const percent = group.total > 0 ? Math.round((group.completed / group.total) * 100) : 0
+  const notices: OrderPrintGroupNotice[] = []
+
+  if (!group.fileAvailable) notices.push('missing-file')
+  if (group.awaitingConfirmation > 0) notices.push('awaiting-confirmation')
+  if (group.active > 0) notices.push('active')
+
+  return {
+    percent,
+    complete: group.total > 0 && group.completed >= group.total,
+    notices
+  }
+}
+
+/** The one action a checklist row offers as its main button; every other action lives in the row's menu. */
+export type OrderPrintPrimaryAction = 'start' | 'confirm' | null
+
+/**
+ * Picks a print group's next step for its main button: start the next copy while
+ * the order is active and a copy is left, otherwise confirm a finished copy that
+ * is waiting for a quality check. Null when neither applies (a finished part), so
+ * the row leaves the slot empty rather than promoting a secondary action into it.
+ *
+ * @param canLaunch Whether starting is possible right now (the file exists and
+ *   the user may start prints). When it is not and a copy awaits confirmation,
+ *   confirm takes the button instead of a disabled start; with nothing to
+ *   confirm, the disabled start stays to show the part still needs printing.
+ */
+export function pickOrderPrintPrimaryAction(
+  group: Pick<OrderPrintGroup, 'startablePrint' | 'confirmablePrint'>,
+  orderIsActive: boolean,
+  canLaunch: boolean
+): OrderPrintPrimaryAction {
+  const startable = Boolean(group.startablePrint) && orderIsActive
+  if (startable && (canLaunch || !group.confirmablePrint)) return 'start'
+  if (group.confirmablePrint) return 'confirm'
+  return null
+}
+
 export function compareOrderPrintRecency(left: Order['prints'][number], right: Order['prints'][number]): number {
   const leftTime = Date.parse(left.lastPrintFinishedAt ?? left.startedAt ?? '')
   const rightTime = Date.parse(right.lastPrintFinishedAt ?? right.startedAt ?? '')
