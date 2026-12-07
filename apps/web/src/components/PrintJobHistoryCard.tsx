@@ -2,15 +2,14 @@ import { PrinterFaultDetails } from './PrinterFaultDetails'
 import { Box, Card, CardContent, Chip, Stack, Tooltip, Typography, type ColorPaletteProp } from '@mui/joy'
 import type { ReactNode } from 'react'
 import type { PrintJob } from '@printstream/shared'
-import { useLocation, useNavigate } from 'react-router-dom'
 import { bambuMaterialFromPresetName, readableTextColor } from '../data/bambuColors'
 import { brandFromPresetName } from '../data/bambuFilamentPresets'
 import { filamentColorDisplayName, resolveProjectFilamentColorName } from '../lib/filamentColor'
 import { formatJobDispatchDetails } from '../lib/jobHistory'
 import { formatLibraryFileName } from '../lib/libraryDisplay'
 import { formatDateTime, formatDurationSeconds } from '../lib/time'
-import { buildWorkspacePath, parseWorkspacePathname } from '../lib/workspaceRoute'
 import { JobHistoryMedia } from './JobHistoryMedia'
+import { PrinterRouteButton } from './PrinterRouteButton'
 import { currentDisplayLocale, tr, useTr } from '../localization/i18n'
 
 export function PrintJobHistoryCard({
@@ -163,55 +162,6 @@ export function ProjectFilamentChipRow({
         )
       })}
     </Stack>
-  )
-}
-
-export function PrinterRouteButton({
-  printerId,
-  label,
-  onNavigate
-}: {
-  printerId: string
-  label: string
-  onNavigate?: (printerId: string) => void
-}) {
-  const navigate = useNavigate()
-  const location = useLocation()
-  const workspaceSlug = parseWorkspacePathname(location.pathname).workspaceSlug
-
-  return (
-    <Box
-      component="button"
-      type="button"
-      onClick={() => {
-        if (onNavigate) {
-          onNavigate(printerId)
-          return
-        }
-        if (workspaceSlug) navigate(buildWorkspacePath(workspaceSlug, `/printers/${printerId}`))
-      }}
-      sx={{
-        p: 0,
-        border: 0,
-        background: 'transparent',
-        color: 'inherit',
-        font: 'inherit',
-        lineHeight: 'inherit',
-        textAlign: 'inherit',
-        cursor: 'pointer',
-        verticalAlign: 'baseline',
-        '&:hover, &:focus-visible': {
-          color: 'var(--joy-palette-primary-200)'
-        },
-        '&:focus-visible': {
-          outline: '2px solid var(--joy-palette-focusVisible)',
-          outlineOffset: '2px',
-          borderRadius: 'var(--joy-radius-xs)'
-        }
-      }}
-    >
-      {label}
-    </Box>
   )
 }
 

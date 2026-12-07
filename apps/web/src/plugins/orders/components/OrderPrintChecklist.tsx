@@ -1,6 +1,7 @@
 /**
  * The checklist an order's prints render as: one full-width row per print group,
- * with its plate thumbnail, its name, a progress bar, and its actions.
+ * with its plate thumbnail, its name, a progress bar with the printer that has
+ * the part, and its actions.
  *
  * Used by both the orders list (`OrderListCard`) and the order detail page
  * (`OrderCard`), which keep their own action sets and pass them in, so the row's
@@ -24,6 +25,7 @@ import {
   type OrderPrintGroupNotice
 } from '../ordersViewHelpers'
 import { ORDER_PRINT_ACTION_SLOT } from './OrderPrintActions'
+import { OrderPrintPrinterLine } from './OrderPrintPrinterLine'
 import { OrderPrintPlateName, OrderPrintPlateThumb } from './OrderShared'
 
 /**
@@ -150,7 +152,7 @@ export function OrderPrintChecklistRow({
         )}
       </Box>
 
-      {/* Progress: the done count and any notices, over the bar */}
+      {/* Progress: the done count and any notices, over the bar, then which printer has the part */}
       <Box
         sx={{
           gridColumn: { xs: '1 / 3', sm: 3 },
@@ -178,6 +180,7 @@ export function OrderPrintChecklistRow({
           color={progress.complete ? 'success' : 'primary'}
           sx={{ mt: 0.5 }}
         />
+        <OrderPrintPrinterLine activity={group.printerActivity} />
       </Box>
 
       {/* Main button: an icon on a phone, a labelled button filling the shared column from sm up */}

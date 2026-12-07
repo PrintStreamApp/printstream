@@ -179,8 +179,57 @@ export interface OrderPrintGroup {
   confirmablePrint: Order['prints'][number] | null
   manuallyCompletablePrint: Order['prints'][number] | null
   reopenablePrint: Order['prints'][number] | null
-  latestStartedPrinterName: string | null
-  latestFinishedAt: string | null
+  /** Where the group's copies are printing, or where the last one finished; see `summarizeOrderPrintPrinterActivity`. */
+  printerActivity: OrderPrintPrinterActivity[]
+}
+
+/**
+ * A printer a print group's row points at: one running a copy now, or the one the
+ * latest copy finished on, so the user knows which printer to go to.
+ */
+export interface OrderPrintPrinterActivity {
+  printerId: string
+  printerName: string
+  /** `active` while a copy is queued on or printing on it; `finished` once the latest copy is done there. */
+  kind: 'active' | 'finished'
+  /** When the finished copy ended (ISO), or null for an active one. */
+  finishedAt: string | null
+}
+
+/**
+ * Picks the printers a print group's row names. Every printer running one of its
+ * copies, once each, in copy order; when none is running, the printer the most
+ * recent successful copy finished on, so the part can be found and collected. A
+ * failed or cancelled copy left nothing to collect, so it is never named. Empty when no copy has reached a printer, or the printer was not
+ * recorded.
+ */
+export function summarizeOrderPrintPrinterActivity(prints: Order['prints']): OrderPrintPrinterActivity[] {
+  // Copies on a printer right now, one entry per printer.
+  const active: OrderPrintPrinterActivity[] = []
+  for (const print of prints) {
+    const running = print.activityState === 'queued' || print.activityState === 'printing'
+    if (!running || !print.startedPrinterId) continue
+    if (active.some((entry) => entry.printerId === print.startedPrinterId)) continue
+    active.push({
+      printerId: print.startedPrinterId,
+      printerName: print.startedPrinterName ?? '',
+      kind: 'active',
+      finishedAt: null
+    })
+  }
+  if (active.length > 0) return active
+
+  // Otherwise the latest finished copy's printer.
+  const finished = prints
+    .filter((print) => print.lastPrintResult === 'success' && print.lastPrintFinishedAt && print.startedPrinterId)
+    .sort(compareOrderPrintRecency)[0]
+  if (!finished?.startedPrinterId) return []
+  return [{
+    printerId: finished.startedPrinterId,
+    printerName: finished.startedPrinterName ?? '',
+    kind: 'finished',
+    finishedAt: finished.lastPrintFinishedAt
+  }]
 }
 
 export function groupOrderPrints(prints: Order['prints']): OrderPrintGroup[] {
@@ -212,7 +261,6 @@ export function groupOrderPrints(prints: Order['prints']): OrderPrintGroup[] {
     )) ?? null
     const confirmablePrint = sorted.find((print) => print.activityState === 'awaiting-confirmation') ?? null
     const reopenablePrint = [...sorted].reverse().find((print) => print.status === 'completed') ?? null
-    const latestActivityPrint = [...sorted].sort(compareOrderPrintRecency)[0] ?? null
 
     return {
       key,
@@ -236,8 +284,7 @@ export function groupOrderPrints(prints: Order['prints']): OrderPrintGroup[] {
       confirmablePrint,
       manuallyCompletablePrint: startablePrint,
       reopenablePrint,
-      latestStartedPrinterName: latestActivityPrint?.startedPrinterName ?? null,
-      latestFinishedAt: latestActivityPrint?.lastPrintFinishedAt ?? null
+      printerActivity: summarizeOrderPrintPrinterActivity(sorted)
     }
   }).sort((left, right) => left.groupPosition - right.groupPosition)
 }

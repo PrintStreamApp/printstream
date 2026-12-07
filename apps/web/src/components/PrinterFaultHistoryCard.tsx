@@ -3,7 +3,7 @@ import { Card, CardContent, Chip, Stack, Typography } from '@mui/joy'
 import type { PrinterFaultHistory } from '@printstream/shared'
 import { formatObservedDateTime } from '../lib/time'
 import { PrinterFaultDetails } from './PrinterFaultDetails'
-import { PrinterRouteButton } from './PrintJobHistoryCard'
+import { PrinterRouteButton } from './PrinterRouteButton'
 import { useTr } from '../localization/i18n'
 
 export function PrinterFaultHistoryCard({ period, canDelete }: { period: PrinterFaultHistory; canDelete: boolean }) {

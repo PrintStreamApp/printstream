@@ -4,6 +4,7 @@ import type { Order } from '@printstream/shared'
 import {
   getVisibleOrderSelectedVariants,
   pickOrderPrintPrimaryAction,
+  summarizeOrderPrintPrinterActivity,
   summarizeOrderPrintGroupProgress
 } from './ordersViewHelpers.js'
 
@@ -98,4 +99,51 @@ test('a start that cannot launch stays when there is nothing to confirm', () => 
 test('a finished part has no primary action', () => {
   assert.equal(pickOrderPrintPrimaryAction({ startablePrint: somePrint, confirmablePrint: null }, false, true), null)
   assert.equal(pickOrderPrintPrimaryAction({ startablePrint: null, confirmablePrint: null }, true, true), null)
+})
+
+/** An order print with only the fields the printer-activity rule reads. */
+function printOn(fields: Partial<Order['prints'][number]>): Order['prints'][number] {
+  return {
+    activityState: 'pending',
+    startedPrinterId: null,
+    startedPrinterName: null,
+    startedAt: null,
+    lastPrintFinishedAt: null,
+    lastPrintResult: null,
+    ...fields
+  } as Order['prints'][number]
+}
+
+test('a running copy names its printer, once per printer', () => {
+  const activity = summarizeOrderPrintPrinterActivity([
+    printOn({ activityState: 'printing', startedPrinterId: 'p1', startedPrinterName: 'X1C' }),
+    printOn({ activityState: 'queued', startedPrinterId: 'p1', startedPrinterName: 'X1C' }),
+    printOn({ activityState: 'printing', startedPrinterId: 'p2', startedPrinterName: 'P1S' }),
+    printOn({ activityState: 'completed', startedPrinterId: 'p3', startedPrinterName: 'A1', lastPrintFinishedAt: '2026-12-07T10:00:00Z' })
+  ])
+  assert.deepEqual(activity.map((entry) => [entry.printerId, entry.kind]), [['p1', 'active'], ['p2', 'active']])
+})
+
+test('with nothing running, the latest finished copy names its printer', () => {
+  const activity = summarizeOrderPrintPrinterActivity([
+    printOn({ activityState: 'completed', startedPrinterId: 'p1', startedPrinterName: 'X1C', lastPrintResult: 'success', lastPrintFinishedAt: '2026-12-07T09:00:00Z' }),
+    printOn({ activityState: 'awaiting-confirmation', startedPrinterId: 'p2', startedPrinterName: 'P1S', lastPrintResult: 'success', lastPrintFinishedAt: '2026-12-07T11:00:00Z' }),
+    printOn({ activityState: 'failed', startedPrinterId: 'p3', startedPrinterName: 'A1', lastPrintResult: 'failed', lastPrintFinishedAt: '2026-12-07T12:00:00Z' }),
+    printOn({ activityState: 'pending' })
+  ])
+  assert.deepEqual(activity, [{ printerId: 'p2', printerName: 'P1S', kind: 'finished', finishedAt: '2026-12-07T11:00:00Z' }])
+})
+
+test('a part that never reached a recorded printer names none', () => {
+  assert.deepEqual(summarizeOrderPrintPrinterActivity([
+    printOn({ activityState: 'pending' }),
+    printOn({ activityState: 'printing', startedPrinterId: null })
+  ]), [])
+})
+
+test('a failed or cancelled copy is never named as finished', () => {
+  assert.deepEqual(summarizeOrderPrintPrinterActivity([
+    printOn({ activityState: 'failed', startedPrinterId: 'p1', startedPrinterName: 'X1C', lastPrintResult: 'failed', lastPrintFinishedAt: '2026-12-07T12:00:00Z' }),
+    printOn({ activityState: 'cancelled', startedPrinterId: 'p2', startedPrinterName: 'P1S', lastPrintResult: 'cancelled', lastPrintFinishedAt: '2026-12-07T13:00:00Z' })
+  ]), [])
 })

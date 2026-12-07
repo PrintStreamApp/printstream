@@ -1,6 +1,33 @@
 {
   "releases": [
     {
+      "version": "1.4.9",
+      "releasedOn": "2026-12-07",
+      "changes": [
+        "Orders: each part now shows which printer it is on. While a copy prints, you see the printer and its live status; once it is done, you see the printer it finished on and when, so you can collect it without checking every printer. Select the printer's name to open it."
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "Bestellungen: Jedes Teil zeigt jetzt, auf welchem Drucker es sich befindet. Während ein Exemplar gedruckt wird, siehst du den Drucker und seinen aktuellen Status; ist es fertig, siehst du, auf welchem Drucker es wann fertig wurde, sodass du es abholen kannst, ohne jeden Drucker zu prüfen. Wähle den Namen des Druckers, um ihn zu öffnen."
+        ],
+        "es-ES": [
+          "Pedidos: cada pieza muestra ahora en qué impresora está. Mientras se imprime una copia, ves la impresora y su estado en directo; cuando termina, ves en qué impresora terminó y cuándo, para que puedas recogerla sin revisar todas las impresoras. Selecciona el nombre de la impresora para abrirla."
+        ],
+        "fr-FR": [
+          "Commandes : chaque pièce indique désormais sur quelle imprimante elle se trouve. Pendant l’impression d’un exemplaire, vous voyez l’imprimante et son état en direct ; une fois l’exemplaire terminé, vous voyez sur quelle imprimante et quand il s’est terminé, pour récupérer la pièce sans vérifier chaque imprimante. Sélectionnez le nom de l’imprimante pour l’ouvrir."
+        ],
+        "ja-JP": [
+          "注文：各パーツがどのプリンターにあるかが表示されるようになりました。造形中はプリンターとそのリアルタイムの状態が、完了後はどのプリンターでいつ完了したかが表示されるため、すべてのプリンターを確認しなくても回収できます。プリンター名を選択すると、そのプリンターを開けます。"
+        ],
+        "pt-BR": [
+          "Pedidos: cada peça agora mostra em qual impressora está. Enquanto uma cópia é impressa, você vê a impressora e o status dela em tempo real; quando termina, você vê em qual impressora ela terminou e quando, para retirá-la sem verificar todas as impressoras. Selecione o nome da impressora para abri-la."
+        ],
+        "zh-CN": [
+          "订单：每个零件现在会显示其所在的打印机。某一份正在打印时，会显示该打印机及其实时状态；打印完成后，会显示它在哪台打印机上、何时完成，无需逐台检查打印机即可取件。选择打印机名称即可打开该打印机。"
+        ]
+      }
+    },
+    {
       "version": "1.4.8",
       "releasedOn": "2026-12-07",
       "changes": [

@@ -54,7 +54,8 @@ import {
   secondaryStageTextColor,
   stageLabelColor
 } from '../components/printerJobProgressTone'
-import { PrintJobHistoryCard, PrinterRouteButton, ProjectFilamentChipRow } from '../components/PrintJobHistoryCard'
+import { PrintJobHistoryCard, ProjectFilamentChipRow } from '../components/PrintJobHistoryCard'
+import { PrinterRouteButton } from '../components/PrinterRouteButton'
 import { PrinterJobMediaStrip } from '../components/PrinterJobMediaStrip'
 import { type DirectorySortDirection, type DirectoryViewMode } from '../components/DirectoryControls'
 import { DirectoryPrimaryToolbar } from '../components/DirectoryToolbar'

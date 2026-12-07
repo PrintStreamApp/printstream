@@ -35,7 +35,6 @@ import {
   countTemplateVariantCopies,
   groupOrderPrints,
   stopEventPropagation,
-  type OrderPrintGroup,
   type OrderPrintLauncher
 } from '../ordersViewHelpers'
 import {
@@ -284,24 +283,6 @@ export function OrderCard({
   const { tr } = useTr()
   const groupedPrints = useMemo(() => groupOrderPrints(order.prints), [order.prints])
 
-  /**
-   * The one detail line under a print's name on the detail page: its notes, then
-   * which printer last ran it and when it finished. One whole catalog line per
-   * printer/finish case, so translators can order printer and finish freely.
-   */
-  const formatOrderPrintDetail = (group: OrderPrintGroup): string | null => {
-    let printerLine: string | null = null
-    if (group.latestFinishedAt) {
-      printerLine = group.latestStartedPrinterName
-        ? tr('orders.cards.printer-last-finish', { printer: group.latestStartedPrinterName, date: formatDateTime(group.latestFinishedAt) })
-        : tr('orders.cards.printer-not-recorded-last-finish', { date: formatDateTime(group.latestFinishedAt) })
-    } else if (group.latestStartedPrinterName) {
-      printerLine = tr('orders.cards.printer', { printer: group.latestStartedPrinterName })
-    }
-    const parts = [group.notes, printerLine].filter((part): part is string => Boolean(part))
-    return parts.length > 0 ? parts.join(' • ') : null
-  }
-
   return (
     <Card variant="soft">
       <CardContent>
@@ -410,7 +391,7 @@ export function OrderCard({
                 <OrderPrintChecklistRow
                   key={group.key}
                   group={group}
-                  detail={formatOrderPrintDetail(group)}
+                  detail={group.notes}
                   primaryAction={<OrderPrintPrimaryAction {...actionProps} />}
                   menu={<OrderPrintMoreMenu {...actionProps} />}
                 />
