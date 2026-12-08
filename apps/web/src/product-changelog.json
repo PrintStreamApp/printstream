@@ -1,6 +1,40 @@
 {
   "releases": [
     {
+      "version": "1.4.10",
+      "releasedOn": "2026-12-08",
+      "changes": [
+        "Library: in a save dialog, select an existing file to save over it once you confirm. Files of a different type can't be selected and their names are refused, so a sliced file is never replaced by a project, or the reverse.",
+        "The navigation bar, the selected tab and hovered library items now have crisper outlines."
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "Bibliothek: Wähle in einem Speicherdialog eine vorhandene Datei aus, um sie nach deiner Bestätigung zu ersetzen. Dateien eines anderen Typs lassen sich nicht auswählen und ihre Namen werden abgelehnt, sodass eine geslicte Datei nie durch ein Projekt ersetzt wird oder umgekehrt.",
+          "Die Navigationsleiste, der ausgewählte Tab und Bibliothekselemente unter dem Mauszeiger haben jetzt schärfere Umrisse."
+        ],
+        "es-ES": [
+          "Biblioteca: en un cuadro de diálogo de guardado, selecciona un archivo existente para sustituirlo tras confirmar. Los archivos de otro tipo no se pueden seleccionar y sus nombres se rechazan, así que un archivo laminado nunca se sustituye por un proyecto, ni al revés.",
+          "La barra de navegación, la pestaña seleccionada y los elementos de la biblioteca bajo el puntero tienen ahora contornos más nítidos."
+        ],
+        "fr-FR": [
+          "Bibliothèque : dans une fenêtre d’enregistrement, sélectionnez un fichier existant pour le remplacer après confirmation. Les fichiers d’un autre type ne peuvent pas être sélectionnés et leurs noms sont refusés : un fichier tranché n’est donc jamais remplacé par un projet, ni l’inverse.",
+          "La barre de navigation, l’onglet sélectionné et les éléments de la bibliothèque survolés ont désormais des contours plus nets."
+        ],
+        "ja-JP": [
+          "ライブラリ：保存ダイアログで既存のファイルを選択すると、確認後にそのファイルを置き換えて保存できます。種類の異なるファイルは選択できず、その名前も使用できないため、スライス済みファイルがプロジェクトに置き換えられること（またはその逆）はありません。",
+          "ナビゲーションバー、選択中のタブ、ポインターを合わせたライブラリ項目の輪郭がよりくっきり表示されるようになりました。"
+        ],
+        "pt-BR": [
+          "Biblioteca: em uma caixa de diálogo de salvamento, selecione um arquivo existente para substituí-lo após confirmar. Arquivos de outro tipo não podem ser selecionados e seus nomes são recusados, para que um arquivo fatiado nunca seja substituído por um projeto, nem o contrário.",
+          "A barra de navegação, a aba selecionada e os itens da biblioteca sob o ponteiro agora têm contornos mais nítidos."
+        ],
+        "zh-CN": [
+          "文件库：在保存对话框中选择现有文件，确认后即可保存并替换该文件。不同类型的文件无法选择，其名称也会被拒绝，因此切片文件不会被项目替换，反之亦然。",
+          "导航栏、选中的标签页以及鼠标悬停的文件库项目现在轮廓更清晰。"
+        ]
+      }
+    },
+    {
       "version": "1.4.9",
       "releasedOn": "2026-12-07",
       "changes": [

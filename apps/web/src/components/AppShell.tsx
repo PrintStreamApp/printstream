@@ -387,9 +387,11 @@ export function AppShell<TValue extends string>({
                   border: '1px solid var(--printstream-shell-nav-border)',
                   backdropFilter: 'blur(10px) saturate(1.04)',
                   WebkitBackdropFilter: 'blur(10px) saturate(1.04)',
+                  // The edge is the 1px border alone. No offset line here: a
+                  // `0 1px 0` shadow lands BELOW the bar, not on top, and showed
+                  // as a crescent under the rounded bottom corners.
                   boxShadow: [
                     '0 14px 26px -18px rgba(0, 0, 0, 0.92)',
-                    '0 1px 0 var(--printstream-shell-nav-top-line)',
                     'inset 0 1px 0 var(--printstream-shell-nav-inset-highlight)',
                     '0 0 0 1px var(--printstream-shell-nav-shadow-ring)'
                   ].join(', ')

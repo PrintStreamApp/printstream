@@ -11,7 +11,7 @@ import { metadataChipStyles } from './metadataChipStyles'
  * thumbnail is the focus and only the name is shown.
  */
 import { EntityTagChips } from './tags/EntityTagChips'
-import React, { useEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from 'react'
+import React, { useEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactElement, type ReactNode } from 'react'
 import LinkOffRoundedIcon from '@mui/icons-material/LinkOffRounded'
 import StarRoundedIcon from '@mui/icons-material/StarRounded'
 import { AspectRatio, Box, Checkbox, Chip, CircularProgress, Stack, Tooltip, Typography } from '@mui/joy'
@@ -374,6 +374,20 @@ function ActionSlot({ children }: { children: ReactNode }) {
   )
 }
 
+/**
+ * Hover highlight shared by every library item, rows and tiles alike: the
+ * border turns primary and a 1px ring outside it doubles the stroke to 2px.
+ *
+ * A 1px border alone cannot draw the items' small rounded corners cleanly.
+ * Through the curve the line is thinner than a screen pixel, so anti-aliasing
+ * dims those pixels and the corner looks like it has gaps (measured at 1.5x,
+ * and present with the item empty, so it is not the content's clip).
+ */
+const LIBRARY_ITEM_HOVER_SX = {
+  borderColor: 'var(--joy-palette-primary-500)',
+  boxShadow: '0 0 0 1px var(--joy-palette-primary-500)'
+} as const
+
 function FolderRow({
   folder,
   surfaceStyle = 'default',
@@ -437,7 +451,7 @@ function FolderRow({
         boxShadow: dropActive ? '0 0 0 1px var(--joy-palette-primary-500)' : undefined,
         transition: 'border-color 120ms, background-color 120ms, box-shadow 120ms',
         '&:hover': {
-          borderColor: 'var(--joy-palette-primary-500)',
+          ...LIBRARY_ITEM_HOVER_SX,
           backgroundColor: surfaceStyle === 'dialog' ? 'background.surface' : 'var(--joy-palette-background-surface)'
         }
       }}
@@ -503,92 +517,94 @@ export function LibraryFileRow({
   const interactive = Boolean(onClick)
   const compactTags = buildCompactFileTags(file)
   return (
-    <Box
-      onClick={onClick}
-      onContextMenu={onContextMenu}
-      draggable={draggable}
-      onDragStart={onDragStart}
-      onDragEnd={onDragEnd}
-      role={interactive ? 'button' : undefined}
-      tabIndex={interactive ? 0 : undefined}
-      onKeyDown={(event) => {
-        if (!interactive) return
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault()
-          onClick?.()
-        }
-      }}
-      sx={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 2,
-        p: surfaceStyle === 'dialog' ? 1.25 : 1,
-        borderRadius: surfaceStyle === 'dialog' ? 'md' : 'sm',
-        border: surfaceStyle === 'dialog' ? '1px solid var(--joy-palette-divider)' : '1px solid var(--joy-palette-neutral-700)',
-        backgroundColor: surfaceStyle === 'dialog' ? 'background.level1' : 'var(--joy-palette-background-surface)',
-        cursor: draggable ? 'grab' : interactive ? 'pointer' : disabledReason ? 'not-allowed' : 'default',
-        opacity: disabledReason ? 0.72 : 1,
-        '&:active': draggable ? { cursor: 'grabbing' } : undefined,
-        transition: 'border-color 120ms, background-color 120ms, box-shadow 120ms',
-        '&:hover': interactive || draggable ? {
-          borderColor: 'var(--joy-palette-primary-500)',
-          backgroundColor: surfaceStyle === 'dialog' ? 'background.surface' : 'var(--joy-palette-background-surface)'
-        } : undefined
-      }}
-    >
-      {selectable && onSelectionToggle && (
-        <Checkbox
-          checked={selected}
-          onClick={(event) => event.stopPropagation()}
-          onChange={() => onSelectionToggle()}
-          slotProps={{ input: { 'aria-label': tr('library.select-file', { name: formatLibraryFileName(file.name) }) } }}
-        />
-      )}
-      <Box sx={{ position: 'relative', width: 56, height: 56, flexShrink: 0 }}>
-        <FileThumbnail file={file} size={56} disabled={disableThumbnail} />
-        {disabledReason && <FileUnavailableOverlay reason={disabledReason} iconSize={20} />}
-        {file.favorite && <FavoriteStarBadge />}
-        <Chip
-          size="sm"
-          variant="solid"
-          color="neutral"
-          sx={{
-            position: 'absolute',
-            right: 2,
-            bottom: 2,
-            zIndex: 1,
-            '--Chip-minHeight': '16px',
-            fontSize: '8px',
-            px: 0.5,
-            backgroundColor: 'rgba(7, 10, 16, 0.8)',
-            color: 'var(--joy-palette-common-white)',
-            border: '1px solid rgba(255, 255, 255, 0.14)',
-            backdropFilter: 'blur(4px)'
-          }}
-        >
-          {fileTypeIndicatorLabel(file)}
-        </Chip>
-      </Box>
-      <Stack sx={{ flex: 1, minWidth: 0 }} spacing={0.25}>
-        <Stack direction="row" spacing={0.75} useFlexGap alignItems="center" sx={{ flexWrap: 'wrap', minWidth: 0 }}>
-          <Typography level="title-sm" noWrap sx={{ minWidth: 0, maxWidth: '100%' }}>{formatLibraryFileName(file.name)}</Typography>
-          <EntityTagChips kind="file" id={file.id} chipSx={metadataChipStyles(true)} />
-        </Stack>
-        <Typography level="body-xs" textColor="text.tertiary" noWrap>
-          {formatBytes(file.sizeBytes)} · {formatDate(file.uploadedAt)}
-        </Typography>
-        {!hideFilamentSwatches && compactTags.filament.length > 0 && (
-          <FileTagRow
-            tags={compactTags.filament}
-            mode="compact"
-            kind="filament"
-            align="left"
+    <DisabledReasonTooltip reason={disabledReason}>
+      <Box
+        onClick={onClick}
+        onContextMenu={onContextMenu}
+        draggable={draggable}
+        onDragStart={onDragStart}
+        onDragEnd={onDragEnd}
+        role={interactive ? 'button' : undefined}
+        tabIndex={interactive ? 0 : undefined}
+        onKeyDown={(event) => {
+          if (!interactive) return
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            onClick?.()
+          }
+        }}
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 2,
+          p: surfaceStyle === 'dialog' ? 1.25 : 1,
+          borderRadius: surfaceStyle === 'dialog' ? 'md' : 'sm',
+          border: surfaceStyle === 'dialog' ? '1px solid var(--joy-palette-divider)' : '1px solid var(--joy-palette-neutral-700)',
+          backgroundColor: surfaceStyle === 'dialog' ? 'background.level1' : 'var(--joy-palette-background-surface)',
+          cursor: draggable ? 'grab' : interactive ? 'pointer' : disabledReason ? 'not-allowed' : 'default',
+          opacity: disabledReason ? 0.72 : 1,
+          '&:active': draggable ? { cursor: 'grabbing' } : undefined,
+          transition: 'border-color 120ms, background-color 120ms, box-shadow 120ms',
+          '&:hover': interactive || draggable ? {
+            ...LIBRARY_ITEM_HOVER_SX,
+            backgroundColor: surfaceStyle === 'dialog' ? 'background.surface' : 'var(--joy-palette-background-surface)'
+          } : undefined
+        }}
+      >
+        {selectable && onSelectionToggle && (
+          <Checkbox
+            checked={selected}
+            onClick={(event) => event.stopPropagation()}
+            onChange={() => onSelectionToggle()}
+            slotProps={{ input: { 'aria-label': tr('library.select-file', { name: formatLibraryFileName(file.name) }) } }}
           />
         )}
-      </Stack>
-      {!hideMetadataTags && <FileTags file={file} hideFilament />}
-      {actions && <ActionSlot>{actions}</ActionSlot>}
-    </Box>
+        <Box sx={{ position: 'relative', width: 56, height: 56, flexShrink: 0 }}>
+          <FileThumbnail file={file} size={56} disabled={disableThumbnail} />
+          {disabledReason && <FileUnavailableOverlay reason={disabledReason} iconSize={20} />}
+          {file.favorite && <FavoriteStarBadge />}
+          <Chip
+            size="sm"
+            variant="solid"
+            color="neutral"
+            sx={{
+              position: 'absolute',
+              right: 2,
+              bottom: 2,
+              zIndex: 1,
+              '--Chip-minHeight': '16px',
+              fontSize: '8px',
+              px: 0.5,
+              backgroundColor: 'rgba(7, 10, 16, 0.8)',
+              color: 'var(--joy-palette-common-white)',
+              border: '1px solid rgba(255, 255, 255, 0.14)',
+              backdropFilter: 'blur(4px)'
+            }}
+          >
+            {fileTypeIndicatorLabel(file)}
+          </Chip>
+        </Box>
+        <Stack sx={{ flex: 1, minWidth: 0 }} spacing={0.25}>
+          <Stack direction="row" spacing={0.75} useFlexGap alignItems="center" sx={{ flexWrap: 'wrap', minWidth: 0 }}>
+            <Typography level="title-sm" noWrap sx={{ minWidth: 0, maxWidth: '100%' }}>{formatLibraryFileName(file.name)}</Typography>
+            <EntityTagChips kind="file" id={file.id} chipSx={metadataChipStyles(true)} />
+          </Stack>
+          <Typography level="body-xs" textColor="text.tertiary" noWrap>
+            {formatBytes(file.sizeBytes)} · {formatDate(file.uploadedAt)}
+          </Typography>
+          {!hideFilamentSwatches && compactTags.filament.length > 0 && (
+            <FileTagRow
+              tags={compactTags.filament}
+              mode="compact"
+              kind="filament"
+              align="left"
+            />
+          )}
+        </Stack>
+        {!hideMetadataTags && <FileTags file={file} hideFilament />}
+        {actions && <ActionSlot>{actions}</ActionSlot>}
+      </Box>
+    </DisabledReasonTooltip>
   )
 }
 
@@ -686,7 +702,7 @@ function FolderTile({
         boxShadow: dropActive ? '0 0 0 1px var(--joy-palette-primary-500)' : undefined,
         transition: 'border-color 120ms, background-color 120ms, box-shadow 120ms',
         '&:hover': {
-          borderColor: 'var(--joy-palette-primary-500)',
+          ...LIBRARY_ITEM_HOVER_SX,
           backgroundColor: surfaceStyle === 'dialog' ? 'background.surface' : 'var(--joy-palette-background-surface)'
         }
       }}
@@ -763,146 +779,148 @@ function FileTile({
   // Icon cards are narrow, so shorten plate chips ("High Temp Plate" -> "High Temp").
   const compactTags = buildCompactFileTags(file, { shortPlateLabels: true })
   return (
-    <Box
-      onClick={onClick}
-      onContextMenu={onContextMenu}
-      draggable={draggable}
-      onDragStart={onDragStart}
-      onDragEnd={onDragEnd}
-      role={interactive ? 'button' : undefined}
-      tabIndex={interactive ? 0 : undefined}
-      onKeyDown={(event) => {
-        if (!interactive) return
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault()
-          onClick?.()
-        }
-      }}
-      sx={{
-        position: 'relative',
-        // Flex column so the footer can fill the card's stretched height (grid equal-height rows)
-        // and vertically centre the file name in the leftover space.
-        display: 'flex',
-        flexDirection: 'column',
-        borderRadius: surfaceStyle === 'dialog' ? 'md' : 'sm',
-        border: surfaceStyle === 'dialog' ? '1px solid var(--joy-palette-divider)' : '1px solid var(--joy-palette-neutral-700)',
-        backgroundColor: surfaceStyle === 'dialog' ? 'background.level1' : 'var(--joy-palette-background-surface)',
-        overflow: 'hidden',
-        cursor: draggable ? 'grab' : interactive ? 'pointer' : disabledReason ? 'not-allowed' : 'default',
-        opacity: disabledReason ? 0.72 : 1,
-        '&:active': draggable ? { cursor: 'grabbing' } : undefined,
-        transition: 'border-color 120ms, background-color 120ms, box-shadow 120ms',
-        '&:hover': interactive || draggable ? {
-          borderColor: 'var(--joy-palette-primary-500)',
-          backgroundColor: surfaceStyle === 'dialog' ? 'background.surface' : 'var(--joy-palette-background-surface)'
-        } : undefined
-      }}
-    >
-      <AspectRatio ratio="1 / 1" sx={{ '--AspectRatio-radius': '0px', flexShrink: 0 }}>
-        <Box sx={{ position: 'relative', width: '100%', height: '100%' }}>
-          <FileThumbnail file={file} fill disabled={disableThumbnail} />
-          {disabledReason && <FileUnavailableOverlay reason={disabledReason} iconSize={30} />}
-          {/* Favorited indicator (top-left). Hidden in selection mode where the checkbox owns that corner. */}
-          {file.favorite && !selectable && <FavoriteStarBadge matchActionsButton />}
-          {selectable && onSelectionToggle && (
-            <Checkbox
-              checked={selected}
-              onClick={(event) => event.stopPropagation()}
-              onChange={() => onSelectionToggle()}
-              slotProps={{ input: { 'aria-label': tr('library.select-file', { name: formatLibraryFileName(file.name) }) } }}
-              sx={{
-                position: 'absolute',
-                top: 6,
-                left: 6,
-                zIndex: 1
-              }}
-            />
-          )}
-          {actions && (
-            <Box
-              sx={{
-                position: 'absolute',
-                top: 6,
-                right: 6,
-                zIndex: 1
-              }}
-            >
-              <ActionSlot>{actions}</ActionSlot>
-            </Box>
-          )}
-          <Chip
-            size="sm"
-            variant="solid"
-            color="neutral"
-            sx={{
-              position: 'absolute',
-              right: 6,
-              bottom: 6,
-              zIndex: 1,
-              '--Chip-minHeight': '16px',
-              fontSize: '8px',
-              px: 0.5,
-              backgroundColor: 'rgba(7, 10, 16, 0.8)',
-              color: 'var(--joy-palette-common-white)',
-              border: '1px solid rgba(255, 255, 255, 0.14)',
-              backdropFilter: 'blur(4px)'
-            }}
-          >
-            {fileTypeIndicatorLabel(file)}
-          </Chip>
-          {!hideFilamentSwatches && compactTags.filament.length > 0 && (
-            // Bottom-left so the swatches never overlap the file-type chip (bottom-right).
-            <Box
-              sx={{
-                position: 'absolute',
-                left: 8,
-                bottom: 8,
-                zIndex: 1,
-                borderRadius: '999px',
-                px: 0.5,
-                py: 0.25,
-                backgroundColor: 'rgba(7, 10, 16, 0.62)',
-                backdropFilter: 'blur(6px)',
-                border: '1px solid rgba(255, 255, 255, 0.08)'
-              }}
-            >
-              <FileTagRow
-                tags={compactTags.filament}
-                mode="compact"
-                kind="filament"
-                align="left"
-              />
-            </Box>
-          )}
-        </Box>
-      </AspectRatio>
-      <Stack
-        spacing={0.5}
+    <DisabledReasonTooltip reason={disabledReason}>
+      <Box
+        onClick={onClick}
+        onContextMenu={onContextMenu}
+        draggable={draggable}
+        onDragStart={onDragStart}
+        onDragEnd={onDragEnd}
+        role={interactive ? 'button' : undefined}
+        tabIndex={interactive ? 0 : undefined}
+        onKeyDown={(event) => {
+          if (!interactive) return
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            onClick?.()
+          }
+        }}
         sx={{
-          p: 0.75,
-          flex: 1,
-          minHeight: 0,
-          // Vertically centre the chips + name as a group in the lower area.
-          justifyContent: 'center',
-          // Divider between the thumbnail and the lower area, matching the folder tile.
-          borderTop: surfaceStyle === 'dialog' ? '1px solid var(--joy-palette-divider)' : '1px solid var(--joy-palette-neutral-700)'
+          position: 'relative',
+          // Flex column so the footer can fill the card's stretched height (grid equal-height rows)
+          // and vertically centre the file name in the leftover space.
+          display: 'flex',
+          flexDirection: 'column',
+          borderRadius: surfaceStyle === 'dialog' ? 'md' : 'sm',
+          border: surfaceStyle === 'dialog' ? '1px solid var(--joy-palette-divider)' : '1px solid var(--joy-palette-neutral-700)',
+          backgroundColor: surfaceStyle === 'dialog' ? 'background.level1' : 'var(--joy-palette-background-surface)',
+          overflow: 'hidden',
+          cursor: draggable ? 'grab' : interactive ? 'pointer' : disabledReason ? 'not-allowed' : 'default',
+          opacity: disabledReason ? 0.72 : 1,
+          '&:active': draggable ? { cursor: 'grabbing' } : undefined,
+          transition: 'border-color 120ms, background-color 120ms, box-shadow 120ms',
+          '&:hover': interactive || draggable ? {
+            ...LIBRARY_ITEM_HOVER_SX,
+            backgroundColor: surfaceStyle === 'dialog' ? 'background.surface' : 'var(--joy-palette-background-surface)'
+          } : undefined
         }}
       >
-        {/* Centred file name above the centred chips. */}
-        <Box sx={{ display: 'flex', justifyContent: 'center', py: 0.25 }}>
-          <Typography level="body-xs" sx={{ minWidth: 0, textAlign: 'center' }} noWrap>{formatLibraryFileName(file.name)}</Typography>
-        </Box>
-        <EntityTagChips kind="file" id={file.id} chipSx={metadataChipStyles(true)} align="center" />
-        {!hideMetadataTags && (
-          <FileTagRow
-            tags={compactTags.meta}
-            mode="compact"
-            kind="meta"
-            align="center"
-          />
-        )}
-      </Stack>
-    </Box>
+        <AspectRatio ratio="1 / 1" sx={{ '--AspectRatio-radius': '0px', flexShrink: 0 }}>
+          <Box sx={{ position: 'relative', width: '100%', height: '100%' }}>
+            <FileThumbnail file={file} fill disabled={disableThumbnail} />
+            {disabledReason && <FileUnavailableOverlay reason={disabledReason} iconSize={30} />}
+            {/* Favorited indicator (top-left). Hidden in selection mode where the checkbox owns that corner. */}
+            {file.favorite && !selectable && <FavoriteStarBadge matchActionsButton />}
+            {selectable && onSelectionToggle && (
+              <Checkbox
+                checked={selected}
+                onClick={(event) => event.stopPropagation()}
+                onChange={() => onSelectionToggle()}
+                slotProps={{ input: { 'aria-label': tr('library.select-file', { name: formatLibraryFileName(file.name) }) } }}
+                sx={{
+                  position: 'absolute',
+                  top: 6,
+                  left: 6,
+                  zIndex: 1
+                }}
+              />
+            )}
+            {actions && (
+              <Box
+                sx={{
+                  position: 'absolute',
+                  top: 6,
+                  right: 6,
+                  zIndex: 1
+                }}
+              >
+                <ActionSlot>{actions}</ActionSlot>
+              </Box>
+            )}
+            <Chip
+              size="sm"
+              variant="solid"
+              color="neutral"
+              sx={{
+                position: 'absolute',
+                right: 6,
+                bottom: 6,
+                zIndex: 1,
+                '--Chip-minHeight': '16px',
+                fontSize: '8px',
+                px: 0.5,
+                backgroundColor: 'rgba(7, 10, 16, 0.8)',
+                color: 'var(--joy-palette-common-white)',
+                border: '1px solid rgba(255, 255, 255, 0.14)',
+                backdropFilter: 'blur(4px)'
+              }}
+            >
+              {fileTypeIndicatorLabel(file)}
+            </Chip>
+            {!hideFilamentSwatches && compactTags.filament.length > 0 && (
+              // Bottom-left so the swatches never overlap the file-type chip (bottom-right).
+              <Box
+                sx={{
+                  position: 'absolute',
+                  left: 8,
+                  bottom: 8,
+                  zIndex: 1,
+                  borderRadius: '999px',
+                  px: 0.5,
+                  py: 0.25,
+                  backgroundColor: 'rgba(7, 10, 16, 0.62)',
+                  backdropFilter: 'blur(6px)',
+                  border: '1px solid rgba(255, 255, 255, 0.08)'
+                }}
+              >
+                <FileTagRow
+                  tags={compactTags.filament}
+                  mode="compact"
+                  kind="filament"
+                  align="left"
+                />
+              </Box>
+            )}
+          </Box>
+        </AspectRatio>
+        <Stack
+          spacing={0.5}
+          sx={{
+            p: 0.75,
+            flex: 1,
+            minHeight: 0,
+            // Vertically centre the chips + name as a group in the lower area.
+            justifyContent: 'center',
+            // Divider between the thumbnail and the lower area, matching the folder tile.
+            borderTop: surfaceStyle === 'dialog' ? '1px solid var(--joy-palette-divider)' : '1px solid var(--joy-palette-neutral-700)'
+          }}
+        >
+          {/* Centred file name above the centred chips. */}
+          <Box sx={{ display: 'flex', justifyContent: 'center', py: 0.25 }}>
+            <Typography level="body-xs" sx={{ minWidth: 0, textAlign: 'center' }} noWrap>{formatLibraryFileName(file.name)}</Typography>
+          </Box>
+          <EntityTagChips kind="file" id={file.id} chipSx={metadataChipStyles(true)} align="center" />
+          {!hideMetadataTags && (
+            <FileTagRow
+              tags={compactTags.meta}
+              mode="compact"
+              kind="meta"
+              align="center"
+            />
+          )}
+        </Stack>
+      </Box>
+    </DisabledReasonTooltip>
   )
 }
 
@@ -1263,36 +1281,53 @@ function summarizeChipLabel(label: string): { shortLabel: string; truncated: boo
  * is not a 3MF/gcode (no embedded image) or the request errors.
  */
 /**
- * Full-cover overlay marking a file whose backing source (e.g. a disconnected
- * bridge) is temporarily unavailable. Replaces per-card explanatory text, the
- * page-level banner carries the full reason, with a compact icon; the reason
- * stays available on hover.
+ * Shows why a file is disabled when the pointer is anywhere over its row or
+ * tile, not only over the thumbnail badge, so a click that does nothing is
+ * explained wherever it landed. Renders the child untouched when `reason` is
+ * empty. `describeChild` keeps the reason a description: by default Joy would
+ * make it the element's accessible NAME, and a disabled file that stays
+ * clickable (the library view while its bridge is offline) would be announced
+ * by the reason instead of by its file name.
+ */
+function DisabledReasonTooltip({ reason, children }: { reason: string | null | undefined; children: ReactElement }) {
+  if (!reason) return children
+  return (
+    <Tooltip variant="soft" size="sm" title={reason} describeChild>
+      {children}
+    </Tooltip>
+  )
+}
+
+/**
+ * Full-cover overlay marking a file that is unavailable (a disconnected bridge,
+ * or a type the current picker cannot use): dims its thumbnail and marks it
+ * with a compact icon in place of per-card explanatory text. The explanation
+ * itself is the tooltip on the whole row or tile (`DisabledReasonTooltip`), so
+ * hovering anywhere on the file says why; the label here is for screen readers.
  */
 function FileUnavailableOverlay({ reason, iconSize }: { reason: string; iconSize: number }) {
   return (
-    <Tooltip variant="soft" size="sm" title={reason}>
-      <Box
-        aria-label={reason}
-        sx={{
-          position: 'absolute',
-          inset: 0,
-          zIndex: 2,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          color: 'var(--joy-palette-warning-300)',
-          backgroundColor: 'rgba(7, 10, 16, 0.55)'
-        }}
-      >
-        {/* Plain `style`, not `sx`: this is an @mui/material SvgIcon (icons-material) in a Joy app.
-            Joy (@mui/system v5) and material/x-charts (@mui/system v9) coexist and share a single
-            emotion ThemeContext that Joy fills with its own theme, so a Material component's `sx` is
-            processed by Material's v9 styleFunctionSx against a theme it can't read -> crash in
-            createEmptyBreakpointObject. `style` sets the size directly and sidesteps sx entirely.
-            (The proper fix is aligning the @mui major versions; until then avoid sx on Material icons.) */}
-        <LinkOffRoundedIcon style={{ fontSize: iconSize }} />
-      </Box>
-    </Tooltip>
+    <Box
+      aria-label={reason}
+      sx={{
+        position: 'absolute',
+        inset: 0,
+        zIndex: 2,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        color: 'var(--joy-palette-warning-300)',
+        backgroundColor: 'rgba(7, 10, 16, 0.55)'
+      }}
+    >
+      {/* Plain `style`, not `sx`: this is an @mui/material SvgIcon (icons-material) in a Joy app.
+          Joy (@mui/system v5) and material/x-charts (@mui/system v9) coexist and share a single
+          emotion ThemeContext that Joy fills with its own theme, so a Material component's `sx` is
+          processed by Material's v9 styleFunctionSx against a theme it can't read -> crash in
+          createEmptyBreakpointObject. `style` sets the size directly and sidesteps sx entirely.
+          (The proper fix is aligning the @mui major versions; until then avoid sx on Material icons.) */}
+      <LinkOffRoundedIcon style={{ fontSize: iconSize }} />
+    </Box>
   )
 }
 

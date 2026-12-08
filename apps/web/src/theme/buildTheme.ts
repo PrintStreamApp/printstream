@@ -19,8 +19,12 @@ export interface PrintStreamThemePalette {
     ambientSpectrum: string
     shellNavBackground: string
     shellNavBorder: string
-    shellNavTopLine: string
     shellNavInsetHighlight: string
+    /**
+     * An optional keyline drawn just OUTSIDE the nav's border. The flat themes
+     * use it as a dark separator; the atmospheric themes set it `transparent`,
+     * because a tinted ring beside a tinted border reads as one soft 2px edge.
+     */
     shellNavShadowRing: string
     sectionNavBackground: string
     sectionNavBorder: string
@@ -81,7 +85,6 @@ export function buildChromeCssVars(chrome: PrintStreamThemePalette['chrome']): R
     '--printstream-shell-ambient-spectrum': chrome.ambientSpectrum,
     '--printstream-shell-nav-background': chrome.shellNavBackground,
     '--printstream-shell-nav-border': chrome.shellNavBorder,
-    '--printstream-shell-nav-top-line': chrome.shellNavTopLine,
     '--printstream-shell-nav-inset-highlight': chrome.shellNavInsetHighlight,
     '--printstream-shell-nav-shadow-ring': chrome.shellNavShadowRing,
     '--printstream-section-nav-background': chrome.sectionNavBackground,
