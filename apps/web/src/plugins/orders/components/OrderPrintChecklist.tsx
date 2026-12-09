@@ -1,7 +1,8 @@
 /**
  * The checklist an order's prints render as: one full-width row per print group,
  * with its plate thumbnail, its name, a progress bar with the printer that has
- * the part, and its actions.
+ * the part, and its actions. The bar fills live while a copy prints, its printing
+ * part striped and moving (`summarizeOrderPrintGroupProgress`).
  *
  * Used by both the orders list (`OrderListCard`) and the order detail page
  * (`OrderCard`), which keep their own action sets and pass them in, so the row's
@@ -17,6 +18,7 @@
 import type { ReactNode } from 'react'
 import { Box, Stack, Typography } from '@mui/joy'
 import { ProgressBar } from '../../../components/ProgressBar'
+import { usePrinterStatuses } from '../../../hooks/usePrinterStatuses'
 import { formatLibraryFileName } from '../../../lib/libraryDisplay'
 import { useTr } from '../../../localization/i18n'
 import {
@@ -101,7 +103,9 @@ export function OrderPrintChecklistRow({
   menu: ReactNode
 }) {
   const { tr } = useTr()
-  const progress = summarizeOrderPrintGroupProgress(group)
+  // Only stage and progress are read, so telemetry updates need not re-render the row.
+  const statuses = usePrinterStatuses({ ignoreTelemetry: true })
+  const progress = summarizeOrderPrintGroupProgress(group, statuses)
 
   /** The visible text of one notice, from the same catalog keys the old chips used. */
   const noticeLabel = (notice: OrderPrintGroupNotice): string => {
@@ -177,6 +181,7 @@ export function OrderPrintChecklistRow({
         <ProgressBar
           size="sm"
           value={progress.percent}
+          inFlight={progress.motion ? { from: progress.settledPercent, paused: progress.motion === 'paused' } : null}
           color={progress.complete ? 'success' : 'primary'}
           sx={{ mt: 0.5 }}
         />

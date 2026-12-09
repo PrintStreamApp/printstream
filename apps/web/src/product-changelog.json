@@ -1,6 +1,33 @@
 {
   "releases": [
     {
+      "version": "1.4.11",
+      "releasedOn": "2026-12-09",
+      "changes": [
+        "Orders: while a part is printing, its progress bar fills with the print's live progress and shows moving stripes, which stop while the print is paused. A finished copy stays filled while it waits for you to confirm it."
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "Bestellungen: Während ein Teil gedruckt wird, füllt sich sein Fortschrittsbalken mit dem aktuellen Druckfortschritt und zeigt bewegte Streifen, die anhalten, solange der Druck pausiert ist. Ein fertiges Exemplar bleibt gefüllt, bis du es bestätigst."
+        ],
+        "es-ES": [
+          "Pedidos: mientras se imprime una pieza, su barra de progreso se llena con el progreso en directo de la impresión y muestra franjas en movimiento, que se detienen mientras la impresión está en pausa. Una copia terminada sigue llena hasta que la confirmes."
+        ],
+        "fr-FR": [
+          "Commandes : pendant l’impression d’une pièce, sa barre de progression se remplit selon l’avancement en direct de l’impression et affiche des rayures animées, qui s’arrêtent tant que l’impression est en pause. Un exemplaire terminé reste rempli en attendant que vous le confirmiez."
+        ],
+        "ja-JP": [
+          "注文：パーツの造形中は、進捗バーが造形のリアルタイムの進捗に合わせて埋まっていき、動く縞模様が表示されます（一時停止中は縞模様が止まります）。完了した 1 個は、確認待ちの間もバーが埋まったままになります。"
+        ],
+        "pt-BR": [
+          "Pedidos: enquanto uma peça é impressa, a barra de progresso dela se preenche com o progresso da impressão em tempo real e mostra listras em movimento, que param enquanto a impressão está pausada. Uma cópia concluída continua preenchida enquanto aguarda a sua confirmação."
+        ],
+        "zh-CN": [
+          "订单：零件打印期间，其进度条会随打印的实时进度填充，并显示移动的条纹；打印暂停时条纹会停止。已打印完成的一份在等待您确认期间会保持填满。"
+        ]
+      }
+    },
+    {
       "version": "1.4.10",
       "releasedOn": "2026-12-08",
       "changes": [

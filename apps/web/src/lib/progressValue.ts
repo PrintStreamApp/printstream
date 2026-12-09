@@ -22,3 +22,39 @@ export function resolveProgressPercent(value: number | null | undefined): number
   if (typeof value !== 'number' || !Number.isFinite(value)) return null
   return Math.max(0, Math.min(100, value))
 }
+
+/**
+ * The narrowest an in-flight part is drawn, in percent of the track, so work
+ * that has just started (0-1%, or still heating) does not read as nothing
+ * happening.
+ */
+export const IN_FLIGHT_MIN_PERCENT = 4
+
+/** How a determinate bar with an in-flight part is drawn; see `resolveInFlightFill`. */
+export interface InFlightFill {
+  /** Width of the whole fill, 0-100 of the track, widened to show the in-flight minimum. */
+  fillPercent: number
+  /** Share of the FILL (not the track) that is settled and drawn solid, 0-100. */
+  settledShareOfFill: number
+}
+
+/**
+ * Lays out a fill whose part from `from` up to `value` is still under way.
+ *
+ * The fill is widened so the in-flight part is at least `IN_FLIGHT_MIN_PERCENT`
+ * wide; the reported value is the caller's to announce, not this width. Returns
+ * null when there is nothing to draw in flight: no usable `value` (the bar is
+ * indeterminate) or no usable `from`.
+ */
+export function resolveInFlightFill(
+  value: number | null | undefined,
+  from: number | null | undefined
+): InFlightFill | null {
+  const percent = resolveProgressPercent(value)
+  const settled = resolveProgressPercent(from)
+  if (percent == null || settled == null) return null
+
+  const fillPercent = Math.max(percent, Math.min(100, settled + IN_FLIGHT_MIN_PERCENT))
+  const settledShareOfFill = fillPercent > 0 ? Math.min(100, (settled / fillPercent) * 100) : 0
+  return { fillPercent, settledShareOfFill }
+}

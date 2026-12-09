@@ -26,6 +26,7 @@ import type {
   Order,
   OrderCreateInput,
   OrderTemplate,
+  PrinterStatus,
   ThreeMfProjectFilament,
   ThreeMfIndex
 } from '@printstream/shared'
@@ -181,6 +182,11 @@ export interface OrderPrintGroup {
   reopenablePrint: Order['prints'][number] | null
   /** Where the group's copies are printing, or where the last one finished; see `summarizeOrderPrintPrinterActivity`. */
   printerActivity: OrderPrintPrinterActivity[]
+  /**
+   * The printer of each copy the server says is printing right now, once each. Queued copies are
+   * left out: a queued copy's printer may be busy with another job, whose progress is not theirs.
+   */
+  printingPrinterIds: string[]
 }
 
 /**
@@ -284,7 +290,8 @@ export function groupOrderPrints(prints: Order['prints']): OrderPrintGroup[] {
       confirmablePrint,
       manuallyCompletablePrint: startablePrint,
       reopenablePrint,
-      printerActivity: summarizeOrderPrintPrinterActivity(sorted)
+      printerActivity: summarizeOrderPrintPrinterActivity(sorted),
+      printingPrinterIds: listOrderPrintPrintingPrinterIds(sorted)
     }
   }).sort((left, right) => left.groupPosition - right.groupPosition)
 }
@@ -292,40 +299,116 @@ export function groupOrderPrints(prints: Order['prints']): OrderPrintGroup[] {
 /** A state worth calling out beside a print group's progress bar. */
 export type OrderPrintGroupNotice = 'missing-file' | 'awaiting-confirmation' | 'active'
 
+/** The printer of each copy that is printing now, once each, in copy order; see `OrderPrintGroup.printingPrinterIds`. */
+function listOrderPrintPrintingPrinterIds(prints: Order['prints']): string[] {
+  const ids: string[] = []
+  for (const print of prints) {
+    if (print.activityState !== 'printing' || !print.startedPrinterId) continue
+    if (!ids.includes(print.startedPrinterId)) ids.push(print.startedPrinterId)
+  }
+  return ids
+}
+
+/**
+ * Whether the copies printing now are moving: `running` while any printer is
+ * actively working on one (heating and preparing included), `paused` when every
+ * one that reports is paused, `null` when none is reporting an active job
+ * (offline, or the status has not arrived yet).
+ */
+export type OrderPrintGroupMotion = 'running' | 'paused' | null
+
 /** What a print group's progress row shows: how full the bar is and what to call out beside it. */
 export interface OrderPrintGroupProgress {
-  /** Share of the group's copies that are done, 0-100. */
+  /**
+   * How full the bar is, 0-100: copies that are done or finished awaiting
+   * confirmation, plus the live share of the ones printing now.
+   */
   percent: number
-  /** True once every copy is done, so the bar can read as finished. */
+  /** The solid part of the bar, 0-100: copies done or finished awaiting confirmation. The rest up to `percent` is in flight. */
+  settledPercent: number
+  /** Whether the in-flight part of the bar animates; see `OrderPrintGroupMotion`. */
+  motion: OrderPrintGroupMotion
+  /** True once every copy is confirmed done, so the bar can read as finished. */
   complete: boolean
   /** Notices to show, most urgent first; empty when nothing needs calling out. */
   notices: OrderPrintGroupNotice[]
 }
 
+/** The live printer fields the bar reads; telemetry-free so the row need not re-render on temperatures. */
+export type OrderPrintGroupPrinterStatus = Pick<PrinterStatus, 'online' | 'stage' | 'progressPercent'>
+
+/** Printer stages that mean a job is running and moving, as opposed to paused. */
+const MOVING_JOB_STAGES = new Set<PrinterStatus['stage']>(['printing', 'preparing', 'heating'])
+
 /**
  * Summarizes a print group for its checklist row.
  *
- * The bar is the done count over the total and nothing else: a copy that is
- * printing or awaiting confirmation is not done yet, so it is named as a notice
- * rather than drawn as partial progress. The notices are ordered by urgency so a
- * row too narrow to show them all keeps the one that blocks work (a missing file)
- * and drops the purely informational one (active) first.
+ * A printing copy adds its live share (the printer's reported percent of ONE
+ * copy); once the printer reports it finished, and then while it awaits
+ * confirmation, it counts whole, so the bar does not dip at the hand-off. It turns
+ * green (`complete`) only once every copy is confirmed, which is what the done
+ * count beside it says. A printer that is offline, or not reporting a job, adds
+ * nothing rather than a guess, so its share drops out while it is unreachable.
+ *
+ * The notices are ordered by urgency so a row too narrow to show them all keeps
+ * the one that blocks work (a missing file) and drops the purely informational
+ * one (active) first.
+ *
+ * @param statuses Live printer statuses by printer id; omitted or missing
+ *   entries count as not reporting.
  */
 export function summarizeOrderPrintGroupProgress(
-  group: Pick<OrderPrintGroup, 'total' | 'completed' | 'awaitingConfirmation' | 'active' | 'fileAvailable'>
+  group: Pick<OrderPrintGroup, 'total' | 'completed' | 'awaitingConfirmation' | 'active' | 'fileAvailable' | 'printingPrinterIds'>,
+  statuses: Record<string, OrderPrintGroupPrinterStatus | undefined> = {}
 ): OrderPrintGroupProgress {
-  const percent = group.total > 0 ? Math.round((group.completed / group.total) * 100) : 0
   const notices: OrderPrintGroupNotice[] = []
-
   if (!group.fileAvailable) notices.push('missing-file')
   if (group.awaitingConfirmation > 0) notices.push('awaiting-confirmation')
   if (group.active > 0) notices.push('active')
 
-  return {
-    percent,
-    complete: group.total > 0 && group.completed >= group.total,
-    notices
+  const complete = group.total > 0 && group.completed >= group.total
+  if (group.total <= 0) {
+    return { percent: 0, settledPercent: 0, motion: null, complete, notices }
   }
+
+  // Live share of the copies printing now, and whether any of them is moving.
+  let printerFinishedCopies = 0
+  let liveCopies = 0
+  let anyMoving = false
+  let anyPaused = false
+  for (const printerId of group.printingPrinterIds) {
+    const status = statuses[printerId]
+    if (!status?.online || !status.stage) continue
+    if (status.stage === 'finished') {
+      // The printer is done but the server has not yet moved the copy to awaiting
+      // confirmation; count it whole and settled (solid) so the bar does not dip meanwhile.
+      printerFinishedCopies += 1
+      continue
+    }
+    if (MOVING_JOB_STAGES.has(status.stage)) {
+      anyMoving = true
+    } else if (status.stage === 'paused') {
+      anyPaused = true
+    } else {
+      continue
+    }
+    if (status.progressPercent != null && Number.isFinite(status.progressPercent)) {
+      liveCopies += Math.max(0, Math.min(100, status.progressPercent)) / 100
+    }
+  }
+
+  let motion: OrderPrintGroupMotion = null
+  if (anyMoving) {
+    motion = 'running'
+  } else if (anyPaused) {
+    motion = 'paused'
+  }
+
+  const settledCopies = Math.min(group.total, group.completed + group.awaitingConfirmation + printerFinishedCopies)
+  const settledPercent = (settledCopies / group.total) * 100
+  const percent = Math.min(100, ((settledCopies + liveCopies) / group.total) * 100)
+
+  return { percent, settledPercent, motion, complete, notices }
 }
 
 /** The one action a checklist row offers as its main button; every other action lives in the row's menu. */
