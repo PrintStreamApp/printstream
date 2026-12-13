@@ -105,9 +105,14 @@ export interface PrinterTrayOption {
   nozzleId: number | null
   /** Slot reports a physical spool even though its identity is unreadable. */
   occupied?: boolean | null
-  /** AMS coordinates for the spool-setup dialog (AMS trays only). */
+  /** AMS coordinates, for opening the slot editor on this tray (AMS trays only). */
   amsUnitId?: number
   amsSlotId?: number
+  /**
+   * The printer is reading this slot's spool right now (a rescan in progress), from live status.
+   * AMS trays only: an external spool has no tag reader of its own, so it never reports one.
+   */
+  isReading?: boolean
 }
 
 export type PrinterTrayGroup = PrinterTrayGroupBase<PrinterTrayOption>
@@ -389,7 +394,8 @@ export function buildPrinterTrayGroups(status: PrinterStatus | undefined): Print
         nozzleId: unitNozzleId,
         occupied: slot.occupied ?? null,
         amsUnitId: unit.unitId,
-        amsSlotId: slot.slot
+        amsSlotId: slot.slot,
+        isReading: slot.isReading
       }))
     })
   }

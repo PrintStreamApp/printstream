@@ -11,12 +11,10 @@ import {
   bridgeLibraryThreeMfIndexSchema,
   bridgeLibraryInspect3mfResultSchema,
   bridgeLibraryReadThumbnailResultSchema,
-  createAbortError,
   type BridgeLibraryThreeMfIndex
 } from '@printstream/shared'
 import { THREE_MF_INDEX_PARSER_VERSION } from '@printstream/shared/three-mf'
 import { bridgeSessionManager } from './bridge-session-manager.js'
-import { bridgeUnavailableMessage } from './managed-bridge.js'
 import { libraryDir, locateLibraryFile } from './library-paths.js'
 import { prisma } from './prisma.js'
 import { readEntry, readPlateIndex } from './three-mf.js'
@@ -816,31 +814,7 @@ async function requestBridgeLibraryRpc(
   signal?: AbortSignal,
   timeoutMs?: number
 ): Promise<unknown> {
-  if (!bridgeSessionManager.isConnected(bridgeId)) {
-    throw new Error(bridgeUnavailableMessage())
-  }
-
-  if (!signal) return await bridgeSessionManager.requestRpc(bridgeId, method, params, { timeoutMs })
-  const { requestId, promise: rpcPromise } = bridgeSessionManager.startRpcRequest(bridgeId, method, params, { timeoutMs })
-  if (signal.aborted) throw createAbortError('Aborted')
-
-  return await new Promise<unknown>((resolve, reject) => {
-    const onAbort = () => {
-      bridgeSessionManager.cancelRpcRequest(requestId)
-      reject(createAbortError('Aborted'))
-    }
-    signal.addEventListener('abort', onAbort, { once: true })
-    rpcPromise.then(
-      (result) => {
-        signal.removeEventListener('abort', onAbort)
-        resolve(result)
-      },
-      (error) => {
-        signal.removeEventListener('abort', onAbort)
-        reject(error)
-      }
-    )
-  })
+  return await bridgeSessionManager.requestCancellableRpc(bridgeId, method, params, signal, { timeoutMs })
 }
 
 function buildReplicaStoredPath(libraryFileId: string, fileName: string): string {

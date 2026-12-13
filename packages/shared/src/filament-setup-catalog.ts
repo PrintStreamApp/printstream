@@ -1,8 +1,8 @@
 /**
  * Shared filament setup catalog: common filament types with default nozzle temperature
  * ranges, plus the Bambu preset list grouped by brand. Used by every "configure this
- * spool" surface (the printers view's AMS/external editors and the print-flow
- * spool-setup dialog) so type/temp/preset behavior stays identical everywhere.
+ * spool" surface (the AMS and external-spool editors, opened from the printer card
+ * and the print flow) so type/temp/preset behavior stays identical everywhere.
  */
 import { BAMBU_FILAMENT_PRESET_NAMES, brandFromPresetName } from './bambu-filament-presets.js'
 

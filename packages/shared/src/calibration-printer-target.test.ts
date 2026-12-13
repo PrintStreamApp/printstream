@@ -33,3 +33,13 @@ test('printer specificity precedes filament specificity, then spool beats identi
   assert.equal(resolveTargetedCalibrationValue([exact, exactSpool], filament, target), exactSpool)
   assert.equal(resolveTargetedCalibrationValue([modelSpool, { ...exact, brand: 'Other' }], filament, target), modelSpool)
 })
+
+test('a mismatched identity field or another spool disqualifies a saved value', () => {
+  const target = { printerModel: 'P1S', nozzleDiameter: '0.4' }
+  const otherBrand: CalibrationResult = { ...base, brand: 'Other' }
+  const otherSpool: CalibrationResult = { ...base, scope: 'spool', spoolId: 'other-spool', brand: null, filamentType: null }
+  assert.equal(resolveTargetedCalibrationValue([otherBrand], filament, target), null)
+  assert.equal(resolveTargetedCalibrationValue([otherSpool], filament, target), null)
+  // A fresh roll with no spool id still matches on identity alone.
+  assert.equal(resolveTargetedCalibrationValue([base, otherSpool], { ...filament, spoolId: null }, target), base)
+})

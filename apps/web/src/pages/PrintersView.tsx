@@ -77,7 +77,6 @@ export function PrintersView() {
   const {
     authBootstrapQuery,
     workspacePreferenceScopeKey,
-    workspaceScopeKey,
     canOpenBridgesSettings,
     canDeleteJobs,
     canUploadLibrary,
@@ -277,7 +276,7 @@ export function PrintersView() {
   )
   const detailHistory = usePrinterDetailHistory(jobsQuery.data?.jobs, routePrinterId)
 
-  const { restartJob, deleteHistoryJob, replayingJobId } = usePrinterJobMutations(workspaceScopeKey)
+  const { restartJob, deleteHistoryJob, replayingJobId } = usePrinterJobMutations()
 
   const {
     create: createPrinterView,

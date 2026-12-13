@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { bridgeUpdateBlocksPrinting } from '@printstream/shared'
 import { buildBridgeUpdateSummary, getBridgeReleaseManifest, isSupportedRunnerAbiVersion } from './bridge-update-policy.js'
 import { env } from './env.js'
 
@@ -232,6 +233,44 @@ test('buildBridgeUpdateSummary omits the manual command when a matching app bund
   }
 })
 
+test('a Docker bridge is never offered an in-app update built for another Node version', async () => {
+  const releasesDir = await mkdtemp(path.join(tmpdir(), 'bridge-builds-'))
+  const node22 = 'node22.23.4-ffmpeg7-v1'
+  const node24 = 'node24.22.3-ffmpeg7-v1'
+  const pullCommand = 'docker compose pull bridge && docker compose up -d bridge'
+
+  /** Publishes a build for `buildAbi` and returns what a drifted bridge on `bridgeAbi` is told. */
+  async function summaryFor(buildAbi: string, bridgeAbi: string) {
+    const fragment = { ...bundleFragment(), runnerAbiVersion: buildAbi, minimumRunnerAbiVersion: buildAbi }
+    await writeFile(path.join(releasesDir, `bridge-${FP.slice(0, 12)}.release.json`), JSON.stringify(fragment), 'utf8')
+    return buildBridgeUpdateSummary({
+      releaseFingerprint: OTHER_FP,
+      protocolVersion: 1,
+      runnerAbiVersion: bridgeAbi
+    }, { releasesDir })
+  }
+
+  try {
+    await writePointer(releasesDir)
+
+    // Both directions matter: 22 to 24 is the upgrade, 24 to 22 a server rollback. The bridge
+    // keeps printing (`updateAvailable` does not block) but is told to pull an image.
+    for (const [buildAbi, bridgeAbi] of [[node24, node22], [node22, node24]] as const) {
+      const crossNode = await summaryFor(buildAbi, bridgeAbi)
+      assert.equal(crossNode.status, 'updateAvailable')
+      assert.equal(bridgeUpdateBlocksPrinting(crossNode.status), false)
+      assert.equal(crossNode.manualUpdateCommand, pullCommand)
+    }
+
+    // The same Node version on both sides still updates in place.
+    const matching = await summaryFor(node24, node24)
+    assert.equal(matching.status, 'updateAvailable')
+    assert.equal(matching.manualUpdateCommand, null)
+  } finally {
+    await rm(releasesDir, { recursive: true, force: true })
+  }
+})
+
 test('buildBridgeUpdateSummary preserves a reported hold-back while fingerprints differ', async () => {
   const releasesDir = await mkdtemp(path.join(tmpdir(), 'bridge-builds-'))
   try {
@@ -283,6 +322,14 @@ test('isSupportedRunnerAbiVersion accepts both Docker ABI spellings and the SEA 
   assert.equal(isSupportedRunnerAbiVersion('node22.22.3-ffmpeg7-v1'), true)
   assert.equal(isSupportedRunnerAbiVersion('node22.99.0-ffmpeg7-v1'), true)
   assert.equal(isSupportedRunnerAbiVersion('sea-node22-v1'), true)
+  // Node 24 images report only the full version.
+  assert.equal(isSupportedRunnerAbiVersion('node24.22.3-ffmpeg7-v1'), true)
+  assert.equal(isSupportedRunnerAbiVersion('node24-ffmpeg7-v1'), false)
+  assert.equal(isSupportedRunnerAbiVersion('node24.22-ffmpeg7-v1'), false)
+  assert.equal(isSupportedRunnerAbiVersion('node24.22.3-ffmpeg8-v1'), false)
+  assert.equal(isSupportedRunnerAbiVersion('node23.1.0-ffmpeg7-v1'), false)
+  assert.equal(isSupportedRunnerAbiVersion('node26.1.0-ffmpeg7-v1'), false)
+  assert.equal(isSupportedRunnerAbiVersion('sea-node24-v1'), false)
   assert.equal(isSupportedRunnerAbiVersion('node20-ffmpeg7-v1'), false)
   assert.equal(isSupportedRunnerAbiVersion('node22-ffmpeg8-v1'), false)
   assert.equal(isSupportedRunnerAbiVersion('old-runner'), false)

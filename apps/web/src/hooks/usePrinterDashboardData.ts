@@ -137,7 +137,6 @@ export function usePrinterDashboardData(singlePrinterView: boolean) {
   return {
     authBootstrapQuery,
     workspacePreferenceScopeKey,
-    workspaceScopeKey,
     canOpenBridgesSettings,
     canDeleteJobs,
     canUploadLibrary,

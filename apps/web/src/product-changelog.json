@@ -1,6 +1,47 @@
 {
   "releases": [
     {
+      "version": "1.4.12",
+      "releasedOn": "2026-12-13",
+      "changes": [
+        "Print dialog: each filament now has a menu for the AMS slot it will use, with the same actions as the printer's card, so you can edit, load, unload, rescan or reset the slot without leaving the dialog. \"Set up spool\" now opens the same slot editor, where you can also pick a spool from your filament library. This needs the \"Manage printers\" permission.",
+        "Saving a filament slot or reprinting a job no longer makes your printers show as offline for a moment.",
+        "Firmware updates are listed again. With an up-to-date bridge, large firmware packages, such as the H2D's, can now be sent to your printer."
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "Druckdialog: Jedes Filament hat jetzt ein Menü für den AMS-Slot, aus dem es gedruckt wird, mit denselben Aktionen wie auf der Druckerkarte. So kannst du den Slot bearbeiten, laden, entladen, erneut scannen oder zurücksetzen, ohne den Dialog zu verlassen. „Spule einrichten“ öffnet jetzt denselben Slot-Editor, in dem du auch eine Spule aus deiner Filamentbibliothek auswählen kannst. Dafür ist die Berechtigung „Drucker verwalten“ erforderlich.",
+          "Beim Speichern eines Filament-Slots oder beim erneuten Drucken eines Auftrags werden deine Drucker nicht mehr kurzzeitig als offline angezeigt.",
+          "Firmware-Updates werden wieder aufgelistet. Mit einer aktuellen Bridge lassen sich jetzt große Firmware-Pakete, etwa das des H2D, an deinen Drucker senden."
+        ],
+        "es-ES": [
+          "Cuadro de diálogo de impresión: cada filamento tiene ahora un menú para la ranura del AMS que va a usar, con las mismas acciones que la tarjeta de la impresora, para que puedas editar, cargar, descargar, volver a escanear o restablecer la ranura sin salir del cuadro de diálogo. «Configurar bobina» abre ahora el mismo editor de ranuras, donde también puedes elegir una bobina de tu biblioteca de filamentos. Requiere el permiso «Gestionar impresoras».",
+          "Al guardar una ranura de filamento o reimprimir un trabajo, tus impresoras ya no aparecen sin conexión durante un momento.",
+          "Las actualizaciones de firmware vuelven a aparecer en la lista. Con un Bridge actualizado, ahora se pueden enviar a tu impresora paquetes de firmware grandes, como el de la H2D."
+        ],
+        "fr-FR": [
+          "Boîte de dialogue d’impression : chaque filament dispose désormais d’un menu pour l’emplacement AMS qu’il va utiliser, avec les mêmes actions que la carte de l’imprimante. Vous pouvez ainsi modifier, charger, décharger, relire ou réinitialiser l’emplacement sans quitter la boîte de dialogue. « Configurer la bobine » ouvre désormais le même éditeur d’emplacement, où vous pouvez aussi choisir une bobine dans votre bibliothèque de filaments. L’autorisation « Gérer les imprimantes » est nécessaire.",
+          "L’enregistrement d’un emplacement de filament ou la réimpression d’une tâche ne fait plus apparaître vos imprimantes comme hors ligne pendant un instant.",
+          "Les mises à jour du firmware apparaissent de nouveau dans la liste. Avec un Bridge à jour, les paquets de firmware volumineux, comme celui de la H2D, peuvent désormais être envoyés à votre imprimante."
+        ],
+        "ja-JP": [
+          "造形ダイアログ：各フィラメントに、使用する AMS スロットのメニューが追加されました。プリンターカードと同じ操作ができ、ダイアログを閉じずにスロットの編集、ロード、アンロード、再スキャン、リセットを行えます。「スプールを設定」を選んだときも同じスロット編集画面が開くようになり、フィラメントライブラリからスプールを選択することもできます。これらの操作には「プリンターの管理」権限が必要です。",
+          "フィラメントスロットを保存したときやジョブを再造形したときに、プリンターが一時的にオフラインと表示されることがなくなりました。",
+          "ファームウェアのアップデートが再び一覧に表示されるようになりました。Bridge が最新であれば、H2D 用などの大きなファームウェアパッケージもプリンターに送信できます。"
+        ],
+        "pt-BR": [
+          "Caixa de diálogo de impressão: cada filamento agora tem um menu para o slot do AMS que vai usar, com as mesmas ações do cartão da impressora, para você editar, carregar, descarregar, ler novamente ou redefinir o slot sem sair da caixa de diálogo. “Configurar carretel” agora abre o mesmo editor de slot, onde você também pode escolher um carretel da sua biblioteca de filamentos. É necessária a permissão “Gerenciar impressoras”.",
+          "Salvar um slot de filamento ou reimprimir um trabalho não faz mais suas impressoras aparecerem como off-line por um momento.",
+          "As atualizações de firmware voltaram a aparecer na lista. Com um Bridge atualizado, pacotes de firmware grandes, como o da H2D, agora podem ser enviados para a sua impressora."
+        ],
+        "zh-CN": [
+          "打印对话框：每种耗材现在都有一个对应所用 AMS 槽位的菜单，提供与打印机卡片相同的操作，您无需离开对话框即可编辑槽位、进料、退料、重新扫描或重置槽位。“设置料盘”现在会打开同一个槽位编辑器，您还可以在其中从耗材库选择料盘。此功能需要“管理打印机”权限。",
+          "保存耗材槽位或重新打印任务时，打印机不再短暂显示为离线。",
+          "固件更新已重新显示在列表中。使用最新版本的 Bridge 时，现在可以将较大的固件包（例如 H2D 的固件包）发送到打印机。"
+        ]
+      }
+    },
+    {
       "version": "1.4.11",
       "releasedOn": "2026-12-09",
       "changes": [
@@ -416,9 +457,7 @@
         "Translations: dialog titles no longer run under the close button, plate names and search box text appear in your language, and wording is improved in every language.",
         {
           "text": "printstream.app: new workspaces start with a currency, and an email and notification language, that match your browser.",
-          "channels": [
-            "in-app"
-          ]
+          "channels": ["in-app"]
         }
       ],
       "localizedChanges": {

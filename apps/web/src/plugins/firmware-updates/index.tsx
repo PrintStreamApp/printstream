@@ -52,7 +52,7 @@ import {
 } from '@printstream/shared'
 import type { WebPlugin } from '../../plugin/types'
 import { apiFetch } from '../../lib/apiClient'
-import { useAuthBootstrapQuery } from '../../lib/authQuery'
+import { useAuthBootstrapQuery, useHasPermission } from '../../lib/authQuery'
 import { wsClient } from '../../lib/wsClient'
 import { BackAwareModal as Modal } from '../../components/BackAwareModal'
 import { Markdown } from '../../components/Markdown'
@@ -181,12 +181,12 @@ function useUpdatesQuery(scopeKey: string | null) {
 
 function useFirmwarePermissions(): { canViewPrinters: boolean; canManagePrinters: boolean; loading: boolean; scopeKey: string | null } {
   const authBootstrapQuery = useAuthBootstrapQuery()
-  const authEnabled = authBootstrapQuery.data?.authEnabled ?? false
-  const permissions = authBootstrapQuery.data?.permissions ?? []
+  const canViewPrinters = useHasPermission(PRINTERS_VIEW_PERMISSION)
+  const canManagePrinters = useHasPermission(PRINTERS_MANAGE_PERMISSION)
 
   return {
-    canViewPrinters: authBootstrapQuery.data ? (!authEnabled || permissions.includes(PRINTERS_VIEW_PERMISSION)) : false,
-    canManagePrinters: authBootstrapQuery.data ? (!authEnabled || permissions.includes(PRINTERS_MANAGE_PERMISSION)) : false,
+    canViewPrinters,
+    canManagePrinters,
     loading: authBootstrapQuery.isLoading,
     scopeKey: authBootstrapQuery.data ? authBootstrapQuery.data.workspace?.id ?? 'platform' : null
   }

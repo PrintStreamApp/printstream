@@ -3,7 +3,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Box, Card, CardContent, Chip, Divider, Stack, Typography } from '@mui/joy'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Printer3dRoundedIcon } from '../../components/Printer3dRoundedIcon'
-import { formatPrinterNozzleSizesLabel, getAmsLoadFilamentAvailability, getAmsRescanAvailability, getAmsUnloadFilamentAvailability, getPrinterCalibrationCapabilities, getPrinterDisplayCapabilities, getPrinterControlCapabilities, isPrinterActiveJobStage, isPrinterIdleCompatibleStage, wasPrintCancelled, type AmsSlot, type AmsUnit, type ExternalSpool, type PrintJob, type PrinterActivePrintObjects, type PrinterCardContentSettings, type Printer, type PrinterCommand, type PrinterStatus } from '@printstream/shared'
+import { formatPrinterNozzleSizesLabel, getAmsLoadFilamentAvailability, getAmsRescanAvailability, getAmsUnloadFilamentAvailability, getPrinterCalibrationCapabilities, getPrinterDisplayCapabilities, getPrinterControlCapabilities, isPrinterActiveJobStage, isPrinterIdleCompatibleStage, wasPrintCancelled, type AmsSlot, type AmsUnit, type PrintJob, type PrinterActivePrintObjects, type PrinterCardContentSettings, type Printer, type PrinterCommand, type PrinterStatus } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
 import { buildApiUrl } from '../../lib/apiUrl'
 import { usePluginCatalogQuery } from '../../lib/pluginCatalogQuery'
@@ -32,6 +32,8 @@ import {
 import { OverflowTooltipText } from '../../components/OverflowTooltipText'
 import { useLocalStorageState } from '../../hooks/useLocalStorageState'
 import { printerExternalSpoolsExpandedKeys } from '../../lib/storageKeys'
+import type { SlotEditTarget } from '../../lib/slotEditTarget'
+import { amsSlotQuickActionCommand, amsSlotQuickActionSuccessMessage, type AmsSlotQuickAction } from '../../lib/amsSlotCommands'
 import {
   formatSecondaryStageLabel,
   getPrinterAttentionSummary
@@ -43,7 +45,7 @@ import { webPluginRegistry } from '../../plugin/registry'
 import { isPluginActiveByName } from '../../lib/pluginSettings'
 import { usePlateClearingState } from '../../lib/plateClearing'
 import { computeFilamentRecoverySources } from '../../lib/printerFilamentRecovery'
-import { printerHistoryResultColor, dispatchStatusColor, dispatchStatusLabel, formatDispatchProgress, resolveFilamentChangeTargetTemp, formatPrinterAttentionSummaryText, formatRemaining, formatFinishedAgo, formatLayerSummary, formatEstimatedCompletionTime, formatWifiSignal, isActiveLightMode, lightModeForControl, isPrinterControlCommand, printerControlSuccessMessage, shouldPreferTrackedActiveJobName, printerCardAmsGridColumns, parseStoredBoolean, printerNozzles } from '../../lib/printersViewHelpers'
+import { printerHistoryResultColor, dispatchStatusColor, dispatchStatusLabel, formatDispatchProgress, formatPrinterAttentionSummaryText, formatRemaining, formatFinishedAgo, formatLayerSummary, formatEstimatedCompletionTime, formatWifiSignal, isActiveLightMode, lightModeForControl, isPrinterControlCommand, printerControlSuccessMessage, shouldPreferTrackedActiveJobName, printerCardAmsGridColumns, parseStoredBoolean, printerNozzles } from '../../lib/printersViewHelpers'
 import { DISPATCHED_START_WARNING_TIMEOUT_MS, printerSettingsLabel } from '../../lib/printerViewConstants'
 import {
   type PrinterControlsDialogTab
@@ -181,8 +183,7 @@ function PrinterCardComponent({
   })
   const [coverLoadStatus, setCoverLoadStatus] = useState<'idle' | 'resolving' | 'downloading' | 'extracting'>('idle')
   const [coverProgress, setCoverProgress] = useState<number | null>(null)
-  const [editingSlot, setEditingSlot] = useState<{ unit: AmsUnit; slot: AmsSlot } | null>(null)
-  const [editingExternalSpool, setEditingExternalSpool] = useState<ExternalSpool | null>(null)
+  const [slotEditTarget, setSlotEditTarget] = useState<SlotEditTarget | null>(null)
   const [externalSpoolsExpanded, setExternalSpoolsExpanded] = useLocalStorageState<boolean>(
     printerExternalSpoolsExpandedKeys.at(printer.id),
     false,
@@ -201,17 +202,12 @@ function PrinterCardComponent({
     mutationFn: (command: PrinterCommand) =>
       apiFetch(`/api/printers/${printer.id}/command`, { method: 'POST', body: command }),
     onSuccess: (_data, command) => {
+      const slotActionMessage = amsSlotQuickActionSuccessMessage(command)
       if (command.type === 'calibrate') {
         setCalibrationDialogOpen(false)
         toast.success(tr('printer.toast.calibration-started'))
-      } else if (command.type === 'rescanAmsSlot') {
-        toast.success(tr('printer.toast.rescan-requested'))
-      } else if (command.type === 'resetAmsSlot') {
-        toast.success(tr('printer.toast.slot-reset'))
-      } else if (command.type === 'loadAmsFilament') {
-        toast.success(tr('printer.toast.filament-load-requested'))
-      } else if (command.type === 'unloadAmsFilament') {
-        toast.success(tr('printer.toast.filament-unload-requested'))
+      } else if (slotActionMessage) {
+        toast.success(slotActionMessage)
       } else if (command.type === 'setPrintOption') {
         toast.success(tr('printer.toast.named-setting-updated', { setting: printerSettingsLabel(command.option) }))
       } else if (
@@ -524,19 +520,9 @@ function PrinterCardComponent({
 
   const amsUnits = useMemo(() => status?.ams ?? [], [status?.ams])
   const externalSpools = useMemo(() => status?.externalSpools ?? [], [status?.externalSpools])
-  const currentEditingUnit = editingSlot
-    ? amsUnits.find((unit) => unit.unitId === editingSlot.unit.unitId) ?? editingSlot.unit
-    : null
-  const currentEditingSlot = editingSlot && currentEditingUnit
-    ? currentEditingUnit.slots.find((slot) => slot.slot === editingSlot.slot.slot) ?? editingSlot.slot
-    : null
-  const currentEditingExternalSpool = editingExternalSpool
-    ? externalSpools.find((spool) => spool.amsId === editingExternalSpool.amsId) ?? editingExternalSpool
-    : null
   const currentDryingUnit = amsDryingUnitId != null
     ? amsUnits.find((unit) => unit.unitId === amsDryingUnitId) ?? null
     : null
-  const defaultExternalSpoolTemp = resolveFilamentChangeTargetTemp(currentEditingExternalSpool) ?? 220
   const filamentRecoverySources = useMemo(
     () => computeFilamentRecoverySources(status, amsUnits, externalSpools),
     [amsUnits, externalSpools, status]
@@ -548,42 +534,19 @@ function PrinterCardComponent({
   const canToggleExternalSpools = contentSettings.amsCards && hasAmsUnits && hasExternalSpools
   const showExternalSpools = !hasAmsUnits || externalSpoolsExpanded
   const editAmsSlot = canManagePrinter
-    ? (unit: AmsUnit, slot: AmsSlot) => setEditingSlot({ unit, slot })
+    ? (unit: AmsUnit, slot: AmsSlot) => setSlotEditTarget({ kind: 'ams', unit, slot })
     : undefined
-  const rescanAmsSlot = canManagePrinter
-    ? (unit: AmsUnit, slot: AmsSlot) => sendCommand.mutate({
-      type: 'rescanAmsSlot',
-      amsId: unit.unitId,
-      slotId: slot.slot
-    })
-    : undefined
-  const resetAmsSlot = canManagePrinter
-    ? (unit: AmsUnit, slot: AmsSlot) => sendCommand.mutate({
-      type: 'resetAmsSlot',
-      amsId: unit.unitId,
-      slotId: slot.slot
-    })
-    : undefined
-  // Slot context-menu load/unload mirror the slot edit modal's filament actions: same
-  // commands, same default heater target from the slot's configured filament profile.
-  const loadAmsSlotFilament = canManagePrinter
-    ? (unit: AmsUnit, slot: AmsSlot) => sendCommand.mutate({
-      type: 'loadAmsFilament',
-      amsId: unit.unitId,
-      slotId: slot.slot,
-      extruderId: unit.nozzleId ?? undefined,
-      nozzleTemp: resolveFilamentChangeTargetTemp(slot) ?? 220
-    })
-    : undefined
-  const unloadAmsSlotFilament = canManagePrinter
-    ? (unit: AmsUnit, slot: AmsSlot) => sendCommand.mutate({
-      type: 'unloadAmsFilament',
-      amsId: unit.unitId,
-      slotId: slot.slot,
-      extruderId: unit.nozzleId ?? undefined,
-      nozzleTemp: resolveFilamentChangeTargetTemp(slot) ?? 220
-    })
-    : undefined
+  // Slot context-menu actions send the same commands as the print dialog's slot menu
+  // (`amsSlotQuickActionCommand`), with the slot edit modal's default heater target.
+  const slotQuickAction = (action: AmsSlotQuickAction) => (
+    canManagePrinter
+      ? (unit: AmsUnit, slot: AmsSlot) => sendCommand.mutate(amsSlotQuickActionCommand(action, unit, slot))
+      : undefined
+  )
+  const rescanAmsSlot = slotQuickAction('rescan')
+  const resetAmsSlot = slotQuickAction('reset')
+  const loadAmsSlotFilament = slotQuickAction('load')
+  const unloadAmsSlotFilament = slotQuickAction('unload')
   const nozzleReadouts = printerNozzles(status)
   const showCoverTile = Boolean((showJobSummary || terminalJobSummaryVisible || showHistoryJobSummary) && coverRequestUrl && coverVisible)
   const showCameraTile = Boolean(cameraVisible && contentSettings.cameraThumbnail)
@@ -1114,7 +1077,7 @@ function PrinterCardComponent({
             onRescanSlot={rescanAmsSlot}
             rescanSlotDisabledReason={rescanAmsSlot ? (unit, slot) => availabilityReason(getAmsRescanAvailability(status, unit.unitId, slot.slot)) : undefined}
             onResetSlot={resetAmsSlot}
-            onEditExternalSpool={canManagePrinter ? (spool) => setEditingExternalSpool(spool) : undefined}
+            onEditExternalSpool={canManagePrinter ? (spool) => setSlotEditTarget({ kind: 'external', spool }) : undefined}
           />
         )}
 
@@ -1160,15 +1123,8 @@ function PrinterCardComponent({
         onCloseAmsSettings={() => setAmsSettingsDialogOpen(false)}
         dryingUnit={currentDryingUnit}
         onCloseDrying={() => setAmsDryingUnitId(null)}
-        editingSlot={editingSlot}
-        currentEditingUnit={currentEditingUnit}
-        currentEditingSlot={currentEditingSlot}
-        onCloseSlot={() => setEditingSlot(null)}
-        editingExternalSpool={editingExternalSpool}
-        currentEditingExternalSpool={currentEditingExternalSpool}
-        externalSpoolCount={externalSpools.length}
-        defaultExternalSpoolTemp={defaultExternalSpoolTemp}
-        onCloseExternalSpool={() => setEditingExternalSpool(null)}
+        slotEditTarget={slotEditTarget}
+        onCloseSlotEditor={() => setSlotEditTarget(null)}
       />
       <PrinterAttentionDialogs
         printer={printer}

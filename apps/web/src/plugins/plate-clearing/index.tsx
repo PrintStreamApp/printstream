@@ -30,7 +30,7 @@ import {
 import type { WebPlugin } from '../../plugin/types'
 import { useTr } from '../../localization/i18n'
 import { apiFetch } from '../../lib/apiClient'
-import { useAuthBootstrapQuery } from '../../lib/authQuery'
+import { useAuthBootstrapQuery, useHasPermission } from '../../lib/authQuery'
 import { readCurrentWorkspaceScopeKey, workspaceQueryKeys } from '../../lib/workspaceScope'
 import {
   useMarkPrinterPlateCleared,
@@ -59,10 +59,7 @@ function PlateClearingAction({
     refetchOnWindowFocus: false,
     refetchOnReconnect: false
   })
-  const authEnabled = authBootstrapQuery.data?.authEnabled ?? false
-  const canClearPlate = authBootstrapQuery.data
-    ? !authEnabled || authBootstrapQuery.data.permissions.includes(PRINTERS_CLEAR_PLATE_PERMISSION)
-    : false
+  const canClearPlate = useHasPermission(PRINTERS_CLEAR_PLATE_PERMISSION)
   const status = statusQuery.data?.[printerId]
   const canMarkCleared = status?.online && isPrinterIdleCompatibleStage(status.stage)
 

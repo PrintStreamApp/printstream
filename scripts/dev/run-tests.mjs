@@ -27,7 +27,9 @@
  * `--concurrency=<n>` / NODE_TEST_CONCURRENCY (explicit override of the safe default),
  * `--batch-size=<n>` / NODE_TEST_BATCH_SIZE (default 50 files per aggregate process),
  * `--test-timeout=<ms>` / NODE_TEST_TIMEOUT (default 60000, the per-test hang guard),
- * `--no-cache` / PRINTSTREAM_NO_TEST_CACHE=1, `--clear-cache`.
+ * `--no-cache` / PRINTSTREAM_NO_TEST_CACHE=1, `--clear-cache`,
+ * `--shard=<i>/<n>` / NODE_TEST_SHARD (run only the i-th of n round-robin slices of the plan; CI
+ * splits the suite across parallel jobs this way).
  * Remaining args are path-substring filters.
  */
 import { spawn } from 'node:child_process'
@@ -36,7 +38,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { clearTestCache, planCachedRun, recordGreenRun } from './lib/result-cache.mjs'
-import { batchTestFiles, defaultTestConcurrency, failedTestCandidates } from './lib/test-concurrency.mjs'
+import { batchTestFiles, defaultTestConcurrency, failedTestCandidates, parseTestShard, selectTestShard } from './lib/test-concurrency.mjs'
 
 const workspaceRoot = path.resolve(new URL('../..', import.meta.url).pathname)
 const searchRoots = ['apps', 'packages']
@@ -57,13 +59,21 @@ const batchSize = resolvePositiveInt(readFlag('--batch-size=') ?? process.env.NO
 // forever. Bound it; a timeout fails that test with a normal node:test diagnostic
 // (unlike --test-force-exit, which would lose the failure summary).
 const testTimeoutMs = resolvePositiveInt(readFlag('--test-timeout=') ?? process.env.NODE_TEST_TIMEOUT, 60_000)
+let shard
+try {
+  shard = parseTestShard(readFlag('--shard=') ?? process.env.NODE_TEST_SHARD)
+} catch (error) {
+  console.error(error.message)
+  process.exit(1)
+}
 const filters = rawArgs.filter((arg) => arg !== '--list'
   && arg !== '--no-cache'
   && arg !== '--clear-cache'
   && !arg.startsWith('--reporter=')
   && !arg.startsWith('--concurrency=')
   && !arg.startsWith('--batch-size=')
-  && !arg.startsWith('--test-timeout='))
+  && !arg.startsWith('--test-timeout=')
+  && !arg.startsWith('--shard='))
 
 // Cap on how many files we re-run individually to pinpoint failures. A broad failure (e.g. the DB is
 // down) would otherwise trigger dozens of slow isolation runs; past this we just list the failures.
@@ -79,9 +89,14 @@ if (testFiles.length === 0) {
   process.exit(1)
 }
 
-const selectedTestFiles = (filters.length === 0 ? testFiles : testFiles.filter((file) => matchesAnyFilter(file, filters))).sort(
+const matchingTestFiles = (filters.length === 0 ? testFiles : testFiles.filter((file) => matchesAnyFilter(file, filters))).sort(
   (left, right) => left.localeCompare(right)
 )
+// Shard after sorting so every job of a commit splits the identical list the same way.
+const selectedTestFiles = selectTestShard(matchingTestFiles, shard)
+if (shard) {
+  console.error(`Test shard ${shard.index}/${shard.total}: ${selectedTestFiles.length} of ${matchingTestFiles.length} file(s).`)
+}
 
 if (selectedTestFiles.length === 0) {
   console.error(`No test files found under apps/ or packages/ matching ${filters.join(', ')}.`)

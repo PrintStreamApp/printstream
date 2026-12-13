@@ -268,7 +268,9 @@ export function AmsSlotEditModal({
       setSelectedPaProfile(profileToApply)
       resetPressureAdvanceEditor()
       await queryClient.invalidateQueries({ queryKey: pressureAdvanceProfilesQueryKey })
-      void queryClient.invalidateQueries({ queryKey: ['printer-status'] })
+      // The slot's new state arrives as a live update. Never refresh the printer-status cache here:
+      // most of its subscribers have no request behind them, so a refresh empties it and every
+      // printer reads offline until its next report.
       onClose()
     },
     onError: (err: Error) => setError(err.message)
@@ -390,8 +392,8 @@ export function AmsSlotEditModal({
       setError(null)
       setSelectedPaProfile('default')
       resetPressureAdvanceEditor()
+      // Live updates deliver the slot's state; see the save above for why it is not refreshed.
       await queryClient.invalidateQueries({ queryKey: pressureAdvanceProfilesQueryKey })
-      void queryClient.invalidateQueries({ queryKey: ['printer-status'] })
     },
     onError: (err: Error) => setError(err.message)
   })

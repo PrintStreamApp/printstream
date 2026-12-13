@@ -10,7 +10,7 @@
  */
 import { createContext, createElement, useContext, useEffect, type ReactNode } from 'react'
 import { syncNativeNotifications } from '../native/notifications'
-import type { AuthBootstrap } from '@printstream/shared'
+import type { AuthBootstrap, Permission } from '@printstream/shared'
 import { useQuery, type QueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { apiFetch } from './apiClient'
 import { readCurrentWorkspaceScopeKey } from './workspaceScope'
@@ -85,6 +85,17 @@ export function useAuthBootstrapQuery(options: {
   })
 
   return sharedQuery ?? localQuery
+}
+
+/**
+ * Whether the signed-in user holds `permission`. Always true when auth is disabled, and false
+ * until the bootstrap has loaded, so a gated control never flashes in for someone who cannot
+ * use it.
+ */
+export function useHasPermission(permission: Permission): boolean {
+  const { data } = useAuthBootstrapQuery()
+  if (!data) return false
+  return !data.authEnabled || data.permissions.includes(permission)
 }
 
 export async function invalidateAuthQueries(

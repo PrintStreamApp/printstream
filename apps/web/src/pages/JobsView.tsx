@@ -29,7 +29,6 @@ import {
   type JobHistoryResponse,
   type JobHistoryKind,
   type LibraryFile,
-  type Permission,
   type PrintDispatchJob,
   type PrintJob,
   type Printer,
@@ -67,7 +66,7 @@ import { useLocalStorageState } from '../hooks/useLocalStorageState'
 import { usePersistentState } from '../hooks/usePersistentState'
 import { useMobileViewport } from '../components/useMobileViewport'
 import { apiFetch } from '../lib/apiClient'
-import { useAuthBootstrapQuery } from '../lib/authQuery'
+import { useAuthBootstrapQuery, useHasPermission } from '../lib/authQuery'
 import { buildApiUrl } from '../lib/apiUrl'
 import { formatLibraryFileName } from '../lib/libraryDisplay'
 import { formatPrinterJobDisplayName } from '../lib/printerJobName'
@@ -258,21 +257,19 @@ export function JobsView() {
     String
   )
   const authBootstrapQuery = useAuthBootstrapQuery()
-  const authEnabled = authBootstrapQuery.data?.authEnabled ?? false
-  const permissions = authBootstrapQuery.data?.permissions ?? []
   const canOpenBridgesSettings = authBootstrapQuery.data?.capabilities.canManageSettings ?? false
   const hasNoConnectedBridges = authBootstrapQuery.isSuccess
     && authBootstrapQuery.data?.workspace != null
     && !authBootstrapQuery.data.workspaceHasConnectedBridges
-  const hasPermission = (permission: Permission) => !authEnabled || permissions.includes(permission)
-  const canDeleteJobs = hasPermission(JOBS_DELETE_PERMISSION)
-  const canViewJobs = hasPermission(JOBS_VIEW_PERMISSION)
-  const canViewPrinters = hasPermission(PRINTERS_VIEW_PERMISSION)
-  const canDispatchPrints = hasPermission(PRINTS_DISPATCH_PERMISSION)
-  const canControlPrinters = hasPermission(PRINTERS_CONTROL_PERMISSION)
-  const canViewCamera = hasPermission(CAMERA_VIEW_PERMISSION)
-  const canCancelSlicing = hasPermission(LIBRARY_UPLOAD_PERMISSION)
-  const canSliceFiles = hasPermission(LIBRARY_UPLOAD_PERMISSION)
+  const canDeleteJobs = useHasPermission(JOBS_DELETE_PERMISSION)
+  const canViewJobs = useHasPermission(JOBS_VIEW_PERMISSION)
+  const canViewPrinters = useHasPermission(PRINTERS_VIEW_PERMISSION)
+  const canDispatchPrints = useHasPermission(PRINTS_DISPATCH_PERMISSION)
+  const canControlPrinters = useHasPermission(PRINTERS_CONTROL_PERMISSION)
+  const canViewCamera = useHasPermission(CAMERA_VIEW_PERMISSION)
+  // Cancelling and starting a slice share the library upload permission.
+  const canSliceFiles = useHasPermission(LIBRARY_UPLOAD_PERMISSION)
+  const canCancelSlicing = canSliceFiles
   const workspaceScopeKey = readCurrentWorkspaceScopeKey()
   const jobsQuery = useQuery({
     queryKey: ['jobs'],
@@ -355,10 +352,11 @@ export function JobsView() {
       setRestartingJobId(null)
     },
     onSuccess: () => {
+      // Printer statuses arrive live. Refreshing their cache here would empty it (this page's query
+      // has no request behind it), and every printer would read offline until its next report.
       void Promise.all([
         queryClient.invalidateQueries({ queryKey: ['jobs'] }),
-        queryClient.invalidateQueries({ queryKey: ['print-dispatch'] }),
-        queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.printerStatus(workspaceScopeKey) })
+        queryClient.invalidateQueries({ queryKey: ['print-dispatch'] })
       ])
     }
   })

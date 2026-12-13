@@ -1,3 +1,4 @@
+export * from './bambu-firmware-page.js'
 export * from './camera.js'
 export * from './printer-ftp.js'
 export * from './printer-discovery.js'

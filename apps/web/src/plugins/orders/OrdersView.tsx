@@ -17,7 +17,6 @@ import type {
   Order,
   OrderList,
   OrderUpdateInput,
-  Permission,
   OrderTemplate,
   OrderTemplateList,
   Printer,
@@ -37,7 +36,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-
 import { apiFetch } from '../../lib/apiClient'
 import { prefetchSlicingPresets } from '../../lib/slicingPresetsQuery'
 import { refreshSlicingJobs, seedSlicingJob } from '../../lib/slicingJobsCache'
-import { useAuthBootstrapQuery } from '../../lib/authQuery'
+import { useAuthBootstrapQuery, useHasPermission } from '../../lib/authQuery'
 import { usePersistentState } from '../../hooks/usePersistentState'
 import { type DirectorySortDirection } from '../../components/DirectoryControls'
 import { PluginSlot } from '../../plugin/PluginSlot'
@@ -131,19 +130,16 @@ export function OrdersView() {
   const [activeOrdersPage, setActiveOrdersPage] = useState(0)
   const [completedOrdersPage, setCompletedOrdersPage] = useState(0)
 
-  const authEnabled = authBootstrapQuery.data?.authEnabled ?? false
-  const permissions = authBootstrapQuery.data?.permissions ?? []
-  const hasPermission = (permission: Permission) => !authEnabled || permissions.includes(permission)
-  const canViewOrders = hasPermission(JOBS_VIEW_PERMISSION)
+  const canViewOrders = useHasPermission(JOBS_VIEW_PERMISSION)
   useOrderPrintCompletionSync(authBootstrapQuery.isSuccess && canViewOrders)
-  const canViewLibrary = hasPermission(LIBRARY_VIEW_PERMISSION)
-  const canViewPrinters = hasPermission(PRINTERS_VIEW_PERMISSION)
-  const canManageOrders = hasPermission(PRINTS_DISPATCH_PERMISSION)
+  const canViewLibrary = useHasPermission(LIBRARY_VIEW_PERMISSION)
+  const canViewPrinters = useHasPermission(PRINTERS_VIEW_PERMISSION)
+  const canManageOrders = useHasPermission(PRINTS_DISPATCH_PERMISSION)
   const canReadOrdersPage = canViewOrders && canViewLibrary
   const canStartOrderPrint = canManageOrders && canViewPrinters
   // Starting an unsliced-3MF order item runs a slicing job first, which the
   // API gates behind the library upload permission.
-  const canSliceFiles = hasPermission(LIBRARY_UPLOAD_PERMISSION)
+  const canSliceFiles = useHasPermission(LIBRARY_UPLOAD_PERMISSION)
 
   const templatesQuery = useQuery<OrderTemplateList>({
     queryKey: ['orders', 'templates'],

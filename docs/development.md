@@ -79,7 +79,13 @@ install, and would lose the fast shared-cache path the validation scripts are de
 
 The development image, host validation, and CI all select the same exact Node version. CI remains
 the clean-environment check: it starts from a fresh checkout, runs `npm ci`, provisions PostgreSQL
-16, then runs the production build and full validation suite. Use the development container for
+16, then runs the production build and full validation suite. The suite runs as parallel jobs: one
+runs everything except the TypeScript tests (`npm run validate -- validate:checks`), and three each
+run a round-robin third of the tests (`NODE_TEST_SHARD=2/3 npm run validate -- test`, or
+`npm test -- --shard=2/3` without the database preparation). Every publishing workflow calls the
+same jobs as its gate, so it validates each commit once: each job queues per commit, and a later
+gate for a commit that already passed that job reuses the result instead of running again
+(`scripts/ci/find-passed-gate.mjs`). Pull requests always run in full. Use the development container for
 the running application and its heavier system dependencies, not as the default validation shell.
 
 `npm run dev` generates the install-local Prisma client, waits for the local database, and applies
@@ -235,13 +241,13 @@ BambuStudio CLI logs all diagnostics through stdout/stderr, and some successful 
 npm run test
 ```
 
-This runs the repo's TypeScript test suite via Node's built-in test runner. `npm run validate` includes linting, typechecking, tests, and Prisma schema validation, so new features should add or update focused regression tests before they are considered complete. Typechecking runs before tests because it builds the workspace packages that tests import through their `dist` entry points; this keeps validation reliable after a clean `npm ci`. Validate runs its stages at the lowest CPU scheduling priority (`scripts/dev/run-low-priority.mjs`), so it can share a machine with the running dev servers without starving them; it only takes longer when something else actually wants the CPU.
+This runs the repo's TypeScript test suite via Node's built-in test runner. `npm run validate` includes linting, typechecking, tests, and Prisma schema validation (the tests run last, after everything else in `validate:checks`), so new features should add or update focused regression tests before they are considered complete. Typechecking runs before tests because it builds the workspace packages that tests import through their `dist` entry points; this keeps validation reliable after a clean `npm ci`. Validate runs its stages at the lowest CPU scheduling priority (`scripts/dev/run-low-priority.mjs`), so it can share a machine with the running dev servers without starving them; it only takes longer when something else actually wants the CPU.
 
 ### Validate is incremental
 
 `npm run validate` skips test files it has already proved green. Each file is keyed on a digest of its own bytes plus its whole first-party import graph, plus the things no graph contains (the lockfile, the tsconfigs, the runner itself, and the environment the runner keys off). Change one file and only the tests whose graph reaches it re-run; change nothing and no test runs at all. The typecheck stage is incremental too, so an unchanged program replays its diagnostics from the buildinfo instead of re-checking.
 
-The cache lives outside the tree, under `${XDG_CACHE_HOME:-~/.cache}/printstream-validate/<clone>/`, keyed on the git *common* dir. That means **every worktree of a clone shares it**: a worktree that only touched `apps/web` inherits the api, shared, bridge and slicer results the main checkout already proved.
+The cache lives outside the tree, under `${XDG_CACHE_HOME:-~/.cache}/printstream-validate/<clone>/`, keyed on the git *common* dir. That means **every worktree of a clone shares it**: a worktree that only touched `apps/web` inherits the api, shared, bridge and slicer results the main checkout already proved. The digest records whether a database is configured, not its address, so worktrees whose Devkit databases listen on different ports still share results; a run without a database never reuses results proved with one.
 
 Three rules worth knowing, because they are what makes the cache safe to trust:
 

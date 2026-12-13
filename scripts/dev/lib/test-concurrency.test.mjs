@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { batchTestFiles, defaultTestConcurrency, failedTestCandidates } from './test-concurrency.mjs'
+import { batchTestFiles, defaultTestConcurrency, failedTestCandidates, parseTestShard, selectTestShard } from './test-concurrency.mjs'
 
 const GIB = 1024 ** 3
 
@@ -39,4 +39,23 @@ test('an unattributed failed batch is retained when another batch names a failur
     candidates: ['/repo/a.test.ts', '/repo/b.test.ts', '/repo/c.test.ts'],
     unattributed: ['/repo/a.test.ts', '/repo/b.test.ts']
   })
+})
+
+test('a shard selector is parsed strictly, so a typo cannot quietly run nothing', () => {
+  assert.equal(parseTestShard(undefined), null)
+  assert.equal(parseTestShard(''), null)
+  assert.deepEqual(parseTestShard('2/3'), { index: 2, total: 3 })
+  for (const bad of ['0/3', '4/3', '1/0', '2', 'a/b', '1/3/4', '-1/3']) {
+    assert.throws(() => parseTestShard(bad), /Invalid test shard/, bad)
+  }
+})
+
+test('shards cover every file exactly once and deal folder clusters out evenly', () => {
+  const files = Array.from({ length: 10 }, (_value, index) => `file-${String(index).padStart(2, '0')}`)
+  const shards = [1, 2, 3].map((index) => selectTestShard(files, { index, total: 3 }))
+
+  assert.deepEqual(shards[0], ['file-00', 'file-03', 'file-06', 'file-09'])
+  assert.deepEqual(shards[1], ['file-01', 'file-04', 'file-07'])
+  assert.deepEqual(shards.flat().sort(), files)
+  assert.deepEqual(selectTestShard(files, null), files)
 })

@@ -22,6 +22,7 @@
  * is a worthwhile follow-up for the open-ended (ntfy) case.
  */
 import { isIP } from 'node:net'
+import { hostMatchesAllowList } from '@printstream/shared'
 
 export interface OutboundUrlOptions {
   /** Allow `http:` in addition to `https:`. Default: https only. */
@@ -98,12 +99,4 @@ function isBlockedAddress(host: string): boolean {
     return false
   }
   return false
-}
-
-/** Host equals an allowed host or is a subdomain of one. */
-function hostMatchesAllowList(host: string, allowedHosts: readonly string[]): boolean {
-  return allowedHosts.some((allowed) => {
-    const base = allowed.toLowerCase().replace(/^\.+/, '')
-    return host === base || host.endsWith(`.${base}`)
-  })
 }

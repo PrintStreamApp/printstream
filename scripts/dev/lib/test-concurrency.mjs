@@ -20,6 +20,47 @@ export function defaultTestConcurrency({ cpuCount, availableMemoryBytes }) {
   return Math.min(cpuBound, memoryBound, MAX_DEFAULT_CONCURRENCY)
 }
 
+/**
+ * Parses a shard selector such as `2/3` (the second of three shards, counted from 1).
+ *
+ * CI splits the suite across parallel jobs because one 2-core runner cannot run files any faster
+ * concurrently: each test child already uses about two cores.
+ *
+ * @param {string | undefined} value the raw selector; empty or undefined means "no sharding"
+ * @returns {{index: number, total: number} | null} null when not sharding
+ * @throws {Error} on a malformed or out-of-range selector, so a typo cannot silently run nothing
+ */
+export function parseTestShard(value) {
+  if (value === undefined || value === '') return null
+
+  const match = /^(\d+)\/(\d+)$/.exec(value)
+  if (!match) throw new Error(`Invalid test shard "${value}": expected <index>/<total>, for example 2/3.`)
+
+  const index = Number(match[1])
+  const total = Number(match[2])
+  if (total < 1 || index < 1 || index > total) {
+    throw new Error(`Invalid test shard "${value}": the index must be between 1 and the total.`)
+  }
+  return { index, total }
+}
+
+/**
+ * Picks one shard's files from the full, sorted test plan.
+ *
+ * Round-robin over the sorted list rather than contiguous slices: heavy files cluster by folder
+ * (the React component tests under `apps/web`), and dealing them out one at a time spreads each
+ * cluster evenly across the shards. Every file lands in exactly one shard, and the split depends
+ * only on the file list, so every job of one commit agrees on it.
+ *
+ * @param {string[]} files the full plan, already sorted
+ * @param {{index: number, total: number} | null} shard from {@link parseTestShard}
+ * @returns {string[]} the files this shard runs, in plan order
+ */
+export function selectTestShard(files, shard) {
+  if (!shard) return files
+  return files.filter((_file, position) => position % shard.total === shard.index - 1)
+}
+
 /** Splits one discovered test plan into bounded aggregate-runner lifetimes. */
 export function batchTestFiles(files, batchSize) {
   const batches = []

@@ -1,0 +1,59 @@
+name: Prepare a gate job
+description: >-
+  Shared setup for CI's parallel gate jobs (checks and the test shards). First looks for an
+  earlier run of this commit where the same job passed (scripts/ci/find-passed-gate.mjs); when
+  there is one, every later step is skipped and `passed` is "true", so the job reuses that
+  result. Otherwise installs dependencies, generates the Prisma client, applies migrations to
+  the job's PostgreSQL service and builds every workspace, because tests resolve workspace
+  packages through their built dist entry points. Run actions/checkout first; the job needs
+  `actions: read` for the lookup.
+
+inputs:
+  gate-job:
+    description: >-
+      This job's own name as the Actions API reports it (for example `tests 2/3`). Only an
+      earlier pass of the job with this exact name can be reused.
+    required: true
+
+outputs:
+  passed:
+    description: '"true" when this commit already passed this job in another run.'
+    value: ${{ steps.prior.outputs.passed }}
+
+runs:
+  using: composite
+  steps:
+    # Uses the runner's preinstalled Node: the lookup needs only fetch, and skipping
+    # setup-node keeps a reused job to about a minute.
+    - name: Reuse a pass this commit already has
+      id: prior
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        GATE_JOB: ${{ inputs.gate-job }}
+      run: node scripts/ci/find-passed-gate.mjs
+
+    - name: Set up Node.js
+      if: steps.prior.outputs.passed != 'true'
+      uses: actions/setup-node@v7
+      with:
+        node-version-file: .nvmrc
+        cache: npm
+
+    - name: Install dependencies
+      if: steps.prior.outputs.passed != 'true'
+      shell: bash
+      run: npm ci
+
+    - name: Generate Prisma client and apply migrations
+      if: steps.prior.outputs.passed != 'true'
+      shell: bash
+      run: |
+        npm run db:generate
+        npx devkit-wait-for-db
+        node scripts/bootstrap-prisma-migrations.mjs
+
+    - name: Build
+      if: steps.prior.outputs.passed != 'true'
+      shell: bash
+      run: npm run build

@@ -6,9 +6,12 @@
  * 1. Tells the user which Bambu Lab firmware version is currently
  *    installed on each printer and whether a newer version has been
  *    announced on bambulab.com / the Bambu wiki.
- * 2. For LAN-only updates, downloads the requested firmware file and
- *    uploads it to the printer's SD card root via the existing FTPS
- *    helper. The actual flash still happens from the printer screen
+ * 2. For LAN-only updates, stages the requested firmware file on the
+ *    printer's SD card root. The printer's bridge downloads it from
+ *    Bambu's CDN and copies it over FTPS, so the package (about 1.5 GB
+ *    for an H2D) never passes through this server; a bridge too old for
+ *    that falls back to the server for packages small enough to relay.
+ *    The actual flash still happens from the printer screen
  *    (Settings > Firmware): Bambu does not expose a remote trigger.
  *
  * Upload progress is broadcast to web clients via the shared
@@ -16,19 +19,25 @@
  * progress bar without polling.
  */
 import { z } from 'zod'
-import { mkdir, stat, unlink } from 'node:fs/promises'
+import { mkdir, rename, stat, unlink } from 'node:fs/promises'
 import { createWriteStream } from 'node:fs'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import path from 'node:path'
 import {
+  BAMBU_FIRMWARE_FILE_HOSTS,
+  BAMBU_FIRMWARE_USER_AGENT,
   PRINTERS_MANAGE_PERMISSION,
   PRINTERS_VIEW_PERMISSION,
   LocalizedError,
+  fetchWithinAllowedHosts,
+  isFirmwarePackageNotCachedError,
+  isUnsupportedBridgeRpcError,
   renderText,
   throwIfAborted,
   text,
-  type LocalizedText
+  type LocalizedText,
+  type Printer
 } from '@printstream/shared'
 import type { ApiPlugin } from '../../plugin/types.js'
 import { annotateRequestAuditLog } from '../../lib/audit-logs.js'
@@ -36,20 +45,18 @@ import { requireRequestPermission } from '../../lib/authorization.js'
 import { env } from '../../lib/env.js'
 import { printerManager } from '../../lib/printer-manager.js'
 import { assertWorkspaceOwnsPrinter, requireWorkspaceOwnedConnectedPrinter } from '../../lib/printer-access.js'
-import { listPrinterDirectory, uploadFileToPrinter } from '../../lib/printer-ftp.js'
+import { MAX_RPC_UPLOAD_BYTES, listPrinterDirectory, uploadFileToPrinter } from '../../lib/printer-ftp.js'
+import {
+  canStageFirmwareOnBridge,
+  downloadFirmwareOnBridge,
+  uploadFirmwareFromBridge
+} from '../../lib/bambu-firmware-relay.js'
 import { HttpError, badRequest, conflict, notFound } from '../../lib/http-error.js'
 import { assertSafeOutboundUrl } from '../../lib/outbound-url-guard.js'
 import { requireRouteParam } from '../../lib/request-helpers.js'
 import { FirmwareSource, compareVersions, resolveApiKey, type FirmwareVersion } from './firmware-source.js'
 import { evaluateOfflineUpdate, evaluatePrerequisite } from './firmware-constraints.js'
 import { invalidRequest } from '../../lib/validation-error.js'
-
-/**
- * Firmware binaries are downloaded server-side and staged on the printer SD card,
- * so the source URL (scraped from Bambu's download page) is pinned to Bambu's own
- * hosts/CDN over https, never an arbitrary, attacker-influenced URL.
- */
-const FIRMWARE_ALLOWED_HOSTS = ['bblmw.com', 'bambulab.com'] as const
 
 type UploadStatus = 'idle' | 'preparing' | 'downloading' | 'uploading' | 'complete' | 'cancelled' | 'error'
 const DEFAULT_FIRMWARE_VERSION_REFRESH_TIMEOUT_MS = 1_500
@@ -278,7 +285,7 @@ export const firmwareUpdatesPlugin: ApiPlugin = {
       }
       const currentVersion = status?.firmwareVersion ?? null
       const apiKey = resolveApiKey(printer.model)
-      const versions = await source.listVersions(printer.model)
+      const versions = await source.listVersions(printer.model, { bridgeId: printerManager.getBridgeId(printerId) })
       const latestPublished = versions[0] ?? null
       const latest = versions.find((version) => Boolean(version.downloadUrl)) ?? null
       const updateAvailable = Boolean(
@@ -331,76 +338,221 @@ export const firmwareUpdatesPlugin: ApiPlugin = {
      * Throws when nothing installable is available.
      */
     const resolveTarget = async (
-      printer: { model: string },
+      printer: { id: string; model: string },
       requestedVersion: string | undefined,
       signal?: AbortSignal
     ): Promise<FirmwareVersion> => {
+      const lookup = { bridgeId: printerManager.getBridgeId(printer.id) }
       if (requestedVersion) {
-        const found = await source.findVersion(printer.model, requestedVersion, signal)
+        const found = await source.findVersion(printer.model, requestedVersion, lookup)
+        // The shared lookup ignores cancellation, so honour it once it returns.
+        throwIfAborted(signal)
         if (!found) throw badRequest(text('error.firmware-updates.version-not-published', { version: requestedVersion }))
         if (!found.downloadUrl) throw badRequest(text('error.firmware-updates.announced-no-download', { version: requestedVersion }))
         return found
       }
-      const versions = await source.listVersions(printer.model, signal)
+      const versions = await source.listVersions(printer.model, lookup)
+      throwIfAborted(signal)
       const installable = versions.find((v) => Boolean(v.downloadUrl))
       if (!installable) throw badRequest(text('error.firmware-updates.no-installable-firmware-available'))
       return installable
     }
 
     /**
-     * Stream the firmware blob from bambulab.com into the cache dir,
-     * keyed by the file's basename so subsequent installs of the same
-     * version skip the download. Returns the cached file path.
+     * Returns a progress callback that moves `state` through whole percentages
+     * (capped at 99 until the step finishes), broadcasting each new value with
+     * the message `describe` builds. Reports without a known total are ignored.
      */
-    const downloadFirmware = async (
+    const percentReporter = (
       printerId: string,
-      target: FirmwareVersion,
       state: UploadState,
-      signal?: AbortSignal
+      describe: (percent: number) => LocalizedText
+    ): ((bytes: number, totalBytes: number | null) => void) => {
+      let lastPercent = -1
+      return (bytes, totalBytes) => {
+        if (!totalBytes || totalBytes <= 0) return
+        const percent = Math.min(99, Math.round((bytes / totalBytes) * 100))
+        if (percent <= lastPercent) return
+        lastPercent = percent
+        state.progress = percent
+        setUploadMessage(state, describe(percent))
+        broadcast(printerId, state)
+      }
+    }
+
+    /** Moves `state` into the download step and broadcasts it. */
+    const beginDownloadStep = (printerId: string, state: UploadState): void => {
+      state.status = 'downloading'
+      state.progress = 0
+      setUploadMessage(state, text('firmware.upload.downloading'))
+      broadcast(printerId, state)
+    }
+
+    /** Moves `state` into the printer-copy step and broadcasts it. */
+    const beginUploadStep = (printerId: string, state: UploadState): void => {
+      state.status = 'uploading'
+      state.progress = 0
+      setUploadMessage(state, state.firmwareFilename
+        ? text('firmware.upload.uploading', { file: state.firmwareFilename })
+        : text('firmware.upload.uploading-unnamed'))
+      broadcast(printerId, state)
+    }
+
+    const uploadPercentMessage = (state: UploadState) => (percent: number): LocalizedText => (
+      state.firmwareFilename
+        ? text('firmware.upload.uploading-percent', { file: state.firmwareFilename, percent })
+        : text('firmware.upload.uploading-unnamed-percent', { percent })
+    )
+
+    const downloadPercentMessage = (percent: number): LocalizedText => (
+      text('firmware.upload.downloading-percent', { percent })
+    )
+
+    /**
+     * Stages the package through the printer's bridge: the bridge downloads it from
+     * Bambu's CDN and copies it to the printer, so it never passes through this
+     * server. Returns false, having done nothing, when the bridge is too old for
+     * the firmware methods.
+     *
+     * Two printers of one model share the bridge's cached package, so another
+     * printer's finished copy can remove it between this download and this copy;
+     * that case downloads once more instead of failing.
+     */
+    const stageThroughBridge = async (
+      printerId: string,
+      printer: Printer,
+      bridgeId: string,
+      downloadUrl: URL,
+      state: UploadState,
+      signal: AbortSignal
+    ): Promise<boolean> => {
+      for (let attempt = 0; ; attempt += 1) {
+        beginDownloadStep(printerId, state)
+        let fileName: string
+        try {
+          const downloaded = await downloadFirmwareOnBridge(
+            bridgeId,
+            downloadUrl.toString(),
+            percentReporter(printerId, state, downloadPercentMessage),
+            signal
+          )
+          fileName = downloaded.fileName
+        } catch (error) {
+          if (isUnsupportedBridgeRpcError(error)) return false
+          throw error
+        }
+        throwIfAborted(signal)
+
+        state.firmwareFilename = fileName
+        beginUploadStep(printerId, state)
+        try {
+          await uploadFirmwareFromBridge(
+            bridgeId,
+            printer,
+            fileName,
+            `/${fileName}`,
+            percentReporter(printerId, state, uploadPercentMessage(state)),
+            signal
+          )
+          return true
+        } catch (error) {
+          if (attempt === 0 && isFirmwarePackageNotCachedError(error)) continue
+          throw error
+        }
+      }
+    }
+
+    /**
+     * Older-bridge fallback: downloads the package to this server and relays it to
+     * the printer over the bridge RPC. Only packages within the RPC upload limit can
+     * be relayed, so a larger one is refused from its size header, before any of it
+     * is downloaded.
+     */
+    const stageThroughServer = async (
+      printerId: string,
+      printer: Printer,
+      downloadUrl: URL,
+      state: UploadState,
+      signal: AbortSignal
+    ): Promise<void> => {
+      beginDownloadStep(printerId, state)
+      const localPath = await downloadFirmwareOnServer(printerId, downloadUrl, state, signal)
+      throwIfAborted(signal)
+
+      beginUploadStep(printerId, state)
+      const totalBytes = (await stat(localPath)).size
+      const reportUpload = percentReporter(printerId, state, uploadPercentMessage(state))
+      await uploadFileToPrinter(
+        printer,
+        localPath,
+        path.basename(localPath),
+        (bytesSent) => reportUpload(bytesSent, totalBytes),
+        { signal }
+      )
+    }
+
+    /**
+     * Streams the firmware package from Bambu's CDN into this server's cache dir,
+     * keyed by the file's basename so a repeat install of the same version skips
+     * the download. Returns the cached file path.
+     */
+    const downloadFirmwareOnServer = async (
+      printerId: string,
+      downloadUrl: URL,
+      state: UploadState,
+      signal: AbortSignal
     ): Promise<string> => {
       throwIfAborted(signal)
-      // Pin the download to Bambu's CDN over https before fetching the bytes.
-      const downloadUrl = assertSafeOutboundUrl(target.downloadUrl, { allowedHosts: FIRMWARE_ALLOWED_HOSTS })
-      const filename = path.basename(downloadUrl.pathname) || `firmware_${target.version}.bin`
+      const filename = path.basename(downloadUrl.pathname) || 'firmware.bin'
       const cachePath = path.join(cacheDir, filename)
       try {
-        await stat(cachePath)
+        const cached = await stat(cachePath)
         throwIfAborted(signal)
+        if (cached.size > MAX_RPC_UPLOAD_BYTES) {
+          // Cached by an older release, before packages went through the bridge: it can never
+          // be relayed, so free the space rather than keep refusing it.
+          await unlink(cachePath).catch(() => undefined)
+          throw new FirmwareUploadError(text('error.firmware-updates.large-firmware-needs-bridge-update'))
+        }
         state.firmwareFilename = filename
         return cachePath
-      } catch {
+      } catch (error) {
+        if (error instanceof FirmwareUploadError) throw error
+        if ((error as Error).name === 'AbortError') throw error
         // not cached, fall through to download
       }
+
       const tempPath = path.join(cacheDir, `.downloading_${filename}`)
+      await unlink(tempPath).catch(() => undefined)
       try {
-        await unlink(tempPath)
-      } catch {
-        // best-effort
-      }
-      try {
-        const response = await fetch(downloadUrl, { signal })
+        const response = await fetchWithinAllowedHosts(downloadUrl, BAMBU_FIRMWARE_FILE_HOSTS, {
+          signal,
+          headers: { 'User-Agent': BAMBU_FIRMWARE_USER_AGENT }
+        })
         if (!response.ok || !response.body) {
+          await response.body?.cancel().catch(() => undefined)
           throw new FirmwareUploadError(text('error.firmware-updates.download-failed', { status: response.status }))
         }
+
+        // Refuse a package the RPC cannot relay before downloading any of it.
         const total = Number(response.headers.get('content-length') ?? 0)
+        if (total > MAX_RPC_UPLOAD_BYTES) {
+          await response.body.cancel().catch(() => undefined)
+          throw new FirmwareUploadError(text('error.firmware-updates.large-firmware-needs-bridge-update'))
+        }
+
+        const reportDownload = percentReporter(printerId, state, downloadPercentMessage)
         let received = 0
-        let lastBroadcast = 0
         const bodyStream = Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0])
         bodyStream.on('data', (chunk: Buffer) => {
           received += chunk.length
-          if (total > 0) {
-            const pct = Math.min(99, Math.round((received / total) * 100))
-            if (pct > lastBroadcast) {
-              lastBroadcast = pct
-              state.progress = pct
-              setUploadMessage(state, text('firmware.upload.downloading-percent', { percent: pct }))
-              broadcast(printerId, state)
-            }
-          }
+          reportDownload(received, total)
         })
         await pipeline(bodyStream, createWriteStream(tempPath), { signal })
-        await stat(tempPath) // ensure written
-        const { rename } = await import('node:fs/promises')
+        // A package sent without a size header is only measurable once downloaded.
+        if (received > MAX_RPC_UPLOAD_BYTES) {
+          throw new FirmwareUploadError(text('error.firmware-updates.large-firmware-needs-bridge-update'))
+        }
         await rename(tempPath, cachePath)
         state.firmwareFilename = filename
         return cachePath
@@ -444,38 +596,19 @@ export const firmwareUpdatesPlugin: ApiPlugin = {
         }
         throwIfAborted(controller.signal)
 
-        state.status = 'downloading'
-        setUploadMessage(state, text('firmware.upload.downloading'))
-        broadcast(printerId, state)
-        const localPath = await downloadFirmware(printerId, target, state, controller.signal)
-        throwIfAborted(controller.signal)
+        // The URL is scraped from Bambu's page: pin it to Bambu's CDN over https
+        // before anything (this server or the bridge) fetches it.
+        const downloadUrl = assertSafeOutboundUrl(target.downloadUrl, { allowedHosts: BAMBU_FIRMWARE_FILE_HOSTS })
+        const bridgeId = printerManager.getBridgeId(printerId)
+        if (!canStageFirmwareOnBridge(bridgeId)) {
+          throw new FirmwareUploadError(text('error.firmware-updates.printer-not-connected'))
+        }
 
-        state.status = 'uploading'
-        state.progress = 0
-        setUploadMessage(state, state.firmwareFilename
-          ? text('firmware.upload.uploading', { file: state.firmwareFilename })
-          : text('firmware.upload.uploading-unnamed'))
-        broadcast(printerId, state)
-
-        const totalBytes = (await stat(localPath)).size
-        let lastUploadPct = -1
-        await uploadFileToPrinter(
-          printer,
-          localPath,
-          path.basename(localPath),
-          (bytesSent) => {
-            if (totalBytes <= 0) return
-            const pct = Math.min(99, Math.round((bytesSent / totalBytes) * 100))
-            if (pct <= lastUploadPct) return
-            lastUploadPct = pct
-            state.progress = pct
-            setUploadMessage(state, state.firmwareFilename
-              ? text('firmware.upload.uploading-percent', { file: state.firmwareFilename, percent: pct })
-              : text('firmware.upload.uploading-unnamed-percent', { percent: pct }))
-            broadcast(printerId, state)
-          },
-          { signal: controller.signal }
-        )
+        const stagedOnBridge = await stageThroughBridge(printerId, printer, bridgeId, downloadUrl, state, controller.signal)
+        if (!stagedOnBridge) {
+          context.logger.info(`firmware staging for printer ${printerId} fell back to the server (the bridge is too old to download firmware)`)
+          await stageThroughServer(printerId, printer, downloadUrl, state, controller.signal)
+        }
 
         state.status = 'complete'
         state.progress = 100

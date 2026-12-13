@@ -105,6 +105,10 @@ const envSchema = z.object({
   // installs, which pair by hand.
   MANAGED_BRIDGE_TOKEN_FILE: z.string().default('/run/provision/managed-bridge-token'),
   BRIDGE_STATE_FILE: z.string().default('/data/bridge-state.json'),
+  // Where firmware packages are downloaded before being copied to a printer. Unset
+  // means a `firmware-cache` folder beside the state file, which is the bridge's own
+  // data dir in every edition and is never swept into library backups.
+  BRIDGE_FIRMWARE_CACHE_DIR: blankAsUnset(z.string().optional()),
   // On-disk backups of the bridge's identity + library. Unset disables backups
   // entirely; the whole point of the directory is to live OUTSIDE the bridge's
   // own data dir (its own bind mount in Docker) so wiping or recreating the app
@@ -177,6 +181,9 @@ export const env = {
   BRIDGE_RELEASE_FINGERPRINT: parsedEnv.BRIDGE_RELEASE_FINGERPRINT ?? bridgeBuildMetadata.releaseFingerprint,
   BRIDGE_LIBRARY_DIR: resolveWorkspacePath(parsedEnv.BRIDGE_LIBRARY_DIR),
   BRIDGE_STATE_FILE: resolveWorkspacePath(parsedEnv.BRIDGE_STATE_FILE),
+  BRIDGE_FIRMWARE_CACHE_DIR: parsedEnv.BRIDGE_FIRMWARE_CACHE_DIR
+    ? resolveWorkspacePath(parsedEnv.BRIDGE_FIRMWARE_CACHE_DIR)
+    : path.join(path.dirname(resolveWorkspacePath(parsedEnv.BRIDGE_STATE_FILE)), 'firmware-cache'),
   BRIDGE_BACKUP_DIR: parsedEnv.BRIDGE_BACKUP_DIR ? resolveWorkspacePath(parsedEnv.BRIDGE_BACKUP_DIR) : undefined,
   BRIDGE_RELEASES_DIR: resolveWorkspacePath(parsedEnv.BRIDGE_RELEASES_DIR),
   BRIDGE_UPDATE_PUBLIC_KEY: normalizePemEnvValue(parsedEnv.BRIDGE_UPDATE_PUBLIC_KEY) ?? OFFICIAL_BRIDGE_UPDATE_PUBLIC_KEY,

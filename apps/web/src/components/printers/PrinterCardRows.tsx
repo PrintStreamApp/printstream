@@ -1,20 +1,16 @@
 /**
  * Filament source rows for the printer card extracted from
  * `pages/PrintersView.tsx`: `AmsUnitRow` renders one AMS unit's slots (with
- * tooltips and a per-slot edit/load/unload/rescan/reset context menu) and
+ * tooltips and a per-slot context menu of `AmsSlotMenuItems`) and
  * `ExternalSpoolRow` renders an external spool. Both are presentational, driven
  * by status data and optional action callbacks.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Box, IconButton, ListItemDecorator, Menu, MenuItem, Stack, Tooltip, Typography } from '@mui/joy'
-import EditRoundedIcon from '@mui/icons-material/EditRounded'
-import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded'
-import RestartAltRoundedIcon from '@mui/icons-material/RestartAltRounded'
-import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded'
-import EjectRoundedIcon from '@mui/icons-material/EjectRounded'
+import { Box, IconButton, Menu, Stack, Tooltip, Typography } from '@mui/joy'
 import LocalFireDepartmentRoundedIcon from '@mui/icons-material/LocalFireDepartmentRounded'
 import { calibrationFilamentIdentityFromTray, type AmsSlot, type AmsUnit, type ExternalSpool } from '@printstream/shared'
 import { AmsSlotTooltipBody, ExternalSpoolTooltipBody } from './FilamentTooltipBodies'
+import { AmsSlotMenuItems } from './AmsSlotMenuItems'
 import { useControlledMenuClickAway } from '../../hooks/useControlledMenuClickAway'
 import {
   filamentBackground,
@@ -26,8 +22,7 @@ import {
   resolveFilamentDisplay,
   unknownFilamentTypeLabel
 } from '../../lib/filamentColor'
-import { amsSlotBadge, amsSlotMenuLabel, amsUnitDryingActionLabel, amsUnitName, amsUnitRefreshLabel } from '../../lib/printerTrayMapping'
-import { withDisabledActionReason } from './printerActionHelpers'
+import { amsSlotBadge, amsUnitDryingActionLabel, amsUnitName, amsUnitRefreshLabel } from '../../lib/printerTrayMapping'
 import { PluginSlot } from '../../plugin/PluginSlot'
 import {
   externalSpoolLabel,
@@ -35,7 +30,7 @@ import {
   formatRemaining,
   humidityLevelLabel
 } from '../../lib/printersViewHelpers'
-import { ProgressSpinner } from '../ProgressSpinner'
+import { SlotRescanOverlay } from './SlotRescanOverlay'
 import { useTr } from '../../localization/i18n'
 
 export function AmsUnitRow({
@@ -350,23 +345,7 @@ export function AmsUnitRow({
                   boxShadow: isActive ? '0 0 0 1px rgba(122, 162, 255, 0.35), 0 0 18px rgba(122, 162, 255, 0.18)' : 'none'
                 }}
               >
-                {isRescanning && (
-                  <Box
-                    sx={{
-                      position: 'absolute',
-                      inset: 0,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      borderRadius: 'inherit',
-                      backgroundColor: 'rgba(7, 10, 16, 0.54)',
-                      backdropFilter: 'blur(1px)',
-                      zIndex: 1
-                    }}
-                  >
-                    <ProgressSpinner size="sm" />
-                  </Box>
-                )}
+                {isRescanning && <SlotRescanOverlay />}
                 <Typography
                   level="body-xs"
                   sx={{
@@ -497,89 +476,22 @@ export function AmsUnitRow({
           anchorEl={contextMenu.anchorEl}
           placement="bottom-start"
         >
-          {onEditSlot && (
-            <MenuItem
-              disabled={slotActionsDisabled}
-              onClick={() => {
-                const slot = contextMenu.slot
-                closeContextMenu()
-                onEditSlot(slot)
-              }}
-            >
-              <ListItemDecorator><EditRoundedIcon /></ListItemDecorator>
-              {tr('common.edit')}
-            </MenuItem>
-          )}
-          {onLoadSlot && withDisabledActionReason(
-            <MenuItem
-              disabled={slotActionsDisabled || Boolean(loadSlotDisabledReason?.(contextMenu.slot))}
-              onClick={() => {
-                const slot = contextMenu.slot
-                closeContextMenu()
-                onLoadSlot(slot)
-              }}
-            >
-              <ListItemDecorator><DownloadRoundedIcon /></ListItemDecorator>
-              {tr('printer.actions.load-filament')}
-            </MenuItem>,
-            slotActionsDisabled ? null : loadSlotDisabledReason?.(contextMenu.slot) ?? null
-          )}
-          {onUnloadSlot && withDisabledActionReason(
-            <MenuItem
-              disabled={slotActionsDisabled || Boolean(unloadSlotDisabledReason?.(contextMenu.slot))}
-              onClick={() => {
-                const slot = contextMenu.slot
-                closeContextMenu()
-                onUnloadSlot(slot)
-              }}
-            >
-              <ListItemDecorator><EjectRoundedIcon /></ListItemDecorator>
-              {tr('printer.actions.unload-filament')}
-            </MenuItem>,
-            slotActionsDisabled ? null : unloadSlotDisabledReason?.(contextMenu.slot) ?? null
-          )}
-          {onRescanSlot && withDisabledActionReason(
-            <MenuItem
-              disabled={slotActionsDisabled || Boolean(rescanSlotDisabledReason?.(contextMenu.slot))}
-              onClick={() => {
-                const slot = contextMenu.slot
-                closeContextMenu()
-                onRescanSlot(slot)
-              }}
-            >
-              <ListItemDecorator><RefreshRoundedIcon /></ListItemDecorator>
-              {tr('printer.ams.rescan')}
-            </MenuItem>,
-            slotActionsDisabled ? null : rescanSlotDisabledReason?.(contextMenu.slot) ?? null
-          )}
-          {onResetSlot && (
-            <MenuItem
-              disabled={slotActionsDisabled}
-              onClick={() => {
-                const slot = contextMenu.slot
-                closeContextMenu()
-                onResetSlot(slot)
-              }}
-            >
-              <ListItemDecorator><RestartAltRoundedIcon /></ListItemDecorator>
-              {tr('common.reset')}
-            </MenuItem>
-          )}
-          {printerId && (
-            <PluginSlot
-              name="printer.amsSlot.menuItems"
-              context={{
-                printerId,
-                printerModel,
-                amsId: unit.unitId,
-                slotId: contextMenu.slot.slot,
-                filamentType: contextMenu.slot.filamentType,
-                trayInfoIdx: contextMenu.slot.trayInfoIdx,
-                label: amsSlotMenuLabel(unit.unitId, contextMenu.slot.slot, contextMenu.slot.filamentType),
-                onSelected: closeContextMenu
-              }}
-            />
-          )}
+          <AmsSlotMenuItems
+            unit={unit}
+            slot={contextMenu.slot}
+            printerId={printerId}
+            printerModel={printerModel}
+            actionsDisabled={slotActionsDisabled}
+            onSelected={closeContextMenu}
+            onEdit={onEditSlot ? () => onEditSlot(contextMenu.slot) : undefined}
+            onLoad={onLoadSlot ? () => onLoadSlot(contextMenu.slot) : undefined}
+            loadDisabledReason={loadSlotDisabledReason?.(contextMenu.slot) ?? null}
+            onUnload={onUnloadSlot ? () => onUnloadSlot(contextMenu.slot) : undefined}
+            unloadDisabledReason={unloadSlotDisabledReason?.(contextMenu.slot) ?? null}
+            onRescan={onRescanSlot ? () => onRescanSlot(contextMenu.slot) : undefined}
+            rescanDisabledReason={rescanSlotDisabledReason?.(contextMenu.slot) ?? null}
+            onReset={onResetSlot ? () => onResetSlot(contextMenu.slot) : undefined}
+          />
         </Menu>
       )}
     </Stack>

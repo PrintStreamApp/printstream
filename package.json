@@ -1,6 +1,6 @@
 {
   "name": "printstream",
-  "version": "1.4.11",
+  "version": "1.4.12",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
   "packageManager": "npm@10.9.9",
@@ -41,11 +41,12 @@
     "validate:changed": "devkit run node scripts/dev/run-exclusive.mjs node scripts/dev/run-low-priority.mjs node scripts/dev/run-changed.mjs",
     "icons": "devkit-icons && node packages/sea-runtime/scripts/generate-tray-icons.mjs",
     "check:icons": "devkit-icons --check && node packages/sea-runtime/scripts/generate-tray-icons.mjs --check",
-    "validate:stages": "npm run db:generate && npm run lint && npm run typecheck && npm run test && npm run test:scripts && npm run check:l10n && npm run check:icons && npm run version:check && npm run changelog:check && npm run prisma:validate --workspace @printstream/api",
+    "validate:stages": "npm run validate:checks && npm run test",
+    "validate:checks": "npm run db:generate && npm run lint && npm run typecheck && npm run test:scripts && npm run check:l10n && npm run check:icons && npm run version:check && npm run changelog:check && npm run prisma:validate --workspace @printstream/api",
     "version:check": "node scripts/ci/product-version.mjs"
   },
   "devDependencies": {
-    "@dynamic-solutions-canada/devkit": "github:Dynamic-Solutions-Canada/devkit#v0.34.0",
+    "@dynamic-solutions-canada/devkit": "github:Dynamic-Solutions-Canada/devkit#v0.35.0",
     "@eslint/js": "^9.24.0",
     "@resvg/resvg-js": "2.6.2",
     "@typescript/native": "npm:typescript@^7.0.2",

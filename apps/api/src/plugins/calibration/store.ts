@@ -11,11 +11,10 @@
  * spool/identity) updates the existing row instead of accumulating duplicates.
  */
 import { Prisma } from '@prisma/client'
-import { calibrationPrinterTargetSchema, calibrationMatchesPrinter, type CalibrationPrinterTarget } from '@printstream/shared'
+import type { CalibrationPrinterTarget } from '@printstream/shared'
 import type { CalibrationResult as CalibrationResultRow, CalibrationRun as CalibrationRunRow } from '@prisma/client'
 import type { CalibrationKind, CalibrationMeasurement, CalibrationParameters, CalibrationRunStatus, CalibrationScope, LocalizedText } from '@printstream/shared'
 import type { AnyPrismaClient } from '../../lib/prisma.js'
-import type { ResolvableCalibrationResult } from './resolution.js'
 
 export interface FilamentIdentity {
   brand: string | null
@@ -193,35 +192,4 @@ export async function deleteResult(db: AnyPrismaClient, workspaceId: string, id:
 /** Remove results still owned by one run before replacing that run's target set. */
 export async function deleteResultsForRun(db: AnyPrismaClient, workspaceId: string, runId: string): Promise<void> {
   await db.calibrationResult.deleteMany({ where: { workspaceId, runId } })
-}
-
-/**
- * Candidate results for resolution: everything of one kind for a printer model +
- * nozzle. The caller ({@link ./resolution.js}) applies spool/identity precedence.
- */
-export async function findResolvableResults(
-  db: AnyPrismaClient,
-  workspaceId: string,
-  kind: CalibrationKind,
-  printerModel: string,
-  nozzleDiameter: string,
-  printerId?: string | null
-): Promise<ResolvableCalibrationResult[]> {
-  const rows = await db.calibrationResult.findMany({
-    where: { workspaceId, kind, nozzleDiameter }, orderBy: { updatedAt: 'desc' }
-  })
-  return rows.map((row) => ({
-    printerModel: row.printerModel,
-    nozzleDiameter: row.nozzleDiameter,
-    printerTarget: row.printerTargetJson == null ? undefined : calibrationPrinterTargetSchema.parse(row.printerTargetJson),
-    pressureAdvanceMode: row.pressureAdvanceMode === 'linear' ? 'linear' as const : 'native' as const,
-    kind: row.kind as CalibrationKind,
-    value: row.value,
-    scope: row.scope as CalibrationScope,
-    spoolId: row.spoolId,
-    brand: row.brand,
-    filamentType: row.filamentType,
-    materialSubtype: row.materialSubtype,
-    colorName: row.colorName
-  })).filter((row) => calibrationMatchesPrinter(row, { printerId, printerModel, nozzleDiameter }))
 }

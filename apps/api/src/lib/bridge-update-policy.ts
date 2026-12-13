@@ -30,8 +30,12 @@ const CURRENT_BRIDGE_PROTOCOL_VERSION = 1
  * Node patch is the skew class behind the H2D FTPS incident (nodejs/node#64402).
  * Both spellings are protocol-compatible with the server, so both stay
  * supported here; the exact-match gating happens in the bridge's bundle driver.
+ *
+ * Node 24 is accepted before any Node 24 image ships, so a server rolled back to
+ * this release does not block printing on a bridge that already pulled one. Only
+ * the full-version spelling: no image reports a bare `node24-ffmpeg7-v1`.
  */
-const DOCKER_RUNNER_ABI_PATTERN = /^node22(?:\.\d+\.\d+)?-ffmpeg7-v1$/
+const DOCKER_RUNNER_ABI_PATTERN = /^node(?:22(?:\.\d+\.\d+)?|24\.\d+\.\d+)-ffmpeg7-v1$/
 const STANDALONE_RUNNER_ABI_VERSION = 'sea-node22-v1'
 
 /** Whether a reported runner ABI belongs to a family this server supports. */

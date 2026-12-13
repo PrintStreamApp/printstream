@@ -39,7 +39,7 @@ import {
 import { calibrationKeys, fetchCalibrationRuns, isCalibrationRunActive, printCalibrationRun } from './api'
 import { runTitle } from './runPresentation'
 import { ProgressBar } from '../../components/ProgressBar'
-import { useAuthBootstrapQuery } from '../../lib/authQuery'
+import { useHasPermission } from '../../lib/authQuery'
 import {
   useMarkPrinterPlateCleared,
   usePlateClearingState,
@@ -111,11 +111,7 @@ export function CalibrationSlicePrintModal({ run: initialRun, onClose }: { run: 
   const isFailed = run.status === 'failed'
   const plateClearing = usePlateClearingState(run.printerId ?? '')
   const markPlateCleared = useMarkPrinterPlateCleared()
-  const authBootstrapQuery = useAuthBootstrapQuery()
-  const authEnabled = authBootstrapQuery.data?.authEnabled ?? false
-  const canClearPlate = authBootstrapQuery.data
-    ? !authEnabled || authBootstrapQuery.data.permissions.includes(PRINTERS_CLEAR_PLATE_PERMISSION)
-    : false
+  const canClearPlate = useHasPermission(PRINTERS_CLEAR_PLATE_PERMISSION)
   const plateNeedsClear = isReady && !plateClearing.loading && !plateClearing.cleared
 
   /** Confirm the physical acknowledgement before changing the shared printer state. */

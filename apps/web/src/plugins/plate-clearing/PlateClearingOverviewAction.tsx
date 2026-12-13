@@ -15,7 +15,7 @@ import {
   type PrinterStatus
 } from '@printstream/shared'
 import { usePromptDialog } from '../../components/PromptDialogProvider'
-import { useAuthBootstrapQuery } from '../../lib/authQuery'
+import { useAuthBootstrapQuery, useHasPermission } from '../../lib/authQuery'
 import {
   PLATE_CLEARING_STATE_QUERY_KEY,
   findClearablePlatePrinters,
@@ -62,10 +62,7 @@ export function PlateClearingOverviewAction({
   const printers = readOverviewPrinters(rawPrinters)
   const statuses = readPrinterStatuses(rawStatuses)
   const targets = findClearablePlatePrinters(printers, statuses, clearedByPrinterId)
-  const authEnabled = authBootstrapQuery.data?.authEnabled ?? false
-  const canClearPlate = authBootstrapQuery.data
-    ? !authEnabled || authBootstrapQuery.data.permissions.includes(PRINTERS_CLEAR_PLATE_PERMISSION)
-    : false
+  const canClearPlate = useHasPermission(PRINTERS_CLEAR_PLATE_PERMISSION)
 
   const clearAll = useMutation({
     mutationFn: async (targetPrinters: OverviewPrinter[]) => {

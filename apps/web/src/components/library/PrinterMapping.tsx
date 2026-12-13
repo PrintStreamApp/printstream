@@ -12,6 +12,7 @@ import { Alert, Box, Button, Option, Select, Stack, Tooltip, Typography } from '
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import {
   findFilamentCompatibilityIssues,
+  PRINTERS_MANAGE_PERMISSION,
   type FilamentCompatibilityIssue,
   type Printer,
   type PrinterStatus,
@@ -33,7 +34,11 @@ import {
 import { filterTrayGroupsForFilament } from '../../lib/printerTrayMapping'
 import { OverflowTooltipText } from '../OverflowTooltipText'
 import { PresetNameWithBrandMark } from '../BambuBrandMark'
-import { AmsSpoolSetupDialog, type AmsSpoolSetupTarget } from '../AmsSpoolSetupDialog'
+import { PrinterSlotEditDialog } from '../printers/PrinterSlotEditDialog'
+import { PrinterSlotActionsMenu } from '../printers/PrinterSlotActionsMenu'
+import { SlotRescanOverlay } from '../printers/SlotRescanOverlay'
+import { slotEditTargetForTray, type SlotEditTarget } from '../../lib/slotEditTarget'
+import { useHasPermission } from '../../lib/authQuery'
 import { currentDisplayLocale, useTr } from '../../localization/i18n'
 import { formatGrams } from '../../lib/units'
 import { localizedNozzleLabel } from '../../lib/nozzleLabel'
@@ -68,6 +73,9 @@ function traySlotId(tray: PrinterTrayOption): number | null {
  * `lib/autoTrayMatch.ts`); pass those ids as `autoSelectedFilamentIds` so the
  * rows are visibly flagged as auto-selected rather than silently filled, and
  * every row stays freely editable.
+ *
+ * On a phone a row takes two lines: the required filament, then its slot picker and menu button.
+ * Side by side, the two halves and the button leave too little room for the grams the print needs.
  */
 export function PrinterMapping({
   printer,
@@ -113,8 +121,11 @@ export function PrinterMapping({
   )
   const printerTrays = useMemo(() => trayGroups.flatMap((group) => group.trays), [trayGroups])
   const nozzleCount = resolvePrinterNozzleCount(printer, status)
-  // Spool-setup dialog for unrecognized-but-occupied slots picked in the mapping.
-  const [spoolSetupTarget, setSpoolSetupTarget] = useState<AmsSpoolSetupTarget | null>(null)
+  // The printer card's own slot editor and slot actions, offered for the slot each row picked, so a
+  // spool is set up, picked from the library, rescanned or reset here exactly as on the card. Gated
+  // on the permission those commands need, as the card gates them.
+  const canEditSlots = useHasPermission(PRINTERS_MANAGE_PERMISSION)
+  const [slotEditTarget, setSlotEditTarget] = useState<SlotEditTarget | null>(null)
   const issueByFilamentId = useMemo(
     () => new Map(issues.map((issue) => [issue.filamentId, issue] as const)),
     [issues]
@@ -129,7 +140,9 @@ export function PrinterMapping({
   }
 
   return (
-    <Stack spacing={0.5} sx={{ mt: 1 }}>
+    // Two-line phone rows need a wider gap between filaments than between one filament's own lines,
+    // or a picker reads as belonging to the filament below it.
+    <Stack spacing={{ xs: 1.5, sm: 0.5 }} sx={{ mt: 1 }}>
       {notice ? <PrinterMappingNotice text={notice} /> : null}
       {filaments.map((filament) => {
         const allowedTrayGroups = filterTrayGroupsForFilament(trayGroups, filament.nozzleId ?? null)
@@ -137,6 +150,10 @@ export function PrinterMapping({
         const value = mapping[slotIndex] ?? -1
         const selectedTray = printerTrays.find((tray) => tray.mappingValue === value)
         const selectedUnknownTray = selectedTray && trayHasUnknownSpool(selectedTray) ? selectedTray : null
+        // Every picked slot gets the card's slot actions behind one menu button; an unrecognized
+        // spool also gets the inline "Set up spool" prompt, which opens the same editor.
+        const selectedTrayEditTarget = canEditSlots && selectedTray ? slotEditTargetForTray(status, selectedTray) : null
+        const unknownTrayEditTarget = selectedUnknownTray ? selectedTrayEditTarget : null
         const grams = usedGramsById.get(filament.id)
         const colorLabel = filamentColorDisplayName(resolveProjectFilamentColorName({
           color: filament.color,
@@ -158,12 +175,20 @@ export function PrinterMapping({
         )
         return (
           <Stack key={filament.id} spacing={0.25}>
-            <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
-              <Stack direction="row" spacing={1} alignItems="center" sx={{ flex: '1 1 0', minWidth: 0 }}>
+            <Stack
+              direction="row"
+              spacing={1}
+              useFlexGap
+              alignItems="center"
+              sx={{ minWidth: 0, flexWrap: { xs: 'wrap', sm: 'nowrap' }, rowGap: 0.5 }}
+            >
+              {/* The full-width basis is what pushes the picker and its menu onto the second line. */}
+              <Stack direction="row" spacing={1} alignItems="center" sx={{ flex: { xs: '1 1 100%', sm: '1 1 0' }, minWidth: 0 }}>
                 <Box
                   sx={{
-                    width: 32,
-                    height: 32,
+                    // Sized to the text beside it: one line on a phone, two from `sm` up.
+                    width: { xs: 20, sm: 32 },
+                    height: { xs: 20, sm: 32 },
                     borderRadius: '50%',
                     backgroundColor: filament.color ?? 'var(--joy-palette-neutral-700)',
                     border: '1px solid var(--joy-palette-neutral-700)',
@@ -171,9 +196,14 @@ export function PrinterMapping({
                     boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.08)'
                   }}
                 />
-                <Stack spacing={0} sx={{ minWidth: 0, flex: '1 1 0' }}>
+                <Stack
+                  direction={{ xs: 'row', sm: 'column' }}
+                  spacing={{ xs: 1, sm: 0 }}
+                  justifyContent="space-between"
+                  sx={{ minWidth: 0, flex: '1 1 0' }}
+                >
                   {/* The FILE's required material, which names its brand exactly as the slot
-                      options on the right do, so the two sides of a mapping row must mark it the
+                      options do, so the two halves of a mapping row must mark it the
                       same way or the same material reads as two. The tooltip keeps the full
                       wording, "Bambu" included. */}
                   <OverflowTooltipText
@@ -187,7 +217,9 @@ export function PrinterMapping({
                     <OverflowTooltipText
                       level="body-xs"
                       textColor="text.tertiary"
-                      sx={{ minWidth: 0 }}
+                      // Only the name may shorten when the line is tight: the nozzle and grams are
+                      // what the picked spool is checked against.
+                      sx={{ minWidth: 0, flexShrink: { xs: 0, sm: 1 } }}
                       noWrap
                       text={filamentMetaLabel}
                     />
@@ -277,6 +309,19 @@ export function PrinterMapping({
                   return nodes
                 })()}
               </Select>
+              {selectedTrayEditTarget && (
+                <PrinterSlotActionsMenu
+                  printer={printer}
+                  status={status}
+                  target={selectedTrayEditTarget}
+                  onEdit={setSlotEditTarget}
+                />
+              )}
+              {/* Holds the menu button's place (a small Joy IconButton, 2rem) on a phone row whose
+                  slot is not picked yet, so every full-width picker ends at the same edge. */}
+              {canEditSlots && !selectedTrayEditTarget && (
+                <Box aria-hidden sx={{ display: { xs: 'block', sm: 'none' }, width: '2rem', flexShrink: 0 }} />
+              )}
             </Stack>
             {issue && (
               <Typography level="body-xs" color="warning" sx={{ pl: 'calc(14px + 8px)' }}>
@@ -284,36 +329,29 @@ export function PrinterMapping({
               </Typography>
             )}
             {selectedUnknownTray && (
-              <Stack direction="row" spacing={1} alignItems="center" sx={{ pl: 'calc(14px + 8px)' }}>
+              // Wraps so a phone moves the whole button below the sentence instead of breaking its label.
+              <Stack direction="row" spacing={1} useFlexGap alignItems="center" sx={{ pl: 'calc(14px + 8px)', flexWrap: 'wrap', rowGap: 0.25 }}>
                 <Typography level="body-xs" color="warning">
                   {tr('library.print.unrecognized-spool')}
                 </Typography>
-                <Button
-                  size="sm"
-                  variant="plain"
-                  sx={{ minHeight: 0, py: 0 }}
-                  onClick={() => setSpoolSetupTarget({
-                    printerId: printer.id,
-                    kind: selectedUnknownTray.kind,
-                    amsId: selectedUnknownTray.kind === 'ams' ? selectedUnknownTray.amsUnitId ?? 0 : selectedUnknownTray.mappingValue,
-                    ...(selectedUnknownTray.kind === 'ams' ? { slotId: selectedUnknownTray.amsSlotId ?? 0 } : {}),
-                    label: tr('library.print.slot-label', { group: selectedUnknownTray.groupLabel ?? tr('library.print.slot'), slot: selectedUnknownTray.badgeLabel }),
-                    initial: {
-                      filamentType: selectedUnknownTray.filamentType,
-                      color: selectedUnknownTray.color,
-                      trayInfoIdx: selectedUnknownTray.trayInfoIdx
-                    }
-                  })}
-                >
-                  {tr('library.print.set-up-spool')}
-                </Button>
+                {unknownTrayEditTarget && (
+                  <Button
+                    size="sm"
+                    variant="plain"
+                    // Cancels the plain button's own padding, so its label lines up under the sentence.
+                    sx={{ minHeight: 0, py: 0, ml: { xs: -1.5, sm: 0 } }}
+                    onClick={() => setSlotEditTarget(unknownTrayEditTarget)}
+                  >
+                    {tr('library.print.set-up-spool')}
+                  </Button>
+                )}
               </Stack>
             )}
           </Stack>
         )
       })}
-      {spoolSetupTarget && (
-        <AmsSpoolSetupDialog target={spoolSetupTarget} onClose={() => setSpoolSetupTarget(null)} />
+      {slotEditTarget && (
+        <PrinterSlotEditDialog printer={printer} status={status} target={slotEditTarget} onClose={() => setSlotEditTarget(null)} />
       )}
     </Stack>
   )
@@ -332,7 +370,10 @@ export function PrinterMappingNotice({ text }: { text: string }) {
   )
 }
 
-/** Color swatch + slot label + loaded filament type + remaining estimate, used in slot Selects. */
+/**
+ * Color swatch + slot label + loaded filament type + remaining estimate, used in slot Selects. The
+ * swatch carries the printer card's rescan overlay while the slot is being read.
+ */
 export function SlotOptionLabel({
   tray,
   trays,
@@ -431,10 +472,16 @@ export function SlotOptionLabel({
           fontSize: '0.7rem',
           fontWeight: 'lg',
           lineHeight: 1,
-          boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.08)'
+          boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.08)',
+          // Anchors the rescan overlay to the round badge.
+          position: 'relative'
         }}
       >
         {tray.badgeLabel}
+        {/* The card's own rescan cover, from the same live status: the label is drawn from the
+            tray options, which are rebuilt from every status event, so it appears when the printer
+            starts reading the spool and goes once it reports the read finished. */}
+        {tray.isReading && <SlotRescanOverlay />}
       </Box>
       <Box
         sx={{

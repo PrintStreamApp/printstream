@@ -52,6 +52,10 @@ jobs:
   # CI-4: the repository gate runs first, and nothing below publishes unless it passed.
   gate:
     uses: ./.github/workflows/ci.yml
+    # `actions: read` lets the gate reuse an earlier pass of this exact commit (see ci.yml).
+    permissions:
+      contents: read
+      actions: read
 
   version:
     needs: gate

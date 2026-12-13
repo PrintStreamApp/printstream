@@ -20,14 +20,13 @@ import {
   PRINTS_DISPATCH_PERMISSION,
   isDirectPrintableFileName,
   type LibraryFile,
-  type Permission,
   type Printer,
   type PrinterStatus,
   type QueueItem
 } from '@printstream/shared'
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '../../lib/apiClient'
-import { useAuthBootstrapQuery } from '../../lib/authQuery'
+import { useAuthBootstrapQuery, useHasPermission } from '../../lib/authQuery'
 import { EmptyState } from '../../components/EmptyState'
 import { PageSectionHeading } from '../../components/dashboard/PageSectionHeading'
 import { toast } from '../../lib/toast'
@@ -65,11 +64,12 @@ export function QueueSection(props: Record<string, unknown>) {
     ? (props.registerSection as (entry: SectionNavEntry) => () => void)
     : null
   const authBootstrapQuery = useAuthBootstrapQuery()
-  const authEnabled = authBootstrapQuery.data?.authEnabled ?? false
-  const permissions = authBootstrapQuery.data?.permissions ?? []
-  const hasPermission = (permission: Permission) => !authEnabled || permissions.includes(permission)
-  const canView = hasPermission(JOBS_VIEW_PERMISSION) && hasPermission(LIBRARY_VIEW_PERMISSION)
-  const canManage = hasPermission(PRINTS_DISPATCH_PERMISSION) && hasPermission(PRINTERS_VIEW_PERMISSION)
+  const canViewJobs = useHasPermission(JOBS_VIEW_PERMISSION)
+  const canViewLibrary = useHasPermission(LIBRARY_VIEW_PERMISSION)
+  const canDispatchPrints = useHasPermission(PRINTS_DISPATCH_PERMISSION)
+  const canViewPrinters = useHasPermission(PRINTERS_VIEW_PERMISSION)
+  const canView = canViewJobs && canViewLibrary
+  const canManage = canDispatchPrints && canViewPrinters
 
   const [pickerOpen, setPickerOpen] = useState(false)
   const [addFile, setAddFile] = useState<LibraryFile | null>(null)

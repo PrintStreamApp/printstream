@@ -14,11 +14,21 @@ import {
   type Printer
 } from '@printstream/shared'
 import type { RequestAuthContext } from '../../lib/auth-context.js'
+import { bridgeSessionManager } from '../../lib/bridge-session-manager.js'
 import { HttpError } from '../../lib/http-error.js'
 import { PrinterEventBus } from '../../lib/printer-events.js'
 import { printerManager } from '../../lib/printer-manager.js'
 import { prisma } from '../../lib/prisma.js'
 import { firmwareUpdatesPlugin, setFirmwareVersionRefreshTimeoutMsForTests } from './index.js'
+import { bambuFirmwarePageUrl } from '@printstream/shared'
+import { setDirectFirmwarePageFetcherForTests } from '../../lib/bambu-firmware-relay.js'
+
+// Bambu's pages are fetched with a plain HTTPS request in production; these tests
+// stand in for Bambu by mocking `fetch`, so route the direct page fetch through it.
+setDirectFirmwarePageFetcherForTests(async (request, signal) => {
+  const response = await fetch(bambuFirmwarePageUrl(request), signal ? { signal } : {})
+  return { status: response.status, body: await response.text(), truncated: false }
+})
 
 // The per-printer routes authorize through the workspace-scoped singleton prisma (the
 // fake context.prisma below only covers what the plugin itself queries). Stub it to
@@ -400,6 +410,242 @@ test('firmware-updates upload errors with guidance when a stepping-stone version
     assert.match(statusBody.error ?? '', /01\.09\.01\.00 \(Bridge Firmware\)/)
   })
 })
+
+test('firmware-updates stages firmware through the printer\'s bridge without the package touching the server', async () => {
+  const realFetch = globalThis.fetch
+  mock.method(printerManager, 'getPrinter', () => printer)
+  mock.method(printerManager, 'getWorkspaceId', () => 'workspace-1')
+  mock.method(printerManager, 'getBridgeId', () => 'bridge-1')
+  mock.method(printerManager, 'getStatus', () => ({ online: true, firmwareVersion: '01.09.01.00', sdCardPresent: true } as never))
+  // Every Bambu request must go through the bridge: a direct one fails the test.
+  mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input)
+    if (url.startsWith('http://127.0.0.1:')) return realFetch(input, init)
+    throw new Error(`Unexpected direct fetch: ${url}`)
+  })
+
+  const pageFetch = firmwareFetchMock(realFetch, [{ version: '01.10.00.00', url: 'https://public-cdn.bblmw.com/fw/offline-ota-p1.zip' }])
+  const rpcCalls: Array<{ method: string; params: Record<string, unknown> }> = []
+  mock.method(bridgeSessionManager, 'isConnected', (bridgeId: string) => bridgeId === 'bridge-1')
+  mock.method(bridgeSessionManager, 'requestCancellableRpc', async (
+    _bridgeId: string,
+    method: string,
+    params: Record<string, unknown>,
+    _signal: AbortSignal | undefined,
+    options: { onProgress?: (bytes: number, total: number | null) => void }
+  ) => {
+    rpcCalls.push({ method, params })
+    if (method === 'firmware.page') {
+      const url = params.page === 'downloads'
+        ? 'https://bambulab.com/en/support/firmware-download/p1'
+        : `https://wiki.bambulab.com${String(params.wikiPath)}`
+      const response = await pageFetch(url)
+      return { status: response.status, body: await response.text(), truncated: false }
+    }
+    if (method === 'firmware.download') {
+      options.onProgress?.(50, 100)
+      return { fileName: 'offline-ota-p1.zip', sizeBytes: 100 }
+    }
+    if (method === 'firmware.upload') {
+      options.onProgress?.(100, 100)
+      return { path: '/offline-ota-p1.zip', sizeBytes: 100 }
+    }
+    throw new Error(`Unexpected RPC: ${method}`)
+  })
+
+  type ProgressBroadcast = { event?: { status?: string; progress?: number; error?: string | null; firmwareFilename?: string | null } }
+  const broadcasts: ProgressBroadcast[] = []
+  await withRegisteredPluginApp({
+    prismaPrinterFindMany: async () => [{ id: printer.id }],
+    wsBroadcast: (event) => broadcasts.push(event as ProgressBroadcast)
+  }, async ({ baseUrl }) => {
+    const startResponse = await fetch(`${baseUrl}/api/plugins/firmware-updates/updates/${printer.id}/upload`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({})
+    })
+    assert.equal(startResponse.status, 202)
+
+    // Watch the broadcasts: the status route re-checks the SD card once complete.
+    let finished: ProgressBroadcast | undefined
+    for (let attempt = 0; attempt < 100 && !finished; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      finished = broadcasts.find((event) => event.event?.status === 'complete' || event.event?.status === 'error')
+    }
+    assert.equal(finished?.event?.status, 'complete', finished?.event?.error ?? 'no final broadcast')
+    assert.equal(finished?.event?.firmwareFilename, 'offline-ota-p1.zip')
+  })
+
+  assert.deepEqual(rpcCalls.map((call) => call.method).filter((method) => method !== 'firmware.page'), [
+    'firmware.download',
+    'firmware.upload'
+  ])
+  assert.deepEqual(rpcCalls.find((call) => call.method === 'firmware.download')?.params, {
+    url: 'https://public-cdn.bblmw.com/fw/offline-ota-p1.zip'
+  })
+  const uploadParams = rpcCalls.find((call) => call.method === 'firmware.upload')?.params
+  assert.equal(uploadParams?.fileName, 'offline-ota-p1.zip')
+  assert.equal(uploadParams?.remotePath, '/offline-ota-p1.zip')
+  assert.equal((uploadParams?.printer as Printer | undefined)?.id, printer.id)
+  // Both steps report progress to the page.
+  assert.ok(broadcasts.some((event) => event.event?.status === 'downloading' && event.event.progress === 50))
+  assert.ok(broadcasts.some((event) => event.event?.status === 'uploading' && event.event.progress === 99))
+})
+
+test('firmware-updates downloads again when another printer\'s copy removed the shared package', async () => {
+  const realFetch = globalThis.fetch
+  mock.method(printerManager, 'getPrinter', () => printer)
+  mock.method(printerManager, 'getWorkspaceId', () => 'workspace-1')
+  mock.method(printerManager, 'getBridgeId', () => 'bridge-1')
+  mock.method(printerManager, 'getStatus', () => ({ online: true, firmwareVersion: '01.09.01.00', sdCardPresent: true } as never))
+  mock.method(globalThis, 'fetch', firmwareFetchMock(realFetch, [{ version: '01.10.00.00', url: 'https://public-cdn.bblmw.com/fw/offline-ota-p1.zip' }]))
+  mock.method(bridgeSessionManager, 'isConnected', () => true)
+
+  const methods: string[] = []
+  let uploads = 0
+  mock.method(bridgeSessionManager, 'requestCancellableRpc', async (_bridgeId: string, method: string) => {
+    if (method === 'firmware.page') throw new Error('Unsupported bridge RPC method: firmware.page')
+    methods.push(method)
+    if (method === 'firmware.download') return { fileName: 'offline-ota-p1.zip', sizeBytes: 100 }
+    uploads += 1
+    if (uploads === 1) throw new Error('Firmware package is not in the bridge cache: offline-ota-p1.zip')
+    return { path: '/offline-ota-p1.zip', sizeBytes: 100 }
+  })
+
+  const broadcasts: Array<{ event?: { status?: string; error?: string | null } }> = []
+  await withRegisteredPluginApp({
+    prismaPrinterFindMany: async () => [{ id: printer.id }],
+    wsBroadcast: (event) => broadcasts.push(event as { event?: { status?: string; error?: string | null } })
+  }, async ({ baseUrl }) => {
+    const startResponse = await fetch(`${baseUrl}/api/plugins/firmware-updates/updates/${printer.id}/upload`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({})
+    })
+    assert.equal(startResponse.status, 202)
+
+    let finished: { event?: { status?: string; error?: string | null } } | undefined
+    for (let attempt = 0; attempt < 100 && !finished; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      finished = broadcasts.find((event) => event.event?.status === 'complete' || event.event?.status === 'error')
+    }
+    assert.equal(finished?.event?.status, 'complete', finished?.event?.error ?? 'no final broadcast')
+  })
+
+  assert.deepEqual(methods, ['firmware.download', 'firmware.upload', 'firmware.download', 'firmware.upload'])
+})
+
+test('firmware-updates refuses a package too large to relay when the bridge is too old, before downloading it', async () => {
+  const realFetch = globalThis.fetch
+  mock.method(printerManager, 'getPrinter', () => printer)
+  mock.method(printerManager, 'getWorkspaceId', () => 'workspace-1')
+  mock.method(printerManager, 'getBridgeId', () => 'bridge-1')
+  mock.method(printerManager, 'getStatus', () => ({ online: true, firmwareVersion: '01.09.01.00', sdCardPresent: true } as never))
+  mock.method(bridgeSessionManager, 'isConnected', () => true)
+  mock.method(bridgeSessionManager, 'requestCancellableRpc', async (_bridgeId: string, method: string) => {
+    throw new Error(`Unsupported bridge RPC method: ${method}`)
+  })
+
+  const pageFetch = firmwareFetchMock(realFetch, [{ version: '01.10.00.00', url: 'https://public-cdn.bblmw.com/fw/offline-ota-h2d.zip' }])
+  let bytesPulled = 0
+  mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input)
+    if (url === 'https://public-cdn.bblmw.com/fw/offline-ota-h2d.zip') {
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          bytesPulled += 1024
+          controller.enqueue(new Uint8Array(1024))
+        }
+      })
+      return new Response(body, { status: 200, headers: { 'content-length': String(1_554_705_565) } })
+    }
+    return pageFetch(input, init)
+  })
+
+  await withRegisteredPluginApp({
+    prismaPrinterFindMany: async () => [{ id: printer.id }]
+  }, async ({ baseUrl }) => {
+    const startResponse = await fetch(`${baseUrl}/api/plugins/firmware-updates/updates/${printer.id}/upload`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({})
+    })
+    assert.equal(startResponse.status, 202)
+
+    const statusBody = await pollUploadStatus(baseUrl, (status) => status === 'complete' || status === 'error')
+    assert.equal(statusBody.status, 'error')
+    assert.equal(statusBody.errorText?.key, 'error.firmware-updates.large-firmware-needs-bridge-update')
+  })
+
+  // At most the stream's first buffered pull, never the package.
+  assert.ok(bytesPulled <= 64 * 1024, `pulled ${bytesPulled} bytes`)
+})
+
+test('firmware-updates refuses an oversized package with no size header once it is downloaded', async () => {
+  const realFetch = globalThis.fetch
+  mock.method(printerManager, 'getPrinter', () => printer)
+  mock.method(printerManager, 'getWorkspaceId', () => 'workspace-1')
+  mock.method(printerManager, 'getBridgeId', () => 'bridge-1')
+  mock.method(printerManager, 'getStatus', () => ({ online: true, firmwareVersion: '01.09.01.00', sdCardPresent: true } as never))
+  mock.method(bridgeSessionManager, 'isConnected', () => true)
+  mock.method(bridgeSessionManager, 'requestCancellableRpc', async (_bridgeId: string, method: string) => {
+    throw new Error(`Unsupported bridge RPC method: ${method}`)
+  })
+
+  const pageFetch = firmwareFetchMock(realFetch, [{ version: '01.10.00.00', url: 'https://public-cdn.bblmw.com/fw/offline-ota-unsized.zip' }])
+  const chunk = new Uint8Array(1024 * 1024)
+  mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input) === 'https://public-cdn.bblmw.com/fw/offline-ota-unsized.zip') {
+      let sent = 0
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (sent >= 51) {
+            controller.close()
+            return
+          }
+          sent += 1
+          controller.enqueue(chunk)
+        }
+      })
+      return new Response(body, { status: 200 })
+    }
+    return pageFetch(input, init)
+  })
+
+  await withRegisteredPluginApp({
+    prismaPrinterFindMany: async () => [{ id: printer.id }]
+  }, async ({ baseUrl }) => {
+    const startResponse = await fetch(`${baseUrl}/api/plugins/firmware-updates/updates/${printer.id}/upload`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({})
+    })
+    assert.equal(startResponse.status, 202)
+
+    const statusBody = await pollUploadStatus(baseUrl, (status) => status === 'complete' || status === 'error')
+    assert.equal(statusBody.status, 'error')
+    assert.equal(statusBody.errorText?.key, 'error.firmware-updates.large-firmware-needs-bridge-update')
+  })
+})
+
+type UploadStatusSnapshot = {
+  status: string
+  error: string | null
+  errorText: { key: string } | null
+}
+
+/** Polls the upload status route until `done` accepts its status, or gives up after ~1s. */
+async function pollUploadStatus(baseUrl: string, done: (status: string) => boolean): Promise<UploadStatusSnapshot> {
+  let body: UploadStatusSnapshot | null = null
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const response = await fetch(`${baseUrl}/api/plugins/firmware-updates/updates/${printer.id}/upload/status`)
+    body = await response.json() as UploadStatusSnapshot
+    if (done(body.status)) return body
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  assert.ok(body)
+  return body
+}
 
 /**
  * Build a `fetch` stub covering the two Bambu upstreams the firmware source reads:

@@ -69,7 +69,7 @@ import { filamentBlacklistConsentSignature, findPrinterFilamentBlacklist, hasBla
 import { findPrinterLowFilamentSlots, printerSlotLabeller } from '../../lib/lowFilament'
 import { useSlotFilamentIdentityLookup } from '../../lib/slotFilamentIdentity'
 import { apiFetch } from '../../lib/apiClient'
-import { useAuthBootstrapQuery } from '../../lib/authQuery'
+import { useHasPermission } from '../../lib/authQuery'
 import { readCurrentWorkspaceScopeKey, workspaceQueryKeys } from '../../lib/workspaceScope'
 import {
   useMarkPrinterPlateCleared,
@@ -229,7 +229,6 @@ export function PrintModal({
   const resourceBasePath = buildLibraryResourceBasePath(file.id, versionId)
   const queryClient = useQueryClient()
   usePlateClearingSync()
-  const authBootstrapQuery = useAuthBootstrapQuery()
   const platesQuery = useQuery({
     queryKey: ['library-plates', file.id, versionId ?? 'current'],
     queryFn: ({ signal }) => apiFetch<ThreeMfIndex>(`${resourceBasePath}/plates`, { signal }),
@@ -256,10 +255,7 @@ export function PrintModal({
     refetchOnReconnect: false
   })
   const statuses = useMemo(() => statusQuery.data ?? {}, [statusQuery.data])
-  const authEnabled = authBootstrapQuery.data?.authEnabled ?? false
-  const canClearPlate = authBootstrapQuery.data
-    ? !authEnabled || authBootstrapQuery.data.permissions.includes(PRINTERS_CLEAR_PLATE_PERMISSION)
-    : false
+  const canClearPlate = useHasPermission(PRINTERS_CLEAR_PLATE_PERMISSION)
   const { clearedByPrinterId } = usePlateClearingStates()
   const printerSelectionLocked = Boolean(lockPrinterSelection && defaultPrinterId && printers.some((printer) => printer.id === defaultPrinterId))
   const singlePrinterMode = useMemo(

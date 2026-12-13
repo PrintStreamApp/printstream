@@ -65,6 +65,7 @@ import {
 } from './backup-manager.js'
 import { handleLibraryRpc } from './library-rpc.js'
 import { handleStorageRpc } from './storage-rpc.js'
+import { handleFirmwareRpc } from './firmware-rpc.js'
 import { handleBackupRpc } from './backup-rpc.js'
 import { handleDebugCaptureRpc } from './debug-capture-rpc.js'
 import { performBambuCloudRequest } from './bambu-cloud-relay.js'
@@ -718,6 +719,21 @@ export class BridgeRuntimeClient {
           type: 'bridge.rpc.success',
           id: request.id,
           result: storageResult.result
+        }))
+        return
+      }
+
+      const firmwareResult = await handleFirmwareRpc(
+        request.method,
+        request.params,
+        abortController.signal,
+        (bytesSent, totalBytes) => sendBridgeRpcProgress(socket, request.id, bytesSent, totalBytes)
+      )
+      if (firmwareResult.handled) {
+        socket.send(JSON.stringify({
+          type: 'bridge.rpc.success',
+          id: request.id,
+          result: firmwareResult.result
         }))
         return
       }

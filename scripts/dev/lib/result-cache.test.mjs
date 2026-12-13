@@ -275,6 +275,30 @@ test('the environment the runner keys off is part of the salt', async () => {
   }
 })
 
+test('worktrees share results across database addresses, but never across having a database', async () => {
+  // A lockfile no other test uses, so the no-database runs recorded by earlier tests cannot
+  // satisfy the final assertion.
+  write('package-lock.json', '{"database-presence":true}')
+  const previous = process.env.DATABASE_URL
+  try {
+    // Each checkout's Devkit database listens on its own port. Keying on the URL gave every
+    // worktree a private cache, so a sibling's green results were never reused.
+    process.env.DATABASE_URL = 'postgresql://u:p@127.0.0.1:20749/printstream'
+    const warm = await plan()
+    recordGreenRun(warm, warm.run)
+
+    process.env.DATABASE_URL = 'postgresql://u:p@127.0.0.1:22079/printstream'
+    assert.deepEqual((await plan()).run, [])
+
+    // Without a database the DB-backed tests skip, so results proved with one must not carry over.
+    delete process.env.DATABASE_URL
+    assert.deepEqual(relativeNames((await plan()).run), relativeNames(ALL()))
+  } finally {
+    if (previous === undefined) delete process.env.DATABASE_URL
+    else process.env.DATABASE_URL = previous
+  }
+})
+
 test('an unreadable salt input disables the cache instead of hashing around it', async () => {
   // A salt file that cannot be read means the digest would not cover something that changes
   // results. Renaming one used to degrade it to a constant, leaving every digest blind to it.

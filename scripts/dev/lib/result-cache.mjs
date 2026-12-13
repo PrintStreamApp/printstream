@@ -43,7 +43,7 @@ import { repoCacheDir } from './repo-cache-dir.mjs'
  * Bump when anything about how a digest is derived changes, so old entries cannot be misread as
  * covering inputs the new scheme also considers.
  */
-const CACHE_FORMAT_VERSION = 2
+const CACHE_FORMAT_VERSION = 3
 
 /** Markers untouched for this long are swept; a stale entry costs nothing but disk. */
 const PRUNE_AFTER_MS = 14 * 24 * 60 * 60 * 1000
@@ -101,13 +101,25 @@ const NEVER_CACHE_MARKER = '@validate-cache-never'
 /** Sentinel for a file that could not be read, so a caller can refuse to build a digest from it. */
 const MISSING = '\0missing'
 
-/** Env vars that change which tests run or how they behave, so they belong in the salt. */
+/** Env vars that change which tests run or how they behave, so their values belong in the salt. */
 const SALT_ENV_KEYS = [
   'NODE_ENV',
-  'DATABASE_URL',
-  'TEST_ADMIN_DATABASE_URL',
   'PRINTSTREAM_REQUIRE_TEST_DATABASE',
   'SELF_HOSTED'
+]
+
+/**
+ * Env vars whose PRESENCE changes results but whose value does not.
+ *
+ * A run with a database exercises the DB-backed tests that a run without one skips, so the two must
+ * never share results. The URL itself is only an address: every checkout's Devkit database gets its
+ * own port, so salting on the value gave each worktree a private cache and defeated the cross-worktree
+ * sharing this module exists for. What the database contains is already covered by
+ * `schema.prisma` in {@link SALT_FILES}, and migrations by the tests that read them being uncacheable.
+ */
+const SALT_ENV_PRESENCE_KEYS = [
+  'DATABASE_URL',
+  'TEST_ADMIN_DATABASE_URL'
 ]
 
 /**
@@ -414,6 +426,9 @@ function computeSalt({ workspaceRoot, saltExtras }) {
   hash.update(`self\0${hashFile(fileURLToPath(import.meta.url))}\0`)
   for (const key of SALT_ENV_KEYS) {
     hash.update(`${key}=${process.env[key] ?? ''}\0`)
+  }
+  for (const key of SALT_ENV_PRESENCE_KEYS) {
+    hash.update(`${key}?=${process.env[key] ? 'set' : 'unset'}\0`)
   }
   for (const [key, value] of Object.entries(saltExtras).sort(([left], [right]) => left.localeCompare(right))) {
     hash.update(`${key}=${value}\0`)

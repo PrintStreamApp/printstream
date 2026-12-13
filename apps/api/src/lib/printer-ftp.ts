@@ -21,7 +21,6 @@ import {
 } from '@printstream/shared'
 import type { PrinterFsEntry } from '@printstream/bridge-runtime'
 import { bridgeSessionManager } from './bridge-session-manager.js'
-import { bridgeUnavailableMessage } from './managed-bridge.js'
 import { rootPrisma } from './prisma.js'
 
 export type { PrinterFsEntry }
@@ -39,7 +38,7 @@ type BridgeUploadProgressCallback = (bytesSent: number, totalBytes: number | nul
  * so the bridge reads from its local filesystem instead of receiving
  * the payload over the WebSocket.
  */
-const MAX_RPC_UPLOAD_BYTES = 50 * 1024 * 1024
+export const MAX_RPC_UPLOAD_BYTES = 50 * 1024 * 1024
 const BRIDGE_STORAGE_UPLOAD_TIMEOUT_MS = 30 * 60_000
 const BRIDGE_STORAGE_DOWNLOAD_TIMEOUT_MS = 5 * 60_000
 
@@ -369,23 +368,5 @@ async function requestBridgeRpc(
 		onProgress?: (bytesSent: number, totalBytes: number | null) => void
 	} = {}
 ): Promise<unknown> {
-	if (signal?.aborted) throw new DOMException('The operation was aborted', 'AbortError')
-	if (!bridgeSessionManager.isConnected(bridgeId)) {
-		throw new Error(bridgeUnavailableMessage())
-	}
-	if (!signal) {
-		return bridgeSessionManager.requestRpc(bridgeId, method, params, options)
-	}
-	const { requestId, promise: rpcPromise } = bridgeSessionManager.startRpcRequest(bridgeId, method, params, options)
-
-	return await new Promise<unknown>((resolve, reject) => {
-		const onAbort = () => {
-			bridgeSessionManager.cancelRpcRequest(requestId)
-			reject(new DOMException('The operation was aborted', 'AbortError'))
-		}
-		signal.addEventListener('abort', onAbort, { once: true })
-		rpcPromise
-			.then((value) => { signal.removeEventListener('abort', onAbort); resolve(value) })
-			.catch((error) => { signal.removeEventListener('abort', onAbort); reject(error) })
-	})
+	return await bridgeSessionManager.requestCancellableRpc(bridgeId, method, params, signal, options)
 }

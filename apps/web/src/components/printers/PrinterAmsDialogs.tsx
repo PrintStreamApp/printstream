@@ -1,26 +1,24 @@
 /**
  * The AMS/spool configuration dialogs reachable from a printer card: global AMS settings, the
- * per-unit drying controls, the per-slot filament editor, and the external-spool editor. All are
- * management-gated and fire {@link PrinterCommand}s through a single `onCommand`. Grouped out of
- * PrinterCard so its render tree isn't interleaved with four AMS modal configs.
+ * per-unit drying controls, and the slot editor (`PrinterSlotEditDialog`) for an AMS slot or an
+ * external spool. All are management-gated; the settings and drying dialogs fire
+ * {@link PrinterCommand}s through a single `onCommand`. Grouped out of PrinterCard so its render
+ * tree isn't interleaved with the AMS modal configs.
  */
 import {
   isPrinterActiveJobStage,
   printerModelSchema,
   supportsAmsSettingsReorder,
-  type AmsSlot,
   type AmsUnit,
-  type ExternalSpool,
   type Printer,
   type PrinterCommand,
   type PrinterModel,
   type PrinterStatus
 } from '@printstream/shared'
 import { AmsDryingModal, AmsSettingsModal } from './AmsModals'
-import { AmsSlotEditModal } from './AmsSlotEditModal'
-import { ExternalSpoolEditModal } from './ExternalSpoolEditModal'
+import { PrinterSlotEditDialog } from './PrinterSlotEditDialog'
 import { usePromptDialog } from '../PromptDialogProvider'
-import { resolveFilamentChangeTargetTemp } from '../../lib/printersViewHelpers'
+import type { SlotEditTarget } from '../../lib/slotEditTarget'
 import { tr } from '../../localization/i18n'
 
 /** A stored model string as a `PrinterModel`; anything unrecognised is `unknown`, never a guess. */
@@ -39,15 +37,9 @@ export interface PrinterAmsDialogsProps {
   onCloseAmsSettings: () => void
   dryingUnit: AmsUnit | null
   onCloseDrying: () => void
-  editingSlot: { unit: AmsUnit; slot: AmsSlot } | null
-  currentEditingUnit: AmsUnit | null
-  currentEditingSlot: AmsSlot | null
-  onCloseSlot: () => void
-  editingExternalSpool: ExternalSpool | null
-  currentEditingExternalSpool: ExternalSpool | null
-  externalSpoolCount: number
-  defaultExternalSpoolTemp: number
-  onCloseExternalSpool: () => void
+  /** The AMS slot or external spool whose editor is open, if any. */
+  slotEditTarget: SlotEditTarget | null
+  onCloseSlotEditor: () => void
 }
 
 export function PrinterAmsDialogs({
@@ -60,15 +52,8 @@ export function PrinterAmsDialogs({
   onCloseAmsSettings,
   dryingUnit,
   onCloseDrying,
-  editingSlot,
-  currentEditingUnit,
-  currentEditingSlot,
-  onCloseSlot,
-  editingExternalSpool,
-  currentEditingExternalSpool,
-  externalSpoolCount,
-  defaultExternalSpoolTemp,
-  onCloseExternalSpool
+  slotEditTarget,
+  onCloseSlotEditor
 }: PrinterAmsDialogsProps) {
   const { confirm } = usePromptDialog()
   if (!canManagePrinter) return null
@@ -106,27 +91,8 @@ export function PrinterAmsDialogs({
           onStop={(amsId) => onCommand({ type: 'stopAmsDrying', amsId })}
         />
       )}
-      {editingSlot && (
-        <AmsSlotEditModal
-          printerId={printer.id}
-          printerModel={printer.model}
-          status={status}
-          unit={currentEditingUnit ?? editingSlot.unit}
-          slot={currentEditingSlot ?? editingSlot.slot}
-          defaultNozzleTemp={resolveFilamentChangeTargetTemp(currentEditingSlot ?? editingSlot.slot) ?? 220}
-          rescanActive={currentEditingSlot?.isReading ?? false}
-          onClose={onCloseSlot}
-        />
-      )}
-      {editingExternalSpool && (
-        <ExternalSpoolEditModal
-          printerId={printer.id}
-          status={status}
-          spool={currentEditingExternalSpool ?? editingExternalSpool}
-          spoolCount={externalSpoolCount}
-          defaultNozzleTemp={defaultExternalSpoolTemp}
-          onClose={onCloseExternalSpool}
-        />
+      {slotEditTarget && (
+        <PrinterSlotEditDialog printer={printer} status={status} target={slotEditTarget} onClose={onCloseSlotEditor} />
       )}
     </>
   )

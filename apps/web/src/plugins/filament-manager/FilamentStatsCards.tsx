@@ -7,14 +7,11 @@
  */
 import { LIBRARY_VIEW_PERMISSION } from '@printstream/shared'
 import { FilamentBreakdownCards } from '../../components/FilamentBreakdownCards'
-import { useAuthBootstrapQuery } from '../../lib/authQuery'
+import { useHasPermission } from '../../lib/authQuery'
 import { useFilamentStatsQuery } from './api'
 
 export function FilamentStatsCards() {
-  const authBootstrapQuery = useAuthBootstrapQuery()
-  const authEnabled = authBootstrapQuery.data?.authEnabled ?? false
-  const permissions = authBootstrapQuery.data?.permissions ?? []
-  const canView = authBootstrapQuery.data ? (!authEnabled || permissions.includes(LIBRARY_VIEW_PERMISSION)) : false
+  const canView = useHasPermission(LIBRARY_VIEW_PERMISSION)
 
   const statsQuery = useFilamentStatsQuery(canView)
   const stats = statsQuery.data

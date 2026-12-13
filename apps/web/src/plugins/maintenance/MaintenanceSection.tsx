@@ -27,7 +27,7 @@ import {
 import { EmptyState } from '../../components/EmptyState'
 import { ListSkeleton } from '../../components/ListSkeleton'
 import { PageSectionHeading } from '../../components/dashboard/PageSectionHeading'
-import { useAuthBootstrapQuery } from '../../lib/authQuery'
+import { useHasPermission } from '../../lib/authQuery'
 import { AddMaintenanceTaskDialog } from './AddMaintenanceTaskDialog'
 import { MaintenanceTaskDialog } from './MaintenanceTaskDialog'
 import { MaintenanceTaskRow } from './MaintenanceTaskRow'
@@ -50,14 +50,11 @@ export function MaintenanceSection(props: Record<string, unknown>) {
   const printerId = typeof props.printerId === 'string' ? props.printerId : null
   useMaintenanceSync()
   const queryClient = useQueryClient()
-  const authBootstrapQuery = useAuthBootstrapQuery()
   const [editing, setEditing] = useState<MaintenanceTaskDto | null>(null)
   const [adding, setAdding] = useState(false)
   const [mutationError, setMutationError] = useState<string | null>(null)
 
-  const authEnabled = authBootstrapQuery.data?.authEnabled ?? false
-  const permissions = authBootstrapQuery.data?.permissions ?? []
-  const canManage = authBootstrapQuery.data ? (!authEnabled || permissions.includes(PRINTERS_MANAGE_PERMISSION)) : false
+  const canManage = useHasPermission(PRINTERS_MANAGE_PERMISSION)
 
   const maintenanceQuery = useQuery({
     queryKey: maintenanceKeys.printer(printerId ?? ''),

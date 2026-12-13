@@ -27,7 +27,7 @@
  * the live session's requests.
  */
 import { randomUUID } from 'node:crypto'
-import type { Printer, PrinterStatus } from '@printstream/shared'
+import { createAbortError, type Printer, type PrinterStatus } from '@printstream/shared'
 import type { BridgeRuntimeOutboundMessage } from '@printstream/shared'
 import { bridgeUnavailableMessage } from './managed-bridge.js'
 
@@ -227,6 +227,47 @@ class BridgeSessionManager {
     } = {}
   ): Promise<T> {
     return await this.startRpcRequest<T>(bridgeId, method, params, options).promise
+  }
+
+  /**
+   * {@link requestRpc} that also honours an abort signal: aborting cancels the RPC
+   * on the bridge and rejects with an `AbortError`. Throws (rather than starting the
+   * RPC) when the signal is already aborted or the bridge has no live session.
+   */
+  async requestCancellableRpc<T>(
+    bridgeId: string,
+    method: string,
+    params: unknown,
+    signal?: AbortSignal,
+    options: {
+      timeoutMs?: number
+      onProgress?: (bytesSent: number, totalBytes: number | null) => void
+    } = {}
+  ): Promise<T> {
+    if (signal?.aborted) throw createAbortError('Aborted')
+    if (!this.isConnected(bridgeId)) {
+      throw new Error(bridgeUnavailableMessage())
+    }
+    if (!signal) return await this.requestRpc<T>(bridgeId, method, params, options)
+
+    const { requestId, promise } = this.startRpcRequest<T>(bridgeId, method, params, options)
+    return await new Promise<T>((resolve, reject) => {
+      const onAbort = (): void => {
+        this.cancelRpcRequest(requestId)
+        reject(createAbortError('Aborted'))
+      }
+      signal.addEventListener('abort', onAbort, { once: true })
+      promise.then(
+        (result) => {
+          signal.removeEventListener('abort', onAbort)
+          resolve(result)
+        },
+        (error: unknown) => {
+          signal.removeEventListener('abort', onAbort)
+          reject(error)
+        }
+      )
+    })
   }
 
   /**
