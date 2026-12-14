@@ -1,6 +1,43 @@
 {
   "releases": [
     {
+      "version": "1.4.13",
+      "releasedOn": "2026-12-14",
+      "changes": [
+        {
+          "text": "Cloud plans: you can now restore a workspace you deleted, until the date shown under Recently deleted. Only the account owner can restore one.",
+          "channels": ["in-app"]
+        },
+        "The server no longer logs a listener-limit warning each time it starts."
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "Cloud-Tarife: Du kannst einen gelöschten Workspace jetzt bis zum angezeigten Datum unter „Kürzlich gelöscht“ wiederherstellen. Nur der Kontoinhaber kann einen Workspace wiederherstellen.",
+          "Der Server protokolliert beim Start nicht mehr jedes Mal eine Warnung zum Listener-Limit."
+        ],
+        "es-ES": [
+          "Planes en la nube: ahora puedes restaurar un espacio de trabajo que hayas eliminado, hasta la fecha indicada en «Eliminados recientemente». Solo el propietario de la cuenta puede restaurarlo.",
+          "El servidor ya no registra una advertencia sobre el límite de listeners cada vez que se inicia."
+        ],
+        "fr-FR": [
+          "Forfaits cloud : vous pouvez désormais restaurer un espace de travail supprimé, jusqu’à la date indiquée dans « Supprimés récemment ». Seul le propriétaire du compte peut le restaurer.",
+          "Le serveur ne consigne plus d’avertissement sur la limite d’écouteurs d’événements à chaque démarrage."
+        ],
+        "ja-JP": [
+          "クラウドプラン：削除したワークスペースを、「最近削除したもの」に表示された日付まで復元できるようになりました。復元できるのはアカウントオーナーだけです。",
+          "サーバーの起動時に、リスナー数の上限に関する警告が毎回ログに記録されなくなりました。"
+        ],
+        "pt-BR": [
+          "Planos na nuvem: agora você pode restaurar um espaço de trabalho excluído, até a data indicada em “Excluídos recentemente”. Só o proprietário da conta pode restaurá-lo.",
+          "O servidor não registra mais um aviso sobre o limite de listeners toda vez que é iniciado."
+        ],
+        "zh-CN": [
+          "云套餐：已删除的工作区现在可以在“最近删除”中所示的日期前恢复。只有账户所有者可以恢复。",
+          "服务器不再在每次启动时记录监听器数量上限的警告。"
+        ]
+      }
+    },
+    {
       "version": "1.4.12",
       "releasedOn": "2026-12-13",
       "changes": [

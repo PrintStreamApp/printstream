@@ -27,14 +27,27 @@ export interface WorkspaceSweepResult {
 }
 
 /**
+ * The `deletedAt` at or before which a deleted workspace is past its restore
+ * window: the sweep removes those, and nothing may offer to restore them.
+ */
+export function restoreWindowCutoff(now: Date = new Date()): Date {
+  return new Date(now.getTime() - env.WORKSPACE_DELETED_RETENTION_DAYS * ONE_DAY_MS)
+}
+
+/** The last moment a workspace deleted at `deletedAt` can be restored. */
+export function workspaceRestorableUntil(deletedAt: Date): Date {
+  return new Date(deletedAt.getTime() + env.WORKSPACE_DELETED_RETENTION_DAYS * ONE_DAY_MS)
+}
+
+/**
  * Hard-delete workspaces whose restore window has passed.
  *
  * Exported for tests and callable on its own; the daily maintenance pass is the
  * only production caller.
  */
 export async function pruneDeletedWorkspaces(now: Date = new Date()): Promise<WorkspaceSweepResult> {
-  const cutoff = new Date(now.getTime() - env.WORKSPACE_DELETED_RETENTION_DAYS * ONE_DAY_MS)
-  // Deliberately NOT through `visibleWorkspacesWhere`: this is one of the three
+  const cutoff = restoreWindowCutoff(now)
+  // Deliberately NOT through `visibleWorkspacesWhere`: this is one of the few
   // places that must see deleted rows, since they are its entire subject.
   const due = await rootPrisma.workspace.findMany({
     where: { deletedAt: { not: null, lte: cutoff } },

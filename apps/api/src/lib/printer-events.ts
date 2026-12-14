@@ -130,7 +130,26 @@ export interface PrinterEvents {
   }) => void
 }
 
+/**
+ * Listener ceiling per event, above Node's default of 10.
+ *
+ * About a dozen modules subscribe to `status` permanently at startup: the
+ * WebSocket server, job recorder, camera snapshot hub, dispatch reconcile,
+ * notification snapshots, each notification channel plugin, filament-manager
+ * and home-assistant. Short-lived waiters (firmware refresh, printer setting
+ * confirmation) add a few more and remove themselves. Node's default made the
+ * leak warning fire at every startup although nothing leaked; this keeps the
+ * warning meaningful by leaving headroom for the known subscribers while a
+ * real per-request leak still crosses it quickly.
+ */
+export const PRINTER_EVENT_MAX_LISTENERS = 32
+
 export class PrinterEventBus extends EventEmitter {
+  constructor() {
+    super()
+    this.setMaxListeners(PRINTER_EVENT_MAX_LISTENERS)
+  }
+
   override on<E extends keyof PrinterEvents>(event: E, listener: PrinterEvents[E]): this {
     return super.on(event, listener as (...args: unknown[]) => void)
   }

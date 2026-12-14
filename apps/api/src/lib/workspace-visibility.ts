@@ -7,10 +7,12 @@
  * gone while remaining reachable. The exclusion therefore lives here rather than
  * being remembered at each of the two dozen places that query workspaces.
  *
- * **Three call sites deliberately do NOT use this**, and they are the reason it
+ * **Four call sites deliberately do NOT use this**, and they are the reason it
  * is a helper rather than a Prisma middleware:
  * - the retention sweep, which exists to find exactly these rows;
  * - the platform admin listing, which shows them so they can be restored;
+ * - the customer's own workspace list, which returns its restorable ones in a
+ *   separate field (`deletedWorkspaces`) so their owner can restore them;
  * - restore itself, which has to load one to clear its `deletedAt`.
  *
  * Anything else, auth bootstrap, the workspace chooser, billing, people,

@@ -77,10 +77,10 @@ export const wsResourceChangedEventSchema = z.object({
   resource: z.enum([
     /**
      * A workspace's plan changed (checkout confirmed, cancelled, comped). Emitted
-     * from the Paddle webhook, which is the ONLY moment the plan actually flips --
+     * from the Paddle webhook, the only moment a PAID plan actually flips --
      * `checkout.completed` fires in the buyer's browser and means only that Paddle
      * accepted the card, so a client that trusted it would show Pro before the
-     * server agreed.
+     * server agreed -- and when an operator comps a plan or its printers.
      */
     'billing',
     'bridges',

@@ -47,7 +47,8 @@ export function broadcastResourceChange(input: {
 /**
  * A workspace's plan changed. Broadcast on the webhook, so a browser sitting on
  * the post-checkout screen learns the plan is live from the SERVER rather than
- * from Paddle's client-side "completed".
+ * from Paddle's client-side "completed", and when an operator comps a plan or
+ * its printers.
  */
 export function broadcastBillingChanged(workspaceId?: string | null): void {
   broadcastResourceChange({ resource: 'billing', workspaceId })
