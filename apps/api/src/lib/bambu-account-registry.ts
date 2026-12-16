@@ -63,7 +63,7 @@ class BambuAccountRegistry {
 
   /**
    * Ask each registered resolver in turn and return the first credential found.
-   * `null` means no connected, unexpired account for this workspace: callers must
+   * `null` means no connected account Bambu still accepts, as far as we know: callers must
    * treat that as a normal state and say so in the UI, not as an error.
    */
   async resolve(query: BambuAccountQuery): Promise<BambuAccountCredential | null> {

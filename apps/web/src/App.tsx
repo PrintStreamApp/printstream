@@ -1288,6 +1288,7 @@ export function App() {
                     {hasWorkspaceContext && canManageSettings && <BridgeUpdateBanner />}
                     {hasWorkspaceContext && canManageSettings && <BridgeCrashBanner />}
                     {hasWorkspaceContext && canManageSettings && <BridgeDebugCaptureBanner />}
+                    {hasWorkspaceContext && canManageSettings && <PluginSlot name="shell.banners" />}
                     {hasWorkspaceContext && <LibraryUploadPanel />}
                     <RouteErrorBoundary resetKey={location.pathname}>
                       <Routes>

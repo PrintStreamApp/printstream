@@ -1,6 +1,40 @@
 {
   "releases": [
     {
+      "version": "1.4.16",
+      "releasedOn": "2026-12-16",
+      "changes": [
+        "Bambu Lab account: a notice now appears a week before your sign-in expires, with a button to reconnect. You can also be reminded later or ignore it. It is shown to people who can manage settings.",
+        "MakerWorld imports no longer stop on the date your Bambu Lab sign-in expires. They continue until Bambu Lab stops accepting the sign-in."
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "Bambu-Lab-Konto: Eine Woche bevor deine Anmeldung abläuft, erscheint jetzt ein Hinweis mit einer Schaltfläche zum erneuten Verbinden. Du kannst dich auch später erinnern lassen oder den Hinweis ignorieren. Er wird Personen angezeigt, die Einstellungen verwalten dürfen.",
+          "MakerWorld-Importe enden nicht mehr an dem Tag, an dem deine Bambu-Lab-Anmeldung abläuft. Sie funktionieren weiter, bis Bambu Lab die Anmeldung nicht mehr akzeptiert."
+        ],
+        "es-ES": [
+          "Cuenta de Bambu Lab: ahora aparece un aviso una semana antes de que caduque tu inicio de sesión, con un botón para volver a conectar la cuenta. También puedes pedir que se te recuerde más tarde o ignorarlo. Se muestra a las personas que pueden gestionar la configuración.",
+          "Las importaciones de MakerWorld ya no se detienen en la fecha en que caduca tu inicio de sesión de Bambu Lab. Siguen funcionando hasta que Bambu Lab deje de aceptarlo."
+        ],
+        "fr-FR": [
+          "Compte Bambu Lab : un avis s’affiche désormais une semaine avant l’expiration de votre connexion, avec un bouton pour reconnecter le compte. Vous pouvez aussi demander à être relancé plus tard, ou ignorer cet avis. Il s’affiche pour les personnes autorisées à gérer les paramètres.",
+          "Les imports MakerWorld ne s’arrêtent plus à la date d’expiration de votre connexion Bambu Lab. Ils continuent jusqu’à ce que Bambu Lab n’accepte plus la connexion."
+        ],
+        "ja-JP": [
+          "Bambu Lab アカウント：サインインの期限が切れる1週間前に、再接続ボタン付きのお知らせが表示されるようになりました。後で通知するか、無視することもできます。お知らせは、設定を管理できるユーザーに表示されます。",
+          "MakerWorld からのインポートは、Bambu Lab のサインインの期限日に停止することはなくなりました。Bambu Lab がサインインを受け付けなくなるまで、引き続き利用できます。"
+        ],
+        "pt-BR": [
+          "Conta Bambu Lab: agora um aviso aparece uma semana antes de o seu login expirar, com um botão para reconectar a conta. Você também pode pedir para ser lembrado mais tarde ou ignorar o aviso. Ele é exibido para quem pode gerenciar as configurações.",
+          "As importações do MakerWorld não param mais na data em que o seu login da Bambu Lab expira. Elas continuam até a Bambu Lab deixar de aceitar o login."
+        ],
+        "zh-CN": [
+          "Bambu Lab 账户：现在会在登录过期前一周显示一条通知，并附有重新连接的按钮。您也可以选择稍后提醒或忽略此通知。此通知会向可以管理设置的用户显示。",
+          "Bambu Lab 登录过期当天，MakerWorld 导入不再停止，而会继续进行，直到 Bambu Lab 不再接受该登录。"
+        ]
+      }
+    },
+    {
       "version": "1.4.15",
       "releasedOn": "2026-12-16",
       "changes": [

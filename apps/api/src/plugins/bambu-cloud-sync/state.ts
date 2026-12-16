@@ -175,20 +175,23 @@ const connectionSchema = z.object({
 export type BambuCloudConnection = z.infer<typeof connectionSchema>
 
 /**
- * The connection as the browser may see it: everything except the token.
+ * The connection as the browser may see it: everything except the tokens.
  *
- * Built by omission of the one secret field rather than by listing the safe ones, so a
- * field added above cannot be forgotten here, but the token is named explicitly, so
- * removing it can never be an accident either.
+ * Both tokens are secret. Bambu often issues the SAME value as access and refresh token,
+ * so returning the refresh token hands out the whole sign-in.
+ *
+ * Built by omission of the secret fields rather than by listing the safe ones, so a
+ * display field added above cannot be forgotten here. The cost is that a new SECRET field
+ * must be added to this omission by hand.
  */
-export interface PublicBambuCloudConnection extends Omit<BambuCloudConnection, 'accessToken'> {
+export interface PublicBambuCloudConnection extends Omit<BambuCloudConnection, 'accessToken' | 'refreshToken'> {
   /** True when a token is held at all, never the token itself. */
   hasCredential: boolean
 }
 
 export function publicConnectionState(connection: BambuCloudConnection | null): PublicBambuCloudConnection | null {
   if (!connection) return null
-  const { accessToken: _accessToken, ...safe } = connection
+  const { accessToken: _accessToken, refreshToken: _refreshToken, ...safe } = connection
   return { ...safe, hasCredential: true }
 }
 

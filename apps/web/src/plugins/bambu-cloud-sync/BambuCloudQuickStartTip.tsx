@@ -12,17 +12,11 @@
  *
  * Counterpart: `BambuCloudSyncCard`, the full panel this points at.
  */
-import { useQuery } from '@tanstack/react-query'
 import CloudSyncRoundedIcon from '@mui/icons-material/CloudSyncRounded'
 import { QuickStartCard } from '../../components/QuickStartCard'
-import { apiFetch } from '../../lib/apiClient'
 import { BAMBU_CLOUD_ACCOUNT_SETTINGS_PATH } from './settings-route'
+import { useBambuCloudSyncStatus } from './useBambuCloudSyncStatus'
 import { useTr } from '../../localization/i18n'
-
-/** Only what this card needs; the real response carries the rest of the sync state. */
-interface QuickStartStatusResponse {
-  connection: { status: 'connected' | 'expired' } | null
-}
 
 export function BambuCloudQuickStartTip({
   workspacePath,
@@ -32,11 +26,7 @@ export function BambuCloudQuickStartTip({
   canOpenSettings?: boolean
 }): JSX.Element | null {
   const { tr } = useTr()
-  // Same key the sync card uses, so linking an account there updates this card without a refetch.
-  const statusQuery = useQuery({
-    queryKey: ['bambu-cloud-sync', 'status'],
-    queryFn: ({ signal }) => apiFetch<QuickStartStatusResponse>('/api/plugins/bambu-cloud-sync/status', { signal })
-  })
+  const statusQuery = useBambuCloudSyncStatus()
 
   // The status route is settings-manage gated, so a viewer without that permission gets a 403 and
   // no answer about linkage. Showing them a card they can neither judge nor act on is worse than

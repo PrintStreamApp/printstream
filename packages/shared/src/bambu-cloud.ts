@@ -425,3 +425,45 @@ export const bambuCloudSyncCheckResponseSchema = z.object({
 })
 
 export type BambuCloudSyncCheckResponse = z.infer<typeof bambuCloudSyncCheckResponseSchema>
+
+/**
+ * The part of the API plugin's `/status` answer that says whether the sign-in needs
+ * attention. The rest of that response belongs to the account card.
+ */
+export const bambuCloudSignInSchema = z.object({
+  status: z.enum(['connected', 'expired']),
+  /** When Bambu said the sign-in lapses. Absent or null when Bambu did not say. */
+  expiresAt: z.string().nullish(),
+  /** When someone last signed in. Tells one sign-in from the next. */
+  connectedAt: z.string().nullish()
+})
+
+export type BambuCloudSignIn = z.infer<typeof bambuCloudSignInSchema>
+
+/** How long before the stated expiry date people are asked to reconnect. */
+export const BAMBU_CLOUD_SIGN_IN_WARNING_MS = 7 * 24 * 60 * 60_000
+
+/**
+ * - `expiring`: still works, but the stated expiry is inside the warning window.
+ * - `lapsed`: the stated expiry has passed. The API keeps using the sign-in until Bambu
+ *   refuses it, which can happen at any time.
+ * - `rejected`: Bambu refused the sign-in, so nothing that uses the account works.
+ */
+export type BambuCloudSignInNotice = 'expiring' | 'lapsed' | 'rejected'
+
+/**
+ * Whether to ask someone to sign in to Bambu Lab again, and how urgent it is.
+ *
+ * A person has to act because automatic renewal is not known to work. Returns null when
+ * there is nothing to say, including when Bambu stated no expiry date: there is then
+ * nothing honest to warn about until Bambu refuses the sign-in.
+ */
+export function deriveBambuCloudSignInNotice(signIn: BambuCloudSignIn, nowMs: number): BambuCloudSignInNotice | null {
+  if (signIn.status === 'expired') return 'rejected'
+
+  const expiresAtMs = signIn.expiresAt ? Date.parse(signIn.expiresAt) : Number.NaN
+  if (!Number.isFinite(expiresAtMs)) return null
+
+  if (expiresAtMs <= nowMs) return 'lapsed'
+  return expiresAtMs - nowMs <= BAMBU_CLOUD_SIGN_IN_WARNING_MS ? 'expiring' : null
+}

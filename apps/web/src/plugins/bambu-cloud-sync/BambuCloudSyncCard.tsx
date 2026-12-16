@@ -21,13 +21,13 @@
 import { useState } from 'react'
 import { Alert, Button, Card, Chip, Divider, Stack, Typography } from '@mui/joy'
 import CloudSyncRoundedIcon from '@mui/icons-material/CloudSyncRounded'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { extractErrorMessage } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
 import { formatDateTime } from '../../lib/time'
 import { BambuCloudConnectDialog } from './BambuCloudConnectDialog'
-import { readCurrentWorkspaceScopeKey } from '../../lib/workspaceScope'
 import { useBambuCloudSyncCheck } from './useBambuCloudSyncCheck'
+import { useBambuCloudSyncStatus, type PendingDeletionConfirmation } from './useBambuCloudSyncStatus'
 import { invalidateBambuCloudSyncQueries } from './syncQueryInvalidation'
 import { BambuCloudSyncNotice } from './BambuCloudSyncNotice'
 import { joinSentences, useTr } from '../../localization/i18n'
@@ -51,41 +51,13 @@ interface SyncResult {
   route: 'bridge' | 'direct'
 }
 
-interface PendingDeletionConfirmation {
-  presetId: string
-  name: string
-  kind: string
-  /** `missingRemotely`: still local, gone from Bambu Cloud. `missingLocally`: the reverse. */
-  direction: 'missingRemotely' | 'missingLocally'
-  detectedAt: string
-}
-
-interface StatusResponse {
-  connection: {
-    account: string
-    region: 'global' | 'china'
-    status: 'connected' | 'expired'
-    lastSyncedAt?: string | null
-    lastError?: string | null
-    quotaBlockedKinds: string[]
-  } | null
-  syncedPresetCount: number
-  heldPresetCount: number
-  pendingDeletionConfirmations: PendingDeletionConfirmation[]
-}
-
-const STATUS_QUERY_KEY = ['bambu-cloud-sync', 'status']
-
 export function BambuCloudSyncCard(): JSX.Element {
   const { tr } = useTr()
   const queryClient = useQueryClient()
   const [connecting, setConnecting] = useState(false)
   const [lastResult, setLastResult] = useState<SyncResult | null>(null)
 
-  const statusQuery = useQuery({
-    queryKey: [...STATUS_QUERY_KEY, readCurrentWorkspaceScopeKey()],
-    queryFn: ({ signal }) => apiFetch<StatusResponse>('/api/plugins/bambu-cloud-sync/status', { signal })
-  })
+  const statusQuery = useBambuCloudSyncStatus()
   const checkQuery = useBambuCloudSyncCheck(statusQuery.data?.connection?.status === 'connected')
 
   const syncMutation = useMutation({

@@ -341,12 +341,13 @@ export const bambuCloudSyncPlugin: ApiPlugin = {
 
     // Publish the workspace's connection to the core seam other built-in plugins read
     // (`lib/bambu-account-registry.ts`). Consumers own their own action and policy gates;
-    // remote-imports uses it only when someone requests a MakerWorld import. An expired
-    // credential resolves to null rather than handing out a token that will 401.
+    // remote-imports uses it only when someone requests a MakerWorld import. A sign-in
+    // Bambu has refused resolves to null. One merely past its stated expiry date does not:
+    // Bambu has been seen accepting a sign-in days after that date, so only Bambu's own
+    // answer ends it, as preset sync already does.
     context.registerBambuAccountResolver(async ({ workspaceId }) => {
       const connection = await readConnection(context.settings.forWorkspace(workspaceId), logger)
       if (!connection || connection.status !== 'connected') return null
-      if (connection.expiresAt && new Date(connection.expiresAt) <= new Date()) return null
       return {
         accessToken: connection.accessToken,
         region: connection.region,
@@ -490,7 +491,7 @@ async function refreshWorkspaceCredentialIfDue(workspaceId: string, context: Api
     // shows up, when Bambu rejects the access token on a real call.
     context.logger.warn(
       `Could not renew the Bambu Cloud credential for workspace ${workspaceId}; leaving the existing sign-in in place `
-      + `(it remains valid until ${connection.expiresAt ?? 'an unknown time'}): ${extractErrorMessage(error)}`
+      + `(stated expiry: ${connection.expiresAt ?? 'unknown'}): ${extractErrorMessage(error)}`
     )
   }
 }

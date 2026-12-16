@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  BAMBU_CLOUD_SIGN_IN_WARNING_MS,
   bambuCloudSettingDetailSchema,
   bambuCloudSettingListSchema,
   isBambuCloudChallengeResponse,
@@ -9,6 +10,7 @@ import {
   parseBambuCloudUpdateTime,
   presetKindFromBambuCloudType,
   bambuCloudTypeFromPresetKind,
+  deriveBambuCloudSignInNotice,
   shouldPullFromCloud
 } from './bambu-cloud.js'
 
@@ -170,4 +172,32 @@ test('the listing keeps setting_id required, because a row without one cannot be
   assert.throws(() => bambuCloudSettingListSchema.parse({
     print: { private: [{ name: 'no id here' }], public: [] }
   }))
+})
+
+test('a sign-in asks for a reconnect from a week before its stated expiry, and keeps asking after it', () => {
+  const now = Date.parse('2026-12-16T12:00:00.000Z')
+  const noticeFor = (msUntilExpiry: number) => deriveBambuCloudSignInNotice(
+    { status: 'connected', expiresAt: new Date(now + msUntilExpiry).toISOString() },
+    now
+  )
+
+  assert.equal(noticeFor(BAMBU_CLOUD_SIGN_IN_WARNING_MS + 1), null)
+  assert.equal(noticeFor(BAMBU_CLOUD_SIGN_IN_WARNING_MS), 'expiring')
+  assert.equal(noticeFor(1), 'expiring')
+  // Bambu may refuse the sign-in at any time from here, so the request must outlive the
+  // date rather than end with the countdown.
+  assert.equal(noticeFor(0), 'lapsed')
+  assert.equal(noticeFor(-30 * 86_400_000), 'lapsed')
+})
+
+test('a refused sign-in always asks for a reconnect, whatever its stated expiry', () => {
+  const now = Date.now()
+  assert.equal(deriveBambuCloudSignInNotice({ status: 'expired' }, now), 'rejected')
+  assert.equal(deriveBambuCloudSignInNotice({ status: 'expired', expiresAt: new Date(now + 80 * 86_400_000).toISOString() }, now), 'rejected')
+})
+
+test('a working sign-in with no readable expiry date has nothing to warn about', () => {
+  assert.equal(deriveBambuCloudSignInNotice({ status: 'connected' }, Date.now()), null)
+  assert.equal(deriveBambuCloudSignInNotice({ status: 'connected', expiresAt: null }, Date.now()), null)
+  assert.equal(deriveBambuCloudSignInNotice({ status: 'connected', expiresAt: 'not a date' }, Date.now()), null)
 })
