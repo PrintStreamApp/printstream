@@ -28,8 +28,11 @@ import {
   getPrinterPrintOptionCapabilities,
   getResumeAvailability as getResumeAvailabilityText,
   getStopAvailability as getStopAvailabilityText,
+  printerConnectionValidationInputSchema,
   printerInputSchema,
+  printerMutationInputSchema,
   printerPrintOptionsSchema,
+  printerSchema,
   supportsPrinterChamberTemperatureDisplay,
   supportsPrinterAirductMode,
   supportsPrinterCamera,
@@ -923,6 +926,34 @@ test('printer input accepts mixed nozzle sizes for dual-nozzle models', () => {
   })
 
   assert.equal(parsed.success, true)
+})
+
+test('printer input bounds the connection details, while a saved printer always loads', () => {
+  const details = { name: 'Printer', host: 'printer.local', serial: '01P00A000000000', accessCode: '12345678' }
+  const saved = { ...details, id: 'printer-1', position: 0, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }
+
+  for (const host of ['192.168.1.20', 'p1s', 'printer.workshop.example.com', 'fd12:3456::20', `${'a'.repeat(60)}.local`]) {
+    assert.equal(printerInputSchema.safeParse({ ...details, host }).success, true, host)
+  }
+  // Pasted values keep being trimmed.
+  assert.equal(printerInputSchema.parse({ ...details, accessCode: ' 12345678\n' }).accessCode, '12345678')
+
+  const refused: Array<Partial<typeof details>> = [
+    { host: 'a'.repeat(254) },
+    { host: 'printer local' },
+    { serial: 'S'.repeat(65) },
+    { serial: 'SERIAL\n1' },
+    { accessCode: '1'.repeat(65) },
+    { accessCode: '1234\r\n5678' }
+  ]
+  for (const change of refused) {
+    const label = JSON.stringify(change).slice(0, 60)
+    const input = { ...details, ...change }
+    assert.equal(printerInputSchema.safeParse(input).success, false, label)
+    assert.equal(printerMutationInputSchema.safeParse({ ...input, bridgeId: 'bridge-1' }).success, false, label)
+    assert.equal(printerConnectionValidationInputSchema.safeParse(input).success, false, label)
+    assert.equal(printerSchema.safeParse({ ...saved, ...change }).success, true, label)
+  }
 })
 
 test('classifyLibraryFileKind recognizes STEP files as a first-class kind', () => {

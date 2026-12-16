@@ -14,15 +14,14 @@
  *  3. when `allowedHosts` is given, the host equals or is a subdomain of one of
  *     them (used to pin firmware downloads to Bambu's CDN).
  *
- * Note on scope: this validates the literal host. It deliberately does NOT block
- * general RFC-1918 private ranges, because self-hosted deployments legitimately
- * reach services on their own LAN (e.g. a self-hosted ntfy). It also does not yet
- * resolve hostnames to defeat DNS-rebinding; pinning with `allowedHosts` is the
- * strong control where the destination is known. Resolve-and-recheck hardening
- * is a worthwhile follow-up for the open-ended (ntfy) case.
+ * Note on scope: general RFC-1918 private ranges are deliberately allowed, because self-hosted
+ * deployments legitimately reach services on their own LAN (e.g. a self-hosted ntfy). This checks the
+ * URL as written; pinning with `allowedHosts` is the strong control where the destination is known,
+ * and `guarded-fetch.ts` applies a policy to redirects and resolved addresses where it is not.
  */
 import { isIP } from 'node:net'
 import { hostMatchesAllowList } from '@printstream/shared'
+import { classifyIpAddress, type IpAddressClass } from './ip-address-class.js'
 
 export interface OutboundUrlOptions {
   /** Allow `http:` in addition to `https:`. Default: https only. */
@@ -34,8 +33,17 @@ export interface OutboundUrlOptions {
   allowedHosts?: readonly string[]
 }
 
-/** Hostnames that always resolve into the local host and are never a valid target. */
-const BLOCKED_HOSTNAMES = new Set(['localhost'])
+/**
+ * Address kinds that are never a valid target. LAN kinds (`private`, `carrier-grade`) are absent on
+ * purpose: see the scope note above.
+ */
+const BLOCKED_ADDRESS_CLASSES: ReadonlySet<IpAddressClass> = new Set([
+  'unspecified',
+  'loopback',
+  'link-local',
+  'metadata',
+  'local-translation'
+])
 
 /**
  * Validates a server-fetched URL and returns the parsed `URL`. Throws a plain
@@ -57,10 +65,11 @@ export function assertSafeOutboundUrl(raw: string, options: OutboundUrlOptions =
   }
 
   // url.hostname keeps IPv6 brackets; strip them for the IP/hostname checks.
-  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  // A trailing dot only marks the name as fully qualified, so drop it before comparing.
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '')
   if (!host) throw new Error('URL host is not allowed.')
-  if (BLOCKED_HOSTNAMES.has(host)) throw new Error('URL host is not allowed.')
-  if (isIP(host) && isBlockedAddress(host)) throw new Error('URL host is not allowed.')
+  if (isLocalhostName(host)) throw new Error('URL host is not allowed.')
+  if (isIP(host) && isBlockedOutboundAddress(host)) throw new Error('URL host is not allowed.')
 
   if (options.allowedHosts && !hostMatchesAllowList(host, options.allowedHosts)) {
     throw new Error('URL host is not on the allow-list.')
@@ -69,34 +78,12 @@ export function assertSafeOutboundUrl(raw: string, options: OutboundUrlOptions =
   return url
 }
 
-/** True when an IP literal is loopback, unspecified, link-local, or metadata. */
-function isBlockedAddress(host: string): boolean {
-  const version = isIP(host)
-  if (version === 4) {
-    const [a, b] = host.split('.').map(Number)
-    if (a === 127) return true // 127.0.0.0/8 loopback
-    if (a === 0) return true // 0.0.0.0/8 "this network" / unspecified
-    if (a === 169 && b === 254) return true // 169.254.0.0/16 link-local (incl. metadata 169.254.169.254)
-    return false
-  }
-  if (version === 6) {
-    const normalized = host.replace(/%.*$/, '') // drop any zone id
-    if (normalized === '::1' || normalized === '::') return true // loopback / unspecified
-    if (normalized.startsWith('fe80')) return true // link-local
-    // IPv4-mapped IPv6, either dotted (::ffff:127.0.0.1) or, as `URL` normalizes
-    // it, hex (::ffff:7f00:1): recheck the embedded IPv4.
-    const mappedDotted = normalized.match(/^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/)
-    if (mappedDotted?.[1]) return isBlockedAddress(mappedDotted[1])
-    const mappedHex = normalized.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/)
-    const highHex = mappedHex?.[1]
-    const lowHex = mappedHex?.[2]
-    if (highHex && lowHex) {
-      const high = parseInt(highHex, 16)
-      const low = parseInt(lowHex, 16)
-      const ipv4 = `${(high >> 8) & 0xff}.${high & 0xff}.${(low >> 8) & 0xff}.${low & 0xff}`
-      return isBlockedAddress(ipv4)
-    }
-    return false
-  }
-  return false
+/** True for `localhost` and its subdomains, which resolve to the local host by definition. */
+export function isLocalhostName(host: string): boolean {
+  return host === 'localhost' || host.endsWith('.localhost')
+}
+
+/** True when an IP literal belongs to a network no outbound feature should reach. */
+function isBlockedOutboundAddress(host: string): boolean {
+  return BLOCKED_ADDRESS_CLASSES.has(classifyIpAddress(host))
 }

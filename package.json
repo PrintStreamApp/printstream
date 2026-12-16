@@ -1,6 +1,6 @@
 {
   "name": "printstream",
-  "version": "1.4.14",
+  "version": "1.4.15",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
   "packageManager": "npm@10.9.9",
@@ -60,8 +60,8 @@
     "typescript-eslint": "^8.63.0"
   },
   "dependencies": {
-    "@types/multer": "^1.4.13",
-    "multer": "^2.1.1"
+    "@types/multer": "^2.3.0",
+    "multer": "^2.5.0"
   },
   "allowScripts": {
     "@embedded-postgres/darwin-arm64@18.4.0-beta.17": true,

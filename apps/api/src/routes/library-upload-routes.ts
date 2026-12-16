@@ -16,6 +16,7 @@ import { requestHasDemoModeRestrictions } from '../lib/demo-mode.js'
 import { env } from '../lib/env.js'
 import { badRequest, conflict, HttpError, notFound } from '../lib/http-error.js'
 import { libraryDir } from '../lib/library-paths.js'
+import { createMultipartUpload } from '../lib/multipart-upload.js'
 import { prisma } from '../lib/prisma.js'
 import {
   uploadChunkMutex,
@@ -59,7 +60,7 @@ const chunkUploadInitSchema = z.object({
 })
 
 
-const upload = multer({
+const upload = createMultipartUpload({
   storage: multer.diskStorage({
     destination: (_request, _file, callback) => callback(null, libraryDir),
     filename: (_request, file, callback) => {
@@ -67,7 +68,7 @@ const upload = multer({
       callback(null, `${Date.now()}-${safe}`)
     }
   }),
-  limits: { fileSize: MAX_UPLOAD_BYTES }
+  maxFileBytes: MAX_UPLOAD_BYTES
 })
 
 /**

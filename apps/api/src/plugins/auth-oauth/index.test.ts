@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net'
 import type { Server } from 'node:http'
 import type { WsEvent } from '@printstream/shared'
 import type { RegisteredAuthProvider } from '../../lib/auth-registry.js'
+import { env } from '../../lib/env.js'
 import { HttpError } from '../../lib/http-error.js'
 import { PrinterEventBus } from '../../lib/printer-events.js'
 import { prisma } from '../../lib/prisma.js'
@@ -106,6 +107,57 @@ test('auth-oauth authorize redirects to the provider authorization endpoint with
   }
 })
 
+test('auth-oauth reaches a provider only through the workspace destination rules', async () => {
+  const originalSelfHosted = env.SELF_HOSTED
+  const originalFetch = globalThis.fetch
+  const requested: string[] = []
+  env.SELF_HOSTED = false
+  const router = express.Router()
+  await createAuthOauthPlugin({ async ensureDefaultGroups() {} }).register({
+    pluginName: 'auth-oauth',
+    logger: { info() {}, warn() {}, error() {} },
+    prisma: {} as never,
+    printerEvents: new PrinterEventBus(),
+    ws: { broadcast(_event: WsEvent) {} } as never,
+    router,
+    settings: {
+      async get(key) {
+        const values: Record<string, string> = {
+          'platform:enabled': 'true',
+          'platform:issuerUrl': 'http://192.168.1.10',
+          'platform:clientId': 'client-123',
+          'platform:clientSecret': 'secret-xyz'
+        }
+        return values[key] ?? null
+      },
+      async set() {},
+      async delete() {},
+      forWorkspace() { return this }
+    },
+    onShutdown() {},
+    registerPrintGuard() { return () => undefined },
+    registerSlotFilamentResolver() { return () => undefined },
+    registerPricedRecords() { return () => undefined },
+    registerBambuAccountResolver() { return () => undefined },
+    registerAuthProvider() { return () => undefined }
+  })
+  const app = express()
+  app.use('/api/plugins/auth-oauth', router)
+  const server = await listen(app)
+  const address = server.address() as AddressInfo
+  try {
+    globalThis.fetch = async (input) => { requested.push(String(input)); return new Response('{}') }
+    const response = await originalFetch(`http://127.0.0.1:${address.port}/api/plugins/auth-oauth/authorize`, { redirect: 'manual' })
+    assert.equal(response.status, 302)
+    assert.match(decodeURIComponent(response.headers.get('location') ?? '').replaceAll('+', ' '), /can only reach public addresses/)
+    assert.deepEqual(requested, [])
+  } finally {
+    globalThis.fetch = originalFetch
+    env.SELF_HOSTED = originalSelfHosted
+    await close(server)
+  }
+})
+
 test('auth-oauth provider metadata clears setupRequired once the workspace setup is complete', async () => {
   const router = express.Router()
   let registeredProvider: { id: string; setupRequired: boolean } | null = null
@@ -146,7 +198,7 @@ test('auth-oauth provider metadata clears setupRequired once the workspace setup
     registerAuthProvider(provider) {
       void Promise.resolve(typeof provider === 'function' ? provider() : provider)
         .then((resolved) => {
-          registeredProvider = { id: resolved.id, setupRequired: resolved.setupRequired }
+          registeredProvider = resolved && { id: resolved.id, setupRequired: resolved.setupRequired }
         })
       return () => undefined
     }
@@ -159,7 +211,10 @@ test('auth-oauth provider metadata clears setupRequired once the workspace setup
   })
 })
 
-test('auth-oauth config reads and writes workspace-scoped settings independently from platform settings', async () => {
+test('auth-oauth config reads and writes workspace-scoped settings independently from platform settings', async (t) => {
+  const originalSelfHosted = env.SELF_HOSTED
+  env.SELF_HOSTED = true
+  t.after(() => { env.SELF_HOSTED = originalSelfHosted })
   const router = express.Router()
   const originalWorkspaceFindUnique = prisma.workspace.findFirst
   const reads: string[] = []

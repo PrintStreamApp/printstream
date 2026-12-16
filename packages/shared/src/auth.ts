@@ -387,7 +387,17 @@ export const AUTH_RECENT_VERIFICATION_REQUIRED_CODE = AUTH_RECENT_VERIFICATION_R
 /** Its English text, which servers that predate catalog errors send without a code. */
 export const AUTH_RECENT_VERIFICATION_REQUIRED_MESSAGE = 'Verify your identity again to continue.'
 
-const authRedirectPathSchema = z.string().trim().min(1).max(512).refine((value) => value.startsWith('/'), {
+/**
+ * Whether a value is a path inside the app: it starts with `/` and a browser resolves it on the
+ * app's own origin. Anything that decides where someone lands after signing in must pass this.
+ */
+export function isAppRedirectPath(value: string): boolean {
+  if (!value.startsWith('/')) return false
+  const base = 'https://app.invalid'
+  return URL.canParse(value, base) && new URL(value, base).origin === base
+}
+
+const authRedirectPathSchema = z.string().trim().min(1).max(512).refine(isAppRedirectPath, {
   message: validationMessage('validation.auth.redirect-path')
 })
 
@@ -788,7 +798,9 @@ export const updateAuthUserPasskeyResponseSchema = z.object({
 export type UpdateAuthUserPasskeyResponse = z.infer<typeof updateAuthUserPasskeyResponseSchema>
 
 export const authUserInviteResponseSchema = z.object({
-  invite: authUserInviteResultSchema
+  invite: authUserInviteResultSchema,
+  /** The link the invite email carries. Absent from servers older than 1.4.15. */
+  inviteUrl: z.string().url().optional()
 })
 
 export type AuthUserInviteResponse = z.infer<typeof authUserInviteResponseSchema>

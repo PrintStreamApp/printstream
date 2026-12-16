@@ -28,10 +28,11 @@ import {
   uninstallExternalPlugin
 } from '../plugin/installer.js'
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
-import { requireRouteParam } from '../lib/request-helpers.js'
+import { createMultipartUpload } from '../lib/multipart-upload.js'
+import { requireRouteParam, singleUploadWithLimit } from '../lib/request-helpers.js'
 import { assertRequestPermission } from '../lib/authorization.js'
 import { assertFileUploadsAllowed } from '../lib/demo-mode.js'
-import { badRequest, forbidden, notFound } from '../lib/http-error.js'
+import { badRequest, forbidden, HttpError, notFound } from '../lib/http-error.js'
 import { broadcastPluginsChanged } from '../lib/ws-resource-events.js'
 import { invalidRequest } from '../lib/validation-error.js'
 
@@ -51,7 +52,7 @@ adminPluginsRouter.use((request, _response, next) => {
 /** Cap upload size so a malicious archive cannot fill the disk. */
 const MAX_PLUGIN_ARCHIVE_BYTES = 16 * 1024 * 1024
 
-const upload = multer({
+const upload = createMultipartUpload({
   storage: multer.diskStorage({
     destination: os.tmpdir(),
     filename: (_request, file, callback) => {
@@ -59,7 +60,16 @@ const upload = multer({
       callback(null, `bambu-plugin-${Date.now()}-${safe}`)
     }
   }),
-  limits: { fileSize: MAX_PLUGIN_ARCHIVE_BYTES }
+  maxFileBytes: MAX_PLUGIN_ARCHIVE_BYTES
+})
+
+const uploadArchive = singleUploadWithLimit({
+  upload,
+  field: 'package',
+  maxBytes: MAX_PLUGIN_ARCHIVE_BYTES,
+  onLimitExceeded: (maxBytes) =>
+    new HttpError(413, text('error.uploads.file-too-large', { limit: Math.round(maxBytes / (1024 * 1024)) })),
+  onMulterError: (error) => new HttpError(400, error.message)
 })
 
 function requireFileUploadsAllowed(_request: Request, _response: Response, next: NextFunction): void {
@@ -209,7 +219,7 @@ export function createSelfHostedPluginUploadGuard(isSelfHosted: () => boolean) {
 }
 
 // Demo gate first so demo visitors get the demo-specific message.
-adminPluginsRouter.post('/upload', requireFileUploadsAllowed, createSelfHostedPluginUploadGuard(isSelfHostedDeployment), upload.single('package'), async (request, response) => {
+adminPluginsRouter.post('/upload', requireFileUploadsAllowed, createSelfHostedPluginUploadGuard(isSelfHostedDeployment), uploadArchive, async (request, response) => {
   if (!request.file) throw badRequest(text('validation.request-invalid'))
   const tmpPath = path.resolve(request.file.path)
   try {

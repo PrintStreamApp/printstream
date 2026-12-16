@@ -11,7 +11,8 @@ import { isSelfHostedDeployment } from './deployment-mode.js'
 
 type AuthBootstrapBase = Omit<AuthBootstrap, 'permissions' | 'actor' | 'capabilities'>
 
-export type RegisteredAuthProviderResolver = () => RegisteredAuthProvider | Promise<RegisteredAuthProvider>
+/** Describes a provider in the current scope, or null when that scope does not have it. */
+export type RegisteredAuthProviderResolver = () => RegisteredAuthProvider | null | Promise<RegisteredAuthProvider | null>
 
 export interface RegisteredAuthProvider {
   id: string
@@ -84,7 +85,7 @@ class AuthProviderRegistry {
 
   private async resolveProviders(): Promise<RegisteredAuthProvider[]> {
     const providers = await Promise.all(Array.from(this.providers.values(), async (resolve) => await resolve()))
-    return providers.sort((left, right) => left.id.localeCompare(right.id))
+    return providers.filter((provider) => provider !== null).sort((left, right) => left.id.localeCompare(right.id))
   }
 }
 

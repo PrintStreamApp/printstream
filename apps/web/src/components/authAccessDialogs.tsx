@@ -1090,12 +1090,15 @@ export function AuthUserManagementDialog({
 
 export function DeleteAuthUserDialog({
   user,
+  keepsAccount,
   error,
   deleting,
   onClose,
   onConfirm
 }: {
   user: AuthUser
+  /** On the hosted service the account is shared, so only its access here is removed. */
+  keepsAccount: boolean
   error: string | null
   deleting: boolean
   onClose: () => void
@@ -1110,7 +1113,7 @@ export function DeleteAuthUserDialog({
         <DialogContent>
           <Stack spacing={1}>
             <Typography level="body-sm" textColor="text.tertiary">
-              {tr('access.users.delete-description')}
+              {keepsAccount ? tr('access.users.remove-description') : tr('access.users.delete-description')}
             </Typography>
             {error && (
               <Alert color="danger" variant="soft">

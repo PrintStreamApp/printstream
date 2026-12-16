@@ -19,14 +19,16 @@
  * single operator topic.
  */
 import type { ApiPlugin } from '../../plugin/types.js'
-import { badRequest } from '../../lib/http-error.js'
 import { env } from '../../lib/env.js'
-import { assertSafeOutboundUrl } from '../../lib/outbound-url-guard.js'
 import { isManagedBridgeMode } from '../../lib/managed-bridge.js'
 import { registerChannelRecipientRoutes } from '../../lib/notification-recipient-routes.js'
 import { resolveChannelDeliveryUrls } from '../../lib/notification-recipients.js'
 import { subscribePrinterNotifications } from '../../lib/notification-format.js'
-import { text } from '@printstream/shared'
+import {
+  assertWorkspaceDestination,
+  assertWorkspaceDestinationResolves,
+  fetchWorkspaceDestination
+} from '../../lib/workspace-destination.js'
 
 /** Bound outbound webhook POSTs so a slow/unreachable host can't wedge delivery. */
 const OUTBOUND_TIMEOUT_MS = 10_000
@@ -53,16 +55,9 @@ const RECIPIENT_OPTIONS = {
   channelLabel: 'ntfy',
   legacyUrlKey: 'topicUrl',
   legacyLabel: 'ntfy topic',
-  // The API POSTs to these URLs on every notification, so validate each as a
-  // safe outbound target (no loopback/link-local/metadata SSRF). http is
-  // allowed for self-hosted LAN ntfy instances.
-  validateUrl: (url: string) => {
-    try {
-      assertSafeOutboundUrl(url, { allowHttp: true })
-    } catch (error) {
-      throw badRequest(error instanceof Error ? error.message : text('error.notifications-ntfy.invalid-topic-url'))
-    }
-  }
+  // The API POSTs to these URLs on every notification, so each must be somewhere this deployment
+  // may send to. http is allowed for self-hosted LAN ntfy instances.
+  validateUrl: assertWorkspaceDestinationResolves
 }
 
 export const notificationsNtfyPlugin: ApiPlugin = {
@@ -108,14 +103,21 @@ export const notificationsNtfyPlugin: ApiPlugin = {
         const results = await Promise.allSettled(urls.map(async (topicUrl) => {
           // Re-check at delivery: the env fallback is operator-supplied and a
           // stored value could predate the write-time guard. Skip (don't
-          // throw) on an unsafe target.
+          // throw) on an unsafe target, so the other topics still get theirs.
           try {
-            assertSafeOutboundUrl(topicUrl, { allowHttp: true })
+            assertWorkspaceDestination(topicUrl)
           } catch (error) {
             context.logger.warn('skipping ntfy delivery to an unsafe topic URL', error)
             return
           }
-          const res = await fetch(topicUrl, { method: 'POST', headers, body: message.body, signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS) })
+          const res = await fetchWorkspaceDestination(topicUrl, {
+            method: 'POST',
+            headers,
+            body: message.body,
+            signal: AbortSignal.timeout(OUTBOUND_TIMEOUT_MS)
+          })
+          // ntfy's reply is never read; releasing it frees the connection.
+          await res.body?.cancel().catch(() => undefined)
           if (!res.ok) {
             // The topic URL is a secret, so only the status code is included.
             throw new Error(`ntfy responded ${res.status}`)

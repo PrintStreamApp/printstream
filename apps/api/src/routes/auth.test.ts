@@ -2559,9 +2559,10 @@ test('workspace admin users can disable sign-in for other workspace admins', asy
   })
 })
 
-test('platform admin users can delete the last remaining workspace admin', async () => {
+test('platform admin users can remove the last remaining workspace admin, whose account is kept', async () => {
   const createdAt = new Date('2026-05-04T00:00:00.000Z')
   const workspaceAdminPermissions = filterPermissionsForWorkspaceContext(permissionValues)
+  let membershipRemoved = false
   let deletedUserId: string | null = null
 
   prisma.authUser.findFirst = ((async () => ({
@@ -2580,7 +2581,7 @@ test('platform admin users can delete the last remaining workspace admin', async
     authUserGroupMembership: { deleteMany(): Promise<unknown> }
     authWorkspaceMembership: { delete(): Promise<unknown> }
     authUser: {
-      findUnique(): Promise<{ isPlatformUser: boolean; _count: { workspaceMemberships: number } }>
+      findUnique(): Promise<{ createdAt: Date; isPlatformUser: boolean; _count: Record<string, number> }>
       delete(args: { where: { id: string } }): Promise<unknown>
     }
   }) => Promise<T>) => await run({
@@ -2591,14 +2592,17 @@ test('platform admin users can delete the last remaining workspace admin', async
     },
     authWorkspaceMembership: {
       async delete() {
-        return {}
+        membershipRemoved = true
+        return { createdAt }
       }
     },
     authUser: {
       async findUnique() {
         return {
+          createdAt,
           isPlatformUser: false,
-          _count: { workspaceMemberships: 0 }
+          // They have signed in, so the account is theirs to keep.
+          _count: { workspaceMemberships: 0, customers: 0, customerMemberships: 0, sessions: 1, passkeys: 0 }
         }
       },
       async delete(args) {
@@ -2629,7 +2633,8 @@ test('platform admin users can delete the last remaining workspace admin', async
     })
 
     assert.equal(response.status, 204)
-    assert.equal(deletedUserId, 'user-workspace-admin')
+    assert.equal(membershipRemoved, true)
+    assert.equal(deletedUserId, null)
   })
 })
 

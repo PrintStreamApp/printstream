@@ -34,6 +34,18 @@ test('blocks loopback, unspecified, link-local and cloud metadata hosts', () => 
   }
 })
 
+test('applies the same rule to an address however it is written', () => {
+  const urls = (ipv4Hex: string) => [`http://[::ffff:${ipv4Hex}]/x`, `http://[::${ipv4Hex}]/x`, `http://[64:ff9b::${ipv4Hex}]/x`, `http://[2002:${ipv4Hex}::1]/x`]
+
+  for (const raw of [...urls('7f00:1'), ...urls('a9fe:a9fe'), 'http://localhost./x', 'http://printer.localhost/x']) {
+    assert.throws(() => assertSafeOutboundUrl(raw, { allowHttp: true }), /not allowed/i, `expected ${raw} to be blocked`)
+  }
+  // 192.168.1.10 and a Tailscale address: LAN destinations stay allowed in every spelling too.
+  for (const raw of [...urls('c0a8:10a'), 'http://100.101.102.103/x', 'http://[fd12:3456::10]/x']) {
+    assert.doesNotThrow(() => assertSafeOutboundUrl(raw, { allowHttp: true }), `expected ${raw} to be allowed`)
+  }
+})
+
 test('allows RFC-1918 private LAN hosts so self-hosted services keep working', () => {
   // Intentional: self-hosted deployments reach services on their own LAN.
   assert.doesNotThrow(() => assertSafeOutboundUrl('http://192.168.1.10:8080/topic', { allowHttp: true }))

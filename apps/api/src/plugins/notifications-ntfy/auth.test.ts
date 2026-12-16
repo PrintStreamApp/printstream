@@ -1,15 +1,31 @@
 process.env.NODE_ENV = 'test'
 
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import dns from 'node:dns/promises'
+import { afterEach, beforeEach, mock, test } from 'node:test'
 import express from 'express'
 import type { AddressInfo } from 'node:net'
 import type { Server } from 'node:http'
+import { setTimeout as delay } from 'node:timers/promises'
 import { SETTINGS_MANAGE_PERMISSION } from '@printstream/shared'
 import type { RequestAuthContext } from '../../lib/auth-context.js'
+import { env } from '../../lib/env.js'
 import { HttpError } from '../../lib/http-error.js'
 import { PrinterEventBus } from '../../lib/printer-events.js'
 import { notificationsNtfyPlugin } from './index.js'
+
+const originalSelfHosted = env.SELF_HOSTED
+
+beforeEach(() => {
+  // Saving looks a hostname up on the hosted service; answer here instead of asking the network.
+  mock.method(dns, 'lookup', async (hostname: string) =>
+    [{ address: hostname === 'ntfy.internal.example' ? '10.0.0.5' : '93.184.216.34', family: 4 }])
+})
+
+afterEach(() => {
+  mock.restoreAll()
+  env.SELF_HOSTED = originalSelfHosted
+})
 
 test('ntfy settings require authentication once auth is enabled', async () => {
   await withNtfyApp({
@@ -109,10 +125,115 @@ test('ntfy rejects an SSRF topic URL (cloud metadata / loopback)', async () => {
   })
 })
 
+/** Deliver one notification to `topicUrls`, answering each outgoing request with `respond`. */
+async function deliverTo(topicUrls: string[], respond: (url: string) => Response) {
+  const originalFetch = globalThis.fetch
+  const requests: Array<{ url: string; method?: string; body: unknown; pooled: boolean }> = []
+  const warnings: string[] = []
+  const printerEvents = new PrinterEventBus()
+  const recipients = topicUrls.map((url, index) => ({ id: `topic-${index}`, label: `Topic ${index}`, url }))
+  try {
+    await withNtfyApp({
+      authEnabled: false,
+      actor: { type: 'anonymous' },
+      permissions: [],
+      runtimePolicy: { demoMode: false }
+    }, async () => {
+      globalThis.fetch = async (input, init) => {
+        const url = String(input)
+        requests.push({ url, method: init?.method, body: init?.body, pooled: Boolean((init as { dispatcher?: unknown } | undefined)?.dispatcher) })
+        const response = respond(url)
+        const location = response.headers.get('location')
+        // As the real one does: without `redirect: 'manual'`, `fetch` follows on its own.
+        return location && init?.redirect !== 'manual' ? await globalThis.fetch(location, init) : response
+      }
+      printerEvents.emit('platform.notification', {
+        message: {
+          id: 'message-1',
+          category: 'job.finished',
+          level: 'success',
+          title: 'Print finished',
+          body: 'Benchy is done',
+          timestamp: '2026-01-01T00:00:00.000Z',
+          workspaceId: 'test-workspace'
+        }
+      })
+      // Delivery is fire-and-forget, so give it a moment to make every request it is going to make.
+      await delay(50)
+    }, {
+      initialSettings: { 'workspace:test-workspace:recipients': JSON.stringify(recipients) },
+      printerEvents,
+      warn: (message, error) => { warnings.push(`${message}: ${error instanceof Error ? error.message : String(error)}`) }
+    })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+  return { requests, warnings }
+}
+
+test('ntfy delivery checks where a topic redirects before following it', async () => {
+  for (const selfHosted of [true, false]) {
+    env.SELF_HOSTED = selfHosted
+    const { requests, warnings } = await deliverTo(['https://ntfy.example/topic'], (url) => url.startsWith('https:')
+      ? new Response(null, { status: 307, headers: { Location: 'http://localhost:8080/topic' } })
+      : new Response('{}'))
+    assert.deepEqual(requests.map((request) => request.url), ['https://ntfy.example/topic'])
+    assert.equal(warnings.length, 1)
+  }
+})
+
+test('a self-hosted server delivers to a LAN topic, including one that redirects', async () => {
+  env.SELF_HOSTED = true
+  const { requests, warnings } = await deliverTo(['http://192.168.1.10/topic'], (url) => url.startsWith('http:')
+    ? new Response(null, { status: 308, headers: { Location: 'https://192.168.1.10/topic' } })
+    : new Response('{}'))
+  assert.deepEqual(requests.map(({ url, method, body }) => ({ url, method, body })), [
+    { url: 'http://192.168.1.10/topic', method: 'POST', body: 'Benchy is done' },
+    { url: 'https://192.168.1.10/topic', method: 'POST', body: 'Benchy is done' }
+  ])
+  assert.ok(requests.every((request) => request.pooled), 'deliveries use their own connection pool')
+  assert.deepEqual(warnings, [])
+})
+
+test('the hosted service skips a saved private topic with a warning and still delivers the others', async () => {
+  env.SELF_HOSTED = false
+  const { requests, warnings } = await deliverTo(
+    ['http://192.168.1.10/topic', 'http://100.101.102.103/topic', 'https://ntfy.example/topic'],
+    () => new Response('{}')
+  )
+  assert.deepEqual(requests.map((request) => request.url), ['https://ntfy.example/topic'])
+  assert.equal(warnings.length, 2)
+  assert.ok(warnings.every((warning) => /can only reach public addresses/.test(warning)))
+  assert.ok(warnings.every((warning) => !warning.includes('192.168')), 'topic URLs are secrets')
+})
+
+test('saving a private topic is refused on the hosted service and accepted when self-hosted', async () => {
+  const privateTopics = ['http://192.168.1.10/topic', 'http://100.101.102.103/topic', 'http://ntfy.internal.example/topic']
+  for (const selfHosted of [true, false]) {
+    env.SELF_HOSTED = selfHosted
+    await withNtfyApp({
+      authEnabled: true,
+      actor: { type: 'user', userId: 'user-1' },
+      permissions: [SETTINGS_MANAGE_PERMISSION],
+      runtimePolicy: { demoMode: false }
+    }, async ({ baseUrl }) => {
+      for (const url of privateTopics) {
+        const response = await fetch(`${baseUrl}/api/plugins/notifications-ntfy/recipients`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url, audience: 'everyone' })
+        })
+        assert.equal(response.status, selfHosted ? 201 : 400, `${url} self-hosted ${selfHosted}`)
+        if (!selfHosted) assert.match((await response.json() as { error: string }).error, /can only reach public addresses/)
+      }
+    })
+  }
+})
+
 async function withNtfyApp(
   auth: RequestAuthContext,
   run: (context: { baseUrl: string }) => Promise<void>,
-  options: { initialSettings?: Record<string, string> } = {}
+  options: { initialSettings?: Record<string, string>; printerEvents?: PrinterEventBus; warn?: (message: string, error?: unknown) => void } = {}
 ): Promise<void> {
   const app = express()
   app.use(express.json())
@@ -135,7 +256,7 @@ async function withNtfyApp(
   const settings = new Map<string, string>(Object.entries(options.initialSettings ?? {}))
   await notificationsNtfyPlugin.register({
     pluginName: 'notifications-ntfy',
-    logger: { info() {}, warn() {}, error() {} },
+    logger: { info() {}, warn: options.warn ?? (() => {}), error() {} },
     prisma: {
       authUser: {
         async findUnique() { return { displayName: 'User One', email: 'user1@example.com' } }
@@ -144,7 +265,7 @@ async function withNtfyApp(
         async findMany() { return [] }
       }
     } as never,
-    printerEvents: new PrinterEventBus(),
+    printerEvents: options.printerEvents ?? new PrinterEventBus(),
     ws: { broadcast() {} } as never,
     router,
     settings: {

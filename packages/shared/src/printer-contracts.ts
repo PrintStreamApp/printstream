@@ -264,10 +264,31 @@ const printerBaseSchema = z.object({
   })).default([])
 })
 
-export const printerInputSchema = printerBaseSchema
+/** A control character, which no printer setting contains and the printer protocols cannot carry. */
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/
+
+/**
+ * Bounds on the connection details a person enters, each well past anything a real printer uses: a
+ * DNS name is at most 253 characters, a serial number is 15, and an access code is 8.
+ *
+ * They apply to input only. `printerSchema` stays unbounded, so a printer saved before these
+ * existed still loads, reaches its bridge, and can be corrected.
+ */
+const printerConnectionInputShape = {
+  host: printerBaseSchema.shape.host.pipe(z.string().max(253).regex(/^\S+$/)),
+  serial: printerBaseSchema.shape.serial.pipe(
+    z.string().max(64).refine((value) => !CONTROL_CHARACTER_PATTERN.test(value))
+  ),
+  accessCode: printerBaseSchema.shape.accessCode.pipe(
+    z.string().max(64).refine((value) => !CONTROL_CHARACTER_PATTERN.test(value))
+  )
+}
+
+export const printerInputSchema = printerBaseSchema.extend(printerConnectionInputShape)
 export type PrinterInput = z.infer<typeof printerInputSchema>
 
-export const printerMutationInputSchema = printerBaseSchema.extend({
+export const printerMutationInputSchema = printerInputSchema.extend({
   bridgeId: z.string().trim().min(1),
   /**
    * Manual lifetime-stats adjustments (usage from outside PrintStream's tracking,
@@ -1150,7 +1171,7 @@ export const discoveredPrintersSchema = z.object({
 })
 export type DiscoveredPrinters = z.infer<typeof discoveredPrintersSchema>
 
-export const printerConnectionValidationInputSchema = printerBaseSchema.pick({
+export const printerConnectionValidationInputSchema = printerInputSchema.pick({
   host: true,
   serial: true,
   accessCode: true

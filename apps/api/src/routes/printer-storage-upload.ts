@@ -16,6 +16,7 @@ import { requireRequestPermission } from '../lib/authorization.js'
 import { assertPrinterMutationsAllowed } from '../lib/demo-mode.js'
 import { env } from '../lib/env.js'
 import { badRequest } from '../lib/http-error.js'
+import { createMultipartUpload } from '../lib/multipart-upload.js'
 import { requireWorkspaceOwnedConnectedPrinter } from '../lib/printer-access.js'
 import { uploadFileToPrinterPath } from '../lib/printer-ftp.js'
 import { clearPrinterStorageThreeMfInspectionCache } from '../lib/printer-storage-3mf.js'
@@ -24,7 +25,7 @@ import { broadcastPrinterStorageChanged } from '../lib/ws-resource-events.js'
 import { normalizePrinterPath } from './printer-storage-policy.js'
 
 const MAX_PRINTER_STORAGE_UPLOAD_BYTES = env.LIBRARY_MAX_UPLOAD_BYTES
-const printerStorageUpload = multer({
+const printerStorageUpload = createMultipartUpload({
   storage: multer.diskStorage({
     destination: (_request, _file, callback) => callback(null, tmpdir()),
     filename: (_request, file, callback) => {
@@ -32,7 +33,7 @@ const printerStorageUpload = multer({
       callback(null, `${Date.now()}-${safe}`)
     }
   }),
-  limits: { fileSize: MAX_PRINTER_STORAGE_UPLOAD_BYTES }
+  maxFileBytes: MAX_PRINTER_STORAGE_UPLOAD_BYTES
 })
 
 function uploadSinglePrinterStorageFile(field: string) {

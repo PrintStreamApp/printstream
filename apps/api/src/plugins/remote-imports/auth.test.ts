@@ -234,6 +234,37 @@ test('remote imports block bracketed IPv6 literals without resolving them', asyn
   assert.equal(isBlockedRemoteImportAddress('2606:2800:220:1:248:1893:25c8:1946'), false)
 })
 
+test('remote imports refuse a private address however it is written', async () => {
+  const unexpectedLookup = async () => { throw new Error('a literal address must not be resolved') }
+  for (const ipv4Hex of ['7f00:1', 'a9fe:a9fe', 'a00:c', 'c0a8:114', '6440:1']) {
+    for (const host of [`[::ffff:${ipv4Hex}]`, `[::${ipv4Hex}]`, `[64:ff9b::${ipv4Hex}]`, `[2002:${ipv4Hex}::1]`]) {
+      await assert.rejects(
+        assertRemoteImportUrlAllowed(`http://${host}/file.gcode`, unexpectedLookup),
+        /private or local network/i,
+        host
+      )
+    }
+  }
+  await assert.rejects(assertRemoteImportUrlAllowed('http://localhost./file.gcode', unexpectedLookup), /private or local network/i)
+  await assert.doesNotReject(assertRemoteImportUrlAllowed('https://[2606:2800:220:1:248:1893:25c8:1946]/file.gcode', unexpectedLookup))
+})
+
+test('remote imports connect through the address-checking pool', async () => {
+  const originalFetch = globalThis.fetch
+  let dispatcher: unknown
+  globalThis.fetch = async (_url, init) => {
+    dispatcher = (init as RequestInit & { dispatcher?: unknown } | undefined)?.dispatcher
+    return new Response('gcode bytes')
+  }
+  try {
+    const download = await downloadToTempFile('https://93.184.216.34/model.gcode')
+    await rm(download.cleanupPath, { recursive: true, force: true })
+    assert.ok(dispatcher, 'the download must not use the default connection pool')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
 test('remote imports reject localhost direct file URLs without starting the download', async () => {
   await withRemoteImportsApp({
     authEnabled: false,

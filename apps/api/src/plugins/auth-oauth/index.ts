@@ -3,8 +3,9 @@
  *
  * This built-in plugin owns a configurable authorization-code + PKCE flow for
  * external identity providers. It authenticates existing users by verified
- * email address, and bootstraps the first auth user as an Admin when no auth
- * users exist yet.
+ * email address. On the hosted service single sign-on is managed by PrintStream:
+ * only the platform scope has a provider, and it signs in existing platform
+ * users without creating any.
  *
  * Routes:
  * - `GET /api/plugins/auth-oauth/config`: current provider configuration.
@@ -18,6 +19,7 @@ import {
   AUTH_PROVIDERS_MANAGE_PERMISSION,
   authProviderEnabledStateSchema,
   authOauthProviderConfigSchema,
+  isAppRedirectPath,
   updateAuthProviderEnabledRequestSchema,
   updateAuthOauthProviderConfigRequestSchema,
   type AuthOauthProviderConfig,
@@ -29,13 +31,16 @@ import type { ApiPlugin } from '../../plugin/types.js'
 import type { RegisteredAuthProvider } from '../../lib/auth-registry.js'
 import { annotateRequestAuditLog } from '../../lib/audit-logs.js'
 import { assertAuthProviderCanChangeState, restoreSupportAccessWhenWorkspaceAuthDisabled } from '../../lib/auth-provider-guard.js'
+import { isSelfHostedDeployment } from '../../lib/deployment-mode.js'
 import { broadcastAuthChangedForWorkspace } from '../../lib/auth-change-events.js'
 import {
+  isSingleSignOnManaged,
   readScopedAuthProviderEnabled,
   readScopedAuthProviderSetupComplete,
   writeScopedAuthProviderEnabled,
   writeScopedAuthProviderSetupComplete
 } from '../../lib/auth-provider-state.js'
+import { fetchWorkspaceDestination } from '../../lib/workspace-destination.js'
 import { readAuthSessionMaxAgeSeconds } from '../../lib/auth-policy.js'
 import { createUserSession, readRequestCookie, setAuthSessionCookie, setCookieHeader } from '../../lib/auth-session.js'
 import type { AnyPrismaClient } from '../../lib/prisma.js'
@@ -62,6 +67,9 @@ const OAUTH_REDIRECT_COOKIE_NAME = 'printstream_oauth_redirect'
 // (JWKS signature + iss/aud/exp + nonce) and reintroduce the nonce here.
 const OAUTH_FLOW_MAX_AGE_SECONDS = 10 * 60
 
+/** Routes reached by navigation, which answer a problem on the sign-in page rather than as JSON. */
+const BROWSER_FLOW_PATHS: ReadonlySet<string> = new Set(['/authorize', '/callback'])
+
 interface OidcDiscoveryDocument {
   authorizationEndpoint: string
   tokenEndpoint: string
@@ -86,7 +94,8 @@ interface AuthOauthPluginDeps {
 
 const defaultDeps: AuthOauthPluginDeps = {
   ensureDefaultGroups: ensureBuiltInAuthGroups,
-  fetch: globalThis.fetch.bind(globalThis)
+  // A workspace names its own provider, so every request to one goes through the destination rules.
+  fetch: (input, init) => fetchWorkspaceDestination(String(input), init)
 }
 
 export function createAuthOauthPlugin(overrides: Partial<AuthOauthPluginDeps> = {}): ApiPlugin {
@@ -100,7 +109,8 @@ export function createAuthOauthPlugin(overrides: Partial<AuthOauthPluginDeps> = 
     version: '0.1.0',
     description: 'Sign in through your own identity provider.',
     async register(context) {
-      const buildProvider = async (): Promise<RegisteredAuthProvider> => {
+      const buildProvider = async (): Promise<RegisteredAuthProvider | null> => {
+        if (isSingleSignOnManaged()) return null
         const config = await readOauthConfig(context.settings)
         const setupComplete = await readScopedAuthProviderSetupComplete(context.settings)
         return {
@@ -121,6 +131,22 @@ export function createAuthOauthPlugin(overrides: Partial<AuthOauthPluginDeps> = 
       }
 
       context.registerAuthProvider(buildProvider)
+
+      // Before every route, including the two a browser is sent to, so none can act on settings the
+      // provider above does not offer.
+      context.router.use((request, response, next) => {
+        if (!isSingleSignOnManaged()) {
+          next()
+          return
+        }
+        const refusal = forbidden(text('error.auth-oauth.managed-by-hosted-service'))
+        if (request.method === 'GET' && BROWSER_FLOW_PATHS.has(request.path)) {
+          clearOauthFlowCookies(response)
+          redirectToAuthError(response, refusal.message)
+          return
+        }
+        next(refusal)
+      })
 
       context.router.get('/enabled', requireRequestPermission(AUTH_PROVIDERS_MANAGE_PERMISSION), async (_request, response) => {
         response.json(authProviderEnabledStateSchema.parse({
@@ -539,6 +565,9 @@ async function findOrProvisionOauthUser(
     }
   }
 
+  // The hosted service's platform accounts are created by its operators, never by signing in.
+  if (!isSelfHostedDeployment()) return null
+
   const userCount = workspace
     ? await prisma.authWorkspaceMembership.count({
         where: {
@@ -646,10 +675,7 @@ function resolvePostSignInWorkspaceId(user: {
 }
 
 function sanitizeRedirectPath(value: string | null): string {
-  if (!value || !value.startsWith('/')) {
-    return '/auth'
-  }
-  return value.slice(0, 512)
+  return value && value.length <= 512 && isAppRedirectPath(value) ? value : '/auth'
 }
 
 function buildCallbackUrl(request: Request): string {

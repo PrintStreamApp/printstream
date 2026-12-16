@@ -1,6 +1,53 @@
 {
   "releases": [
     {
+      "version": "1.4.15",
+      "releasedOn": "2026-12-16",
+      "changes": [
+        "Security update: importing from links, uploading files and sending ntfy notifications now have stricter checks. Please update self-hosted servers and bridges soon.",
+        {
+          "text": "PrintStream Cloud: ntfy topics must use an address that is available on the internet.",
+          "channels": ["in-app"]
+        },
+        {
+          "text": "PrintStream Cloud: removing someone from a workspace now keeps their PrintStream account.",
+          "channels": ["in-app"]
+        }
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "Sicherheitsupdate: Für das Importieren über Links, das Hochladen von Dateien und das Senden von ntfy-Benachrichtigungen gelten jetzt strengere Prüfungen. Bitte aktualisiere selbst gehostete Server und Bridges bald.",
+          "PrintStream Cloud: ntfy-Topics müssen eine Adresse verwenden, die im Internet erreichbar ist.",
+          "PrintStream Cloud: Wenn du jemanden aus einem Workspace entfernst, bleibt das PrintStream-Konto der Person jetzt erhalten."
+        ],
+        "es-ES": [
+          "Actualización de seguridad: la importación desde enlaces, la subida de archivos y el envío de notificaciones de ntfy ahora tienen comprobaciones más estrictas. Actualiza pronto los servidores autoalojados y los Bridges.",
+          "PrintStream Cloud: los temas de ntfy deben usar una dirección disponible en Internet.",
+          "PrintStream Cloud: al quitar a alguien de un espacio de trabajo, ahora se conserva su cuenta de PrintStream."
+        ],
+        "fr-FR": [
+          "Mise à jour de sécurité : l’importation depuis des liens, le téléversement de fichiers et l’envoi de notifications ntfy font désormais l’objet de vérifications plus strictes. Veuillez mettre rapidement à jour les serveurs auto-hébergés et les Bridges.",
+          "PrintStream Cloud : les sujets ntfy doivent utiliser une adresse accessible sur Internet.",
+          "PrintStream Cloud : lorsque vous retirez une personne d’un espace de travail, son compte PrintStream est désormais conservé."
+        ],
+        "ja-JP": [
+          "セキュリティアップデート：リンクからのインポート、ファイルのアップロード、ntfy 通知の送信で、より厳格なチェックを行うようになりました。セルフホストのサーバーと Bridge は、早めにアップデートしてください。",
+          "PrintStream Cloud：ntfy トピックには、インターネットからアクセスできるアドレスを使用する必要があります。",
+          "PrintStream Cloud：ワークスペースからユーザーを削除しても、そのユーザーの PrintStream アカウントは保持されるようになりました。"
+        ],
+        "pt-BR": [
+          "Atualização de segurança: a importação a partir de links, o envio de arquivos e o envio de notificações do ntfy agora têm verificações mais rigorosas. Atualize logo os servidores auto-hospedados e os Bridges.",
+          "PrintStream Cloud: os tópicos do ntfy precisam usar um endereço disponível na internet.",
+          "PrintStream Cloud: ao remover alguém de um espaço de trabalho, a conta do PrintStream dessa pessoa agora é mantida."
+        ],
+        "zh-CN": [
+          "安全更新：从链接导入、上传文件和发送 ntfy 通知现在采用更严格的检查。请尽快更新自托管服务器和 Bridge。",
+          "PrintStream Cloud：ntfy 主题必须使用可从互联网访问的地址。",
+          "PrintStream Cloud：将某人从工作区移除后，其 PrintStream 账户现在会保留。"
+        ]
+      }
+    },
+    {
       "version": "1.4.14",
       "releasedOn": "2026-12-15",
       "changes": [

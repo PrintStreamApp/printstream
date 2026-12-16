@@ -51,6 +51,7 @@ import { discardHiddenSlicedOutput, persistLibraryFileFromLocalPath } from '../l
 import { resolveLibraryObjMaterialCompanions } from '../lib/library-obj-materials.js'
 import { describeImportFormats, detectImportFormat, meshToBinaryStl, parseImportedMesh, type ImportedMesh } from '../lib/mesh-import.js'
 import { extractThreeMfImportMesh } from '../lib/three-mf-mesh-extract.js'
+import { createMultipartUpload } from '../lib/multipart-upload.js'
 import { prisma } from '../lib/prisma.js'
 import { requireRequestWorkspaceId, requireRouteParam, sendModelBuffer } from '../lib/request-helpers.js'
 import { buildEditedThreeMf, createObjectCustomizedThreeMf, embedPlateThumbnails, rekeyReplacedObjectOverrides } from '../lib/three-mf.js'
@@ -94,9 +95,10 @@ const boundedImportMemoryStorage: multer.StorageEngine = {
   }
 }
 
-const upload = multer({
+const upload = createMultipartUpload({
   storage: boundedImportMemoryStorage,
-  limits: { fileSize: MAX_IMPORT_UPLOAD_BYTES, files: MAX_OBJ_MATERIAL_FILES + MAX_OBJ_TEXTURE_FILES + 1 }
+  maxFileBytes: MAX_IMPORT_UPLOAD_BYTES,
+  maxFiles: MAX_OBJ_MATERIAL_FILES + MAX_OBJ_TEXTURE_FILES + 1
 })
 
 export const editorRouter = Router()
@@ -140,6 +142,8 @@ const uploadImportFiles: RequestHandler = (request, response, next) => {
         next(badRequest(text('error.editor.unexpected-file-field-model-import')))
         return
       }
+      next(new HttpError(400, error.message))
+      return
     }
     next(error)
   })

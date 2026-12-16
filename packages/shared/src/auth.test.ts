@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { authBootstrapSchema, authProviderBootstrapSchema } from './auth.js'
+import { authBootstrapSchema, authProviderBootstrapSchema, emailCodeRequestRequestSchema, isAppRedirectPath } from './auth.js'
 
 test('authProviderBootstrapSchema accepts oauth providers', () => {
   assert.deepEqual(authProviderBootstrapSchema.parse({
@@ -165,4 +165,14 @@ test('authProviderBootstrapSchema fills default provider capabilities', () => {
       recentVerificationMethods: []
     }
   })
+})
+test('a sign-in redirect is a path inside the app', () => {
+  for (const path of ['/', '/account', '/w/alpha/library?tab=files#top', '/billing/workspaces']) {
+    assert.equal(isAppRedirectPath(path), true, path)
+    assert.equal(emailCodeRequestRequestSchema.safeParse({ email: 'member@example.com', redirectTo: path }).success, true, path)
+  }
+  for (const value of ['', 'account', 'https://elsewhere.example/', '//elsewhere.example/', '/\\elsewhere.example/', '/\t/elsewhere.example/', 'javascript:void 0']) {
+    assert.equal(isAppRedirectPath(value), false, JSON.stringify(value))
+    assert.equal(emailCodeRequestRequestSchema.safeParse({ email: 'member@example.com', redirectTo: value }).success, false, JSON.stringify(value))
+  }
 })

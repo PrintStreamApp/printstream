@@ -41,7 +41,7 @@ export interface ChannelRecipientRouteOptions {
   /** Label for the implicit legacy entry. */
   legacyLabel: string
   /** Channel-specific URL validation; throw `HttpError` on rejection. */
-  validateUrl: (url: string) => void
+  validateUrl: (url: string) => void | Promise<void>
   /** Extra "configured" signal beyond stored recipients (ntfy env fallback). */
   fallbackConfigured?: () => boolean
 }
@@ -81,7 +81,7 @@ export function registerChannelRecipientRoutes(context: ApiPluginContext, option
     if (!parsed.success) {
       throw invalidRequest(parsed.error)
     }
-    options.validateUrl(parsed.data.url)
+    await options.validateUrl(parsed.data.url)
 
     let userId: string | undefined
     let userName: string | undefined

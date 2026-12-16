@@ -1737,6 +1737,7 @@ export function AuthAccessSection({
           {deleteUserTarget && (
         <DeleteAuthUserDialog
           user={deleteUserTarget}
+          keepsAccount={!selfHosted}
           error={userDeleteError}
           deleting={deleteUserMutation.isPending}
           onClose={closeDeleteUserDialog}

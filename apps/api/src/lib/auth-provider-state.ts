@@ -11,6 +11,8 @@
  */
 import type { PluginSettingStore } from '../plugin/types.js'
 import type { AnyPrismaClient } from './prisma.js'
+import { isSelfHostedDeployment } from './deployment-mode.js'
+import { getCurrentWorkspace } from './workspace-context.js'
 import { getSettingScopePrefix, getSettingScopePrefixForWorkspace } from './workspace-settings.js'
 
 export const AUTH_PROVIDER_ENABLED_KEY = 'enabled'
@@ -45,6 +47,47 @@ export async function readScopedAuthProviderSetupCompleteState(settings: PluginS
 
 export async function writeScopedAuthProviderSetupComplete(settings: PluginSettingStore, complete: boolean): Promise<void> {
   await settings.set(scopedAuthProviderStateKey(AUTH_PROVIDER_SETUP_COMPLETE_KEY), complete ? 'true' : 'false')
+}
+
+/**
+ * Whether single sign-on is out of this request's hands: on the hosted service PrintStream manages
+ * it, so only the platform scope has a provider and a workspace has none.
+ *
+ * The one rule behind every single sign-on route and the provider's registration. Whatever a
+ * workspace stored earlier is left as it is and not used.
+ */
+export function isSingleSignOnManaged(): boolean {
+  return !isSelfHostedDeployment() && getCurrentWorkspace() != null
+}
+
+/**
+ * Whether email codes and passkeys sign people in to the current workspace.
+ *
+ * True when the workspace turned them on. On the hosted service it is also true when the workspace
+ * chose single sign-on: its members sign in this way instead, and the workspace keeps requiring a
+ * sign-in.
+ */
+export async function readLocalSignInEnabled(settings: PluginSettingStore, prisma: AnyPrismaClient): Promise<boolean> {
+  return await readScopedAuthProviderEnabled(settings) || await currentWorkspaceChoseSingleSignOn(prisma)
+}
+
+/** Whether the current hosted workspace has single sign-on turned on in its stored settings. */
+export async function currentWorkspaceChoseSingleSignOn(prisma: AnyPrismaClient): Promise<boolean> {
+  const workspace = getCurrentWorkspace()
+  if (!workspace || !isSingleSignOnManaged()) return false
+  return (await filterWorkspacesWithAuthProviderEnabled(prisma, 'auth-oauth', [workspace.id])).has(workspace.id)
+}
+
+/** {@link readLocalSignInEnabled} for many workspaces at once, whatever workspace is current. */
+export async function filterWorkspacesWithLocalSignIn(
+  prisma: AnyPrismaClient,
+  workspaceIds: ReadonlyArray<string>
+): Promise<Set<string>> {
+  const enabled = await filterWorkspacesWithAuthProviderEnabled(prisma, 'auth-local', workspaceIds)
+  if (isSelfHostedDeployment()) return enabled
+
+  const others = workspaceIds.filter((workspaceId) => !enabled.has(workspaceId))
+  return new Set([...enabled, ...await filterWorkspacesWithAuthProviderEnabled(prisma, 'auth-oauth', others)])
 }
 
 function scopedAuthProviderStateKey(key: string): string {

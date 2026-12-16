@@ -3294,7 +3294,7 @@ Apache License
    limitations under the License.
 
 ------------------------------------------------------------------------------
-@simplewebauthn/server@13.3.0
+@simplewebauthn/server@13.3.3
 License: MIT
 Publisher: Matthew Miller <matthew@millerti.me>
 Repository: https://github.com/MasterKale/SimpleWebAuthn
@@ -6233,10 +6233,10 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 
 ------------------------------------------------------------------------------
-ip-address@10.2.0
+ip-address@10.7.7
 License: MIT
 Publisher: Beau Gunderson <beau@beaugunderson.com> (https://beaugunderson.com/)
-Repository: git://github.com/beaugunderson/ip-address
+Repository: https://github.com/beaugunderson/ip-address
 
 ----- LICENSE -----
 Copyright (C) 2011 by Beau Gunderson
@@ -6839,9 +6839,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ------------------------------------------------------------------------------
-multer@2.2.0
+multer@2.5.0
 License: MIT
-Repository: expressjs/multer
+Repository: https://github.com/expressjs/multer
 
 ----- LICENSE -----
 Copyright (c) 2014 Hage Yaapa <[http://www.hacksparrow.com](http://www.hacksparrow.com)>
@@ -9834,7 +9834,7 @@ If the Work includes a "NOTICE" text file as part of its distribution, then any 
 END OF TERMS AND CONDITIONS
 
 ------------------------------------------------------------------------------
-undici@7.28.0
+undici@7.30.5
 License: MIT
 Repository: https://github.com/nodejs/undici
 

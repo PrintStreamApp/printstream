@@ -75,8 +75,12 @@ import { requireRequestPermission } from '../../lib/authorization.js'
 import { authProviderRegistry } from '../../lib/auth-registry.js'
 import { assertFileUploadsAllowed } from '../../lib/demo-mode.js'
 import { env } from '../../lib/env.js'
+import { createAddressCheckedAgent, guardedFetch, isBlockedAddressFailure, TooManyRedirectsError } from '../../lib/guarded-fetch.js'
 import { badRequest, HttpError } from '../../lib/http-error.js'
 import { ensureLibraryFolderPath, persistLibraryFileFromLocalPath, toCreatedLibraryFileDto } from '../../lib/library-files.js'
+import { classifyIpAddress } from '../../lib/ip-address-class.js'
+import { createMultipartUpload } from '../../lib/multipart-upload.js'
+import { isLocalhostName } from '../../lib/outbound-url-guard.js'
 import { rootPrisma } from '../../lib/prisma.js'
 import { requireRequestWorkspaceId, requireRouteParam, singleUploadWithLimit } from '../../lib/request-helpers.js'
 import { hasSupportAccessBypass, listSupportAccessibleWorkspaces, readSupportAccessPermissionsForWorkspaces } from '../../lib/support-access.js'
@@ -142,7 +146,7 @@ type RemoteImportAddressLookup = (
   options: { all: true; verbatim: true }
 ) => Promise<Array<{ address: string; family: number }>>
 
-const upload = multer({
+const upload = createMultipartUpload({
   storage: multer.diskStorage({
     destination: async (_request, _file, callback) => {
       try {
@@ -157,7 +161,7 @@ const upload = multer({
       callback(null, `${Date.now()}-${safe}`)
     }
   }),
-  limits: { fileSize: MAX_IMPORT_BYTES }
+  maxFileBytes: MAX_IMPORT_BYTES
 })
 
 const uploadSingle = (field: string) => singleUploadWithLimit({
@@ -763,30 +767,28 @@ export async function downloadToTempFile(url: string, options: {
   }
 }
 
-async function fetchRemoteImportUrl(url: string, signal?: AbortSignal): Promise<globalThis.Response> {
-  let currentUrl = url
-  for (let redirectCount = 0; redirectCount <= MAX_REMOTE_IMPORT_REDIRECTS; redirectCount += 1) {
-    await assertRemoteImportUrlAllowed(currentUrl)
-    const response = await fetch(currentUrl, { redirect: 'manual', signal })
-    if (!isRedirectResponse(response.status)) return response
+/** Connects only to addresses a download may come from; see `isBlockedRemoteImportAddress`. */
+const remoteImportAgent = createAddressCheckedAgent(isBlockedRemoteImportAddress)
 
-    const location = response.headers.get('location')
-    if (!location) return response
-    currentUrl = new URL(location, currentUrl).toString()
+async function fetchRemoteImportUrl(url: string, signal?: AbortSignal): Promise<globalThis.Response> {
+  try {
+    return await guardedFetch(url, { signal }, {
+      assertUrlAllowed: assertRemoteImportUrlAllowed,
+      dispatcher: remoteImportAgent,
+      maxRedirects: MAX_REMOTE_IMPORT_REDIRECTS
+    })
+  } catch (error) {
+    if (error instanceof TooManyRedirectsError) throw badRequest(text('error.remote-imports.remote-file-redirected-too'))
+    if (isBlockedAddressFailure(error)) throw badRequest(text('error.remote-imports.remote-file-url-points'))
+    throw error
   }
-  throw badRequest(text('error.remote-imports.remote-file-redirected-too'))
 }
 
 /**
- * Rejects URLs that resolve into the deployment's own network, before any request
- * is made, and again for every redirect hop (see {@link fetchRemoteImportUrl}),
- * because the first hop being public says nothing about where hop two points.
- *
- * Known residual gap: the name is resolved here and then independently again by
- * `fetch`, so a record that changes between the two (DNS rebinding) can still slip
- * through. Closing it means pinning the resolved address into the connection,
- * which `fetch` exposes no hook for, a custom dispatcher `lookup` is the fix if
- * this ever guards something more valuable than a file download.
+ * Rejects URLs that resolve into the deployment's own network, before any request is made and again
+ * for every redirect hop, because the first hop being public says nothing about where hop two
+ * points. `remoteImportAgent` applies the same policy to the address it connects to; this check
+ * exists to refuse early, before a connection is opened.
  */
 export async function assertRemoteImportUrlAllowed(
   rawUrl: string,
@@ -805,15 +807,15 @@ export async function assertRemoteImportUrlAllowed(
   // `URL.hostname` keeps the brackets on an IPv6 literal (`[::1]`), which `isIP`
   // does not recognise: strip them so a literal address is range-checked here
   // rather than falling through to a DNS lookup that would only error out.
-  const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '')
-  if (hostname === 'localhost' || hostname.endsWith('.localhost')) {
+  const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '')
+  if (isLocalhostName(hostname)) {
     throw badRequest(text('error.remote-imports.remote-file-url-points'))
   }
-  if (isBlockedRemoteImportAddress(hostname)) {
-    throw badRequest(text('error.remote-imports.remote-file-url-points'))
+  // A literal address is range-checked here and needs no resolution.
+  if (isIP(hostname) !== 0) {
+    if (isBlockedRemoteImportAddress(hostname)) throw badRequest(text('error.remote-imports.remote-file-url-points'))
+    return
   }
-  // A literal address is already range-checked above and needs no resolution.
-  if (isIP(hostname) !== 0) return
 
   const records = await lookupAddresses(hostname, { all: true, verbatim: true })
   if (records.some((record) => isBlockedRemoteImportAddress(record.address))) {
@@ -821,14 +823,9 @@ export async function assertRemoteImportUrlAllowed(
   }
 }
 
+/** Downloads come from the public internet only, so any other kind of address is refused. */
 export function isBlockedRemoteImportAddress(address: string): boolean {
-  const normalized = address.trim().toLowerCase()
-  if (!normalized) return true
-  const withoutIpv6Prefix = normalized.startsWith('::ffff:') ? normalized.slice('::ffff:'.length) : normalized
-  const family = isIP(withoutIpv6Prefix)
-  if (family === 4) return isBlockedIpv4Address(withoutIpv6Prefix)
-  if (family === 6) return isBlockedIpv6Address(normalized)
-  return false
+  return classifyIpAddress(address) !== 'public'
 }
 
 async function writeRemoteImportBody(body: NodeReadableStream<Uint8Array>, targetPath: string, maxBytes: number, signal?: AbortSignal): Promise<void> {
@@ -859,39 +856,10 @@ async function writeRemoteImportBody(body: NodeReadableStream<Uint8Array>, targe
   await pipeline(Readable.fromWeb(limitedBody as unknown as NodeReadableStream<Uint8Array>), createWriteStream(targetPath), { signal })
 }
 
-function isRedirectResponse(status: number): boolean {
-  return status === 301 || status === 302 || status === 303 || status === 307 || status === 308
-}
-
 function parseContentLength(header: string | null): number | null {
   if (!header) return null
   const parsed = Number.parseInt(header, 10)
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null
-}
-
-function isBlockedIpv4Address(address: string): boolean {
-  const parts = address.split('.').map((part) => Number.parseInt(part, 10))
-  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return true
-  const first = parts[0]!
-  const second = parts[1]!
-  if (first === 0 || first === 10 || first === 127) return true
-  if (first === 100 && second >= 64 && second <= 127) return true
-  if (first === 169 && second === 254) return true
-  if (first === 172 && second >= 16 && second <= 31) return true
-  if (first === 192 && second === 168) return true
-  if (first === 198 && (second === 18 || second === 19)) return true
-  if (first >= 224) return true
-  return false
-}
-
-function isBlockedIpv6Address(address: string): boolean {
-  if (address === '::' || address === '::1') return true
-  // Link-local is fe80::/10: fe80 through febf, not only the fe80: prefix.
-  if (/^fe[89ab][0-9a-f]:/.test(address)) return true
-  // Unique-local is fc00::/7: fc00 through fdff.
-  if (/^f[cd][0-9a-f]{2}:/.test(address)) return true
-  if (address.startsWith('ff')) return true
-  return false
 }
 
 function sanitizeImportFileName(raw: string): string {

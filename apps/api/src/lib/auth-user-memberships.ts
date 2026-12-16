@@ -9,6 +9,7 @@ import { Prisma, type AuthUser } from '@prisma/client'
 import type { AuthGroupSummary } from '@printstream/shared'
 import { permissionsAreManageableByActor } from './auth-capabilities.js'
 import type { RequestAuthContext } from './auth-context.js'
+import { isSelfHostedDeployment } from './deployment-mode.js'
 import { conflict, forbidden } from './http-error.js'
 import { prisma } from './prisma.js'
 import { getCurrentWorkspace } from './workspace-context.js'
@@ -298,23 +299,31 @@ export async function createManagedAuthUser(input: {
   })
 }
 
+/** What removing a managed user did. */
+export interface ManagedUserRemoval {
+  /** Whether the account itself is gone, rather than only its place in this scope. */
+  accountDeleted: boolean
+}
+
 /**
- * Removes a managed auth user as a single transaction.
+ * Removes a managed auth user from the current scope, as a single transaction.
  *
- * With no workspace context this deletes the global `AuthUser` outright. With
- * workspace context it removes only that workspace's group memberships and workspace
- * membership, then deletes the global user only once it is not a platform user
- * and has no remaining workspace memberships. Reads the active workspace at call time
- * to match the caller's request context. Callers own permission checks,
- * lockout guards, audit logging, and the post-delete broadcast.
+ * An account is global to the deployment, while the caller manages one scope of it. On the hosted
+ * service, where accounts are shared between workspaces and customers, removal takes away only this
+ * scope's groups and membership (in a workspace) or platform access (with no workspace), and keeps
+ * the account whenever anything else may depend on it.
+ *
+ * - In a hosted workspace the account goes too only when {@link isUnusedAccountOfMembership} can
+ *   show that nobody ever used it.
+ * - A self-hosted install belongs to one operator, so an account with no workspace left is deleted.
+ *
+ * Reads the active workspace at call time to match the caller's request context. Callers own
+ * permission checks, lockout guards, audit logging, and the broadcast afterwards.
  */
-export async function deleteManagedAuthUser(userId: string): Promise<void> {
-  await prisma.$transaction(async (tx) => {
+export async function deleteManagedAuthUser(userId: string): Promise<ManagedUserRemoval> {
+  return await prisma.$transaction(async (tx) => {
     const workspaceId = getCurrentWorkspace()?.id ?? null
-    if (!workspaceId) {
-      await tx.authUser.delete({ where: { id: userId } })
-      return
-    }
+    if (!workspaceId) return await removePlatformUser(tx, userId)
 
     await tx.authUserGroupMembership.deleteMany({
       where: {
@@ -325,29 +334,74 @@ export async function deleteManagedAuthUser(userId: string): Promise<void> {
       }
     })
 
-    await tx.authWorkspaceMembership.delete({
+    const membership = await tx.authWorkspaceMembership.delete({
       where: {
         userId_workspaceId: {
           userId,
           workspaceId
         }
-      }
+      },
+      select: { createdAt: true }
     })
 
-    const remainingUser = await tx.authUser.findUnique({
-      where: { id: userId },
-      select: {
-        isPlatformUser: true,
-        _count: {
-          select: {
-            workspaceMemberships: true
-          }
+    const account = await readAccountTies(tx, userId)
+    if (!account || account.isPlatformUser || account._count.workspaceMemberships > 0) return { accountDeleted: false }
+    if (!isSelfHostedDeployment() && !isUnusedAccountOfMembership(account, membership)) return { accountDeleted: false }
+
+    await tx.authUser.delete({ where: { id: userId } })
+    return { accountDeleted: true }
+  })
+}
+
+type ManagedUserTransaction = Parameters<Parameters<typeof prisma.$transaction>[0]>[0]
+
+/** Everything that shows an account is used, or belongs to someone, outside the scope removing it. */
+async function readAccountTies(tx: ManagedUserTransaction, userId: string) {
+  return await tx.authUser.findUnique({
+    where: { id: userId },
+    select: {
+      createdAt: true,
+      isPlatformUser: true,
+      _count: {
+        select: {
+          workspaceMemberships: true,
+          customers: true,
+          customerMemberships: true,
+          sessions: true,
+          passkeys: true
         }
       }
-    })
-
-    if (remainingUser && !remainingUser.isPlatformUser && remainingUser._count.workspaceMemberships === 0) {
-      await tx.authUser.delete({ where: { id: userId } })
     }
   })
+}
+
+type AccountTies = NonNullable<Awaited<ReturnType<typeof readAccountTies>>>
+
+/** How far apart an account and the membership it was created with can be stamped. */
+const CREATED_TOGETHER_MS = 10_000
+
+/**
+ * Whether an account was created by adding someone to a workspace and never used since: no customer
+ * owns or lists it, it never had a session or a passkey, and it is as old as the membership.
+ * Sessions are kept after they end, so having none means nobody ever signed in.
+ */
+function isUnusedAccountOfMembership(account: AccountTies, membership: { createdAt: Date }): boolean {
+  const { customers, customerMemberships, sessions, passkeys } = account._count
+  if (customers + customerMemberships + sessions + passkeys > 0) return false
+  return Math.abs(membership.createdAt.getTime() - account.createdAt.getTime()) <= CREATED_TOGETHER_MS
+}
+
+/** Take away platform access, keeping an account that is also a customer's or a workspace member's. */
+async function removePlatformUser(tx: ManagedUserTransaction, userId: string): Promise<ManagedUserRemoval> {
+  const account = isSelfHostedDeployment() ? null : await readAccountTies(tx, userId)
+  const usedElsewhere = account != null
+    && account._count.workspaceMemberships + account._count.customers + account._count.customerMemberships > 0
+  if (!usedElsewhere) {
+    await tx.authUser.delete({ where: { id: userId } })
+    return { accountDeleted: true }
+  }
+
+  await tx.authUserGroupMembership.deleteMany({ where: { userId, group: { workspaceId: null } } })
+  await tx.authUser.update({ where: { id: userId }, data: { isPlatformUser: false } })
+  return { accountDeleted: false }
 }

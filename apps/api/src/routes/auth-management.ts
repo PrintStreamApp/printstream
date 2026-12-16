@@ -589,17 +589,19 @@ authManagementRouter.delete('/users/:userId', requireAuthenticatedRequestPermiss
 
   await assertMembershipChangeAllowed(request, user, { deleting: true })
 
+  const { accountDeleted } = await deleteManagedAuthUser(userId)
   annotateRequestAuditLog(request, {
     action: 'delete-auth-user',
     resource: 'auth user',
-    summary: `Deleted auth user ${user.email}.`,
+    summary: accountDeleted
+      ? `Deleted auth user ${user.email}.`
+      : `Removed ${user.email} from ${request.workspace ? 'the workspace' : 'the platform'}; the account was kept.`,
     metadata: {
       userId: user.id,
-      email: user.email
+      email: user.email,
+      accountDeleted
     }
   })
-
-  await deleteManagedAuthUser(userId)
   broadcastAuthChangedForUsers([user.id])
   response.status(204).end()
 })
