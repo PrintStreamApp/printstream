@@ -32,6 +32,7 @@ import { supportsChamberCamera } from './camera.js'
 import { CameraRelay } from './camera-relay.js'
 import { CameraSnapshotHub } from './camera-snapshot-hub.js'
 import { broadcastJobsChanged } from './ws-resource-events.js'
+import { guardUpgradeSocket, logWebSocketErrors } from './websocket-errors.js'
 import { clientSessions } from './client-sessions.js'
 import { AUTHENTICATION_REQUIRED_MESSAGE, PERMISSION_REQUIRED_MESSAGE } from './authorization.js'
 import { resolveEffectiveWorkspaceForAuth, withResolvedWorkspaceRequestContext, withWorkspaceRequestContext, getCurrentWorkspace, type RequestWorkspaceSummary } from './workspace-context.js'
@@ -180,6 +181,7 @@ export function attachWebSocketServer(server: HttpServer): AttachedWebSocketServ
   let closed = false
 
   const handleUpgrade = async (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    guardUpgradeSocket(socket)
     if (!request.url || !request.url.startsWith('/ws')) {
       return
     }
@@ -207,6 +209,7 @@ export function attachWebSocketServer(server: HttpServer): AttachedWebSocketServ
   server.on('upgrade', handleUpgrade)
 
   wss.on('connection', (socket, request) => {
+    logWebSocketErrors(socket, 'ws')
     const context = (request as IncomingMessage & { bambuConnection?: WsClientContext }).bambuConnection ?? {
       workspace: null,
       auth: createAnonymousAuthContext({ demoMode: false, authEnabled: false })

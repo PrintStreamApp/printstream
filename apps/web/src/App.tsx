@@ -1399,11 +1399,10 @@ export function App() {
                     )}
                   />
                 ) : null}
-                {platformAdmin?.PricingView ? (
-                  <Route path="/platform/billing" element={renderProtectedElement(
-                    canUsePlatformWorkspace && inPlatformMode ? <platformAdmin.PricingView />
-                      : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>{tr('app.loading')}</Typography>
-                  )} />
+                {/* Where price-review emails and notifications point. Prices are on
+                    the Overview, which says at the top when one needs a decision. */}
+                {platformAdmin ? (
+                  <Route path="/platform/billing" element={<Navigate to={buildPlatformWorkspacePath()} replace />} />
                 ) : null}
                 {platformAdmin ? (
                   <Route
@@ -1420,7 +1419,16 @@ export function App() {
                     path="/platform/customers/:customerId"
                     element={renderProtectedElement(
                       canUsePlatformWorkspace && inPlatformMode
-                        ? <platformAdmin.CustomerDetailView />
+                        ? (
+                            <platformAdmin.CustomerDetailView
+                              canDisableWorkspaces={canDisableWorkspaces}
+                              canManageWorkspaces={canManageWorkspaces}
+                              accessibleWorkspaceIds={workspaceDirectoryAccessibleWorkspaceIds}
+                              onOpenWorkspace={(workspaceId) => {
+                                openWorkspace(workspaceId, workspaceEntryRoute)
+                              }}
+                            />
+                          )
                         : workspaceLandingRouteReady ? <Navigate to={defaultRoute} replace /> : <Typography>{tr('app.loading')}</Typography>
                     )}
                   />

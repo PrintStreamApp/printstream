@@ -113,6 +113,10 @@ export const WORKSPACE_SCOPED_MODELS = new Set([
  *   conversation came from; the inbox is platform-wide and every query goes
  *   through `rootPrisma` in the private cloud support routes.
 
+ * - `CustomerEvent`: a customer's history, cloud-only and platform-wide. Its
+ *   `workspaceId` names the event's subject and goes null when that workspace is
+ *   erased, so it is scoped by `customerId` and read only through `rootPrisma`.
+ *
  * This set exists so the "every workspaceId model is accounted for" invariant holds
  * and a future workspaceId model is consciously classified rather than silently left
  * unscoped (enforced by `prisma-workspace-models.test.ts`). Audited 2026-06: every
@@ -121,6 +125,7 @@ export const WORKSPACE_SCOPED_MODELS = new Set([
 export const WORKSPACE_SCOPED_EXCEPTION_MODELS = new Set([
   'AuthGroup',
   'AuthWorkspaceMembership',
+  'CustomerEvent',
   'SupportConversation'
 ])
 

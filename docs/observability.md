@@ -1,46 +1,30 @@
 # Observability
 
-PrintStream ships two complementary observability features. Both are safe to run
-on your own hardware and require no external SaaS.
+PrintStream ships two complementary observability features. Both are safe to run on your own hardware and require no external SaaS.
 
-1. **Correlation (request) IDs**: always on. Group every log line emitted while
-   handling one request.
-2. **Metrics**: opt-in (`METRICS_ENABLED`). An OpenTelemetry meter exposes a
-   Prometheus endpoint you can scrape with a self-hosted Prometheus + Grafana.
+1. **Correlation (request) IDs**: always on. Group every log line emitted while handling one request.
+2. **Metrics**: opt-in (`METRICS_ENABLED`). An OpenTelemetry meter exposes a Prometheus endpoint you can scrape with a self-hosted Prometheus + Grafana.
 
-Distributed **tracing** is not wired yet. OpenTelemetry is used as the
-instrumentation layer specifically so traces can be added later (or the metrics
-pointed at a different backend) without changing any call sites.
+Distributed **tracing** is not wired yet. OpenTelemetry is used as the instrumentation layer specifically so traces can be added later (or the metrics pointed at a different backend) without changing any call sites.
 
 ## Correlation IDs
 
-Every HTTP request is assigned a correlation id at the edge of the request
-(`apps/api/src/lib/request-context.ts`), made ambient via `AsyncLocalStorage`:
+Every HTTP request is assigned a correlation id at the edge of the request (`apps/api/src/lib/request-context.ts`), made ambient via `AsyncLocalStorage`:
 
 - It is echoed back on the **`X-Request-Id`** response header.
-- It is included in error response bodies as `requestId`, so a user-reported
-  failure maps straight to server logs.
-- Every system log line emitted while handling that request carries the id, and
-  the in-app **Logs** view shows and searches it (`req <id>`).
-- An inbound `X-Request-Id` is honored when it is safe (`[A-Za-z0-9._-]`, ≤128
-  chars), so an upstream proxy or caller can supply one and both sides agree;
-  otherwise a UUID is generated.
+- It is included in error response bodies as `requestId`, so a user-reported failure maps straight to server logs.
+- Every system log line emitted while handling that request carries the id, and the in-app **Logs** view shows and searches it (`req <id>`).
+- An inbound `X-Request-Id` is honored when it is safe (`[A-Za-z0-9._-]`, ≤128 chars), so an upstream proxy or caller can supply one and both sides agree; otherwise a UUID is generated.
 
-Non-HTTP entry points (bridge messages, scheduled jobs) can wrap their work in
-`withCorrelationId(...)` to participate.
+Non-HTTP entry points (bridge messages, scheduled jobs) can wrap their work in `withCorrelationId(...)` to participate.
 
-Lines emitted outside any request (startup, MQTT/event callbacks, background
-tasks) have a null correlation id; that is expected.
+Lines emitted outside any request (startup, MQTT/event callbacks, background tasks) have a null correlation id; that is expected.
 
 ## Metrics
 
-Disabled by default. Set `METRICS_ENABLED=true` to expose a Prometheus endpoint
-on `METRICS_PORT` (default `9464`) at `/metrics`. When disabled, no telemetry
-runtime starts and every instrument is a cheap no-op, so the self-hosted/OSS
-build carries zero overhead unless you opt in.
+Disabled by default. Set `METRICS_ENABLED=true` to expose a Prometheus endpoint on `METRICS_PORT` (default `9464`) at `/metrics`. When disabled, no telemetry runtime starts and every instrument is a cheap no-op, so the self-hosted/OSS build carries zero overhead unless you opt in.
 
-> **Keep the metrics port internal.** It is meant for an internal scraper only;
-> do not publish or reverse-proxy it publicly.
+> **Keep the metrics port internal.** It is meant for an internal scraper only; do not publish or reverse-proxy it publicly.
 
 ### What is measured
 
@@ -56,18 +40,11 @@ build carries zero overhead unless you opt in.
 | `printstream_process_event_loop_lag_seconds` | gauge | none | Mean event-loop delay since the last scrape. |
 | `printstream_process_memory_bytes` | gauge | `type` (`rss`/`heap_used`/`heap_total`) | Process memory usage. |
 
-Histograms also expose `_count` and `_sum`, so request/dispatch/slice rates and
-averages come for free.
+Histograms also expose `_count` and `_sum`, so request/dispatch/slice rates and averages come for free.
 
 #### Bridge metrics (forwarded over the session)
 
-Bridges run next to the printers and, in the cloud topology, sit behind NAT:
-they cannot be scraped directly. Instead each bridge pushes a small snapshot
-over its existing, already-authenticated bridge→API WebSocket session (on the
-heartbeat cadence, ~15s), and the API re-exposes it here labelled by
-`bridge_id` and `workspace_id`. No inbound route to the bridge is needed, and the
-bridge carries no telemetry runtime of its own. A bridge's series clear when its
-session ends (or after ~90s without an update).
+Bridges run next to the printers and, in the cloud topology, sit behind NAT: they cannot be scraped directly. Instead each bridge pushes a small snapshot over its existing, already-authenticated bridge→API WebSocket session (on the heartbeat cadence, ~15s), and the API re-exposes it here labelled by `bridge_id` and `workspace_id`. No inbound route to the bridge is needed, and the bridge carries no telemetry runtime of its own. A bridge's series clear when its session ends (or after ~90s without an update).
 
 | Metric | Type | Labels | Meaning |
 | --- | --- | --- | --- |
@@ -79,9 +56,6 @@ session ends (or after ~90s without an update).
 
 ### Connecting a scraper
 
-Set `METRICS_ENABLED=true` on the API service, keep `METRICS_PORT` on a private
-interface or container network, and point your existing Prometheus deployment at
-`http://<api-host>:9464/metrics`. Change the port in the target when you override
-`METRICS_PORT`.
+Set `METRICS_ENABLED=true` on the API service, keep `METRICS_PORT` on a private interface or container network, and point your existing Prometheus deployment at `http://<api-host>:9464/metrics`. Change the port in the target when you override `METRICS_PORT`.
 
 See `docs/configuration.md` for the `METRICS_ENABLED` / `METRICS_PORT` variables.

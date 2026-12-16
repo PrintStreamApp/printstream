@@ -34,6 +34,7 @@ import { wsBroadcaster } from './ws-server.js'
 import { recordBridgeMessageDropped, recordBridgeMetricsSnapshot, clearBridgeMetrics } from './metrics.js'
 import { ingestBridgeCrashReport } from './bridge-crash-reports.js'
 import { broadcastBridgesChanged, broadcastPrinterViewsChanged } from './ws-resource-events.js'
+import { guardUpgradeSocket, logWebSocketErrors } from './websocket-errors.js'
 
 const CONNECT_PATH = '/api/bridge-runtime/connect'
 const HELLO_TIMEOUT_MS = 5_000
@@ -90,6 +91,7 @@ export function attachBridgeSessionServer(server: HttpServer): AttachedBridgeSes
   heartbeat.unref()
 
   const handleUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    guardUpgradeSocket(socket)
     const url = request.url?.split('?')[0]
     if (url !== CONNECT_PATH) {
       return
@@ -103,6 +105,7 @@ export function attachBridgeSessionServer(server: HttpServer): AttachedBridgeSes
   server.on('upgrade', handleUpgrade)
 
   wss.on('connection', (socket) => {
+    logWebSocketErrors(socket, 'bridge-session')
     // Heartbeat liveness: a pong to our periodic ping marks the socket alive;
     // the sweep terminates any that miss a round-trip (see HEARTBEAT_INTERVAL_MS).
     const liveSocket = socket as BridgeHeartbeatSocket

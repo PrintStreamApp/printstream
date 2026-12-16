@@ -1,6 +1,6 @@
 {
   "name": "printstream",
-  "version": "1.4.13",
+  "version": "1.4.14",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
   "packageManager": "npm@10.9.9",
@@ -83,6 +83,7 @@
   "overrides": {
     "esbuild": "^0.25.0",
     "three": "^0.186.0",
+    "ws": "^8.23.2",
     "workbox-build": {
       "glob": "^13.0.6",
       "source-map": "^0.8.0"

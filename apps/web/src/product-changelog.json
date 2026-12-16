@@ -1,6 +1,33 @@
 {
   "releases": [
     {
+      "version": "1.4.14",
+      "releasedOn": "2026-12-15",
+      "changes": [
+        "Security update: the server and bridge now handle broken connections that could make them stop responding. Please update self-hosted servers and bridges soon."
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "Sicherheitsupdate: Der Server und die Bridge kommen jetzt mit fehlerhaften Verbindungen zurecht, die dazu führen konnten, dass beide nicht mehr reagierten. Bitte aktualisiere selbst gehostete Server und Bridges bald."
+        ],
+        "es-ES": [
+          "Actualización de seguridad: el servidor y el Bridge ahora gestionan las conexiones defectuosas que podían hacer que dejaran de responder. Actualiza pronto los servidores autoalojados y los Bridges."
+        ],
+        "fr-FR": [
+          "Mise à jour de sécurité : le serveur et le Bridge gèrent désormais les connexions défectueuses qui pouvaient les empêcher de répondre. Veuillez mettre rapidement à jour les serveurs auto-hébergés et les Bridges."
+        ],
+        "ja-JP": [
+          "セキュリティアップデート：サーバーと Bridge が応答しなくなる原因となり得た、異常な接続を適切に処理するようになりました。セルフホストのサーバーと Bridge は、早めにアップデートしてください。"
+        ],
+        "pt-BR": [
+          "Atualização de segurança: o servidor e o Bridge agora lidam com conexões com falha que podiam fazer com que parassem de responder. Atualize logo os servidores auto-hospedados e os Bridges."
+        ],
+        "zh-CN": [
+          "安全更新：服务器和 Bridge 现在能够妥善处理可能导致其停止响应的异常连接。请尽快更新自托管服务器和 Bridge。"
+        ]
+      }
+    },
+    {
       "version": "1.4.13",
       "releasedOn": "2026-12-14",
       "changes": [

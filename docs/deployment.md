@@ -1,13 +1,10 @@
 # Deployment
 
-How to run PrintStream in production. The short version lives in the
-[README](../README.md); this is the full reference. Configuration variables are
-documented in [docs/configuration.md](configuration.md).
+How to run PrintStream in production. The short version lives in the [README](../README.md); this is the full reference. Configuration variables are documented in [docs/configuration.md](configuration.md).
 
 ## Docker Compose (recommended)
 
-Copy the tracked env template first, then edit the resulting workspace-local
-`.env` for the host you are actually deploying:
+Copy the tracked env template first, then edit the resulting workspace-local `.env` for the host you are actually deploying:
 
 ```bash
 cp .env.server.example .env
@@ -15,8 +12,7 @@ cp .env.server.example .env
 
 Set `POSTGRES_PASSWORD` in `.env` to a long random value of letters and digits (for example the output of `openssl rand -hex 32`). The stack refuses to start without it, and there is no default, because a default in a public example file is a password everyone knows. The API's database URL is built from it, so it is the only database setting a normal install needs. Upgrading an existing install? Its database already has a password, so follow [Rotating the database password](#rotating-the-database-password) instead of choosing a new value here.
 
-Copy the tracked stack template first, then edit the resulting workspace-local
-`compose.yml` for the host you are actually deploying:
+Copy the tracked stack template first, then edit the resulting workspace-local `compose.yml` for the host you are actually deploying:
 
 ```bash
 cp compose.server.example.yml compose.yml
@@ -34,32 +30,11 @@ On first start the API auto-creates a default workspace when the database has no
 
 ### License key
 
-A self-hosted install needs a license key. Personal, non-commercial use is free:
-request a [community key](https://printstream.app/self-host/community-license)
-and paste it under **Settings → License**. A community key is perpetual, covers
-unlimited printers, and never contacts our servers: nothing about a personal
-install phones home.
+A self-hosted install needs a license key. Personal, non-commercial use is free: request a [community key](https://printstream.app/self-host/community-license) and paste it under **Settings → License**. A community key is perpetual, covers unlimited printers, and never contacts our servers: nothing about a personal install phones home.
 
-New installs get a 30-day grace period, counted from the first boot of a build
-that enforces this, so upgrading an existing deployment does not lock it
-immediately. After the grace period, adding printers and starting prints pause
-until a key is entered. Nothing else changes: existing printers stay visible,
-the library and job history stay intact, and no data is locked away.
+New installs get a 30-day grace period, counted from the first boot of a build that enforces this, so upgrading an existing deployment does not lock it immediately. After the grace period, adding printers and starting prints pause until a key is entered. Nothing else changes: existing printers stay visible, the library and job history stay intact, and no data is locked away.
 
-Business use needs a commercial key: either a Pro subscription (which covers
-self-hosting at no extra cost over the hosted service) or a one-time Lifetime
-license. A Pro-backed key carries an expiry and refreshes itself daily against
-whichever deployment issued it. The key says which, so there is nothing to
-configure; that refresh sends the key and random installation id, but no printer
-counts or telemetry. A separate cloud-connection plugin is enabled by default
-for licensed in-app support and the shared suggestion board, and can be
-disabled by an administrator. Help discloses its payload inline, the plugin
-settings describe both surfaces, and the connection contacts the vendor only
-while a person uses one of them. Support shows the account holder and licence
-name; Suggestions publicly use only the account-holder name and allow one vote
-per Customer. Unread support replies are emailed to the account holder after
-five minutes. Licence and installation context is retained only as private
-operator context and is not part of public attribution.
+Business use needs a commercial key: either a Pro subscription (which covers self-hosting at no extra cost over the hosted service) or a one-time Lifetime license. A Pro-backed key carries an expiry and refreshes itself daily against whichever deployment issued it. The key says which, so there is nothing to configure; that refresh sends the key and random installation id, but no printer counts or telemetry. A separate cloud-connection plugin is enabled by default for licensed in-app support and the shared suggestion board, and can be disabled by an administrator. Help discloses its payload inline, the plugin settings describe both surfaces, and the connection contacts the vendor only while a person uses one of them. Support shows the account holder and licence name; Suggestions publicly use only the account-holder name and allow one vote per Customer. Unread support replies are emailed to the account holder after five minutes. Licence and installation context is retained only as private operator context and is not part of public attribution.
 
 ### Rotating the database password
 
@@ -79,10 +54,7 @@ The `POSTGRES_PASSWORD=postgres` prefix only lets Compose read a `compose.yml` t
 docker compose pull && docker compose up -d && docker image prune -f
 ```
 
-The `docker image prune -f` matters: each pull leaves the previous multi-GB image
-behind untagged ("dangling"), and nothing else removes those. Without the prune
-the Docker disk grows by the full image set on every update, forever. The prune
-only removes dangling images, so other tagged images on the host are untouched.
+The `docker image prune -f` matters: each pull leaves the previous multi-GB image behind untagged ("dangling"), and nothing else removes those. Without the prune the Docker disk grows by the full image set on every update, forever. The prune only removes dangling images, so other tagged images on the host are untouched.
 
 ### Slicer service
 

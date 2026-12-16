@@ -1,6 +1,7 @@
 import React from 'react'
 import KeyboardArrowRightRoundedIcon from '@mui/icons-material/KeyboardArrowRightRounded'
 import { Alert, Card, Stack, Typography } from '@mui/joy'
+import { cardButtonSx } from '../components/cardButtonStyles'
 import { extractErrorMessage, type AppThemeSetting, type AuthManagementStatus } from '@printstream/shared'
 import { useQuery } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
@@ -355,21 +356,7 @@ function PlatformOverviewCard({
       type="button"
       variant="outlined"
       onClick={onAction}
-      sx={{
-        p: 2,
-        textAlign: 'left',
-        cursor: 'pointer',
-        transition: 'background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease',
-        '&:hover': {
-          backgroundColor: 'background.level1',
-          borderColor: 'primary.softColor'
-        },
-        '&:focus-visible': {
-          outline: '2px solid',
-          outlineColor: 'focusVisible',
-          outlineOffset: '2px'
-        }
-      }}
+      sx={{ ...cardButtonSx, p: 2 }}
     >
       <Stack
         direction="row"

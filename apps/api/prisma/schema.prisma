@@ -100,6 +100,7 @@ model Customer {
   workspaces  Workspace[]
   licenses    License[]
   memberships CustomerMembership[]
+  events      CustomerEvent[]
 
   @@index([ownerUserId])
   /// Dormancy-aware queries filter on this, and the platform list sorts by it.
@@ -143,6 +144,40 @@ model CustomerMembership {
 
   @@unique([customerId, userId])
   @@index([userId])
+}
+
+/// One line of a customer's history: a workspace created, deleted or restored, or
+/// a licence issued, claimed, revoked or reactivated (`customer-history.ts`).
+///
+/// Cloud-only and append-only. It exists because the records it describes cannot
+/// answer for themselves later: a deleted workspace is erased after its restore
+/// window, and a licence's status flip leaves no date behind.
+///
+/// **Retention:** kept for the life of the customer, deliberately longer than the
+/// workspace it names, and erased with the customer (`onDelete: Cascade`). Holds
+/// the workspace's name and dates, never its contents.
+///
+/// **Tenancy:** platform-wide, reached only through `rootPrisma`. `workspaceId` is
+/// the SUBJECT, not an owner, and goes null when the workspace is erased.
+model CustomerEvent {
+  id          String   @id @default(cuid())
+  customerId  String
+  /// One of `customerEventKindSchema` in `@printstream/shared/private`.
+  kind        String
+  workspaceId String?
+  licenseId   String?
+  /// The subject's name when it happened. Null for a licence nobody named, and
+  /// for a backfilled deletion whose workspace was already erased.
+  subjectName String?
+  occurredAt  DateTime @default(now())
+
+  customer  Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  license   License?   @relation(fields: [licenseId], references: [id], onDelete: SetNull)
+
+  @@index([customerId, occurredAt])
+  @@index([workspaceId])
+  @@index([licenseId])
 }
 
 /// A tenant boundary for printers, library files, jobs, and settings. Listings hide
@@ -219,6 +254,7 @@ model Workspace {
   maintenanceLogs        PrinterMaintenanceLog[]
   featureUsage           WorkspaceFeatureUsage[]
   subscription           WorkspaceSubscription?
+  customerEvents         CustomerEvent[]
   customer               Customer?                 @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
   @@unique([name])
@@ -349,6 +385,7 @@ model License {
 
   customer               Customer?               @relation(fields: [customerId], references: [id], onDelete: SetNull)
   selfHostedSubscription SelfHostedSubscription?
+  events                 CustomerEvent[]
 
   @@index([email])
   @@index([installationId])

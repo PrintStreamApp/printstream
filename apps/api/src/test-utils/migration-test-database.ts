@@ -74,12 +74,14 @@ export async function migrationTestAdminUrl(
  * Runs `body` against a new, empty PostgreSQL database, dropped afterwards whether `body`
  * passed or threw. Skips (or fails under full validation) when no server is reachable.
  *
+ * `body` also gets the database's URL, for a test that opens a client of its own.
+ *
  * @param namePrefix Start of the throwaway database's name, so a leftover is traceable to its test.
  */
 export async function withThrowawayDatabase(
   t: TestContext,
   namePrefix: string,
-  body: (target: Client) => Promise<void>
+  body: (target: Client, databaseUrl: string) => Promise<void>
 ): Promise<void> {
   const adminUrl = await migrationTestAdminUrl(t)
   if (!adminUrl) return
@@ -87,10 +89,11 @@ export async function withThrowawayDatabase(
   const admin = new Client({ connectionString: adminUrl })
   await admin.connect()
   await admin.query(`CREATE DATABASE "${dbName}"`)
-  const target = new Client({ connectionString: withDatabaseName(adminUrl, dbName) })
+  const databaseUrl = withDatabaseName(adminUrl, dbName)
+  const target = new Client({ connectionString: databaseUrl })
   try {
     await target.connect()
-    await body(target)
+    await body(target, databaseUrl)
   } finally {
     await target.end()
     await admin.query(`DROP DATABASE IF EXISTS "${dbName}"`)

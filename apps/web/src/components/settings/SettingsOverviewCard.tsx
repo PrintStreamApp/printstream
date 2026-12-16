@@ -1,6 +1,7 @@
 /** Shared large navigation card for top-level Settings destinations. */
 import KeyboardArrowRightRoundedIcon from '@mui/icons-material/KeyboardArrowRightRounded'
 import { Card, Stack, Typography } from '@mui/joy'
+import { cardButtonSx } from '../cardButtonStyles'
 
 export function SettingsOverviewCard({
   title,
@@ -17,21 +18,7 @@ export function SettingsOverviewCard({
       type="button"
       variant="outlined"
       onClick={onAction}
-      sx={{
-        p: 2,
-        textAlign: 'left',
-        cursor: 'pointer',
-        transition: 'background-color 0.2s ease, border-color 0.2s ease, transform 0.2s ease',
-        '&:hover': {
-          backgroundColor: 'background.level1',
-          borderColor: 'primary.softColor'
-        },
-        '&:focus-visible': {
-          outline: '2px solid',
-          outlineColor: 'focusVisible',
-          outlineOffset: '2px'
-        }
-      }}
+      sx={{ ...cardButtonSx, p: 2 }}
     >
       <Stack direction="row" spacing={1.5} justifyContent="space-between" alignItems="center">
         <Stack spacing={0.4} sx={{ flex: 1, minWidth: 0 }}>

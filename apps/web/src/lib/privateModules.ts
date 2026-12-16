@@ -71,6 +71,7 @@ export interface PrivateMarketingModule {
   Footer: ComponentType
 }
 
+/** What the shell knows about reaching workspaces, for every view that lists them. */
 export interface PlatformWorkspacesViewProps {
   canDisableWorkspaces: boolean
   canManageWorkspaces: boolean
@@ -79,8 +80,6 @@ export interface PlatformWorkspacesViewProps {
 }
 
 export interface PrivatePlatformAdminModule {
-  /** Optional platform billing price-review surface; absent in public builds. */
-  PricingView?: ComponentType
   /** Rendered at `/platform` (platform workspace landing). */
   OverviewView: ComponentType
   /** Rendered at `/platform/workspaces`. */
@@ -90,7 +89,7 @@ export interface PrivatePlatformAdminModule {
   /** Rendered at `/platform/customers` (the level above workspaces). */
   CustomersView: ComponentType
   /** One customer in full, inside the platform rather than their own scope. */
-  CustomerDetailView: ComponentType
+  CustomerDetailView: ComponentType<PlatformWorkspacesViewProps>
   /** Rendered at `/platform/messages` (the support-messaging inbox). */
   MessagesView: ComponentType
   /** Rendered at `/platform/suggestions/*` (the shared suggestion board; menu-linked, no workspace nav tab). */

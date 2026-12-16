@@ -1,5 +1,5 @@
 ==============================================================================
-THIRD-PARTY SOFTWARE NOTICES — PrintStream Web (browser bundle)
+THIRD-PARTY SOFTWARE NOTICES: PrintStream Web (browser bundle)
 ==============================================================================
 
 This artifact bundles or depends on the open-source packages listed below.
