@@ -619,7 +619,7 @@
   "bambu-cloud.connect.continue": "Continuar",
   "bambu-cloud.connect.description": "Faz login na Bambu Lab para links do MakerWorld colados e para a sincronização de predefinições de fatiamento. Suas impressoras continuam exatamente como estão, e o navegador do MakerWorld do aplicativo, que é separado, mantém o próprio login no site.",
   "bambu-cloud.connect.password": "Senha",
-  "bambu-cloud.connect.password-note": "Sua senha é usada para fazer login e nunca é armazenada. O PrintStream guarda apenas o token de acesso emitido pela Bambu Lab, criptografado.",
+  "bambu-cloud.connect.password-note": "Sua senha é usada para fazer login e nunca é armazenada. O PrintStream guarda apenas os tokens de acesso emitidos pela Bambu Lab.",
   "bambu-cloud.connect.region": "Região",
   "bambu-cloud.connect.region-china": "China (bambulab.cn)",
   "bambu-cloud.connect.region-global": "Global (bambulab.com)",

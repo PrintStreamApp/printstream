@@ -49,6 +49,8 @@ import { requireRequestPermission } from '../../lib/authorization.js'
 import { primaryClientOrigin } from '../../lib/client-origins.js'
 import { env } from '../../lib/env.js'
 import { encryptSecret, decryptSecret } from '../../lib/secret-encryption.js'
+import { sealStoredSettings } from '../../lib/stored-secret-sealing.js'
+import { PLUGIN_SETTING_PREFIX } from '../../plugin/default-enable-mode.js'
 import { badRequest, conflict, forbidden } from '../../lib/http-error.js'
 import { clearWorkspaceContextCookie, getCurrentWorkspace, setWorkspaceContextCookie } from '../../lib/workspace-context.js'
 import { getSettingScopePrefix } from '../../lib/workspace-settings.js'
@@ -109,6 +111,11 @@ export function createAuthOauthPlugin(overrides: Partial<AuthOauthPluginDeps> = 
     version: '0.1.0',
     description: 'Sign in through your own identity provider.',
     async register(context) {
+      // Covers every scope: the platform's, each workspace's, and the older unscoped key.
+      void sealStoredSettings('single sign-on client secret', {
+        key: { startsWith: `${PLUGIN_SETTING_PREFIX}auth-oauth:`, endsWith: ':clientSecret' }
+      })
+
       const buildProvider = async (): Promise<RegisteredAuthProvider | null> => {
         if (isSingleSignOnManaged()) return null
         const config = await readOauthConfig(context.settings)

@@ -7,8 +7,8 @@
  * back from the first leg, so there is no "which kind of 2FA do you have?" question.
  *
  * The password is sent once, used for that call, and never stored (nor is it kept in
- * component state past the step). Only the issued token is persisted, encrypted, by the
- * API, it never comes back to the browser.
+ * component state past the step). Only the issued tokens are persisted, by the API
+ * (encrypted when the server has a `SECRETS_KEY`); they never come back to the browser.
  *
  * Counterpart: `apps/api/src/plugins/bambu-cloud-sync/index.ts` (`/connect`, `/connect/verify`).
  */

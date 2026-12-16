@@ -26,6 +26,8 @@ Self-hosted retention is automatic (7 daily, then 4 weekly, then 12 monthly); ma
 
 **Restore (from Settings → Backups).** Restoring replaces the whole install with the chosen backup. The app first takes a `pre-restore` safety backup, then restarts; on the way up, before anything opens the database, it recreates the database from the dump, replaces the data tree, runs migrations forward, and serves normally. Expect a short outage; the readiness probe stays red until the restore completes. A backup taken by a newer app version or a newer Postgres major is refused up front.
 
+**Restoring onto another server needs the same `SECRETS_KEY`.** If the old server had one, set it before you restore: the backup holds the stored Bambu Lab sign-ins, SMTP password and single sign-on secrets in encrypted form, and does not contain the key. Without it they have to be entered again.
+
 ## Manual backup (disaster path / off-host copies)
 
 The built-in system covers routine protection; these commands remain for scripted off-host copies and for disasters where the app itself cannot run.
@@ -84,7 +86,7 @@ docker compose exec -T db pg_restore -U postgres -d printstream < printstream-YY
 docker compose up -d
 ```
 
-On startup the API runs migrations forward to the deployed schema. Restore the library archive from the **same date** as the DB dump so file references resolve. Verify with the readiness probe (below) and a spot-check of the Library and a printer's history.
+On startup the API runs migrations forward to the deployed schema. Restore the library archive from the **same date** as the DB dump so file references resolve. Verify with the readiness probe (below) and a spot-check of the Library and a printer's history. On a new server, set the old server's `SECRETS_KEY` in `.env` first, if it had one.
 
 ## Monitoring & alerting
 

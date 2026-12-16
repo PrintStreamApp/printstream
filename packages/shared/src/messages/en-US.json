@@ -597,7 +597,7 @@
   "bambu-cloud.connect.continue": "Continue",
   "bambu-cloud.connect.description": "Signs in to Bambu Lab for pasted MakerWorld links and slicing preset sync. Your printers stay exactly as they are, and the app's separate MakerWorld browser keeps its own website sign-in.",
   "bambu-cloud.connect.password": "Password",
-  "bambu-cloud.connect.password-note": "Your password is used to sign in and is never stored. PrintStream keeps only the access token Bambu Lab issues, encrypted.",
+  "bambu-cloud.connect.password-note": "Your password is used to sign in and is never stored. PrintStream keeps only the access tokens Bambu Lab issues.",
   "bambu-cloud.connect.region": "Region",
   "bambu-cloud.connect.region-china": "China (bambulab.cn)",
   "bambu-cloud.connect.region-global": "Global (bambulab.com)",

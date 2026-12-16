@@ -619,7 +619,7 @@
   "bambu-cloud.connect.continue": "Continuar",
   "bambu-cloud.connect.description": "Inicia sesión en Bambu Lab para los enlaces de MakerWorld pegados y la sincronización de preajustes de laminado. Tus impresoras se quedan exactamente como están, y el navegador de MakerWorld de la aplicación, que es independiente, mantiene su propio inicio de sesión en el sitio web.",
   "bambu-cloud.connect.password": "Contraseña",
-  "bambu-cloud.connect.password-note": "Tu contraseña se usa para iniciar sesión y nunca se guarda. PrintStream solo conserva, cifrado, el token de acceso que emite Bambu Lab.",
+  "bambu-cloud.connect.password-note": "Tu contraseña se usa para iniciar sesión y nunca se guarda. PrintStream solo conserva los tokens de acceso que emite Bambu Lab.",
   "bambu-cloud.connect.region": "Región",
   "bambu-cloud.connect.region-china": "China (bambulab.cn)",
   "bambu-cloud.connect.region-global": "Global (bambulab.com)",

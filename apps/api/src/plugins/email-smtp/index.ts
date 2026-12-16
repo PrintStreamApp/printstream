@@ -20,6 +20,8 @@ import { emailTransportRegistry, type RegisteredEmailTransport } from '../../lib
 import { badRequest } from '../../lib/http-error.js'
 import { requireRequestPermission } from '../../lib/authorization.js'
 import { encryptSecret } from '../../lib/secret-encryption.js'
+import { sealStoredSettings } from '../../lib/stored-secret-sealing.js'
+import { PLUGIN_SETTING_PREFIX } from '../../plugin/default-enable-mode.js'
 import type { ApiPlugin } from '../../plugin/types.js'
 import { createSmtpTransport, readSmtpConfig, type SmtpTransporterFactory } from './transport.js'
 import { invalidRequest } from '../../lib/validation-error.js'
@@ -47,6 +49,7 @@ export function createEmailSmtpPlugin(deps: { createTransporter?: SmtpTransporte
     async register(context) {
       const transport: RegisteredEmailTransport = createSmtpTransport(context.settings, deps)
       context.onShutdown(emailTransportRegistry.register(transport))
+      void sealStoredSettings('SMTP password', { key: `${PLUGIN_SETTING_PREFIX}email-smtp:password` })
 
       context.router.get('/', requireRequestPermission(SETTINGS_MANAGE_PERMISSION), async (_request, response) => {
         const configured = (await readSmtpConfig(context.settings)) != null

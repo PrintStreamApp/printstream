@@ -575,7 +575,7 @@
   "bambu-cloud.connect.continue": "続行",
   "bambu-cloud.connect.description": "貼り付けた MakerWorld のリンクとスライスプリセットの同期のために、Bambu Lab にサインインします。プリンターはそのまま変わらず、アプリ内の別の MakerWorld ブラウザーは独自にウェブサイトへのサインインを保持します。",
   "bambu-cloud.connect.password": "パスワード",
-  "bambu-cloud.connect.password-note": "パスワードはサインインにのみ使用され、保存されることはありません。PrintStream は Bambu Lab が発行するアクセストークンのみを暗号化して保持します。",
+  "bambu-cloud.connect.password-note": "パスワードはサインインにのみ使用され、保存されることはありません。PrintStream は Bambu Lab が発行するアクセストークンのみを保持します。",
   "bambu-cloud.connect.region": "地域",
   "bambu-cloud.connect.region-china": "中国（bambulab.cn）",
   "bambu-cloud.connect.region-global": "グローバル（bambulab.com）",

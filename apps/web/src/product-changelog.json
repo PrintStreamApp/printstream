@@ -1,6 +1,45 @@
 {
   "releases": [
     {
+      "version": "1.4.17",
+      "releasedOn": "2026-12-16",
+      "changes": [
+        "Self-hosted servers: setting an encryption key (SECRETS_KEY) now protects everything in a stored Bambu Lab sign-in. Sign-ins, SMTP passwords and single sign-on secrets saved before you set the key are encrypted the next time the server starts.",
+        {
+          "text": "PrintStream Cloud: stored Bambu Lab sign-ins are now encrypted. You don't need to sign in again.",
+          "channels": [
+            "in-app"
+          ]
+        }
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "Selbst gehostete Server: Das Festlegen eines Verschlüsselungsschlüssels (SECRETS_KEY) schützt jetzt alle Teile einer gespeicherten Bambu-Lab-Anmeldung. Anmeldungen, SMTP-Passwörter und Single-Sign-On-Geheimnisse, die vor dem Festlegen des Schlüssels gespeichert wurden, werden beim nächsten Start des Servers verschlüsselt.",
+          "PrintStream Cloud: Gespeicherte Bambu-Lab-Anmeldungen werden jetzt verschlüsselt. Du musst dich nicht erneut anmelden."
+        ],
+        "es-ES": [
+          "Servidores autoalojados: al configurar una clave de cifrado (SECRETS_KEY), ahora se protege todo el contenido de un inicio de sesión de Bambu Lab guardado. Los inicios de sesión, las contraseñas SMTP y los secretos de inicio de sesión único guardados antes de configurar la clave se cifran la próxima vez que se inicia el servidor.",
+          "PrintStream Cloud: los inicios de sesión de Bambu Lab guardados ahora están cifrados. No necesitas volver a iniciar sesión."
+        ],
+        "fr-FR": [
+          "Serveurs auto-hébergés : définir une clé de chiffrement (SECRETS_KEY) protège désormais l’intégralité d’une connexion Bambu Lab enregistrée. Les connexions, les mots de passe SMTP et les secrets d’authentification unique enregistrés avant la définition de la clé sont chiffrés au prochain démarrage du serveur.",
+          "PrintStream Cloud : les connexions Bambu Lab enregistrées sont désormais chiffrées. Vous n’avez pas besoin de vous reconnecter."
+        ],
+        "ja-JP": [
+          "セルフホストのサーバー：暗号化キー（SECRETS_KEY）を設定すると、保存された Bambu Lab のサインイン情報がすべて保護されるようになりました。キーの設定前に保存されたサインイン情報、SMTP パスワード、シングルサインオンのシークレットは、次回のサーバー起動時に暗号化されます。",
+          "PrintStream Cloud：保存された Bambu Lab のサインイン情報が暗号化されるようになりました。再度サインインする必要はありません。"
+        ],
+        "pt-BR": [
+          "Servidores auto-hospedados: definir uma chave de criptografia (SECRETS_KEY) agora protege todo o conteúdo de um login da Bambu Lab armazenado. Logins, senhas SMTP e segredos de login único salvos antes da definição da chave são criptografados na próxima vez que o servidor iniciar.",
+          "PrintStream Cloud: os logins da Bambu Lab armazenados agora são criptografados. Você não precisa fazer login novamente."
+        ],
+        "zh-CN": [
+          "自托管服务器：设置加密密钥（SECRETS_KEY）后，已存储的 Bambu Lab 登录信息现在会得到完整保护。在设置密钥之前保存的登录信息、SMTP 密码和单点登录客户端密钥，会在服务器下次启动时加密。",
+          "PrintStream Cloud：已存储的 Bambu Lab 登录信息现在已加密。您无需重新登录。"
+        ]
+      }
+    },
+    {
       "version": "1.4.16",
       "releasedOn": "2026-12-16",
       "changes": [

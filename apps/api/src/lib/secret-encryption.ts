@@ -6,7 +6,8 @@
  * any non-empty string is a valid key. Ciphertext is stored as a self-describing
  * string: `enc:1:<iv>:<tag>:<ciphertext>` (each part base64). Values without that
  * prefix are treated as legacy plaintext and returned unchanged, so existing rows
- * keep working and are transparently re-encrypted the next time they are written.
+ * keep working. They are encrypted at the next start (`stored-secret-sealing.ts`) or the
+ * next time they are written.
  *
  * When `SECRETS_KEY` is unset (common in dev / single-box self-hosting), encryption
  * is a no-op pass-through and a one-time warning is logged: the security posture is
@@ -26,6 +27,11 @@ function resolveKey(): Buffer | null {
   const raw = env.SECRETS_KEY
   if (!raw) return null
   return createHash('sha256').update(raw, 'utf8').digest()
+}
+
+/** True when a key is set, so `encryptSecret` really encrypts. */
+export function isSecretEncryptionConfigured(): boolean {
+  return resolveKey() !== null
 }
 
 /** True when this value was produced by `encryptSecret` with a key configured. */

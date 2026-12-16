@@ -575,7 +575,7 @@
   "bambu-cloud.connect.continue": "继续",
   "bambu-cloud.connect.description": "登录 Bambu Lab，用于粘贴的 MakerWorld 链接和切片预设同步。您的打印机保持原样不变，应用中单独的 MakerWorld 浏览器仍使用其自己的网站登录。",
   "bambu-cloud.connect.password": "密码",
-  "bambu-cloud.connect.password-note": "您的密码仅用于登录，绝不会被存储。PrintStream 只保留 Bambu Lab 签发的访问令牌，并加密保存。",
+  "bambu-cloud.connect.password-note": "您的密码仅用于登录，绝不会被存储。PrintStream 只保留 Bambu Lab 签发的访问令牌。",
   "bambu-cloud.connect.region": "地区",
   "bambu-cloud.connect.region-china": "中国（bambulab.cn）",
   "bambu-cloud.connect.region-global": "全球（bambulab.com）",

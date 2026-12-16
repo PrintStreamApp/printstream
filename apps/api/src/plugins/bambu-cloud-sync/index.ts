@@ -39,6 +39,7 @@ import { annotateRequestAuditLog, skipRequestAuditLog } from '../../lib/audit-lo
 import { requireRequestPermission } from '../../lib/authorization.js'
 import { badRequest, notFound } from '../../lib/http-error.js'
 import { PLUGIN_SETTING_PREFIX } from '../../plugin/default-enable-mode.js'
+import { sealStoredSettings } from '../../lib/stored-secret-sealing.js'
 import { rootPrisma } from '../../lib/prisma.js'
 import { requireRequestWorkspaceId, requireRouteParam } from '../../lib/request-helpers.js'
 import { listCustomSlicingPresetRecords } from '../../lib/slicing-presets.js'
@@ -58,6 +59,7 @@ import {
   publicConnectionState,
   readConnection,
   readPresetBindings,
+  sealStoredConnection,
   writeConnection
 } from './state.js'
 
@@ -98,6 +100,13 @@ const TOKEN_REFRESH_TICK_MS = 6 * 60 * 60_000
 const TOKEN_REFRESH_LIFETIME_FRACTION = 0.75
 /** Delay before the first tick so a restart does not stampede every workspace at once. */
 const TOKEN_REFRESH_START_DELAY_MS = 2 * 60_000
+
+const WORKSPACE_SETTING_PREFIX = `${PLUGIN_SETTING_PREFIX}${PLUGIN_NAME}:workspace:`
+
+/** Every workspace's stored connection. */
+const STORED_CONNECTIONS = {
+  key: { startsWith: WORKSPACE_SETTING_PREFIX, endsWith: ':connection' }
+}
 
 const connectRequestSchema = z.object({
   region: bambuCloudRegionSchema.default('global'),
@@ -368,6 +377,8 @@ export const bambuCloudSyncPlugin: ApiPlugin = {
       }
     })
 
+    void sealStoredSettings('Bambu Cloud connection', STORED_CONNECTIONS, sealStoredConnection)
+
     const timers = startTokenRefresh(context)
     context.onShutdown(() => {
       for (const timer of timers) clearTimeout(timer)
@@ -539,13 +550,9 @@ async function storeCredential(
  * old disconnect) is not woken up for nothing.
  */
 async function listConnectedWorkspaceIds(): Promise<string[]> {
-  const prefix = `${PLUGIN_SETTING_PREFIX}${PLUGIN_NAME}:workspace:`
-  const rows = await rootPrisma.setting.findMany({
-    where: { key: { startsWith: prefix }, AND: { key: { endsWith: ':connection' } } },
-    select: { key: true }
-  })
+  const rows = await rootPrisma.setting.findMany({ where: STORED_CONNECTIONS, select: { key: true } })
   return rows
-    .map((row) => row.key.slice(prefix.length).replace(/:connection$/, ''))
+    .map((row) => row.key.slice(WORKSPACE_SETTING_PREFIX.length).replace(/:connection$/, ''))
     .filter((workspaceId) => workspaceId.length > 0)
 }
 

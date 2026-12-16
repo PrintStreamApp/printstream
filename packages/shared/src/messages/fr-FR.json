@@ -619,7 +619,7 @@
   "bambu-cloud.connect.continue": "Continuer",
   "bambu-cloud.connect.description": "Se connecte à Bambu Lab pour les liens MakerWorld collés et la synchronisation des préréglages de tranchage. Vos imprimantes restent exactement comme elles sont, et le navigateur MakerWorld séparé de l’application conserve sa propre connexion au site web.",
   "bambu-cloud.connect.password": "Mot de passe",
-  "bambu-cloud.connect.password-note": "Votre mot de passe sert à vous connecter et n’est jamais stocké. PrintStream ne conserve que le jeton d’accès émis par Bambu Lab, sous forme chiffrée.",
+  "bambu-cloud.connect.password-note": "Votre mot de passe sert à vous connecter et n’est jamais stocké. PrintStream ne conserve que les jetons d’accès émis par Bambu Lab.",
   "bambu-cloud.connect.region": "Région",
   "bambu-cloud.connect.region-china": "Chine (bambulab.cn)",
   "bambu-cloud.connect.region-global": "International (bambulab.com)",

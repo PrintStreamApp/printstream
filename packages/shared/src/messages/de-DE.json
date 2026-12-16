@@ -597,7 +597,7 @@
   "bambu-cloud.connect.continue": "Weiter",
   "bambu-cloud.connect.description": "Meldet sich bei Bambu Lab an, damit eingefügte MakerWorld-Links und die Synchronisierung von Slicing-Profilen funktionieren. Deine Drucker bleiben genau so, wie sie sind, und der separate MakerWorld-Browser der App behält seine eigene Website-Anmeldung.",
   "bambu-cloud.connect.password": "Passwort",
-  "bambu-cloud.connect.password-note": "Dein Passwort wird nur zur Anmeldung verwendet und nie gespeichert. PrintStream speichert nur das von Bambu Lab ausgestellte Zugriffstoken, und zwar verschlüsselt.",
+  "bambu-cloud.connect.password-note": "Dein Passwort wird nur zur Anmeldung verwendet und nie gespeichert. PrintStream speichert nur die von Bambu Lab ausgestellten Zugriffstoken.",
   "bambu-cloud.connect.region": "Region",
   "bambu-cloud.connect.region-china": "China (bambulab.cn)",
   "bambu-cloud.connect.region-global": "Global (bambulab.com)",

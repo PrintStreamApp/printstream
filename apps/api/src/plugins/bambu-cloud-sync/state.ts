@@ -18,15 +18,15 @@
  * edited the preset here since the last sync. Comparing one against the other would
  * hand every conflict to whichever machine's clock runs fast.
  *
- * **Only the ACCESS token is encrypted at rest** (via `secret-encryption.ts`); the
- * refresh token beside it is stored verbatim. Both are secrets and neither may reach
- * a DTO, see `publicConnectionState`, but their at-rest protection differs today.
- * The `refreshToken` field doc explains why and what the fix costs; do not read this
- * paragraph as "the credential is encrypted".
+ * **Both tokens are encrypted at rest when `SECRETS_KEY` is set** (via
+ * `secret-encryption.ts`), and stored as they are when it is not. Both are secrets and
+ * neither may reach a DTO, see `publicConnectionState`. A connection stored before the key
+ * was set is encrypted at the next start, see `sealStoredConnection`.
  */
 import { z } from 'zod'
 import { bambuCloudRegionSchema, slicingPresetKindSchema } from '@printstream/shared'
 import { decryptSecret, encryptSecret } from '../../lib/secret-encryption.js'
+import { sealSecret } from '../../lib/stored-secret-sealing.js'
 import type { PluginLogger, PluginSettingStore } from '../../plugin/types.js'
 
 const CONNECTION_KEY = 'connection'
@@ -87,20 +87,11 @@ const connectionSchema = z.object({
   region: bambuCloudRegionSchema,
   /** The account as the user typed it, for the "connected as" line. Not a secret. */
   account: z.string(),
-  /** Encrypted at rest. Never returned to the browser. */
+  /** Encrypted at rest when a key is set. Never returned to the browser. */
   accessToken: z.string(),
   /**
-   * NOT encrypted at rest: unlike {@link accessToken}, this is stored verbatim.
-   * `writeConnection` encrypts only the access token, so with `SECRETS_KEY` set the
-   * two halves of the same credential have different protection, and a reader of the
-   * `Setting` table gets a token that mints fresh access tokens. That is a gap, not a
-   * decision; it is recorded here rather than quietly implied because the previous
-   * version of this comment claimed the opposite and was believed.
-   *
-   * Fixing it is small and back-compatible: encrypt on write and decrypt on read, as
-   * the access token does. `secret-encryption.ts` stores a self-describing `enc:1:`
-   * prefix and returns unprefixed values unchanged, so already-stored plaintext keeps
-   * working and is re-encrypted on the next write, no migration, no forced reconnect.
+   * Protected exactly like {@link accessToken}. Bambu often issues the same value as
+   * both, so leaving this one readable would give away the whole sign-in.
    *
    * Bambu issues this alongside every access token (`TokenResp` in BambuStudio's
    * `HttpServer.cpp`); without it a lapsed access token means a full password + 2FA
@@ -204,7 +195,11 @@ export async function readConnection(store: PluginSettingStore, logger: PluginLo
     return null
   }
   try {
-    return { ...parsed.data, accessToken: decryptSecret(parsed.data.accessToken) }
+    return {
+      ...parsed.data,
+      accessToken: decryptSecret(parsed.data.accessToken),
+      refreshToken: parsed.data.refreshToken ? decryptSecret(parsed.data.refreshToken) : parsed.data.refreshToken
+    }
   } catch (error) {
     // A credential we cannot decrypt (SECRETS_KEY rotated or unset) is unusable. Report
     // disconnected rather than throwing, so the preset manager keeps working and the
@@ -214,14 +209,29 @@ export async function readConnection(store: PluginSettingStore, logger: PluginLo
   }
 }
 
-/**
- * Persists the connection. Encrypts the access token ONLY: `refreshToken` goes to
- * storage as-is; see its field doc. If you add encryption there, add the matching
- * `decryptSecret` to {@link readConnection} in the same change, or every existing
- * connection reads back as ciphertext and silently fails to refresh.
- */
+/** Persists the connection, with both tokens encrypted when a key is set. */
 export async function writeConnection(store: PluginSettingStore, connection: BambuCloudConnection): Promise<void> {
-  await store.set(CONNECTION_KEY, JSON.stringify({ ...connection, accessToken: encryptSecret(connection.accessToken) }))
+  await store.set(CONNECTION_KEY, JSON.stringify({
+    ...connection,
+    accessToken: encryptSecret(connection.accessToken),
+    refreshToken: connection.refreshToken ? encryptSecret(connection.refreshToken) : connection.refreshToken
+  }))
+}
+
+/**
+ * Encrypts the tokens of a connection stored before a key was set, for
+ * `sealStoredSettings`. Works on the stored JSON, so everything else in it, including
+ * fields this build does not know, is kept. Returns the input when nothing needs sealing.
+ */
+export function sealStoredConnection(raw: string): string {
+  const stored = JSON.parse(raw) as Record<string, unknown>
+  const sealed = { ...stored }
+  for (const field of ['accessToken', 'refreshToken']) {
+    const token = stored[field]
+    if (typeof token === 'string') sealed[field] = sealSecret(token)
+  }
+  const changed = sealed.accessToken !== stored.accessToken || sealed.refreshToken !== stored.refreshToken
+  return changed ? JSON.stringify(sealed) : raw
 }
 
 export async function clearConnection(store: PluginSettingStore): Promise<void> {
