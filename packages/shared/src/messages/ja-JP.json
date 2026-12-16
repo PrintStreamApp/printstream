@@ -2862,6 +2862,7 @@
   "error.reprint.printer-not-found": "プリンターが見つかりません。",
   "error.reprint.stored-copy-print-no-longer": "この造形の保存済みコピーは利用できなくなったため、再造形できません。",
   "error.request.missing-route-parameter": "ルートパラメーターがありません：{{name}}。",
+  "error.request.too-large": "このリクエストは大きすぎます。",
   "error.request.workspace-context-required": "ワークスペースのコンテキストが必要です。",
   "error.settings.at-least-one-enabled-admin": "サポートアクセスを無効にするには、有効な管理者ユーザーが少なくとも1人必要です。",
   "error.settings.at-least-one-general-setting": "一般設定を少なくとも1つ指定してください。",

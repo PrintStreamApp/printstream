@@ -99,6 +99,7 @@ restorePrismaMethodsAfterEach([
 ])
 
 afterEach(() => {
+  env.SELF_HOSTED = false
   authProviderRegistry.clear()
 })
 
@@ -229,6 +230,8 @@ test('auth bootstrap stays in platform context for anonymous requests when a pro
 })
 
 test('auth bootstrap defaults context-less anonymous requests into the single wide-open workspace', async () => {
+  // Open access exists on self-hosted installs only.
+  env.SELF_HOSTED = true
   rootPrisma.workspace.findMany = ((async () => ([
     { id: 'workspace-1', slug: 'workspace', name: 'My Workspace' }
   ])) as unknown) as typeof rootPrisma.workspace.findMany
@@ -254,6 +257,8 @@ test('auth bootstrap defaults context-less anonymous requests into the single wi
 })
 
 test('auth bootstrap also defaults the explicit no-context hint into the wide-open workspace', async () => {
+  // Open access exists on self-hosted installs only.
+  env.SELF_HOSTED = true
   rootPrisma.workspace.findMany = ((async () => ([
     { id: 'workspace-1', slug: 'workspace', name: 'My Workspace' }
   ])) as unknown) as typeof rootPrisma.workspace.findMany
@@ -323,6 +328,8 @@ test('auth bootstrap keeps requests carrying a live session cookie on the platfo
 })
 
 test('auth bootstrap ignores a stale session cookie when resolving the wide-open workspace', async () => {
+  // Open access exists on self-hosted installs only.
+  env.SELF_HOSTED = true
   rootPrisma.workspace.findMany = ((async () => ([
     { id: 'workspace-1', slug: 'workspace', name: 'My Workspace' }
   ])) as unknown) as typeof rootPrisma.workspace.findMany
@@ -535,7 +542,7 @@ test('workspace auth bootstrap reports platform auth state separately from works
 
     assert.equal(response.status, 200)
     assert.deepEqual((await response.json()), {
-      authEnabled: false,
+      authEnabled: true,
       platformAuthEnabled: true,
       setupRequired: false,
       workspace: { id: 'workspace-1', slug: 'alpha', name: 'Alpha' },
@@ -1143,7 +1150,7 @@ test('auth bootstrap keeps personal memberships visible while a platform user is
   })
 })
 
-test('auth bootstrap keeps personal memberships visible while a platform user is inside a support-access workspace with workspace auth disabled', async () => {
+test('auth bootstrap keeps personal memberships visible while a platform user is inside a support-access workspace with no usable sign-in', async () => {
   rootPrisma.workspace.findMany = ((async (args?: { select?: { _count?: unknown } }) => (
     args?.select && '_count' in args.select
       ? [
@@ -1182,7 +1189,7 @@ test('auth bootstrap keeps personal memberships visible while a platform user is
   })) as unknown) as typeof prisma.authUser.findUnique
 
   await withAuthApp({
-    authEnabled: false,
+    authEnabled: true,
     actor: {
       type: 'user',
       userId: 'user-1',
@@ -1196,7 +1203,7 @@ test('auth bootstrap keeps personal memberships visible while a platform user is
     const payload = await response.json()
 
     assert.equal(response.status, 200)
-    assert.equal(payload.authEnabled, false)
+    assert.equal(payload.authEnabled, true)
     assert.deepEqual(payload.memberWorkspaces, [
       { id: 'workspace-2', slug: 'beta', name: 'Beta', description: null, userCount: 2, printerCount: 3 },
       { id: 'workspace-3', slug: 'gamma', name: 'Gamma', description: null, userCount: 1, printerCount: 1 }

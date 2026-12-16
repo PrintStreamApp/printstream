@@ -23,12 +23,27 @@ test('buildResumingDataConnectionOptions pins TLS 1.2 and carries the control se
   const options = buildResumingDataConnectionOptions(
     { host: '192.168.2.50', port: 50078, rejectUnauthorized: false },
     fakeControl('TLSv1.2', session),
-    undefined
+    undefined,
+    '192.168.2.50'
   )
   assert.equal(options.minVersion, 'TLSv1.2')
   assert.equal(options.maxVersion, 'TLSv1.2')
   assert.equal(options.session, session)
   assert.equal(options.rejectUnauthorized, false)
+  assert.equal(options.servername, undefined, 'an address is not a valid server name')
+})
+
+test('buildResumingDataConnectionOptions keeps the name of a printer configured by host name', () => {
+  // Node resumes a session only for the host name it was made with, and the data connection
+  // itself goes to the control connection's address.
+  const options = buildResumingDataConnectionOptions(
+    { host: '192.168.2.50', port: 50078 },
+    fakeControl('TLSv1.2', Buffer.from('control-session')),
+    undefined,
+    'h2d.lan'
+  )
+  assert.equal(options.host, '192.168.2.50')
+  assert.equal(options.servername, 'h2d.lan')
 })
 
 test('buildResumingDataConnectionOptions uses the session-event ticket for TLS 1.3', () => {
@@ -39,7 +54,8 @@ test('buildResumingDataConnectionOptions uses the session-event ticket for TLS 1
   const options = buildResumingDataConnectionOptions(
     { host: '192.168.2.50', port: 50078 },
     fakeControl('TLSv1.3', staleHandshakeSession),
-    ticket
+    ticket,
+    '192.168.2.50'
   )
   assert.equal(options.minVersion, 'TLSv1.3')
   assert.equal(options.maxVersion, 'TLSv1.3')
@@ -50,7 +66,8 @@ test('buildResumingDataConnectionOptions degrades gracefully without protocol or
   const options = buildResumingDataConnectionOptions(
     { host: '192.168.2.50', port: 50078 },
     fakeControl(null, null),
-    undefined
+    undefined,
+    '192.168.2.50'
   )
   assert.equal(options.minVersion, undefined)
   assert.equal(options.maxVersion, undefined)

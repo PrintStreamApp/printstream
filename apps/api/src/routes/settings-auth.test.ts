@@ -11,6 +11,7 @@ import { authProviderRegistry } from '../lib/auth-registry.js'
 import { DEMO_SETTINGS_MUTATION_MESSAGE } from '../lib/demo-mode.js'
 import { settingsRouter } from './settings.js'
 import type { RequestAuthContext } from '../lib/auth-context.js'
+import { env } from '../lib/env.js'
 import { prisma, rootPrisma } from '../lib/prisma.js'
 import { restorePrismaMethodsAfterEach } from '../test-utils/prisma-stubs.js'
 import { HttpError } from '../lib/http-error.js'
@@ -32,7 +33,10 @@ restorePrismaMethodsAfterEach([
   [p as unknown as Record<string, unknown>, '$transaction']
 ])
 
+const originalSelfHosted = env.SELF_HOSTED
+
 afterEach(() => {
+  env.SELF_HOSTED = originalSelfHosted
   authProviderRegistry.clear()
 })
 
@@ -140,6 +144,8 @@ test('settings write allows actors with settings.manage permission', async () =>
 })
 
 test('settings write accepts a quick-start-only update when auth is disabled', async () => {
+  // Open access exists on self-hosted installs only.
+  env.SELF_HOSTED = true
   prisma.setting.upsert = ((async () => ({})) as unknown) as typeof prisma.setting.upsert
   prisma.setting.findUnique = ((async () => null) as unknown) as typeof prisma.setting.findUnique
   // The expected 200 relies on the wide-open workspace fallback resolving the
@@ -639,6 +645,8 @@ test('an unknown currency code is rejected before anything is written', async ()
 })
 
 test('a currency-only update counts as a general setting when auth is disabled', async () => {
+  // Open access exists on self-hosted installs only.
+  env.SELF_HOSTED = true
   prisma.setting.upsert = ((async () => ({})) as unknown) as typeof prisma.setting.upsert
   prisma.setting.findUnique = ((async () => null) as unknown) as typeof prisma.setting.findUnique
   rootPrisma.workspace.findMany = ((async () => [{ id: 'workspace-1', slug: 'alpha', name: 'Alpha' }]) as unknown) as typeof rootPrisma.workspace.findMany

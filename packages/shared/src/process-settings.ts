@@ -15,6 +15,7 @@
  */
 import type { SettingsBaselineOrigin } from './settings-baseline.js'
 import { z } from 'zod'
+import { firstErrorRecord } from './first-error-record.js'
 import { text, type LocalizedText } from './messages/localized-text.js'
 import { alignProcessConfigToLayout, layProcessOverrideOnto } from './process-variant-layout.js'
 import { processSettingsCatalog } from './generated/process-settings.generated.js'
@@ -96,7 +97,7 @@ export type ProcessConfigValue = string | string[]
 export type ProcessConfig = Record<string, ProcessConfigValue>
 
 /** Sparse map of changed keys carried with a slice request or saved preset. */
-export const processSettingOverridesSchema = z.record(
+export const processSettingOverridesSchema = firstErrorRecord(
   z.string().min(1),
   z.union([z.string(), z.array(z.string())])
 )

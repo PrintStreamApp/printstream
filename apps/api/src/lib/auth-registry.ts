@@ -6,6 +6,7 @@
  */
 import type { AuthBootstrap, AuthMethod, AuthProviderBootstrap, AuthProviderCapabilities } from '@printstream/shared'
 import { getCurrentWorkspace } from './workspace-context.js'
+import { isPublicDemoWorkspace } from './public-demo-policy.js'
 import { isManagedBridgeMode } from './managed-bridge.js'
 import { isSelfHostedDeployment } from './deployment-mode.js'
 
@@ -40,7 +41,23 @@ class AuthProviderRegistry {
     this.providers.clear()
   }
 
-  async hasEnabledProviders(): Promise<boolean> {
+  /**
+   * Whether a request in the current scope must be signed in. The one answer behind `authEnabled`
+   * on every HTTP request and WebSocket connection.
+   *
+   * A hosted workspace always requires it, whatever its sign-in methods and members look like at the
+   * moment: with nobody able to sign in, only platform staff can enter, to add someone. Everywhere
+   * else it follows {@link hasUsableProvider}, so a self-hosted install with no sign-in set up stays
+   * open on its own network. The public demo workspace has its own guest policy and is not affected.
+   */
+  async requiresSignIn(): Promise<boolean> {
+    const workspace = getCurrentWorkspace()
+    if (workspace && !isSelfHostedDeployment() && !isPublicDemoWorkspace(workspace)) return true
+    return await this.hasUsableProvider()
+  }
+
+  /** Whether someone can sign in to the current scope right now: a provider is on and set up. */
+  async hasUsableProvider(): Promise<boolean> {
     return (await this.resolveProviders()).some((provider) => provider.enabled && !provider.setupRequired)
   }
 
@@ -61,7 +78,7 @@ class AuthProviderRegistry {
   async buildBootstrap(input: { demoMode: boolean }): Promise<AuthBootstrapBase> {
     const providers = await this.resolveProviders()
     const workspace = getCurrentWorkspace()
-    const authEnabled = providers.some((provider) => provider.enabled && !provider.setupRequired)
+    const authEnabled = await this.requiresSignIn()
     return {
       authEnabled,
       platformAuthEnabled: authEnabled,

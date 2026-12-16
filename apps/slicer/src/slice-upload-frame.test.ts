@@ -50,6 +50,14 @@ test('decodes fragmented manifests and restores raw assets before streaming the 
   assert.deepEqual(await collect(decoded.source), source)
 })
 
+test('refuses a manifest holding far more values than a slice request can', async () => {
+  const manifest = Buffer.from(JSON.stringify({ envelope: { values: Array(200_001).fill(1) }, bedAssets: [] }))
+  const header = Buffer.alloc(SLICE_UPLOAD_FRAME_HEADER_BYTES)
+  header.write(SLICE_UPLOAD_FRAME_MAGIC, 0, 'ascii')
+  header.writeUInt32BE(manifest.byteLength, 4)
+  await assert.rejects(readFramedSliceUpload(Readable.from([header, manifest]), null), /too many values/)
+})
+
 async function collect(stream: Readable): Promise<Buffer> {
   const chunks: Buffer[] = []
   for await (const chunk of stream) chunks.push(Buffer.from(chunk))

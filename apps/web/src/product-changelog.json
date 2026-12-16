@@ -1,6 +1,57 @@
 {
   "releases": [
     {
+      "version": "1.4.18",
+      "releasedOn": "2026-12-16",
+      "changes": [
+        {
+          "text": "PrintStream Cloud: every workspace now requires a sign-in, including one that has no members yet.",
+          "channels": ["in-app"]
+        },
+        "Fixed file transfers for H2-series printers that were added by host name.",
+        "Self-hosted servers: email now sends correctly when the sender name contains quotes.",
+        "Very large requests are now refused with a clear message."
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "PrintStream Cloud: Jeder Workspace erfordert jetzt eine Anmeldung, auch wenn er noch keine Mitglieder hat.",
+          "Dateiübertragungen bei Druckern der H2-Serie, die über ihren Hostnamen hinzugefügt wurden, funktionieren wieder.",
+          "Selbst gehostete Server: E-Mails werden jetzt auch dann korrekt gesendet, wenn der Absendername Anführungszeichen enthält.",
+          "Sehr große Anfragen werden jetzt mit einer verständlichen Meldung abgelehnt."
+        ],
+        "es-ES": [
+          "PrintStream Cloud: ahora todos los espacios de trabajo requieren iniciar sesión, incluso los que aún no tienen miembros.",
+          "Se han corregido las transferencias de archivos en las impresoras de la serie H2 añadidas por nombre de host.",
+          "Servidores autoalojados: los correos electrónicos ahora se envían correctamente cuando el nombre del remitente contiene comillas.",
+          "Las solicitudes muy grandes ahora se rechazan con un mensaje claro."
+        ],
+        "fr-FR": [
+          "PrintStream Cloud : chaque espace de travail exige désormais une connexion, même s’il n’a pas encore de membres.",
+          "Correction des transferts de fichiers pour les imprimantes de la série H2 ajoutées par nom d’hôte.",
+          "Serveurs auto-hébergés : les courriels sont désormais envoyés correctement lorsque le nom de l’expéditeur contient des guillemets.",
+          "Les requêtes très volumineuses sont désormais refusées avec un message clair."
+        ],
+        "ja-JP": [
+          "PrintStream Cloud：まだメンバーがいないワークスペースも含め、すべてのワークスペースでサインインが必要になりました。",
+          "ホスト名で追加した H2 シリーズのプリンターで、ファイルを正しく転送できない問題を修正しました。",
+          "セルフホストのサーバー：送信者名に引用符が含まれていても、メールが正しく送信されるようになりました。",
+          "非常に大きなリクエストは、わかりやすいメッセージとともに拒否されるようになりました。"
+        ],
+        "pt-BR": [
+          "PrintStream Cloud: agora todos os espaços de trabalho exigem login, inclusive os que ainda não têm membros.",
+          "Corrigida a transferência de arquivos em impressoras da série H2 adicionadas pelo nome do host.",
+          "Servidores auto-hospedados: os e-mails agora são enviados corretamente quando o nome do remetente contém aspas.",
+          "Solicitações muito grandes agora são recusadas com uma mensagem clara."
+        ],
+        "zh-CN": [
+          "PrintStream Cloud：现在所有工作区都需要登录，包括尚无成员的工作区。",
+          "修复了通过主机名添加的 H2 系列打印机无法正常传输文件的问题。",
+          "自托管服务器：发件人名称包含引号时，现在可以正确发送电子邮件。",
+          "对于非常大的请求，现在会拒绝并显示清晰的提示信息。"
+        ]
+      }
+    },
+    {
       "version": "1.4.17",
       "releasedOn": "2026-12-16",
       "changes": [

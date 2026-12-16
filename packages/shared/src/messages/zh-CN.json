@@ -2862,6 +2862,7 @@
   "error.reprint.printer-not-found": "未找到打印机。",
   "error.reprint.stored-copy-print-no-longer": "此打印的存储副本已不可用，因此无法重新打印。",
   "error.request.missing-route-parameter": "缺少路由参数：{{name}}。",
+  "error.request.too-large": "此请求过大。",
   "error.request.workspace-context-required": "必须提供工作区上下文。",
   "error.settings.at-least-one-enabled-admin": "停用技术支持访问权限前，必须至少保留一名已启用的管理员用户。",
   "error.settings.at-least-one-general-setting": "必须至少提供一项常规设置。",

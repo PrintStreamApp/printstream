@@ -42,7 +42,7 @@ export default {
   ports: ['web', 'api'],
 
   /** Pin the PostgreSQL server version this project expects. */
-  database: { engine: 'postgres', version: '16.13-bookworm', hostAccess: true },
+  database: { engine: 'postgres', version: '16.16-bookworm', hostAccess: true },
 
   /** Prisma, so `devkit doctor` can report how far this checkout's database has been migrated. */
   migrationsTable: '_prisma_migrations',

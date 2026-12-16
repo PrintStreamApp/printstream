@@ -26,7 +26,7 @@ export async function assertAuthProviderCanChangeState(input: {
   // hosted cloud, a workspace must not lock down sign-in before platform auth
   // exists (which would otherwise leave the platform open).
   if (input.nextEnabled && !input.currentEnabled && input.workspace && !selfHosted) {
-    const platformAuthEnabled = await withWorkspaceRequestContext(null, async () => await authProviderRegistry.hasEnabledProviders())
+    const platformAuthEnabled = await withWorkspaceRequestContext(null, async () => await authProviderRegistry.hasUsableProvider())
     if (!platformAuthEnabled) {
       throw conflict(text('error.auth.enable-platform-authentication-before-configuring'))
     }
@@ -42,8 +42,8 @@ export async function assertAuthProviderCanChangeState(input: {
   }
 
   if (input.workspace) {
-    // In the cloud, disabling a workspace's last sign-in method (reverting it to
-    // open access) is reserved for platform/support users. Self-hosted has no
+    // In the cloud, disabling a workspace's last sign-in method (leaving only
+    // platform staff able to enter) is reserved for platform/support users. Self-hosted has no
     // authority above the workspace admin, so they may turn their own sign-in
     // back off, and can re-enable it, since an auth-disabled workspace still
     // grants auth-provider management.
@@ -72,7 +72,7 @@ export async function restoreSupportAccessWhenWorkspaceAuthDisabled(input: {
     return
   }
 
-  const authStillEnabled = await withWorkspaceRequestContext(input.workspace, async () => await authProviderRegistry.hasEnabledProviders())
+  const authStillEnabled = await withWorkspaceRequestContext(input.workspace, async () => await authProviderRegistry.hasUsableProvider())
   if (authStillEnabled) {
     return
   }

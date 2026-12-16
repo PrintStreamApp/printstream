@@ -9,6 +9,7 @@ import { AUTH_BYPASS_SUPPORT_ACCESS_PERMISSION, LIBRARY_MANAGE_PERMISSION, PRINT
 import { authProviderRegistry } from './auth-registry.js'
 import { installAuthContext, requestHasPermission } from './auth-context.js'
 import { requireRequestPermission } from './authorization.js'
+import { env } from './env.js'
 import { HttpError } from './http-error.js'
 import { prisma, rootPrisma } from './prisma.js'
 import { PUBLIC_DEMO_GUEST_PERMISSIONS } from './public-demo-policy.js'
@@ -41,7 +42,10 @@ const originalAuthUserGroupMembershipFindMany = (prisma as unknown as {
   }
 }).authUserGroupMembership.findMany
 
+const originalSelfHosted = env.SELF_HOSTED
+
 afterEach(() => {
+  env.SELF_HOSTED = originalSelfHosted
   authProviderRegistry.clear()
   prisma.authSession.findUnique = originalSessionFindUnique
   prisma.authSession.updateMany = originalSessionUpdateMany
@@ -248,6 +252,7 @@ test('installAuthContext grants explicit guest permissions for the public demo w
 })
 
 test('installAuthContext does not grant demo guest permissions to other anonymous workspaces', async () => {
+  env.SELF_HOSTED = false
   mockWorkspaceLookup()
 
   const app = express()
@@ -265,7 +270,7 @@ test('installAuthContext does not grant demo guest permissions to other anonymou
 
     assert.equal(response.status, 200)
     assert.deepEqual(await response.json(), {
-      authEnabled: false,
+      authEnabled: true,
       actor: { type: 'anonymous' },
       permissions: [],
       runtimePolicy: {
@@ -769,7 +774,8 @@ test('installAuthContext lets platform support bypass ignore disabled workspace 
   }
 })
 
-test('installAuthContext keeps platform users inside auth-disabled workspaces even when support access is disabled', async () => {
+test('installAuthContext lets platform users into a workspace with no usable sign-in even when support access is disabled', async () => {
+  env.SELF_HOSTED = false
   authProviderRegistry.register(async () => ({
     id: 'auth-local',
     label: 'Local Auth',
@@ -838,7 +844,7 @@ test('installAuthContext keeps platform users inside auth-disabled workspaces ev
       slug: 'acme',
       name: 'Acme Co'
     })
-    assert.equal(body.auth.authEnabled, false)
+    assert.equal(body.auth.authEnabled, true)
     assert.equal(body.auth.actor.type, 'user')
     assert.equal(body.auth.actor.isPlatformUser, true)
   } finally {

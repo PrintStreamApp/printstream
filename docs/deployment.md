@@ -89,8 +89,9 @@ Serving PrintStream over plain `http://` works: monitoring, control, the library
 - **Browser push notifications.** The Push API and the service worker it depends on only exist on secure origins, so the browser-push channel can never subscribe. The in-app notification settings explain this when it applies. Discord and ntfy notifications are delivered server-side and keep working.
 - **Installing PrintStream as an app (PWA).** Browsers only offer home-screen / desktop install for HTTPS origins. The site still works in a normal tab.
 - **Offline use.** The service worker is what serves the app with no network, and it only registers on a secure origin. Over HTTP the app needs the server reachable to load. (Automatic updates are *not* affected: clients compare the build they are running against the one the server reports, over the WebSocket and an API response header, so open tabs still refresh themselves onto a new version after an upgrade.)
-- **Passkey sign-in.** WebAuthn is secure-context-only, so passkey registration and sign-in are unavailable and those options disappear from the auth screens. Email codes and OAuth/OIDC sign-in still work, though many identity providers also require HTTPS redirect URLs for non-localhost apps.
 - **Copy-to-clipboard buttons.** The asynchronous clipboard API is secure-context-only, so the copy buttons on code/command blocks silently do nothing; select and copy by hand instead.
+
+Signing in with email and password still works over plain HTTP, but the password then crosses the network unencrypted.
 
 `http://localhost` and `http://127.0.0.1` are treated as secure contexts by browsers, so a same-machine install gets all of the above without TLS. For anything reached over the network, the fix is a TLS-terminating reverse proxy in front of the stack, as described above (plus `TRUST_PROXY`).
 

@@ -44,7 +44,7 @@ authRouter.get('/bootstrap', async (request, response) => {
   )
   const availableWorkspaces = await resolveAvailableWorkspaces(request)
   const platformAuthEnabled = activeWorkspace
-    ? await withWorkspaceRequestContext(null, async () => await authProviderRegistry.hasEnabledProviders())
+    ? await withWorkspaceRequestContext(null, async () => await authProviderRegistry.hasUsableProvider())
     : bootstrap.authEnabled
   const workspaceHasConnectedBridges = activeWorkspace
     ? (await prisma.bridge.count()) > 0

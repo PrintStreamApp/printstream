@@ -2984,6 +2984,7 @@
   "error.reprint.printer-not-found": "Printer not found.",
   "error.reprint.stored-copy-print-no-longer": "The stored copy of this print is no longer available, so it cannot be reprinted.",
   "error.request.missing-route-parameter": "Missing route parameter: {{name}}.",
+  "error.request.too-large": "This request is too large.",
   "error.request.workspace-context-required": "Workspace context is required.",
   "error.settings.at-least-one-enabled-admin": "At least one enabled Admin user must remain before disabling support access.",
   "error.settings.at-least-one-general-setting": "At least one general setting must be provided.",

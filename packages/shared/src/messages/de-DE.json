@@ -2984,6 +2984,7 @@
   "error.reprint.printer-not-found": "Drucker nicht gefunden.",
   "error.reprint.stored-copy-print-no-longer": "Die gespeicherte Kopie dieses Drucks ist nicht mehr verfügbar, daher kann er nicht erneut gedruckt werden.",
   "error.request.missing-route-parameter": "Fehlender Routenparameter: {{name}}.",
+  "error.request.too-large": "Diese Anfrage ist zu groß.",
   "error.request.workspace-context-required": "Ein Workspace-Kontext ist erforderlich.",
   "error.settings.at-least-one-enabled-admin": "Bevor der Supportzugriff deaktiviert wird, muss mindestens ein aktivierter Admin-Benutzer verbleiben.",
   "error.settings.at-least-one-general-setting": "Mindestens eine allgemeine Einstellung muss angegeben werden.",

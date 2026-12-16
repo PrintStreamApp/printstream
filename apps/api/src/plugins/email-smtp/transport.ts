@@ -27,7 +27,7 @@ export interface SmtpConfig {
 /** Minimal transporter surface so tests can inject a fake (no real SMTP). */
 export interface SmtpTransporter {
   sendMail(message: {
-    from: string
+    from: string | { name: string; address: string }
     to: string
     subject: string
     text: string
@@ -81,18 +81,27 @@ export function createSmtpTransport(
       if (!config) throw new Error('SMTP is not configured.')
       const fromEmail = input.fromEmail?.trim() || config.fromEmail
       const fromName = input.fromName === undefined ? config.fromName : input.fromName?.trim() || null
-      await createTransporter(config).sendMail({
-        from: formatEmailAddress(fromEmail, fromName),
-        to: input.to,
-        subject: input.subject,
-        text: input.text,
-        ...(input.html ? { html: input.html } : {})
-      })
+      try {
+        await createTransporter(config).sendMail({
+          // Name and address apart, so the library quotes a name holding a quote or comma.
+          from: fromName ? { name: fromName, address: fromEmail } : fromEmail,
+          to: input.to,
+          subject: input.subject,
+          text: input.text,
+          ...(input.html ? { html: input.html } : {})
+        })
+      } catch (error) {
+        throw describeConnectionFailure(error)
+      }
     }
   }
 }
 
-function formatEmailAddress(email: string, name: string | null): string {
-  if (!name) return email
-  return `${name.replaceAll('"', '\\"')} <${email}>`
+/**
+ * When a host name has several addresses and none accepts a connection, the error's own message is
+ * empty and the reasons are on its parts. Returns the last reason, so the operator sees one.
+ */
+function describeConnectionFailure(error: unknown): unknown {
+  if (!(error instanceof AggregateError) || error.message) return error
+  return (error.errors as unknown[]).at(-1) ?? error
 }

@@ -107,6 +107,66 @@ test('bridge session authenticates hello and answers RPC round-trips', async () 
   })
 })
 
+test('bridge session keeps large RPC results, drops other oversized messages, and stays connected', async () => {
+  rootPrisma.bridge.findUnique = ((async () => ({
+    id: 'bridge-1',
+    workspaceId: 'workspace-1',
+    runtimeTokenHash: hashBridgeRuntimeToken('runtime-token')
+  })) as unknown) as typeof rootPrisma.bridge.findUnique
+  rootPrisma.bridge.update = ((async () => ({ id: 'bridge-1' })) as unknown) as typeof rootPrisma.bridge.update
+  rootPrisma.printer.findMany = ((async () => []) as unknown) as typeof rootPrisma.printer.findMany
+  const warn = mock.method(console, 'warn', () => undefined)
+
+  const httpServer = createServer()
+  const attached = attachBridgeSessionServer(httpServer)
+  await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', () => resolve()))
+  const socket = new WebSocket(`ws://127.0.0.1:${(httpServer.address() as AddressInfo).port}/api/bridge-runtime/connect`)
+  try {
+    const welcomed = new Promise<void>((resolve, reject) => {
+      socket.once('error', reject)
+      socket.on('message', (data) => {
+        const payload = JSON.parse(data.toString('utf8')) as { type: string; id?: string }
+        if (payload.type === 'bridge.welcome') resolve()
+        if (payload.type === 'bridge.rpc.request') {
+          socket.send(JSON.stringify({ type: 'bridge.rpc.success', id: payload.id, result: Array(60_000).fill(1) }))
+        }
+      })
+    })
+    await new Promise((resolve) => { socket.once('open', resolve) })
+    socket.send(JSON.stringify({ type: 'bridge.hello', bridgeId: 'bridge-1', runtimeToken: 'runtime-token' }))
+    await welcomed
+
+    socket.send(JSON.stringify({ type: 'bridge.metrics', metrics: Array(60_000).fill(1) }))
+    const result = await bridgeSessionManager.requestRpc('bridge-1', 'ping', {}) as number[]
+    assert.equal(result.length, 60_000)
+    const dropped = warn.mock.calls.find((call) => String(call.arguments[0]).includes('dropped malformed inbound message'))
+    assert.deepEqual(dropped?.arguments[1], { bridgeId: 'bridge-1', reason: 'too-large', type: 'bridge.metrics', issues: undefined })
+  } finally {
+    socket.close()
+    await attached.close()
+    await new Promise((resolve) => { httpServer.close(resolve) })
+  }
+})
+
+test('bridge session closes a connection that sends a lot before identifying itself', async () => {
+  const httpServer = createServer()
+  const attached = attachBridgeSessionServer(httpServer)
+  await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', () => resolve()))
+  const socket = new WebSocket(`ws://127.0.0.1:${(httpServer.address() as AddressInfo).port}/api/bridge-runtime/connect`)
+  try {
+    await new Promise((resolve) => { socket.once('open', resolve) })
+    const startedAt = Date.now()
+    const closed = new Promise<number>((resolve) => { socket.once('close', resolve) })
+    socket.on('error', () => undefined)
+    socket.send('a'.repeat(4 * 1024 * 1024))
+    assert.equal(await closed, 1006)
+    assert.ok(Date.now() - startedAt < 4_000, 'closed for its size, before the hello timeout')
+  } finally {
+    await attached.close()
+    await new Promise((resolve) => { httpServer.close(resolve) })
+  }
+})
+
 test('bridge session broadcasts bridge resource change when a bridge connects', async () => {
   rootPrisma.bridge.findUnique = ((async () => ({
     id: 'bridge-1',

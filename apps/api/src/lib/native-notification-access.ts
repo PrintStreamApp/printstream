@@ -49,7 +49,7 @@ export async function mayReceiveNativeNotifications(context: ApiPluginContext, a
     }
 
     // Providers read workspace settings, so background delivery needs the same context as a request.
-    return withWorkspaceRequestContext(workspace, async () => !await authProviderRegistry.hasEnabledProviders())
+    return withWorkspaceRequestContext(workspace, async () => !await authProviderRegistry.requiresSignIn())
   }
 
   if (scope) {

@@ -6,6 +6,7 @@ import { createServer } from 'node:http'
 import { WebSocket } from 'ws'
 import type { AuthProviderCapabilities } from '@printstream/shared'
 import { authProviderRegistry } from './auth-registry.js'
+import { env } from './env.js'
 import { prisma, rootPrisma } from './prisma.js'
 import { CameraRelay } from './camera-relay.js'
 import { CameraSnapshotHub } from './camera-snapshot-hub.js'
@@ -24,6 +25,7 @@ const localAuthCapabilities: AuthProviderCapabilities = {
   recentVerificationMethods: ['passkey']
 }
 
+const originalSelfHosted = env.SELF_HOSTED
 const originalAuthSessionFindUnique = prisma.authSession.findUnique
 const originalAuthSessionUpdateMany = prisma.authSession.updateMany
 const originalAuthUserGroupMembershipFindMany = prisma.authUserGroupMembership.findMany
@@ -39,6 +41,7 @@ const originalRootSettingFindMany = rootPrisma.setting.findMany
 const printerManagerPrototype = Object.getPrototypeOf(printerManager) as typeof printerManager
 
 afterEach(() => {
+  env.SELF_HOSTED = originalSelfHosted
   authProviderRegistry.clear()
   prisma.authSession.findUnique = originalAuthSessionFindUnique
   prisma.authSession.updateMany = originalAuthSessionUpdateMany
@@ -85,6 +88,24 @@ test('websocket upgrade rejects anonymous clients once auth is enabled', async (
   }
 })
 
+test('websocket closes on a message far larger than a browser sends', async () => {
+  env.SELF_HOSTED = true
+  const server = createServer()
+  const attached = attachWebSocketServer(server)
+  await listen(server)
+  try {
+    const address = server.address()
+    assert(address && typeof address === 'object')
+    const socket = await connectWebSocket(`ws://127.0.0.1:${address.port}/ws`)
+    const closed = new Promise<number>((resolve) => { socket.once('close', resolve) })
+    socket.send(JSON.stringify({ type: 'camera.unsubscribe', printerId: 'p'.repeat(64 * 1024) }))
+    assert.equal(await closed, 1009)
+  } finally {
+    await attached.close()
+    await close(server)
+  }
+})
+
 test('websocket upgrade rejects bearer-authenticated service accounts without workspace context', async () => {
   authProviderRegistry.register({
     id: 'auth-local',
@@ -124,6 +145,8 @@ test('websocket upgrade rejects bearer-authenticated service accounts without wo
 })
 
 test('websocket replay only sends printer statuses for the selected workspace context', async () => {
+  // An open install, so the connection needs no sign-in.
+  env.SELF_HOSTED = true
   prisma.workspace.findFirst = ((async (args: { where: { slug?: string; id?: string } }) => {
     if (args.where.slug === 'alpha') {
       return { id: 'workspace-1', slug: 'alpha', name: 'Alpha' }
@@ -168,6 +191,8 @@ test('websocket replay only sends printer statuses for the selected workspace co
 })
 
 test('websocket replay honors the workspace query parameter for browser tab isolation', async () => {
+  // An open install, so the connection needs no sign-in.
+  env.SELF_HOSTED = true
   prisma.workspace.findFirst = ((async (args: { where: { slug?: string; id?: string } }) => {
     if (args.where.slug === 'alpha') {
       return { id: 'workspace-1', slug: 'alpha', name: 'Alpha' }
@@ -210,6 +235,8 @@ test('websocket replay honors the workspace query parameter for browser tab isol
 })
 
 test('websocket replay only sends active printer FTPS state for the selected workspace context', async () => {
+  // An open install, so the connection needs no sign-in.
+  env.SELF_HOSTED = true
   prisma.workspace.findFirst = ((async (args: { where: { slug?: string; id?: string } }) => {
     if (args.where.slug === 'alpha') {
       return { id: 'workspace-1', slug: 'alpha', name: 'Alpha' }
@@ -453,6 +480,8 @@ test('websocket replay ignores stale workspace cookies when platform support acc
 })
 
 test('websocket discovered-printer replay only filters adopted serials inside the selected workspace', async () => {
+  // An open install, so the connection needs no sign-in.
+  env.SELF_HOSTED = true
   prisma.workspace.findFirst = ((async (args: { where: { slug?: string; id?: string } }) => {
     if (args.where.slug === 'alpha') {
       return { id: 'workspace-1', slug: 'alpha', name: 'Alpha' }

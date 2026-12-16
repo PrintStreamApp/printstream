@@ -6,6 +6,7 @@
  * the caller receives an exact stream of the source project.
  */
 import {
+  exceedsJsonLimits,
   MAX_SLICE_UPLOAD_MANIFEST_BYTES,
   SLICE_UPLOAD_FRAME_HEADER_BYTES,
   SLICE_UPLOAD_FRAME_MAGIC,
@@ -27,6 +28,12 @@ export interface FramedSliceUpload {
   /** Source-project length derived from Content-Length, or null for chunked uploads. */
   declaredSourceLength: number | null
 }
+
+/**
+ * How much the manifest may hold: twice what the API accepts in a slice request (`LARGE_JSON_LIMITS`
+ * there), since the manifest is that request plus the presets the API resolved for it.
+ */
+const SLICE_MANIFEST_JSON_LIMITS = { maxArrayItems: 200_000, maxObjectEntries: 800_000, maxContainers: 50_000 }
 
 /** Decode a PSL2 request body and restore raw assets into their custom machine profile. */
 export async function readFramedSliceUpload(
@@ -56,9 +63,14 @@ export async function readFramedSliceUpload(
     throw new SliceUploadFrameError('Slice upload manifest exceeds the configured size limit')
   }
 
+  const manifestBytes = await take(manifestLength)
+  if (exceedsJsonLimits(manifestBytes, SLICE_MANIFEST_JSON_LIMITS)) {
+    throw new SliceUploadFrameError('Slice upload manifest holds too many values')
+  }
+
   let manifestInput: unknown
   try {
-    manifestInput = JSON.parse((await take(manifestLength)).toString('utf8'))
+    manifestInput = JSON.parse(manifestBytes.toString('utf8'))
   } catch {
     throw new SliceUploadFrameError('Slice upload manifest is not valid JSON')
   }

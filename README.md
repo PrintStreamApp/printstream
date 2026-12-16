@@ -27,7 +27,7 @@ PrintStream runs one Bambu Lab printer or a whole farm from any device. See ever
 - **History and stats:** print history with snapshots, faults, success rates, print hours, and filament use per printer, with one-click re-prints.
 - **Notifications:** in the browser, on Windows and Android, or by email, Discord or ntfy, with camera snapshots attached.
 - **Home Assistant:** a companion integration brings printers, AMS units, cameras, and dashboard cards into Home Assistant ([PrintStreamApp/printstream-home-assistant](https://github.com/PrintStreamApp/printstream-home-assistant)).
-- **Multi-user** *(optional)*: passkey or single sign-on with roles and permissions, or run it open on a trusted LAN.
+- **Multi-user** *(optional)*: email and password sign-in with roles and permissions, or run it open on a trusted LAN.
 
 ## Get it
 

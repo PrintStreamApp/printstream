@@ -3106,6 +3106,7 @@
   "error.reprint.printer-not-found": "Impressora não encontrada.",
   "error.reprint.stored-copy-print-no-longer": "A cópia armazenada desta impressão não está mais disponível, então ela não pode ser reimpressa.",
   "error.request.missing-route-parameter": "Parâmetro de rota ausente: {{name}}.",
+  "error.request.too-large": "Esta solicitação é grande demais.",
   "error.request.workspace-context-required": "O contexto do espaço de trabalho é obrigatório.",
   "error.settings.at-least-one-enabled-admin": "Pelo menos um usuário Administrador ativo deve permanecer antes de desativar o acesso do atendimento.",
   "error.settings.at-least-one-general-setting": "É preciso informar pelo menos uma configuração geral.",

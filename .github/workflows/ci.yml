@@ -63,7 +63,7 @@ jobs:
       queue: max
     services:
       postgres:
-        image: postgres:16-bookworm
+        image: postgres:16.16-bookworm
         env:
           POSTGRES_DB: printstream
           POSTGRES_PASSWORD: postgres
@@ -126,7 +126,7 @@ jobs:
       queue: max
     services:
       postgres:
-        image: postgres:16-bookworm
+        image: postgres:16.16-bookworm
         env:
           POSTGRES_DB: printstream
           POSTGRES_PASSWORD: postgres

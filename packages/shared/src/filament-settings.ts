@@ -20,6 +20,7 @@
  */
 import type { SettingsBaselineOrigin } from './settings-baseline.js'
 import { z } from 'zod'
+import { firstErrorRecord } from './first-error-record.js'
 import {
   diffProcessConfig,
   processConfigValuesEqual,
@@ -114,7 +115,7 @@ export function scalarizeFilamentConfig(config: ProcessConfig): ProcessConfig {
 }
 
 /** Sparse map of changed filament keys carried with a slice request or saved preset. */
-export const filamentSettingOverridesSchema = z.record(
+export const filamentSettingOverridesSchema = firstErrorRecord(
   z.string().min(1),
   z.union([z.string(), z.array(z.string())])
 )

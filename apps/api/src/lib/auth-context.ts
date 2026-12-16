@@ -79,12 +79,12 @@ export function installAuthContext(input: { demoMode: boolean }) {
         }
       })
       const requestWorkspaceAuthEnabled = resolvedAuth.requestWorkspace
-        ? await withWorkspaceRequestContext(resolvedAuth.requestWorkspace, async () => await authProviderRegistry.hasEnabledProviders())
+        ? await withWorkspaceRequestContext(resolvedAuth.requestWorkspace, async () => await authProviderRegistry.hasUsableProvider())
         : false
       const effectiveWorkspace = await resolveEffectiveWorkspaceForAuth(resolvedAuth.auth, resolvedAuth.requestWorkspace, {
         requestWorkspaceAuthEnabled
       })
-      const authEnabled = await withWorkspaceRequestContext(effectiveWorkspace, async () => await authProviderRegistry.hasEnabledProviders())
+      const authEnabled = await withWorkspaceRequestContext(effectiveWorkspace, async () => await authProviderRegistry.requiresSignIn())
       await withWorkspaceRequestContext(effectiveWorkspace, async () => {
         _request.workspace = effectiveWorkspace
         _request.auth = {

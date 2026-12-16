@@ -3106,6 +3106,7 @@
   "error.reprint.printer-not-found": "Imprimante introuvable.",
   "error.reprint.stored-copy-print-no-longer": "La copie enregistrée de cette impression n’est plus disponible : elle ne peut donc pas être réimprimée.",
   "error.request.missing-route-parameter": "Paramètre de route manquant : {{name}}.",
+  "error.request.too-large": "Cette requête est trop volumineuse.",
   "error.request.workspace-context-required": "Le contexte de l’espace de travail est requis.",
   "error.settings.at-least-one-enabled-admin": "Au moins un utilisateur Administrateur actif doit rester avant de désactiver l’accès de l’assistance.",
   "error.settings.at-least-one-general-setting": "Au moins un paramètre général doit être fourni.",

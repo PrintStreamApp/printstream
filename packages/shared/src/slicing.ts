@@ -4,6 +4,7 @@
  */
 import { jobTagSchema } from './tags.js'
 import { z } from 'zod'
+import { firstErrorRecord } from './first-error-record.js'
 import { STAGED_IMPORT_FORMATS } from './import-formats.js'
 import { processSettingOverridesSchema } from './process-settings.js'
 import { primeVolumeModeSchema } from './purge-mode.js'
@@ -21,7 +22,7 @@ import { validationMessage } from './messages/validation.js'
 /**
  * Largest source SVG a save may carry, per artwork.
  *
- * Sized against the API's `express.json({ limit: '4mb' })` body cap rather than against anything
+ * Sized against the API's 4 MB cap on a project body (`LARGE_JSON_LIMITS`) rather than against anything
  * about SVG: the transport rejects an oversized body before validation runs, so a limit above that
  * could never be reported as a useful error. Left room for the rest of the edit, which on a busy
  * project is far from empty.
@@ -477,7 +478,7 @@ export type SceneEditObjectName = z.infer<typeof sceneEditObjectNameSchema>
  * subdivision depth (the brush splits to {@link MAX_SPLIT_DEPTH}=12 near painted boundaries), so
  * codes routinely run into the hundreds, and occasionally low thousands, of hex chars; the old
  * 64-char cap silently rejected any deeply-painted part on save. This is a generous sanity guard
- * only (the 4MB JSON body limit is the real DoS bound); it must stay well above anything the
+ * only (the API's `LARGE_JSON_LIMITS` is the real bound); it must stay well above anything the
  * editor's encoder or a source 3MF can legitimately produce so a save never fails on valid paint.
  */
 export const MAX_PAINT_CODE_LENGTH = 100_000
@@ -485,7 +486,7 @@ export const sceneEditPartPaintSchema = z.object({
   /** In-project object id, or a NEGATIVE clone placeholder (see `sceneEditObjectCloneSchema`). */
   objectId: z.number().int().refine((value) => value !== 0, validationMessage('validation.slicing.object-id-zero')),
   componentObjectId: z.number().int().positive(),
-  triangles: z.record(
+  triangles: firstErrorRecord(
     z.string().regex(/^(0|[1-9]\d{0,8})$/),
     z.string().regex(/^[0-9A-Fa-f]+$/).max(MAX_PAINT_CODE_LENGTH)
   )
@@ -1068,7 +1069,7 @@ export const sceneEditAddedPartSchema = z.object({
    * BambuStudio persists ModelVolume config: the slicer applies them inside the
    * volume. Values are the serialized config strings.
    */
-  settings: z.record(z.string().min(1).max(64), z.string().max(512)).optional(),
+  settings: firstErrorRecord(z.string().min(1).max(64), z.string().max(512)).optional(),
   /**
    * What a TEXT part was made from, so it stays editable after the geometry is baked. Written as a
    * `<text_info/>` inside the part's `model_settings.config` block, which is where BambuStudio keeps
@@ -1375,7 +1376,7 @@ export const sceneEditSchema = z.object({
     importId: z.string().trim().min(1),
     partIndex: z.number().int().nonnegative(),
     channel: z.enum(['support', 'seam', 'color', 'fuzzy']),
-    triangles: z.record(z.string(), z.string().max(MAX_PAINT_CODE_LENGTH))
+    triangles: firstErrorRecord(z.string(), z.string().max(MAX_PAINT_CODE_LENGTH))
   })).max(400).optional(),
   /**
    * Optional INDEPENDENT copies of in-project objects (BambuStudio's copy/paste semantics, as

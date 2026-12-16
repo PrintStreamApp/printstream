@@ -17,6 +17,7 @@ import { pipeline } from 'node:stream/promises'
 import { z } from 'zod'
 import {
   buildBuiltinSlicingPresetId,
+  exceedsJsonLimits,
   extractProfileMetadata,
   sliceEnvelopeSchema,
   stringValue,
@@ -53,8 +54,6 @@ import { runCli } from './slice-cli-runner.js'
 import { SliceFailure, sliceFailureBody, sliceRefusalBody } from './slice-failure.js'
 
 const app = express()
-app.use(express.json({ limit: '4mb' }))
-
 const activeSliceOutput = new Map<string, SlicingOutputLine[]>()
 
 app.use((request, response, next) => {
@@ -69,6 +68,17 @@ app.use((request, response, next) => {
   }
   next()
 })
+
+// The one JSON body here is a single preset, which can embed two bed assets as text: many bytes, few
+// values. Read after the token check, so only the API can send one. `/slice` frames its own body.
+const PRESET_JSON_LIMITS = { maxArrayItems: 1_000, maxObjectEntries: 1_000, maxContainers: 100 }
+app.use(express.json({
+  limit: '4mb',
+  verify: (_request, _response, buffer, encoding) => {
+    if (encoding.toLowerCase() === 'utf-8' && !exceedsJsonLimits(buffer, PRESET_JSON_LIMITS)) return
+    throw Object.assign(new Error('The request body is not an acceptable preset.'), { status: 413 })
+  }
+}))
 
 registerEngineRoutes(app)
 

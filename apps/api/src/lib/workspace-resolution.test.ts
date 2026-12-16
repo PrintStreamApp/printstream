@@ -103,6 +103,7 @@ test('resolveSoleWorkspace ignores the public demo and disabled workspaces', asy
 
 function wideOpenDeps(overrides: Parameters<typeof resolveWideOpenDefaultWorkspace>[0] = {}) {
   return {
+    selfHosted: true,
     listCandidateWorkspaces: async () => [workspace],
     hasAnyEnabledProvider: async () => false,
     isWorkspaceDisabled: async () => false,
@@ -113,6 +114,10 @@ function wideOpenDeps(overrides: Parameters<typeof resolveWideOpenDefaultWorkspa
 
 test('resolveWideOpenDefaultWorkspace returns the single wide-open workspace', async () => {
   assert.deepEqual(await resolveWideOpenDefaultWorkspace(wideOpenDeps()), workspace)
+})
+
+test('resolveWideOpenDefaultWorkspace applies to self-hosted installs only', async () => {
+  assert.equal(await resolveWideOpenDefaultWorkspace(wideOpenDeps({ selfHosted: false })), null)
 })
 
 test('resolveWideOpenDefaultWorkspace returns null when any provider is enabled at platform scope', async () => {

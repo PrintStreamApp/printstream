@@ -16,6 +16,11 @@
  * `tls.connect` (which honors `session`), pinned to the control connection's
  * negotiated protocol so a TLS 1.2 session is never offered to a TLS 1.3
  * handshake. Older printers (P1/X1/A1) don't require reuse but accept it.
+ *
+ * Node 22.23 and later also bind a session to the host name it was made with, and
+ * quietly start a new one for any other name. The data connection goes to the
+ * control connection's address, so a printer configured by host name needs that
+ * name passed along too (`servername`).
  */
 import { Client as FtpClient, type FileInfo, type FTPContext, type FTPResponse } from 'basic-ftp'
 // `connectForPassiveTransfer`/`parsePasvResponse` are runtime exports of the
@@ -25,7 +30,7 @@ import { Client as FtpClient, type FileInfo, type FTPContext, type FTPResponse }
 import { connectForPassiveTransfer, parsePasvResponse } from 'basic-ftp/dist/transfer.js'
 import { createReadStream, createWriteStream } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import type { Socket } from 'node:net'
+import { isIP, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Writable } from 'node:stream'
@@ -80,12 +85,15 @@ type DataConnectionOptions = ConnectionOptions & { family?: number }
 export function buildResumingDataConnectionOptions(
   base: DataConnectionOptions,
   control: Pick<TLSSocket, 'getProtocol' | 'getSession'>,
-  latestTicket: Buffer | undefined
+  latestTicket: Buffer | undefined,
+  printerHost: string
 ): DataConnectionOptions {
   const protocol = control.getProtocol()
   const session = protocol === 'TLSv1.3' ? latestTicket : control.getSession() ?? undefined
   return {
     ...base,
+    // An address is not a valid server name, and then the two connections already agree on it.
+    ...(isIP(printerHost) === 0 ? { servername: printerHost } : {}),
     ...(protocol === 'TLSv1.2' || protocol === 'TLSv1.3'
       ? { minVersion: protocol, maxVersion: protocol }
       : {}),
@@ -108,13 +116,15 @@ export function buildResumingDataConnectionOptions(
 function openResumingDataConnection(
   ftp: FTPContext,
   host: string,
-  port: number
+  port: number,
+  printerHost: string
 ): Promise<TLSSocket> {
   const control = ftp.socket as TLSSocket
   const options = buildResumingDataConnectionOptions(
     { ...ftp.tlsOptions, host, port, family: ftp.ipFamily },
     control,
-    controlSessionTickets.get(control)
+    controlSessionTickets.get(control),
+    printerHost
   )
   return new Promise<TLSSocket>((resolve, reject) => {
     const socket = tlsConnect(options)
@@ -147,7 +157,7 @@ function openResumingDataConnection(
  * declared in the type defs but not exported at runtime: plus TLS
  * session resumption on the data connection (see module header).
  */
-async function pasvForceControlHost(ftp: FTPContext): Promise<FTPResponse> {
+async function pasvForceControlHost(ftp: FTPContext, printerHost: string): Promise<FTPResponse> {
   const res = await ftp.request('PASV')
   const { port } = parsePasvResponse(res.message)
   const controlHost = ftp.socket.remoteAddress
@@ -155,7 +165,7 @@ async function pasvForceControlHost(ftp: FTPContext): Promise<FTPResponse> {
     throw new Error("Control socket is disconnected, can't get remote address.")
   }
   if (ftp.socket instanceof TLSSocket) {
-    await openResumingDataConnection(ftp, controlHost, port)
+    await openResumingDataConnection(ftp, controlHost, port, printerHost)
   } else {
     await connectForPassiveTransfer(controlHost, port, ftp)
   }
@@ -261,9 +271,10 @@ function getFtpDataSocket(ftp: FTPContext): TunableSocket | null {
 
 async function pasvForceControlHostWithTuning(
   ftp: FTPContext,
+  printerHost: string,
   settings: ResolvedPrinterFtpTransportSettings
 ): Promise<FTPResponse> {
-  const response = await pasvForceControlHost(ftp)
+  const response = await pasvForceControlHost(ftp, printerHost)
   applySocketTuning(getFtpDataSocket(ftp), settings)
   return response
 }
@@ -293,7 +304,7 @@ async function openFtp(printer: Printer, transport: PrinterFtpTransportSettings 
   if (client.ftp.socket instanceof TLSSocket) {
     trackControlSessionTickets(client.ftp.socket)
   }
-  client.prepareTransfer = (ftp) => pasvForceControlHostWithTuning(ftp, settings)
+  client.prepareTransfer = (ftp) => pasvForceControlHostWithTuning(ftp, printer.host, settings)
   return client
 }
 

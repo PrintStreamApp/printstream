@@ -10,7 +10,9 @@ import type { Duplex } from 'node:stream'
 import { WebSocketServer, WebSocket } from 'ws'
 import {
   bridgeRuntimeInboundMessageSchema,
-  type BridgeRuntimeInboundMessage
+  exceedsJsonLimits,
+  type BridgeRuntimeInboundMessage,
+  type JsonLimits
 } from '@printstream/shared'
 import { Prisma } from '@prisma/client'
 import { rootPrisma } from './prisma.js'
@@ -52,6 +54,18 @@ const BRIDGE_LAST_SEEN_UPDATE_INTERVAL_MS = 60_000
  * needed for liveness to be observed.
  */
 const HEARTBEAT_INTERVAL_MS = 30_000
+
+/** All a connection may send before it is identified. A hello is under 2 KB; the rest is margin. */
+const MAX_BYTES_BEFORE_HELLO = 1024 * 1024
+
+/** A hello is one flat object of about a dozen fields. */
+const HELLO_JSON_LIMITS: JsonLimits = { maxArrayItems: 1_000, maxObjectEntries: 1_000, maxContainers: 100 }
+
+/**
+ * Any message but an RPC result. The largest is a printer's full status report, at a few thousand
+ * values.
+ */
+const MESSAGE_JSON_LIMITS: JsonLimits = { maxArrayItems: 50_000, maxObjectEntries: 50_000, maxContainers: 10_000 }
 
 export interface AttachedBridgeSessionServer {
   close(): Promise<void>
@@ -98,13 +112,13 @@ export function attachBridgeSessionServer(server: HttpServer): AttachedBridgeSes
     }
 
     wss.handleUpgrade(request, socket, head, (ws) => {
-      wss.emit('connection', ws)
+      wss.emit('connection', ws, socket)
     })
   }
 
   server.on('upgrade', handleUpgrade)
 
-  wss.on('connection', (socket) => {
+  wss.on('connection', (socket: WebSocket, transport: Duplex) => {
     logWebSocketErrors(socket, 'bridge-session')
     // Heartbeat liveness: a pong to our periodic ping marks the socket alive;
     // the sweep terminates any that miss a round-trip (see HEARTBEAT_INTERVAL_MS).
@@ -126,6 +140,14 @@ export function attachBridgeSessionServer(server: HttpServer): AttachedBridgeSes
     const helloTimer = setTimeout(() => {
       socket.close(4001, 'bridge hello timeout')
     }, HELLO_TIMEOUT_MS)
+    // `ws` has one message size limit per server, which must leave room for the file transfers of a
+    // bridge that is signed in, so what an unidentified one may send is counted here instead.
+    let bytesBeforeHello = 0
+    const countBytesBeforeHello = (chunk: Buffer) => {
+      bytesBeforeHello += chunk.length
+      if (bytesBeforeHello > MAX_BYTES_BEFORE_HELLO) socket.terminate()
+    }
+    transport.on('data', countBytesBeforeHello)
     const takeHeartbeatLastSeenAt = (): Date | null => {
       const now = Date.now()
       if (lastHeartbeatPersistedAtMs !== 0 && now - lastHeartbeatPersistedAtMs < BRIDGE_LAST_SEEN_UPDATE_INTERVAL_MS) {
@@ -136,7 +158,7 @@ export function attachBridgeSessionServer(server: HttpServer): AttachedBridgeSes
     }
 
     socket.on('message', (data) => {
-      const parsed = parseBridgeMessage(data)
+      const parsed = parseBridgeMessage(data, authenticatedBridgeId == null)
       if (!parsed.ok) {
         recordBridgeMessageDropped(parsed.reason)
         if (!loggedParseFailure) {
@@ -178,6 +200,7 @@ export function attachBridgeSessionServer(server: HttpServer): AttachedBridgeSes
           if (socket.readyState !== WebSocket.OPEN) return
           clearTimeout(helloTimer)
           lastHeartbeatPersistedAtMs = Date.now()
+          transport.off('data', countBytesBeforeHello)
           authenticatedBridgeId = context.bridgeId
           authenticatedConnection = {
             bridgeId: context.bridgeId,
@@ -268,17 +291,40 @@ export function attachBridgeSessionServer(server: HttpServer): AttachedBridgeSes
   }
 }
 
+/** A WebSocket message's bytes, whichever form `ws` delivered them in. */
+function rawDataToBuffer(data: WebSocket.RawData): Buffer {
+  if (Array.isArray(data)) return Buffer.concat(data)
+  return Buffer.isBuffer(data) ? data : Buffer.from(data)
+}
+
+function isRpcSuccess(message: unknown): boolean {
+  return (message as { type?: unknown } | null)?.type === 'bridge.rpc.success'
+}
+
 type ParsedBridgeMessage =
   | { ok: true; message: BridgeRuntimeInboundMessage }
-  | { ok: false; reason: 'invalid-json' | 'schema'; type?: unknown; issues?: unknown }
+  | { ok: false; reason: 'invalid-json' | 'schema' | 'too-large'; type?: unknown; issues?: unknown }
 
-function parseBridgeMessage(data: WebSocket.RawData): ParsedBridgeMessage {
-  const text = typeof data === 'string' ? data : data.toString('utf8')
+/**
+ * Parse and validate one inbound frame.
+ *
+ * @param beforeHello Whether the bridge has yet to identify itself, when only a hello is expected.
+ */
+function parseBridgeMessage(data: WebSocket.RawData, beforeHello: boolean): ParsedBridgeMessage {
+  const bytes = rawDataToBuffer(data)
+  if (beforeHello && exceedsJsonLimits(bytes, HELLO_JSON_LIMITS)) return { ok: false, reason: 'too-large' }
+
   let parsed: unknown
   try {
-    parsed = JSON.parse(text)
+    parsed = JSON.parse(bytes.toString('utf8'))
   } catch {
     return { ok: false, reason: 'invalid-json' }
+  }
+
+  // An RPC result is opaque here and can be a whole debug capture; its caller validates it. Every
+  // other message is validated below, so it must be a plausible size first.
+  if (!isRpcSuccess(parsed) && exceedsJsonLimits(bytes, MESSAGE_JSON_LIMITS)) {
+    return { ok: false, reason: 'too-large', type: (parsed as { type?: unknown } | null)?.type }
   }
   const result = bridgeRuntimeInboundMessageSchema.safeParse(parsed)
   if (!result.success) {

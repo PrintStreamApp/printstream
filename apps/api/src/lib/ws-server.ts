@@ -37,6 +37,9 @@ import { clientSessions } from './client-sessions.js'
 import { AUTHENTICATION_REQUIRED_MESSAGE, PERMISSION_REQUIRED_MESSAGE } from './authorization.js'
 import { resolveEffectiveWorkspaceForAuth, withResolvedWorkspaceRequestContext, withWorkspaceRequestContext, getCurrentWorkspace, type RequestWorkspaceSummary } from './workspace-context.js'
 
+/** A browser only sends camera subscriptions, each about 100 bytes. */
+const MAX_CLIENT_MESSAGE_BYTES = 16 * 1024
+
 export interface WsBroadcaster {
   /**
    * Fan out a WS event to connected clients.
@@ -174,7 +177,7 @@ export function sweepWebSocketHeartbeat(clients: Iterable<WebSocket>): void {
 }
 
 export function attachWebSocketServer(server: HttpServer): AttachedWebSocketServer {
-  const wss = new WebSocketServer({ noServer: true })
+  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_CLIENT_MESSAGE_BYTES })
   const cameraRelay = new CameraRelay()
   const cameraSnapshotHub = new CameraSnapshotHub(wsBroadcaster)
   cameraSnapshotHub.start()
@@ -409,12 +412,12 @@ async function resolveUpgradeAuth(request: IncomingMessage) {
     }
   })
   const requestWorkspaceAuthEnabled = resolved.requestWorkspace
-    ? await withWorkspaceRequestContext(resolved.requestWorkspace, async () => await authProviderRegistry.hasEnabledProviders())
+    ? await withWorkspaceRequestContext(resolved.requestWorkspace, async () => await authProviderRegistry.hasUsableProvider())
     : false
   const effectiveWorkspace = await resolveEffectiveWorkspaceForAuth(resolved.auth, resolved.requestWorkspace, {
     requestWorkspaceAuthEnabled
   })
-  const authEnabled = await withWorkspaceRequestContext(effectiveWorkspace, async () => await authProviderRegistry.hasEnabledProviders())
+  const authEnabled = await withWorkspaceRequestContext(effectiveWorkspace, async () => await authProviderRegistry.requiresSignIn())
 
   return {
     auth: {

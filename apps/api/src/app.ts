@@ -50,6 +50,7 @@ import { installLogCapture } from './lib/logs.js'
 import { createRateLimitMiddleware } from './lib/rate-limit.js'
 import { registerPrivateModules } from './lib/private-modules.js'
 import { isSelfHostedDeployment } from './lib/deployment-mode.js'
+import { parseJsonBody, parseLargeJsonBody } from './lib/json-body.js'
 import { installWebApp } from './lib/serve-web.js'
 import { mobileDiscoveryRouter } from './routes/mobile-discovery.js'
 import { androidAssetLinksRouter } from './routes/android-asset-links.js'
@@ -170,14 +171,7 @@ app.use('/api/csp-report', createRateLimitMiddleware({
   windowMs: 60_000,
   max: 30
 }), cspReportRouter)
-// Capture the raw request buffer so webhook routes (e.g. Paddle billing in the
-// private cloud module) can verify HMAC signatures over the exact bytes received.
-app.use(express.json({
-  limit: '4mb',
-  verify: (request, _response, buffer) => {
-    ;(request as express.Request & { rawBody?: Buffer }).rawBody = buffer
-  }
-}))
+app.use(parseJsonBody)
 app.use(installAuthContext({ demoMode: false }))
 app.use(installWorkspaceContext())
 app.use(installAuditLogCapture())
@@ -220,6 +214,8 @@ app.use('/api', createRateLimitMiddleware({
   skip: skipHealthChecks
 }))
 
+// After sign-in is resolved: who may send a large body depends on it.
+app.use(parseLargeJsonBody)
 app.use('/api/auth', authRouter)
 app.use('/api/health', healthRouter)
 app.use('/api/app', appRouter)

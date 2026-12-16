@@ -7015,7 +7015,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ------------------------------------------------------------------------------
-nodemailer@9.0.1
+nodemailer@10.6.7
 License: MIT-0
 Publisher: Andris Reinman
 Repository: https://github.com/nodemailer/nodemailer

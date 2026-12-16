@@ -3,6 +3,7 @@
  * fallback workspace used by fresh self-hosted installs.
  */
 import { authProviderRegistry } from './auth-registry.js'
+import { isSelfHostedDeployment } from './deployment-mode.js'
 import type { AnyPrismaClient } from './prisma.js'
 import { rootPrisma } from './prisma.js'
 import { isPublicDemoWorkspace } from './public-demo-policy.js'
@@ -71,6 +72,8 @@ export async function resolveSoleWorkspace(deps: SoleWorkspaceDeps = {}): Promis
 }
 
 interface WideOpenDefaultWorkspaceDeps extends SoleWorkspaceDeps {
+  /** Defaults to the live deployment mode; the hosted service never runs wide open. */
+  selfHosted?: boolean
   hasAnyEnabledProvider?: (workspace: RequestWorkspaceSummary | null) => Promise<boolean>
 }
 
@@ -85,6 +88,8 @@ interface WideOpenDefaultWorkspaceDeps extends SoleWorkspaceDeps {
  * not wide open.
  */
 export async function resolveWideOpenDefaultWorkspace(deps: WideOpenDefaultWorkspaceDeps = {}): Promise<RequestWorkspaceSummary | null> {
+  if (!(deps.selfHosted ?? isSelfHostedDeployment())) return null
+
   const hasAnyEnabledProvider = deps.hasAnyEnabledProvider
     ?? (async (workspace: RequestWorkspaceSummary | null) =>
       (await withWorkspaceRequestContext(workspace, async () => await authProviderRegistry.list()))
