@@ -35,6 +35,17 @@ function parseArgs(argv) {
   return { src }
 }
 
+/** The AMS units a printer can time separately, in the order of BambuStudio's `AmsTimeType`. */
+const AMS_TIME_LINES = [
+  { name: 'AMS', suffix: 'ams' },
+  { name: 'AMS Lite', suffix: 'ams_lite' },
+  { name: 'AMS 2 Pro/AMS HT', suffix: 'n3f_s' }
+].map(({ name, suffix }) => ({
+  name,
+  load: `ams_filament_load_time_${suffix}`,
+  unload: `ams_filament_unload_time_${suffix}`
+}))
+
 /**
  * Transcribed from TabPrinter::build_fff() and build_unregular_pages(). Each group is
  * [groupTitle, ...lines]; a line is a key string, or { key, code, height } for a multiline
@@ -56,14 +67,15 @@ const LAYOUT = [
       'printer_structure', 'gcode_flavor', { key: 'thumbnail_size', fullWidth: true },
       'scan_first_layer', 'print_in_clockwise', 'use_relative_e_distances', 'use_firmware_retraction',
       'bed_temperature_formula', 'machine_load_filament_time',
-      'machine_unload_filament_time', 'machine_switch_extruder_time', 'machine_hotend_change_time'
+      'machine_unload_filament_time', 'default_ams_type', ...AMS_TIME_LINES.flatMap(({ load, unload }) => [load, unload]),
+      'machine_switch_extruder_time', 'machine_hotend_change_time'
     ]],
     ['Extruder Clearance', [
       'extruder_clearance_max_radius', 'extruder_clearance_dist_to_rod',
       'extruder_clearance_height_to_rod', 'extruder_clearance_height_to_lid'
     ]],
     ['Accessory', [
-      'nozzle_type', 'auxiliary_fan', 'fan_direction', 'support_chamber_temp_control',
+      'auxiliary_fan', 'fan_direction', 'support_chamber_temp_control',
       'support_air_filtration', 'cooling_filter_enabled'
     ]]
   ]],
@@ -94,9 +106,11 @@ const LAYOUT = [
   ['Machine gcode', [
     ['Machine start G-code', [{ key: 'machine_start_gcode', code: true, height: 15 }]],
     ['Machine end G-code', [{ key: 'machine_end_gcode', code: true, height: 15 }]],
+    ['Printing by object G-code', [{ key: 'printing_by_object_gcode', code: true, height: 5 }]],
     ['Before layer change G-code', [{ key: 'before_layer_change_gcode', code: true, height: 5 }]],
     ['Layer change G-code', [{ key: 'layer_change_gcode', code: true, height: 5 }]],
     ['Time lapse G-code', [{ key: 'time_lapse_gcode', code: true, height: 5 }]],
+    ['Clumping Detection G-code', [{ key: 'wrapping_detection_gcode', code: true, height: 5 }]],
     ['Change filament G-code', [{ key: 'change_filament_gcode', code: true, height: 5 }]],
     ['Pause G-code', [{ key: 'machine_pause_gcode', code: true, height: 5 }]],
     ['Template Custom G-code', [{ key: 'template_custom_gcode', code: true, height: 5 }]]
@@ -105,6 +119,25 @@ const LAYOUT = [
     ['Notes', [{ key: 'printer_notes', code: true, height: 25 }]]
   ]]
 ]
+
+/**
+ * What `TabPrinter::build_ams_filament_time_options` sets up at runtime: the type is a picker, and
+ * each pair of times goes by the unit's own name rather than the internal one in PrintConfig.cpp.
+ */
+function applyAmsTimeOptions(options) {
+  const picker = { ...options.default_ams_type }
+  delete picker.guiType
+  options.default_ams_type = {
+    ...picker,
+    type: 'enum',
+    enumValues: AMS_TIME_LINES.map((_line, index) => String(index)),
+    enumLabels: AMS_TIME_LINES.map(({ name }) => name)
+  }
+  for (const { name, load, unload } of AMS_TIME_LINES) {
+    options[load] = { ...options[load], label: `${name} load time` }
+    options[unload] = { ...options[unload], label: `${name} unload time` }
+  }
+}
 
 /**
  * The XYZE machine limits, which the shared parser cannot see: BambuStudio declares them in a loop
@@ -188,6 +221,7 @@ function main() {
   }
 
   resolveEnums(options, varToKey, content)
+  applyAmsTimeOptions(options)
 
   for (const [, groups] of LAYOUT) {
     for (const [, lines] of groups) {

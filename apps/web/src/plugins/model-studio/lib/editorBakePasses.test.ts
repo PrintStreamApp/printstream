@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { buildBuiltinSlicingPresetId, buildProjectSlicingPresetId, processPresetFitsMachine } from '@printstream/shared'
 import type { SaveArrangedThreeMf } from '@printstream/shared'
+import { applyBakeSettingsPasses } from './clientBakeSettingsPasses'
 import { bakeOptionsFor, bakePassesFor } from './editorBakePasses'
 import type { RetargetResolvers } from './browserMachineRetarget'
 
@@ -339,4 +340,21 @@ test('a process preset declaring no printers fits any machine', () => {
   // carries no list and must not be refused for it.
   assert.equal(processPresetFitsMachine({ layer_height: ['0.2'] }, 'Bambu Lab A1 0.4 nozzle'), true)
   assert.equal(processPresetFitsMachine(null, 'Bambu Lab A1 0.4 nozzle'), true)
+})
+
+test('a save keeps the nozzle flow picked in the dialog, and an object export does not', async () => {
+  const settings = {
+    printer_model: 'Bambu Lab X1 Carbon', nozzle_diameter: ['0.4'], extruder_max_nozzle_count: ['1'], printer_extruder_id: ['1', '1'],
+    printer_extruder_variant: ['Direct Drive Standard', 'Direct Drive High Flow'], nozzle_volume_type: ['Standard'], filament_colour: ['#FFFFFF']
+  }
+  const toolheads = [{ id: 'primary', label: 'Nozzle', nozzleFlow: 'high' as const }]
+  const flowAfter = async (payload: Parameters<typeof bakePassesFor>[0]) => {
+    const output = { 'Metadata/project_settings.config': new TextEncoder().encode(JSON.stringify(settings)) }
+    const { machineRetarget: _machine, processSettings: _process, ...passes } = bakePassesFor(payload, OPTIONS)
+    await applyBakeSettingsPasses(output, { plates: [] } as never, passes)
+    return (JSON.parse(new TextDecoder().decode(output['Metadata/project_settings.config'])) as Record<string, unknown>).nozzle_volume_type
+  }
+  const retarget = { printerProfileId: 'builtin:machine:X', toolheads } as never
+  assert.deepEqual(await flowAfter(save({ retarget })), ['High Flow'])
+  assert.deepEqual(await flowAfter(save({ retarget, objectExport: true } as never)), ['Standard'])
 })

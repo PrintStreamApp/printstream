@@ -31,8 +31,10 @@ import { calibrationKindLabel, calibrationValueLabel, calibrationPrinterTargetLa
 import { suppressJobToast } from '../../lib/dialogToastSuppression'
 import { PluginSlot } from '../../plugin/PluginSlot'
 import { SavedCalibrationDirectory } from './SavedCalibrationDirectory'
+import { calibrationResultNozzleLabel, calibrationRunNozzleLabel } from './calibrationNozzleOptions'
 import { tr, trTextOr, useTr } from '../../localization/i18n'
 import { filamentColorDisplayName } from '../../lib/filamentColor'
+import { usePromptDialog } from '../../components/PromptDialogProvider'
 
 const STATUS_LABELS: Record<CalibrationRun['status'], { label: () => string; color: 'neutral' | 'primary' | 'success' | 'warning' | 'danger' }> = {
   slicing: { label: () => tr('calibration.status.slicing'), color: 'primary' },
@@ -76,6 +78,7 @@ function buildIdentitySuggestions(
 
 export function CalibrationView() {
   const { tr } = useTr()
+  const { confirm } = usePromptDialog()
   const queryClient = useQueryClient()
   const [showNew, setShowNew] = useState(false)
   const [showManual, setShowManual] = useState(false)
@@ -139,6 +142,28 @@ export function CalibrationView() {
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: calibrationKeys.results })
   })
 
+  /** Ask before dropping a run: its measurement may have taken a print to get. */
+  const confirmRemoveRun = async (run: CalibrationRun) => {
+    const accepted = await confirm({
+      title: tr('calibration.view.delete-run-title'),
+      description: tr('calibration.view.delete-run-description', { name: runTitle(run) }),
+      confirmLabel: tr('calibration.view.delete-run'),
+      color: 'danger'
+    })
+    if (accepted) removeRun.mutate(run.id)
+  }
+
+  /** Ask before dropping a saved value, which slicing stops applying at once. */
+  const confirmRemoveResult = async (result: CalibrationResult) => {
+    const accepted = await confirm({
+      title: tr('calibration.view.delete-saved-value-title'),
+      description: tr('calibration.view.delete-saved-value-description', { value: calibrationValueLabel(result.kind, result.value) }),
+      confirmLabel: tr('calibration.view.delete-saved-value'),
+      color: 'danger'
+    })
+    if (accepted) removeResult.mutate(result.id)
+  }
+
   const printerName = useMemo(() => new Map(printers.map((printer) => [printer.id, printer.name])), [printers])
 
   return (
@@ -172,11 +197,12 @@ export function CalibrationView() {
                 ? tr('calibration.next-step.automatic-awaiting-result')
                 : NEXT_STEP[run.status]?.()
             return (
-              <Card key={run.id} variant="outlined" orientation="horizontal" sx={{ alignItems: 'center', gap: 1.5 }}>
-                <Box sx={{ flex: 1, minWidth: 0 }}>
+              <Card key={run.id} variant="outlined" orientation="horizontal" sx={{ alignItems: 'center', gap: 1.5, flexWrap: { xs: 'wrap', sm: 'nowrap' }, justifyContent: 'flex-end' }}>
+                {/* A full row of its own on a phone: beside a chip and a button the text had a word per line. */}
+                <Box sx={{ flex: { xs: '1 1 100%', sm: 1 }, minWidth: 0 }}>
                   <Typography level="title-sm">{runTitle(run)}</Typography>
                   <Typography level="body-xs" textColor="text.tertiary">
-                    {printerName.get(run.printerId ?? '') ?? tr('calibration.new.printer-fallback')} · {run.printerModel} · {tr('calibration.result.nozzle-option', { diameter: run.nozzleDiameter })}
+                    {printerName.get(run.printerId ?? '') ?? tr('calibration.new.printer-fallback')} · {run.printerModel} · {calibrationRunNozzleLabel(run)}
                     {run.resultValue != null ? ` · ${calibrationValueLabel(run.kind, run.resultValue)}` : ''}
                   </Typography>
                   {run.errorMessage ? <Typography level="body-xs" color="danger">{trTextOr(run.errorText, run.errorMessage)}</Typography> : null}
@@ -196,7 +222,7 @@ export function CalibrationView() {
                     {automatic ? tr('calibration.result.save-result') : tr('calibration.view.enter-result')}
                   </Button>
                 ) : null}
-                <IconButton size="sm" variant="plain" color="danger" aria-label={tr('calibration.view.delete-run')} onClick={() => removeRun.mutate(run.id)}><DeleteRoundedIcon /></IconButton>
+                <IconButton size="sm" variant="plain" color="danger" aria-label={tr('calibration.view.delete-run')} onClick={() => void confirmRemoveRun(run)}><DeleteRoundedIcon /></IconButton>
               </Card>
             )
           })}
@@ -243,7 +269,7 @@ export function CalibrationView() {
                         </Stack>
                       )}
                     </td>
-                    <td>{calibrationPrinterTargetLabel(result, printerName)} · {tr('calibration.result.nozzle-option', { diameter: result.nozzleDiameter })}</td>
+                    <td>{calibrationPrinterTargetLabel(result, printerName)} · {calibrationResultNozzleLabel(result)}</td>
                     <td>
                       <Stack direction="row" spacing={0.25} justifyContent="flex-end">
                         {(
@@ -257,7 +283,7 @@ export function CalibrationView() {
                             <EditRoundedIcon />
                           </IconButton>
                         )}
-                        <IconButton size="sm" variant="plain" color="danger" aria-label={tr('calibration.view.delete-saved-value')} onClick={() => removeResult.mutate(result.id)}><DeleteRoundedIcon /></IconButton>
+                        <IconButton size="sm" variant="plain" color="danger" aria-label={tr('calibration.view.delete-saved-value')} onClick={() => void confirmRemoveResult(result)}><DeleteRoundedIcon /></IconButton>
                       </Stack>
                     </td>
                   </tr>

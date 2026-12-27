@@ -7,8 +7,8 @@
  * A {@link CalibrationRun} is the wizard's lifecycle: we generate a test 3MF,
  * slice it as a hidden library artifact, print it, then the user enters a
  * measurement we turn into a value. A {@link CalibrationResult} is that value,
- * keyed by printer model + nozzle size (portable across printers of the same
- * model) and scoped to one spool or to a filament identity (brand/type/subtype/
+ * keyed by printer model + nozzle size, and nozzle flow type where the test was
+ * made for one (portable across printers of the same model), and scoped to one spool or to a filament identity (brand/type/subtype/
  * color). Dates are ISO strings on the wire; `parameters`/`measurement` are typed
  * per `kind`.
  *
@@ -21,6 +21,9 @@ import { z } from 'zod'
 import { localizedTextSchema } from './messages/text-schema.js'
 import { resolveFilamentIdentity, type FilamentColorInput, type FilamentSpoolIdentityInput } from './filament-identity.js'
 import { validationMessage } from './messages/validation.js'
+import { MAX_PA_K_VALUE, MIN_PA_K_VALUE } from './pressure-advance-limits.js'
+import { calibrationNozzleChoiceSchema, calibrationNozzleSchema } from './calibration-nozzle.js'
+import { printerNozzleFlowSchema, type PrinterNozzleFlow } from './printer-contracts.js'
 
 /** Which quantity a calibration measures. */
 export const calibrationKindSchema = z.enum([
@@ -57,7 +60,7 @@ export type CalibrationRunStatus = z.infer<typeof calibrationRunStatusSchema>
 export const calibrationScopeSchema = z.enum(['spool', 'identity'])
 export type CalibrationScope = z.infer<typeof calibrationScopeSchema>
 
-/** Hardware applicability is independent of filament scope; nozzle size must still match. */
+/** Hardware applicability is independent of filament scope; nozzle size and flow type must still match. */
 export const calibrationPrinterTargetSchema = z.discriminatedUnion('scope', [
   z.object({ scope: z.literal('models'), models: z.array(z.string().trim().min(1).max(120)).min(1).max(100) }),
   z.object({ scope: z.literal('printers'), printerIds: z.array(z.string().trim().min(1)).min(1).max(100) })
@@ -65,8 +68,6 @@ export const calibrationPrinterTargetSchema = z.discriminatedUnion('scope', [
 export type CalibrationPrinterTarget = z.infer<typeof calibrationPrinterTargetSchema>
 
 // Value bounds (BambuStudio parity).
-export const MIN_PA_K_VALUE = 0
-export const MAX_PA_K_VALUE = 2
 export const MIN_PA_K_STEP = 0.001
 export const MIN_FLOW_RATIO = 0
 export const MAX_FLOW_RATIO = 2
@@ -114,7 +115,14 @@ export const automaticPaSetupSchema = z.object({
   }).optional()
 })
 
+/**
+ * The nozzle a test was prepared for, on a printer with several. Written by the server from the
+ * printer's own report when the run starts; whatever a client sends here is replaced.
+ */
+const runNozzleShape = { nozzle: calibrationNozzleSchema.optional() }
+
 const pressureAdvanceShape = {
+  ...runNozzleShape,
   /** Automatic runs use printer measurements and retain native compensation. */
   method: z.enum(['tower', 'automatic']).optional(),
   /** Server-resolved recipe frozen when preparing an automatic run. */
@@ -127,27 +135,32 @@ const pressureAdvanceShape = {
   step: z.number().min(MIN_PA_K_STEP).max(MAX_PA_K_VALUE)
 }
 const flowRatioShape = {
+  ...runNozzleShape,
   pass: z.union([z.literal(1), z.literal(2)]),
   currentFlowRatio: flowRatioSchema,
   offsets: z.array(z.number().min(-50).max(50)).min(2).max(25)
 }
 const temperatureShape = {
+  ...runNozzleShape,
   startTemperature: z.number().int().min(180).max(350),
   endTemperature: z.number().int().min(180).max(350),
   step: z.literal(5)
 }
 const maxVolumetricSpeedShape = {
+  ...runNozzleShape,
   startSpeed: z.number().min(0).max(60),
   endSpeed: z.number().min(0).max(60),
   step: z.number().gt(0).max(60),
   currentFlowRatio: flowRatioSchema.default(1)
 }
 const vfaShape = {
+  ...runNozzleShape,
   startSpeed: z.number().min(10).max(300),
   endSpeed: z.number().min(10).max(300),
   step: z.number().gt(0).max(100)
 }
 const retractionShape = {
+  ...runNozzleShape,
   startLength: z.number().min(0).max(10),
   endLength: z.number().min(0).max(10),
   step: z.number().gt(0).max(2)
@@ -184,22 +197,22 @@ export const calibrationParametersSchema = z
   ])
   .superRefine((value, ctx) => {
     if (value.kind === 'pressureAdvance' && value.endK < value.startK + value.step) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: validationMessage('validation.calibration.pa-range'), path: ['endK'] })
+      ctx.addIssue({ code: 'custom', message: validationMessage('validation.calibration.pa-range'), path: ['endK'] })
     }
     if (value.kind === 'temperature' && value.startTemperature < value.endTemperature + value.step) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: validationMessage('validation.calibration.temperature-range'), path: ['startTemperature'] })
+      ctx.addIssue({ code: 'custom', message: validationMessage('validation.calibration.temperature-range'), path: ['startTemperature'] })
     }
     if (value.kind === 'maxVolumetricSpeed' && value.endSpeed < value.startSpeed + value.step) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: validationMessage('validation.calibration.speed-range'), path: ['endSpeed'] })
+      ctx.addIssue({ code: 'custom', message: validationMessage('validation.calibration.speed-range'), path: ['endSpeed'] })
     }
     if (value.kind === 'vfa' && value.endSpeed < value.startSpeed + value.step) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: validationMessage('validation.calibration.speed-range'), path: ['endSpeed'] })
+      ctx.addIssue({ code: 'custom', message: validationMessage('validation.calibration.speed-range'), path: ['endSpeed'] })
     }
     if (value.kind === 'retraction' && value.endLength < value.startLength + value.step) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: validationMessage('validation.calibration.length-range'), path: ['endLength'] })
+      ctx.addIssue({ code: 'custom', message: validationMessage('validation.calibration.length-range'), path: ['endLength'] })
     }
     if (value.kind === 'retraction' && (value.endLength - value.startLength) / value.step > 150) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: validationMessage('validation.calibration.retraction-steps'), path: ['step'] })
+      ctx.addIssue({ code: 'custom', message: validationMessage('validation.calibration.retraction-steps'), path: ['step'] })
     }
   })
 export type CalibrationParameters = z.infer<typeof calibrationParametersSchema>
@@ -282,6 +295,8 @@ export const calibrationResultSchema = z.object({
   value: z.number(),
   printerModel: z.string(),
   nozzleDiameter: z.string(),
+  /** The nozzle flow type the value is for; null for any, which every older row and one-nozzle printer is. */
+  nozzleFlow: printerNozzleFlowSchema.nullable().optional(),
   scope: calibrationScopeSchema,
   spoolId: z.string().nullable(),
   ...filamentIdentityShape,
@@ -323,25 +338,49 @@ export interface CalibrationValueCandidate extends CalibrationFilamentIdentity {
   value: number
 }
 
-/** Hardware matching fails closed for named-printer rules when slicing for a model only. */
-export function calibrationMatchesPrinter(
-  candidate: { printerModel: string; nozzleDiameter: string; printerTarget?: CalibrationPrinterTarget },
-  target: { printerId?: string | null; printerModel: string; nozzleDiameter: string }
-): boolean {
+/** What a saved value says about the hardware it is for. */
+export interface CalibrationHardwareRule {
+  printerModel: string
+  nozzleDiameter: string
+  /** Null or absent for a value that holds for any flow type. */
+  nozzleFlow?: PrinterNozzleFlow | null
+  printerTarget?: CalibrationPrinterTarget
+}
+
+/** The printer and nozzle a saved value is wanted for. */
+export interface CalibrationHardwareTarget {
+  printerId?: string | null
+  printerModel: string
+  nozzleDiameter: string
+  /** Null or absent when it is not known which flow type will print. */
+  nozzleFlow?: PrinterNozzleFlow | null
+}
+
+/**
+ * Hardware matching fails closed: a named-printer rule never applies when slicing for a model only,
+ * and a value saved for one flow type never applies where the nozzle's flow type is not known.
+ */
+export function calibrationMatchesPrinter(candidate: CalibrationHardwareRule, target: CalibrationHardwareTarget): boolean {
   if (candidate.nozzleDiameter !== target.nozzleDiameter) return false
+  if (candidate.nozzleFlow != null && candidate.nozzleFlow !== target.nozzleFlow) return false
   const rule = candidate.printerTarget
   if (!rule) return candidate.printerModel === target.printerModel
   if (rule.scope === 'models') return rule.models.includes(target.printerModel)
   return Boolean(target.printerId && rule.printerIds.includes(target.printerId))
 }
 
-/** Exact-printer rules take priority, then the usual spool/identity specificity within that tier. */
-export function resolveTargetedCalibrationValue<T extends CalibrationValueCandidate & {
-  printerModel: string; nozzleDiameter: string; printerTarget?: CalibrationPrinterTarget
-}>(candidates: readonly T[], filament: CalibrationFilamentIdentity, target: {
-  printerId?: string | null; printerModel: string; nozzleDiameter: string
-}): T | null {
-  const matching = candidates.filter((candidate) => calibrationMatchesPrinter(candidate, target))
+/**
+ * Exact-printer rules take priority, then the usual spool/identity specificity within that tier. Of
+ * two equally specific values, the one saved for this nozzle's flow type wins over one for any.
+ */
+export function resolveTargetedCalibrationValue<T extends CalibrationValueCandidate & CalibrationHardwareRule>(
+  candidates: readonly T[],
+  filament: CalibrationFilamentIdentity,
+  target: CalibrationHardwareTarget
+): T | null {
+  const matching = candidates
+    .filter((candidate) => calibrationMatchesPrinter(candidate, target))
+    .sort((left, right) => Number(right.nozzleFlow != null) - Number(left.nozzleFlow != null))
   return resolveBestCalibrationValue(matching.filter((candidate) => candidate.printerTarget?.scope === 'printers'), filament)
     ?? resolveBestCalibrationValue(matching.filter((candidate) => candidate.printerTarget?.scope !== 'printers'), filament)
 }
@@ -394,6 +433,11 @@ export const createCalibrationRunSchema = z.object({
   printerId: z.string().trim().min(1),
   amsId: z.number().int().min(0),
   slotId: z.number().int().min(0),
+  /**
+   * The nozzle to calibrate, on a printer with several. The slot decides which nozzle prints, so this
+   * is checked against it and the run is refused when they differ; omitted means "the slot's nozzle".
+   */
+  nozzle: calibrationNozzleChoiceSchema.optional(),
   parameters: calibrationParametersSchema,
   /** Slicing profile ids, as in a normal slice; the API defaults from the printer when omitted. */
   printerProfileId: z.string().trim().min(1).optional(),
@@ -468,6 +512,8 @@ export const manualCalibrationResultSchema = z.object({
   calibration: calibrationSavedValueSchema,
   printerModel: z.string().trim().min(1).max(120),
   nozzleDiameter: z.enum(['0.2', '0.4', '0.6', '0.8']),
+  /** Null for any flow type. Left out when editing, the saved value keeps its own. */
+  nozzleFlow: printerNozzleFlowSchema.nullable().optional(),
   target: saveCalibrationResultSchema
 }).refine((input) => !input.target.applyToPrinter, { message: validationMessage('validation.calibration.manual-printstream-only') })
 export type ManualCalibrationResult = z.infer<typeof manualCalibrationResultSchema>

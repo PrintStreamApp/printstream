@@ -12,6 +12,7 @@
 import {
   LocalizedError,
   isAutomaticPressureAdvance,
+  isKnownIdleStage,
   supportsAutomaticPressureAdvance,
   printerModelSchema,
   type CreateCalibrationRun,
@@ -174,9 +175,10 @@ export class AutomaticPaRuns {
     }
   }
 
+  /** The printer's status, or a refusal while it is offline or busy. A cancelled last print is no obstacle, as in BambuStudio. */
   private requireReady(printerId: string): PrinterStatus {
     const status = this.transport.getStatus(printerId)
-    if (!status?.online || !['idle', 'finished'].includes(status.stage)) throw conflict(text('error.calibration.printer-must-online-idle'))
+    if (!status?.online || !isKnownIdleStage(status.stage)) throw conflict(text('error.calibration.printer-must-online-idle'))
     return status
   }
 

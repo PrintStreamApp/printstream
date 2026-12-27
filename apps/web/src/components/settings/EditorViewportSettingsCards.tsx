@@ -15,10 +15,13 @@
  * editor-only state, which is why they live in core settings components.
  */
 import type { EditorSidebarSideSetting } from '@printstream/shared'
-import { Alert, Option, Select } from '@mui/joy'
+import { Alert, Checkbox, Input, Option, Select } from '@mui/joy'
+import { MAX_ARRANGE_SPACING, parseArrangeSpacing, useArrangeSpacing, useArrangeTurnsModels } from '../../lib/arrangePreferences'
+import { DEFAULT_VIEWPORT_POINTER_PREFERENCES, useViewportPointerPreferences, type RotationSpeed } from '../../lib/viewportPointerPreferences'
 import { useShowBedModelOverride, useSidebarSideOverride, useViewportSettingsDeviceOnly } from '../../lib/editorViewportSettings'
 import { DeviceOverrideNotice, GeneralSettingCard, GeneralSettingSelectRow } from './GeneralSettingControls'
 import { useGeneralSettingsEditor } from './useGeneralSettingsEditor'
+import { useTouchPointer } from '../useTouchPointer'
 import { useTr } from '../../localization/i18n'
 
 /** `follow-default` is the absence of a device override, not a third stored value. */
@@ -177,6 +180,81 @@ export function PanelPositionSettingCard() {
       )}
 
       {saveError && <Alert color="danger">{saveError}</Alert>}
+    </GeneralSettingCard>
+  )
+}
+
+/** Auto-arrange's options. A habit of one person at one screen, so there is no workspace default. */
+export function ArrangeSettingCard() {
+  const { tr } = useTr()
+  const [spacing, setSpacing] = useArrangeSpacing()
+  const [turnsModels, setTurnsModels] = useArrangeTurnsModels()
+  return (
+    <GeneralSettingCard
+      title={tr('settings.editor.arrange')}
+      description={tr('settings.editor.arrange-description')}
+      resetDisabled={spacing === 0 && !turnsModels}
+      onReset={() => { setSpacing(0); setTurnsModels(false) }}
+    >
+      <GeneralSettingSelectRow label={tr('settings.editor.arrange-spacing')}>
+        <Input
+          type="number"
+          value={spacing === 0 ? '' : spacing}
+          placeholder={tr('settings.value.auto')}
+          endDecorator="mm"
+          slotProps={{ input: { min: 0, max: MAX_ARRANGE_SPACING, step: 1 } }}
+          onChange={(event) => setSpacing(parseArrangeSpacing(event.target.value) ?? 0)}
+        />
+      </GeneralSettingSelectRow>
+      <Checkbox
+        checked={turnsModels}
+        onChange={(event) => setTurnsModels(event.target.checked)}
+        label={tr('settings.editor.arrange-turn')}
+      />
+    </GeneralSettingCard>
+  )
+}
+
+/** How the mouse and touch move the view. Belongs to the device, so there is no workspace default. */
+export function PointerSettingCard() {
+  const { tr } = useTr()
+  const hasWheel = !useTouchPointer()
+  const [pointer, setPointer] = useViewportPointerPreferences()
+  const defaults = DEFAULT_VIEWPORT_POINTER_PREFERENCES
+  const isDefault = pointer.rotationSpeed === defaults.rotationSpeed
+    && pointer.reversesWheel === defaults.reversesWheel
+    && pointer.zoomsToPointer === defaults.zoomsToPointer
+  return (
+    <GeneralSettingCard
+      title={tr('settings.editor.pointer')}
+      description={tr('settings.editor.pointer-description')}
+      resetDisabled={isDefault}
+      onReset={() => setPointer(defaults)}
+    >
+      <GeneralSettingSelectRow label={tr('settings.editor.rotation-speed')}>
+        <Select<RotationSpeed>
+          value={pointer.rotationSpeed}
+          onChange={(_event, value) => { if (value) setPointer({ rotationSpeed: value }) }}
+        >
+          <Option value="slow">{tr('settings.editor.rotation-slow')}</Option>
+          <Option value="normal">{tr('settings.editor.rotation-normal')}</Option>
+          <Option value="fast">{tr('settings.editor.rotation-fast')}</Option>
+        </Select>
+      </GeneralSettingSelectRow>
+      {hasWheel && (
+        <>
+          <Checkbox
+            checked={pointer.zoomsToPointer}
+            onChange={(event) => setPointer({ zoomsToPointer: event.target.checked })}
+            label={tr('settings.editor.zoom-to-pointer')}
+          />
+          <Checkbox
+            checked={pointer.reversesWheel}
+            onChange={(event) => setPointer({ reversesWheel: event.target.checked })}
+            label={tr('settings.editor.reverse-wheel')}
+          />
+        </>
+      )}
     </GeneralSettingCard>
   )
 }

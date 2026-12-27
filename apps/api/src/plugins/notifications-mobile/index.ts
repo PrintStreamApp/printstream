@@ -16,7 +16,7 @@ import { parseRelayEncryptionPublicKey } from './relay-encryption.js'
 import { mobileDismissalHandler, mobileNotificationHandler } from './delivery.js'
 
 const mobileDismissalSchema = z.object({
-  bindingId: z.string().uuid(),
+  bindingId: z.guid(),
   scope: z.string().min(1).nullable(),
   tag: z.string().min(1).max(180),
   notificationId: z.string().min(1).max(200).optional()

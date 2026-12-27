@@ -40,7 +40,7 @@ test('saved object and part overrides seed once, then preserve session edits', (
     const [scenesByPlate, setScenesByPlate] = useState(
       () => new Map([[1, scene('50', '0.20')]])
     )
-    useEditorProcessOverrideHydration({ scenesByPlate, sliceConfigRef, stateRef, setState })
+    useEditorProcessOverrideHydration({ scenesByPlate, sliceConfigRef, stateRef, setState, canSeedObjects: true })
     return { state, setState, setScenesByPlate }
   })
   const partKey = partSlotKey(12, 0)
@@ -57,4 +57,22 @@ test('saved object and part overrides seed once, then preserve session edits', (
   })
   assert.deepEqual(perObject.value['12'], { speed: '65' })
   assert.deepEqual(view.result.current.state?.partProcessOverrides?.[partKey], { layer_height: '0.35' })
+})
+
+test('object overrides are seeded when the host can take them only after the scenes have arrived', () => {
+  const perObject = {
+    value: {} as Record<string, Record<string, string | string[]>>,
+    onChange(value: Record<string, Record<string, string | string[]>>) { perObject.value = value }
+  }
+  const sliceConfigRef = { current: {} as SliceSettingsController }
+  const scenesByPlate = new Map([[1, scene('50', '0.20')]])
+  const stateRef = { current: seedEmptyEditorState() as EditorState | null }
+  const view = renderHook(({ canSeedObjects }) => useEditorProcessOverrideHydration({
+    scenesByPlate, sliceConfigRef, stateRef, setState: () => {}, canSeedObjects
+  }), { initialProps: { canSeedObjects: false } })
+  assert.deepEqual(perObject.value, {})
+
+  sliceConfigRef.current = { perObjectSettings: perObject } as unknown as SliceSettingsController
+  view.rerender({ canSeedObjects: true })
+  assert.deepEqual(perObject.value['12'], { speed: '50' })
 })

@@ -15,9 +15,10 @@
  * mesh bodies are the bulk of the file, and they are rewritten as they stream past. Materialising
  * them all to save one file would turn a large assembly into an out-of-memory failure.
  */
-import type { SceneEdit, SceneEditObjectBrimEars, SceneEditObjectHeightRanges, SceneEditObjectLayerHeightProfile } from '../slicing.js'
+import type { SceneEdit, SceneEditObjectHeightRanges, SceneEditObjectLayerHeightProfile } from '../slicing.js'
 import type { ThreeMfSettingsRepairReason } from '../printer-contracts.js'
 import { collectSettingsRepairReasons } from '../repairs/index.js'
+import { dropIgnoredFeatureMaterials } from './ignored-feature-materials.js'
 import {
   NEW_PROJECT_MODEL_SETTINGS_XML,
   NEW_PROJECT_MODEL_XML,
@@ -39,11 +40,11 @@ import {
   resolveRepairMeshesByEntry,
   replaceObjectMeshInModelXml,
   rewriteSliceInfoNozzleGroups,
-  serializeBrimEarPoints,
   subModelPathsForObjects,
   type ImportedObjectInput,
   type TrianglePaintAttribute
 } from './bake-documents.js'
+import { applyFilamentGroupingOriginToModelSettings } from './manual-filament-map.js'
 import { remapColorPaintInModelXml } from './triangle-paint-codec.js'
 import {
   THREE_MF_MODEL_ENTRY,
@@ -56,7 +57,9 @@ import { isEmbeddedFilamentPresetEntry } from './embedded-presets.js'
 import { CUSTOM_GCODE_PER_LAYER_ENTRY, sliceRecordFilamentIds, stringArray } from './index-parser.js'
 import { repairObjectMeshesInModelEntry } from './mesh-repair.js'
 import { applyObjectProcessOverridesXml, objectHeadOf, readObjectProcessOverridesFromHead, rekeyObjectProcessOverrides, type ObjectProcessOverrides } from './object-overrides.js'
-import { BRIM_EAR_POINTS_ENTRY, parseRootModelObjectIdOrder } from './scene-parser.js'
+import { planBrimEarPoints, objectsNeedingBrimEarOrigin } from './bake-brim-ears.js'
+import { BRIM_EAR_POINTS_ENTRY } from './brim-ear-points.js'
+import { parseRootModelObjectIdOrder } from './scene-parser.js'
 import { CUT_INFORMATION_ENTRY, serializeCutInformation, type CutInformationGroup } from './cut-information.js'
 import { LAYER_CONFIG_RANGES_ENTRY, serializeLayerConfigRanges } from './layer-config-ranges.js'
 import { LAYER_HEIGHTS_PROFILE_ENTRY, serializeLayerHeightProfiles } from './layer-height-profile.js'
@@ -97,7 +100,9 @@ export interface ThreeMfBakeSource {
   sliceInfoXml: string | null
   /** Sub-model relationships (Production-Extension projects); null when the source has none. */
   modelRelsXml: string | null
-  /** `/3D/Objects/*.model` bodies, needed only to copy an object independently. */
+  /** `Metadata/brim_ear_points.txt`; null or absent when the project has no ears. */
+  brimEarPointsText?: string | null
+  /** `/3D/Objects/*.model` bodies, needed to copy an object independently and to place brim ears. */
   subModelEntries: ReadonlyMap<string, string>
   /**
    * False when building from scratch. The caller then writes {@link ThreeMfBakePlan.freshEntries}
@@ -169,19 +174,21 @@ const SETTINGS_MAX_BYTES = 8 * 1024 * 1024
 
 /**
  * Read everything a bake needs through `read`, applying the same caps and absent-entry fallbacks on
- * every surface. Sub-models are fetched only when the edit copies an object independently, since a
+ * every surface. Sub-models are fetched only for an object the edit copies independently, since a
  * copy needs its own mesh entry (sharing the source's would make painting the copy repaint its
- * source).
+ * source), and for one whose brim ears are measured from its mesh (`brim-ear-points.ts`).
  */
 export async function readThreeMfBakeSource(read: ThreeMfEntryTextReader, edit: SceneEdit): Promise<ThreeMfBakeSource> {
   // The root model is the one entry with no sane fallback: defaulting it to the new-project
   // scaffold would silently replace the user's geometry with an empty plate on a damaged archive.
   const modelXml = await read(THREE_MF_MODEL_ENTRY, MODEL_ENTRY_MAX_BYTES)
   if (modelXml == null) throw new Error(`3MF is missing its root model entry (${THREE_MF_MODEL_ENTRY})`)
+  const brimEarPointsText = await read(BRIM_EAR_POINTS_ENTRY, RELS_MAX_BYTES)
   const subModelEntries = new Map<string, string>()
-  if ((edit.objectClones?.length ?? 0) > 0) {
-    const clonedSourceIds = new Set((edit.objectClones ?? []).map((clone) => clone.sourceObjectId))
-    for (const entryPath of subModelPathsForObjects(modelXml, clonedSourceIds)) {
+  const objectIds = objectsNeedingBrimEarOrigin(edit, modelXml, brimEarPointsText)
+  for (const clone of edit.objectClones ?? []) objectIds.add(clone.sourceObjectId)
+  if (objectIds.size > 0) {
+    for (const entryPath of subModelPathsForObjects(modelXml, objectIds)) {
       const body = await read(entryPath, MODEL_ENTRY_MAX_BYTES)
       if (body) subModelEntries.set(entryPath, body)
     }
@@ -193,6 +200,7 @@ export async function readThreeMfBakeSource(read: ThreeMfEntryTextReader, edit: 
     customGcodeXml: await read(CUSTOM_GCODE_PER_LAYER_ENTRY, RELS_MAX_BYTES),
     sliceInfoXml: await read(SLICE_INFO_ENTRY, SETTINGS_MAX_BYTES),
     modelRelsXml: await read(THREE_MF_MODEL_RELS_ENTRY, RELS_MAX_BYTES),
+    brimEarPointsText,
     subModelEntries,
     hasBase: true
   }
@@ -253,7 +261,7 @@ function freshProjectSettings(applyProjectSettings: (json: string) => string): s
 
 export function planEditedThreeMf(
   source: ThreeMfBakeSource,
-  edit: SceneEdit,
+  requestedEdit: SceneEdit,
   imports: ImportedObjectInput[] = [],
   options: ThreeMfBakeOptions = {}
 ): ThreeMfBakePlan {
@@ -271,12 +279,18 @@ export function planEditedThreeMf(
     baseModelXml,
     baseModelSettingsXml,
     projectSettingsJson,
-    edit,
+    requestedEdit,
     imports,
     subModelEntries
   )
+  // From here on every independent copy goes by the id it was written as.
+  const edit = documents.edit
   let modelXml = documents.modelXml
-  const modelSettingsXml = documents.modelSettingsXml
+  // The plates say whether the nozzle grouping was made by hand, and a save keeps that true: the
+  // engine and the index both read it there before the project's own mode.
+  const modelSettingsXml = edit.filaments && edit.filaments.length > 0
+    ? applyFilamentGroupingOriginToModelSettings(documents.modelSettingsXml, projectSettingsJson, edit.filaments)
+    : documents.modelSettingsXml
 
   // Map each replaced object to the baked object_id its import landed on, so the slicer can
   // re-key the original object's per-object process overrides onto the replacement.
@@ -339,16 +353,16 @@ export function planEditedThreeMf(
   const paintChannels: Array<{ attribute: TrianglePaintAttribute; byEntry: Map<string, Map<number, Record<string, string>>> }> = []
   if (source.hasBase) {
     if (edit.supportPaint && edit.supportPaint.length > 0) {
-      paintChannels.push({ attribute: 'paint_supports', byEntry: resolvePartPaintByEntry(baseModelXml, edit.supportPaint) })
+      paintChannels.push({ attribute: 'paint_supports', byEntry: resolvePartPaintByEntry(documents.modelXml, edit.supportPaint) })
     }
     if (edit.seamPaint && edit.seamPaint.length > 0) {
-      paintChannels.push({ attribute: 'paint_seam', byEntry: resolvePartPaintByEntry(baseModelXml, edit.seamPaint) })
+      paintChannels.push({ attribute: 'paint_seam', byEntry: resolvePartPaintByEntry(documents.modelXml, edit.seamPaint) })
     }
     if (edit.colorPaint && edit.colorPaint.length > 0) {
-      paintChannels.push({ attribute: 'paint_color', byEntry: resolvePartPaintByEntry(baseModelXml, edit.colorPaint) })
+      paintChannels.push({ attribute: 'paint_color', byEntry: resolvePartPaintByEntry(documents.modelXml, edit.colorPaint) })
     }
     if (edit.fuzzyPaint && edit.fuzzyPaint.length > 0) {
-      paintChannels.push({ attribute: 'paint_fuzzy_skin', byEntry: resolvePartPaintByEntry(baseModelXml, edit.fuzzyPaint) })
+      paintChannels.push({ attribute: 'paint_fuzzy_skin', byEntry: resolvePartPaintByEntry(documents.modelXml, edit.fuzzyPaint) })
     }
   }
   for (const channel of paintChannels) {
@@ -360,15 +374,14 @@ export function planEditedThreeMf(
 
   // Manual brim ears: when the edit carries the set, the sidecar file is rewritten
   // wholesale (or emptied, clearing the source's ears); absent keeps the source file.
-  // Ears authored on a not-yet-saved import are keyed by importId; resolve them onto the object id
-  // the import baked as, so they serialize by root-resource ordinal like any other object's.
-  const importEars: SceneEditObjectBrimEars[] = (edit.importBrimEars ?? []).flatMap((entry) => {
-    const objectId = documents.importIdToObjectId.get(entry.importId)
-    return objectId != null ? [{ objectId, points: entry.points }] : []
+  // `bake-brim-ears.ts` decides when, and measures them from where BambuStudio puts the origin.
+  const brimEarPointsContent = planBrimEarPoints({
+    edit,
+    baseModelXml,
+    baseText: source.brimEarPointsText ?? null,
+    documents,
+    subModelEntries
   })
-  const brimEarPointsContent = edit.brimEars !== undefined || importEars.length > 0
-    ? serializeBrimEarPoints([...(edit.brimEars ?? []), ...importEars], modelXml)
-    : null
 
   // Height range modifiers: same shape as brim ears above (complete replacement set, authored
   // wholesale or left alone), and the same ordinal space, so ranges on a not-yet-saved import
@@ -481,7 +494,8 @@ export function planEditedThreeMf(
    */
   let bakedProjectSettingsJson: string | null = null
   const applyProjectSettings = (json: string) => {
-    const baked = projectSettingsTransforms.reduce((acc, transform) => transform(acc), json)
+    // Before the edits, so a material picked in this session is judged by its own record.
+    const baked = projectSettingsTransforms.reduce((acc, transform) => transform(acc), dropIgnoredFeatureMaterials(json))
     bakedProjectSettingsJson = baked
     return baked
   }
@@ -612,7 +626,7 @@ export function planEditedThreeMf(
     // Objects the user marked for mesh repair (editor right-click → "Repair mesh"), resolved to the
     // entries that actually carry their meshes. Repair rewrites in place, so paint and part volumes
     // survive it, which is why repair is a marked edit rather than a geometry replacement.
-    const repairMeshesByEntry = resolveRepairMeshesByEntry(baseModelXml, edit.repairedObjectIds ?? [])
+    const repairMeshesByEntry = resolveRepairMeshesByEntry(documents.modelXml, edit.repairedObjectIds ?? [])
     // An inline-mesh object lives in the root entry, whose transform closes over `modelXml`; repair
     // it directly (the closure reads the variable when the copy pass runs).
     const rootRepairIds = repairMeshesByEntry.get('3D/3dmodel.model')
@@ -635,24 +649,25 @@ export function planEditedThreeMf(
       ...documents.partMeshReplacementsByEntry.keys()
     ])
     touchedEntryPaths.delete('3D/3dmodel.model')
+    const rewriteMeshEntry = (entryPath: string, xml: string, paintRemap: typeof basePaintRemap): string => {
+      const replacements = documents.partMeshReplacementsByEntry.get(entryPath)
+      const replaced = replacements
+        ? [...replacements].reduce(
+          (current, [objectId, mesh]) => replaceObjectMeshInModelXml(current, objectId, mesh),
+          xml
+        )
+        : xml
+      const rekeyed = paintRemap ? remapColorPaintInModelXml(replaced, paintRemap) : replaced
+      const painted = paintChannels.reduce((acc, channel) => {
+        const paints = channel.byEntry.get(entryPath)
+        return paints ? applyTrianglePaintToModelEntry(acc, channel.attribute, paints) : acc
+      }, rekeyed)
+      const repairIds = repairMeshesByEntry.get(entryPath)
+      if (!repairIds) return painted
+      return repairObjectMeshesInModelEntry(painted, repairIds)?.xml ?? painted
+    }
     for (const entryPath of touchedEntryPaths) {
-      transforms.set(entryPath, (xml) => {
-        const replacements = documents.partMeshReplacementsByEntry.get(entryPath)
-        const replaced = replacements
-          ? [...replacements].reduce(
-            (current, [objectId, mesh]) => replaceObjectMeshInModelXml(current, objectId, mesh),
-            xml
-          )
-          : xml
-        const rekeyed = basePaintRemap ? remapColorPaintInModelXml(replaced, basePaintRemap) : replaced
-        const painted = paintChannels.reduce((acc, channel) => {
-          const paints = channel.byEntry.get(entryPath)
-          return paints ? applyTrianglePaintToModelEntry(acc, channel.attribute, paints) : acc
-        }, rekeyed)
-        const repairIds = repairMeshesByEntry.get(entryPath)
-        if (!repairIds) return painted
-        return repairObjectMeshesInModelEntry(painted, repairIds)?.xml ?? painted
-      })
+      transforms.set(entryPath, (xml) => rewriteMeshEntry(entryPath, xml, basePaintRemap))
     }
     // The project's slicer->runtime nozzle map, needed to move slice_info group ids onto the
     // chosen nozzles. Empty for single-nozzle projects or a from-scratch project with no settings.
@@ -724,7 +739,13 @@ export function planEditedThreeMf(
     }
 
     if (documents.partFileEntries.length > 0) {
-      for (const partFile of documents.partFileEntries) extraEntries.push(partFile)
+      // An independent copy's meshes are in a file this save adds, which no transform reaches, so its
+      // own painting, repairs and replaced meshes go in here. Its slots were re-keyed when it was copied.
+      for (const partFile of documents.partFileEntries) {
+        extraEntries.push(touchedEntryPaths.has(partFile.name)
+          ? { ...partFile, content: rewriteMeshEntry(partFile.name, partFile.content, null) }
+          : partFile)
+      }
     }
     // This file is also a BambuStudio loader gate: without it the engine may sniff the archive as
     // PrusaSlicer input before considering the Application marker. Preserve it when present and

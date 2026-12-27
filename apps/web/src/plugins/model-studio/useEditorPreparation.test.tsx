@@ -96,3 +96,61 @@ test('slice preparation forwards the authored edit and staged snapshot through t
   assert.deepEqual(calls, ['author', 'stage', 'host'])
   assert.equal(view.result.current.dialogProps.action, null)
 })
+
+/** A host like LibraryView: stage the snapshot, then await the job request it holds open. */
+function renderAwaitingHost() {
+  let finishJob: () => void = () => {}
+  let hostSignal: AbortSignal | null = null
+  const save: Pick<EditorSave, 'saving' | 'savedFile' | 'contentBase' | 'stageSnapshotFor' | 'handleSaveVersion' | 'handleSaveAs'> = {
+    saving: false,
+    savedFile: null,
+    contentBase: null,
+    stageSnapshotFor: async () => 'snapshot-1',
+    handleSaveVersion: () => {},
+    handleSaveAs: () => {}
+  }
+  const view = renderHook(({ slicingProp }: { slicingProp: boolean }) => useEditorPreparation({
+    stateRef: { current: {} as EditorState },
+    save,
+    slicingProp,
+    buildSceneEdit: () => ({ plates: [] }) as unknown as SceneEdit,
+    authorFilamentConfigs: async (edit) => edit,
+    onSlice: async (request) => {
+      hostSignal = request.signal
+      await request.stageSnapshot({} as SlicingTarget, null, request.signal)
+      await new Promise<void>((resolve) => { finishJob = resolve })
+    }
+  }), { initialProps: { slicingProp: false } })
+  return { view, finishJob: () => finishJob(), hostSignal: () => hostSignal }
+}
+
+test('slice preparation stays up until the host has opened its result, not when the job request starts', async () => {
+  const { view, finishJob } = renderAwaitingHost()
+
+  act(() => view.result.current.startSlice(1))
+  assert.equal(view.result.current.dialogProps.handingOff, false)
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+
+  // The snapshot is staged and the host's job request is in flight: the dialog must not uncover
+  // the editor yet, and it names the step instead of the upload's last progress.
+  view.rerender({ slicingProp: true })
+  assert.equal(view.result.current.dialogProps.action, 'slice')
+  assert.equal(view.result.current.dialogProps.handingOff, true)
+
+  await act(async () => { finishJob(); await new Promise((resolve) => setTimeout(resolve, 0)) })
+  view.rerender({ slicingProp: false })
+  assert.equal(view.result.current.dialogProps.action, null)
+})
+
+test('cancelling while the host creates its job closes the dialog and tells the host to abandon it', async () => {
+  const { view, hostSignal } = renderAwaitingHost()
+
+  act(() => view.result.current.startSlice(1))
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+  view.rerender({ slicingProp: true })
+  assert.equal(view.result.current.dialogProps.handingOff, true)
+
+  act(() => view.result.current.dialogProps.onCancel())
+  assert.equal(hostSignal()?.aborted, true)
+  assert.equal(view.result.current.dialogProps.action, null)
+})

@@ -3,6 +3,10 @@
  * Keeps material identity, per-slot process arrays, physics, mixed definitions,
  * and dual-nozzle assignments together so a save cannot remap only half of them.
  */
+import { ENGINE_FLOW_NAMES } from '../filament-nozzle-fit.js'
+import { readProjectNozzleFlows, slicerExtruderIndex } from './nozzle-flows.js'
+import { setExtruderNozzleStats } from './nozzle-layout.js'
+import { isFilamentDevValueKey, rewriteFilamentDevValues } from './filament-dev-values.js'
 import { FILAMENT_SETTING_KEYS } from '../filament-settings.js'
 import { FILAMENT_INDEX_PROCESS_KEYS, type ProcessConfig } from '../process-settings.js'
 import { rebindProjectFilamentPhysics } from '../filament-rebind.js'
@@ -43,6 +47,8 @@ const FILAMENT_IDENTITY_KEYS = new Set([
   // `filament_type` (`PrintConfig.cpp:7569-7638`). Dropping it turned a support slot into an
   // ordinary PLA in the saved file, where the old derived spelling had at least still said so.
   'filament_is_support',
+  // Which nozzle size the user gave the slot, in a project that mixes sizes.
+  'filament_diameter_map',
   // Not identity, but it may never be dropped either: `PresetBundle.cpp` reads
   // `config.option<ConfigOptionFloats>("filament_diameter")->values.size()` with NO null check, so
   // an absent key is a null dereference and BambuStudio dies opening the project instead of
@@ -91,6 +97,10 @@ const MACHINE_DOMAIN_ARRAY_KEYS = new Set([
   'support_object_skip_flush', 'physical_extruder_map', 'bed_temperature_formula',
   'machine_prepare_compensation_time', 'nozzle_flush_dataset', 'group_algo_with_time',
   'extruder_max_nozzle_count', 'support_fast_purge_mode',
+  // Added in BambuStudio 2.9.
+  'ams_nozzle_idx', 'aux_fan_independent_control', 'aux_fan_standard_side', 'default_wipe_tower_pos',
+  'handle_hotend_as_extruder', 'hotend_cooling_rate_on_rack', 'min_temperature_when_ec',
+  'printer_nozzle_diameter_mode', 'sync_auxiliary_fan_to_second_fan',
   // Preset.cpp s_Preset_machine_limits_options.
   'machine_max_acceleration_extruding', 'machine_max_acceleration_retracting', 'machine_max_acceleration_travel',
   'machine_max_acceleration_x', 'machine_max_acceleration_y', 'machine_max_acceleration_z', 'machine_max_acceleration_e',
@@ -107,13 +117,16 @@ const MACHINE_DOMAIN_ARRAY_KEYS = new Set([
   'retract_restart_extra_toolchange', 'extruder_colour', 'default_filament_profile',
   // Runtime-derived machine maps + project-level printer compatibility (not in the BBS preset
   // lists, but extruder-indexed / machine-identity in real project files).
-  'extruder_nozzle_stats', 'extruder_ams_count', 'start_end_points', 'print_compatible_printers',
+  'extruder_nozzle_stats', 'extruder_nozzle_stats_new', 'extruder_nozzle_count', 'extruder_nozzle_volume_type',
+  'extruder_nozzle_diameter', 'extruder_nozzle_slot', 'extruder_ams_count', 'start_end_points', 'print_compatible_printers',
   // Per-EXTRUDER flush sizing + nozzle volume types (project keys, not preset keys: see
   // flush-volumes-matrix.ts). On a dual-nozzle machine with two filaments these length-2 arrays
   // are indistinguishable from filament arrays by length, and remapping them swaps or resizes the
   // per-extruder entries: a filament add stretched `flush_multiplier` past the extruder count,
   // which is the exact shape BambuStudio's g-code-time size check rejects (exit 156).
-  'flush_multiplier', 'flush_multiplier_fast', 'nozzle_volume_type'
+  'flush_multiplier', 'flush_multiplier_fast', 'nozzle_volume_type',
+  // One entry per PLATE, which collides the same way when a project has as many plates as materials.
+  'wipe_tower_x', 'wipe_tower_y'
 ])
 
 /**
@@ -231,6 +244,8 @@ export function applyFilamentList(projectSettingsJson: string, filaments: SceneE
       // H2D) the length test below cannot tell them apart, and remapping or dropping them
       // destroys the project's machine topology. Never touch them here.
       if (MACHINE_DOMAIN_ARRAY_KEYS.has(key)) continue
+      // Each slot owns its own number of these values, so they are rewritten together below.
+      if (isFilamentDevValueKey(key)) continue
       // The custom layer print sequences hold filament ids as VALUES (an ordered "print these
       // slots in this order" list, plus layer-range bounds), not one entry per slot: when a
       // sequence's length happens to equal the filament count, the positional remap below would
@@ -395,6 +410,10 @@ export function applyFilamentList(projectSettingsJson: string, filaments: SceneE
       record.filament_self_index = newRows.map((row) => String(row.slot + 1))
     }
     remapMixedFilamentReferences(record, newCount, sourceFor)
+    rewriteFilamentDevValues(record, oldCount, filaments.map((filament, i) => ({
+      sourceSlot: slotMaterialChanged(i) ? null : sourceFor(i),
+      preset: slotMaterialChanged(i) ? filament.config as Record<string, unknown> | null | undefined : null
+    })))
     // `different_settings_to_system` and `inherits_group` are PARALLEL PRESET RECORDS,
     // `[process, ...filament slots, machine]` (length oldCount+2), so the generic remap above skips
     // both. `resizeParallelPresetRecord` rebuilds them: each new slot follows its source slot, and a
@@ -812,7 +831,8 @@ export function applyNozzleAssignmentToProjectSettings(projectSettingsJson: stri
   // `extruder_max_nozzle_count` instead, that is a different quantity (["1","1"] on the very
   // machine whose stats are ["Standard#2","Standard#1"]), and it now preserves the value instead.
   if (filaments.every((filament) => filament.nozzleId != null)) {
-    record.extruder_nozzle_stats = extruderUsage.map((count) => `Standard#${count}`)
+    const flows = new Map(readProjectNozzleFlows(record).map(({ extruderId, flow }) => [slicerExtruderIndex(record, extruderId), ENGINE_FLOW_NAMES[flow]]))
+    setExtruderNozzleStats(record, extruderUsage.map((count, extruder) => `${flows.get(extruder) ?? ENGINE_FLOW_NAMES.standard}#${count}`))
   }
 
   return JSON.stringify(record)

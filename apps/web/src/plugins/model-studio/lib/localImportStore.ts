@@ -35,12 +35,15 @@ import {
   decodeGltfTextureImages,
   isZippedAmf,
   meshToBinaryStl,
+  meshVolume,
   parseAmfMesh,
   parseGltfMesh,
   parseObjMesh,
   parseStlMesh,
   resolveObjMaterials,
-  rebaseImportedMesh,
+  prepareStagedImportMesh,
+  stagedSourceOffset,
+  sourceColorChannels,
   type ImportedMesh
 } from '@printstream/shared/three-mf'
 import { parseFbxMesh } from './fbxImport'
@@ -96,12 +99,6 @@ function importFailureMessage(format: StagedImportFormat, error: unknown): strin
 }
 
 export interface LocalImportStore extends EditorImportStore {
-  /**
-   * Stage geometry the editor generated itself, a cut half, a split shell, an added primitive.
-   * These are already binary STL because that is what the upload path needed; keeping the same
-   * entry point means the cut/split/primitive callers do not care which store they are talking to.
-   */
-  stageStlBytes(name: string, bytes: Uint8Array): StagedImport
   /** The staged mesh bytes, synchronously, this store already holds them. */
   meshBytes(importId: string, partIndex?: number): Uint8Array
 }
@@ -139,11 +136,11 @@ async function stageGeometry(
     }
     // The fallback leaves `partStls` empty; `stage` then serializes each part inline, which is the
     // freeze this whole path exists to avoid: acceptable only because it is the last resort.
-    const mesh = await parseOnMainThread(format, file, bytes, companions)
+    const mesh = await parseOnMainThread(format, file, bytes, normalize, companions)
     // The same normalisation the worker applies, and the reason the STL branch can no longer hand
     // the picked bytes back untouched as its STL: rebasing the mesh but not the bytes would render
     // the model at its file coordinates while baking it at the origin.
-    if (normalize === 'object') rebaseImportedMesh(mesh)
+    prepareStagedImportMesh(mesh, normalize)
     return { mesh, stl: meshToBinaryStl(mesh), partStls: [] }
   }
 }
@@ -161,13 +158,14 @@ async function parseOnMainThread(
   format: StagedImportFormat,
   file: File,
   bytes: Uint8Array,
+  normalize: ImportNormalization,
   companions: ReadonlyArray<{ name: string; bytes: Uint8Array }>
 ): Promise<ImportedMesh> {
   switch (format) {
     case 'stl':
       return parseStlMesh(bytes)
     case '3mf':
-      return await extractThreeMfImportFromFile(file)
+      return await extractThreeMfImportFromFile(file, { sourceColors: normalize === 'object' })
     case 'step':
       return await tessellateStepInBrowser(bytes)
     case 'obj':
@@ -248,6 +246,7 @@ export function createLocalImportStore(): LocalImportStore {
       format,
       triangleCount: Math.floor(mesh.indices.length / 3),
       bounds: mesh.bounds,
+      volume: meshVolume(mesh),
       ...(mesh.triangleCornerColors ? { sourceColorMode: mesh.sourceColorMode ?? 'vertex' as const } : {}),
       parts: (mesh.parts ?? [{ name, mesh, subtype: null }]).map((part) => ({
         name: part.name,
@@ -255,7 +254,8 @@ export function createLocalImportStore(): LocalImportStore {
         bounds: part.mesh.bounds,
         // A helper volume's subtype survives a 3MF geometry import; STL and generated geometry
         // have no volume concept, so null.
-        subtype: part.subtype ?? null
+        subtype: part.subtype ?? null,
+        ...stagedSourceOffset(part.mesh)
       }))
     }
     entries.set(importId, { descriptor, mesh, stl, parts })
@@ -304,7 +304,7 @@ export function createLocalImportStore(): LocalImportStore {
         ? entry.mesh
         : entry.parts[partIndex]?.mesh
       if (!mesh) throw new LocalImportError(tr('editor.import.no-part', { part: String(partIndex) }))
-      return mesh.triangleCornerColors ? Float32Array.from(mesh.triangleCornerColors) : null
+      return mesh.triangleCornerColors ? sourceColorChannels(mesh.triangleCornerColors) : null
     },
 
     async stageFile(file, normalize, signal, companionFiles = []) {
@@ -352,6 +352,17 @@ export function createLocalImportStore(): LocalImportStore {
     },
 
     meshBytes: meshBytesOf,
+
+    // Its own entry over the same mesh, which nothing changes once it is staged.
+    duplicate(importId) {
+      const entry = entryOrThrow(importId)
+      const copyId = `local-${nextId++}`
+      entries.set(copyId, { ...entry, descriptor: { ...entry.descriptor, importId: copyId } })
+      return copyId
+    },
+
+    // Nothing is ever dropped here before the editor closes.
+    async ensureStaged() {},
 
     // Already in hand: this host parsed every import in the tab, so there is nothing to await.
     async importsForBake() {

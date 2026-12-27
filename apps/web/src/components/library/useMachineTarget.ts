@@ -24,6 +24,7 @@
  * Counterparts: `SliceFileModal.tsx`, `useLocalSliceSettingsController.ts`.
  */
 import { useCallback, useMemo, useRef, useState } from 'react'
+import type { MachineNozzleFlowOptions, PickedNozzleFlows } from '../../lib/nozzleFlowOptions'
 import type { LibraryFile, Printer, PrinterNozzleFlow, SlicingPresetSummary, ThreeMfIndex } from '@printstream/shared'
 import {
   EMPTY_MACHINE_TARGET_INTENT,
@@ -80,8 +81,14 @@ export interface MachineTarget {
   setNozzleDiameter: React.Dispatch<React.SetStateAction<string>>
   nozzleDiameterOptions: string[]
   selectedNozzleDiameters: number[]
-  nozzleFlow: PrinterNozzleFlow
-  setNozzleFlow: React.Dispatch<React.SetStateAction<PrinterNozzleFlow>>
+  /** The flows the user picked for this printer model; a nozzle without one is left to the printer or the project. */
+  nozzleFlows: PickedNozzleFlows
+  /** Pick the flow of one nozzle of the selected printer model, by printer extruder. */
+  setNozzleFlow: (extruderId: number, flow: PrinterNozzleFlow) => void
+  /** The flows the project states, while its own printer and nozzle size are the target. */
+  projectNozzleFlows: ThreeMfIndex['projectNozzleFlows']
+  /** The flows each nozzle of the chosen printer preset is made in; undefined when no preset says. */
+  nozzleFlowOptions: MachineNozzleFlowOptions | undefined
   plateType: string
   handlePlateTypeChange: (value: React.SetStateAction<string>) => void
   plateTypeOptions: string[]
@@ -138,9 +145,12 @@ export function useMachineTarget(params: MachineTargetParams): MachineTarget {
     const next = typeof value === 'function' ? value(resolutionRef.current.nozzleDiameter) : value
     setIntent((previous) => ({ ...previous, nozzleDiameter: next }))
   }, [])
-  const setNozzleFlow = useCallback((value: React.SetStateAction<PrinterNozzleFlow>) => {
-    const next = typeof value === 'function' ? value(resolutionRef.current.nozzleFlow) : value
-    setIntent((previous) => ({ ...previous, nozzleFlow: next }))
+  const setNozzleFlow = useCallback((extruderId: number, flow: PrinterNozzleFlow) => {
+    const model = resolutionRef.current.selectedPrinterModel
+    setIntent((previous) => ({
+      ...previous,
+      nozzleFlows: { ...previous.nozzleFlows, [model]: { ...previous.nozzleFlows?.[model], [extruderId]: flow } }
+    }))
   }, [])
   const handlePlateTypeChange = useCallback((value: React.SetStateAction<string>) => {
     const next = typeof value === 'function' ? value(resolutionRef.current.plateType) : value
@@ -169,8 +179,10 @@ export function useMachineTarget(params: MachineTargetParams): MachineTarget {
     setNozzleDiameter,
     nozzleDiameterOptions: resolution.nozzleDiameterOptions,
     selectedNozzleDiameters: resolution.selectedNozzleDiameters,
-    nozzleFlow: resolution.nozzleFlow,
+    nozzleFlows: resolution.nozzleFlows,
     setNozzleFlow,
+    projectNozzleFlows: resolution.projectNozzleFlows,
+    nozzleFlowOptions: resolution.nozzleFlowOptions,
     plateType: resolution.plateType,
     handlePlateTypeChange,
     plateTypeOptions: resolution.plateTypeOptions,

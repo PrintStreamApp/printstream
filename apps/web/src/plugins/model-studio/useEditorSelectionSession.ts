@@ -17,6 +17,7 @@ import { ownerPartMembers } from './lib/editorPartSelectionAction'
 import {
   prunePartSelection,
   selectionHasMember,
+  type PartMember,
   type PartRef,
   type PartSelection
 } from './lib/selectionModel'
@@ -66,6 +67,22 @@ export function useEditorSelectionSession(options: EditorSelectionSessionOptions
   const selectExclusiveRef = useRef(selectExclusive)
   selectExclusiveRef.current = selectExclusive
 
+  /**
+   * Select parts a tool has just made, as clicking them would. One part takes the outline and the
+   * Move, Rotate and Scale tools; with it only in the part selection those stayed on the whole object.
+   */
+  const selectNewParts = useCallback((instanceKey: string, objectId: number, partKeys: readonly string[]) => {
+    const members = partKeys.map((key): PartMember => ({ kind: 'added', key }))
+    if (members.length === 1) {
+      selectExclusive(instanceKey)
+      setGizmoPart({ objectId, member: members[0]! })
+      partAnchorRef.current = { objectId, member: members[0]! }
+      return
+    }
+    selectExclusive(null)
+    setPartSelection({ objectId, members })
+  }, [selectExclusive, setGizmoPart])
+
   const toggleAdditiveSelection = useCallback((key: string) => {
     const primary = selectedKeyRef.current
     const extras = extraSelectedKeysRef.current
@@ -93,6 +110,20 @@ export function useEditorSelectionSession(options: EditorSelectionSessionOptions
   }, [])
   const allSelectedKeysRef = useRef(allSelectedKeys)
   allSelectedKeysRef.current = allSelectedKeys
+
+  /** Note what is selected; the returned function selects it again. Both objects and part rows. */
+  const rememberSelection = useCallback((): (() => void) => {
+    const primary = selectedKeyRef.current
+    const extras = extraSelectedKeysRef.current
+    const parts = partSelectionRef.current
+    const anchor = objectAnchorKeyRef.current
+    return () => {
+      setSelectedKey(primary)
+      setExtraSelectedKeys(extras)
+      setPartSelection(parts)
+      objectAnchorKeyRef.current = anchor
+    }
+  }, [setSelectedKey])
 
   // Extras only name instances on the active plate, and must never repeat the primary key.
   useEffect(() => {
@@ -138,9 +169,11 @@ export function useEditorSelectionSession(options: EditorSelectionSessionOptions
     partAnchorRef,
     selectExclusive,
     selectExclusiveRef,
+    selectNewParts,
     toggleAdditiveSelection,
     toggleAdditiveSelectionRef,
     allSelectedKeys,
-    allSelectedKeysRef
+    allSelectedKeysRef,
+    rememberSelection
   }
 }

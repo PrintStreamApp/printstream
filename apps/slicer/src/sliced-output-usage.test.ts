@@ -116,3 +116,22 @@ test('repeated whole-job plate predictions are hidden when G-code timing is unav
   assert.equal(merged?.estimatedPrintTimeSeconds, 8 * 3600)
   assert.deepEqual(merged?.plates, [{ index: 1 }, { index: 2 }])
 })
+
+test('a material names its nozzle only where the nozzles differ', () => {
+  const plate = (filaments: string) => `<config><plate><metadata key="index" value="1"/>${filaments}</plate></config>`
+  const filament = (id: number, size: string, flow: string) =>
+    `<filament id="${id}" type="PLA" color="#112233" used_m="1" used_g="3" nozzle_diameter="${size}" volume_type="${flow}"/>`
+
+  const rack = parseSlicedOutputUsage(plate(filament(1, '0.40', 'Standard') + filament(2, '0.40', 'High Flow')))
+  assert.deepEqual(rack?.materials?.map((material) => [material.nozzleDiameter, material.nozzleFlow]), [['0.4', 'standard'], ['0.4', 'high']])
+  assert.equal(rack?.plates?.[0]?.materials?.[0]?.nozzleFlow, undefined, 'the header budget carries it once, not per plate')
+
+  const merged = mergeSlicedOutputUsage({ materials: [{ id: 2, weightGrams: 3, lengthMm: 0 }] }, rack)
+  assert.equal(merged?.materials?.find((material) => material.id === 2)?.nozzleFlow, 'high')
+
+  const uniform = parseSlicedOutputUsage(plate(filament(1, '0.40', 'Standard') + filament(2, '0.40', 'Standard')))
+  assert.equal(uniform?.materials?.some((material) => material.nozzleFlow != null), false, 'nothing to tell apart')
+
+  const uniformRack = parseSlicedOutputUsage(plate(filament(1, '0.40', 'Standard') + filament(2, '0.40', 'Standard')), { nameEveryNozzle: true })
+  assert.deepEqual(uniformRack?.materials?.map((material) => material.nozzleFlow), ['standard', 'standard'], 'a nozzle rack always names them')
+})

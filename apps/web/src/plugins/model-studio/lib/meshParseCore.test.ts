@@ -110,3 +110,13 @@ test('every paint channel survives the worker projection and the client restore'
     assert.ok(restored.userData[source.userDataKey], `${source.channel} is populated at all`)
   }
 })
+
+test('a mesh with reversed faces is flagged, and a sound one carries no flag', async () => {
+  const { buildThreeMfGeometries } = await import('./meshParseCore')
+  const tetrahedron = (last: string) => `<object id="1"><mesh><vertices>
+    <vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/><vertex x="0" y="10" z="0"/><vertex x="0" y="0" z="10"/>
+    </vertices><triangles><triangle v1="0" v2="2" v3="1"/><triangle v1="0" v2="1" v3="3"/><triangle v1="0" v2="3" v3="2"/>${last}</triangles></mesh></object>`
+  const flag = (last: string) => buildThreeMfGeometries(tetrahedron(last)).get(1)!.userData.hasReversedFaces
+  assert.equal(flag('<triangle v1="1" v2="2" v3="3"/>'), undefined)
+  assert.equal(flag('<triangle v1="1" v2="3" v3="2"/>'), true)
+})

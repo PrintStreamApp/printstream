@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { JSDOM } from 'jsdom'
 import { installJsdomGlobals } from '../test-utils/jsdom'
 import { usePrinterWebSocket } from './usePrinterWebSocket'
+import { workspaceQueryKeys } from '../lib/workspaceScope'
 import { wsClient } from '../lib/wsClient'
 
 let dom: JSDOM
@@ -97,4 +98,23 @@ test('websocket reconnect refreshes jobs and dispatch queries after the initial 
     wsClient.start = originalStart
     wsClient.stop = originalStop
   }
+})
+test('printer status outlives a page that shows no printers, however long an idle printer says nothing', (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] })
+  // The browser's own limit, which React Query switches off when it loads without a window.
+  const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 5 * 60_000 } } })
+  context.mock.method(wsClient, 'onJson', () => () => {})
+  context.mock.method(wsClient, 'start', () => {})
+  context.mock.method(wsClient, 'stop', () => {})
+  function Feed() {
+    usePrinterWebSocket(true, 'workspace:test')
+    return null
+  }
+  render(<QueryClientProvider client={queryClient}><Feed /></QueryClientProvider>)
+
+  const key = workspaceQueryKeys.printerStatus('workspace:test')
+  queryClient.setQueryData(key, { 'printer-1': { online: true } })
+  context.mock.timers.tick(60 * 60_000)
+
+  assert.deepEqual(queryClient.getQueryData(key), { 'printer-1': { online: true } })
 })

@@ -24,12 +24,17 @@ interface QueueCompletionDeps {
   logger: PluginLogger
 }
 
+type DispatchEvent = { jobId: string; printerId: string }
 type JobStartedEvent = { jobId: string; printer: Printer; jobName: string }
 type JobFinishedEvent = { jobId: string; printer: Printer; jobName: string; result: 'success' | 'failed' | 'cancelled' }
 
 export interface QueueCompletionHandlers {
   onStarted: (event: JobStartedEvent) => void | Promise<void>
   onFinished: (event: JobFinishedEvent) => void | Promise<void>
+  /** The printer was busy and nothing was sent: the item goes back to waiting. */
+  onRefusedBusy: (event: DispatchEvent) => void | Promise<void>
+  /** The dispatcher's Retry sends such an item after all, so it must not be handed out again. */
+  onRetried: (event: DispatchEvent) => void | Promise<void>
 }
 
 export function createQueueCompletionHandlers(deps: QueueCompletionDeps): QueueCompletionHandlers {
@@ -44,8 +49,9 @@ export function createQueueCompletionHandlers(deps: QueueCompletionDeps): QueueC
       where: {
         workspaceId,
         // An exact id match may also revive an item a failed upload marked failed: the
-        // dispatcher's Retry re-runs that same dispatch id.
-        status: { in: [...statuses, 'failed'] },
+        // dispatcher's Retry re-runs that same dispatch id. Likewise one that went back to
+        // waiting because the printer was busy; an item ready for its next copy has no id.
+        status: { in: [...statuses, 'failed', 'queued'] },
         OR: [{ lastPrintJobId: jobId }, { lastDispatchJobId: jobId }]
       },
       select: { id: true, quantity: true, completedCount: true, pinned: true }
@@ -109,11 +115,25 @@ export function createQueueCompletionHandlers(deps: QueueCompletionDeps): QueueC
     broadcastQueueChanged(workspaceId)
   }
 
+  /** Move the item of one dispatch to `status`, when it is in one of `from`. */
+  async function moveDispatchedItem(event: DispatchEvent, from: string[], status: 'queued' | 'dispatching'): Promise<void> {
+    const workspaceId = printerManager.getWorkspaceId(event.printerId)
+    if (!workspaceId || !deps.isEnabledForWorkspace(workspaceId)) return
+    const moved = await rootPrisma.queueItem.updateMany({
+      where: { workspaceId, lastDispatchJobId: event.jobId, status: { in: from } },
+      data: { status, lastResult: null, lastFinishedAt: null }
+    })
+    if (moved.count > 0) broadcastQueueChanged(workspaceId)
+  }
+
   // Listeners ignore the return value, but returning the promise (with its own catch)
   // keeps the handlers awaitable in tests while staying fire-and-forget on the bus.
   return {
     onStarted: (event) => handleStarted(event).catch((error) => deps.logger.error('Failed to apply queue print-start', { error })),
-    onFinished: (event) => handleFinished(event).catch((error) => deps.logger.error('Failed to apply queue print-finish', { error }))
+    onFinished: (event) => handleFinished(event).catch((error) => deps.logger.error('Failed to apply queue print-finish', { error })),
+    // A listing in between may already have marked it failed (`failEndedQueueDispatches`).
+    onRefusedBusy: (event) => moveDispatchedItem(event, ['dispatching', 'failed'], 'queued').catch((error) => deps.logger.error('Failed to take back a queued print', { error })),
+    onRetried: (event) => moveDispatchedItem(event, ['queued'], 'dispatching').catch((error) => deps.logger.error('Failed to apply a queue print retry', { error }))
   }
 }
 

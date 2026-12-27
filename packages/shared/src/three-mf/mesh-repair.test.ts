@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { repairModelEntryMeshes, repairObjectMeshesInModelEntry, repairSingleMeshXml } from './mesh-repair.js'
+import type { SceneEdit } from '../slicing.js'
+import { indexImportEdits } from './import-edit-index.js'
+import {
+  repairImportedMeshGeometry, repairModelEntryMeshes, repairObjectMeshesInModelEntry, repairSingleMeshXml
+} from './mesh-repair.js'
 
 /**
  * A small tetra-ish mesh with three defects the repair targets:
@@ -173,4 +177,20 @@ test('a repair that leaves geometry behind still applies', () => {
   assert.ok(result, 'a repairable mesh was declined')
   assert.ok(result.stats.degenerateTrianglesRemoved > 0 || result.stats.weldedVertices > 0)
   assert.match(result.xml, /<triangle /, 'the surviving triangle was dropped')
+})
+
+test('paint on a staged mesh follows its triangles when a repair drops some before them', () => {
+  const mesh = {
+    positions: [0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0, 10, 10.00001, 0, 0],
+    indices: [0, 1, 2, 0, 1, 2, 1, 4, 3, 0, 2, 3],
+    bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 10, y: 10, z: 10 } }
+  }
+  assert.deepEqual(repairImportedMeshGeometry(mesh.positions, mesh.indices)?.keptTriangles, [0, 3])
+
+  const edit = {
+    plates: [{ index: 1 }], instances: [], repairedImportIds: ['lid'],
+    importPaint: [{ importId: 'lid', partIndex: 0, channel: 'supports', triangles: { 1: '8', 3: '4' } }]
+  } as unknown as SceneEdit
+  const { importPaint } = indexImportEdits(edit, [{ importId: 'lid', name: 'Lid', mesh }])
+  assert.deepEqual(importPaint.get('lid')?.get(0)?.get('paint_supports'), { 1: '4' })
 })

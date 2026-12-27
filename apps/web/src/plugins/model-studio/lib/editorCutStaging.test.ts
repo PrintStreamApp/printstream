@@ -58,3 +58,21 @@ test('loose dowel pins stage as printable objects with stable one-based names', 
   assert.deepEqual(names, ['Bracket (dowel 1).stl'])
   assert.deepEqual(pins.map((pin) => [pin.staged.importId, pin.name]), [['pin-1', 'Bracket (dowel 1)']])
 })
+
+test('a flipped cut half keeps the painting of the faces it kept', async () => {
+  const store = { async stageFile() { return { importId: 'half' } as StagedImport } } as Pick<EditorImportStore, 'stageFile'>
+  // The uncut object: one painted triangle standing on the plane, one above it.
+  const uncut = new Float32Array([0, 0, 0, 4, 0, 0, 0, 0, 4, 0, 0, 6, 4, 0, 6, 0, 0, 9])
+  // What a cut at z = 2 leaves below: the lower part of the first triangle, as two pieces.
+  const lower = new Float32Array([0, 0, 0, 4, 0, 0, 2, 0, 2, 0, 0, 0, 2, 0, 2, 0, 0, 2])
+
+  const half = await stageCutHalf(
+    { soup: lower, suffix: 'lower', side: 'lower', orientation: 'flip' },
+    {
+      instanceName: 'Bracket', axis: 'z', offset: 2, connectors: [], helperVolumes: [], importStore: store,
+      paint: { sources: [{ soup: uncut, paint: { seamPaint: { 0: '4' }, supportPaint: { 1: '4' } }, filamentId: 1 }], filamentId: 1 }
+    }
+  )
+
+  assert.deepEqual(half.paint, { seamPaint: { 0: '4', 1: '4' } })
+})

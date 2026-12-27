@@ -124,6 +124,20 @@ export const BAMBU_STUDIO_PRINT_OPTION_CAPABILITIES: Readonly<
       }
     }
   ],
+  "H3C": [
+    {
+      "minimumFirmwareVersion": "00.00.00.00",
+      "config": {
+        "aiMonitoring": true,
+        "autoRecovery": true,
+        "buildPlateDetection": true,
+        "buildPlateDetectionType": 2,
+        "firstLayerInspection": false,
+        "promptSound": false,
+        "storeSentFilesOnExternalStorage": true
+      }
+    }
+  ],
   "P1P": [
     {
       "minimumFirmwareVersion": "00.00.00.00",
@@ -153,6 +167,20 @@ export const BAMBU_STUDIO_PRINT_OPTION_CAPABILITIES: Readonly<
     }
   ],
   "P2S": [
+    {
+      "minimumFirmwareVersion": "00.00.00.00",
+      "config": {
+        "aiMonitoring": true,
+        "autoRecovery": true,
+        "buildPlateDetection": true,
+        "buildPlateDetectionType": 2,
+        "firstLayerInspection": false,
+        "promptSound": false,
+        "storeSentFilesOnExternalStorage": true
+      }
+    }
+  ],
+  "P3C": [
     {
       "minimumFirmwareVersion": "00.00.00.00",
       "config": {

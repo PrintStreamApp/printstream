@@ -15,6 +15,8 @@ interface PrimeTowerSyncOptions {
   activePlateIndex: number
   projectFilamentCount: number
   bakedPlates?: ReadonlyArray<{ index: number; filaments: ReadonlyArray<{ id: number }> }>
+  /** Materials painted on in the saved file, once they have been read. */
+  sourcePaintByMesh?: ReadonlyMap<string, ReadonlySet<number>>
   sceneReady: boolean
   rebuildToken: number
   plateRootRef: MutableRefObject<THREE.Group | null>
@@ -33,6 +35,7 @@ export function useEditorPrimeTowerSync(options: PrimeTowerSyncOptions): void {
     activePlateIndex,
     projectFilamentCount,
     bakedPlates,
+    sourcePaintByMesh,
     sceneReady,
     rebuildToken,
     plateRootRef,
@@ -49,8 +52,8 @@ export function useEditorPrimeTowerSync(options: PrimeTowerSyncOptions): void {
   projectFilamentCountRef.current = projectFilamentCount
 
   const computePrimeTowerHeight = useCallback((groups: Map<string, THREE.Group>, plateIndex: number): number => {
-    return computeEditorPrimeTowerHeight(stateRef.current, groups, plateIndex, bakedPlates)
-  }, [stateRef, bakedPlates])
+    return computeEditorPrimeTowerHeight(stateRef.current, groups, plateIndex, bakedPlates, sourcePaintByMesh)
+  }, [stateRef, bakedPlates, sourcePaintByMesh])
   computePrimeTowerHeightRef.current = computePrimeTowerHeight
 
   useEffect(() => {

@@ -27,8 +27,9 @@ test('FBX scene conversion applies world transforms and converts centimetres to 
   const translated = [...IDENTITY]
   translated[12] = 2
   const mesh = importedMeshFromFbxScene(triangle('Shifted', translated))
-  assert.deepEqual(mesh.positions, [20, 0, 0, 30, 0, 0, 20, 10, 0])
-  assert.deepEqual(mesh.bounds, { min: { x: 20, y: 0, z: 0 }, max: { x: 30, y: 10, z: 0 } })
+  // The scene's Y (up) becomes the bed's Z, so the triangle stands on the plate.
+  assert.deepEqual(mesh.positions, [20, 0, 0, 30, 0, 0, 20, 0, 10])
+  assert.deepEqual(mesh.bounds, { min: { x: 20, y: 0, z: 0 }, max: { x: 30, y: 0, z: 10 } })
 })
 
 test('FBX scene conversion keeps several scene meshes as named parts', () => {
@@ -67,9 +68,7 @@ test('FBX scene conversion samples decoded diffuse textures into filament source
 
   assert.equal(mesh.sourceColorMode, 'texture')
   assert.ok(mesh.indices.length / 3 >= 10_000)
-  const firstColor = mesh.triangleCornerColors?.slice(0, 4) ?? []
-  assert.ok(Math.abs(firstColor[0]! - 1) < 1e-7)
-  assert.deepEqual(firstColor.slice(1), [0, 0, 1])
+  assert.deepEqual(Array.from(mesh.triangleCornerColors?.subarray(0, 4) ?? []), [255, 0, 0, 255])
 })
 
 test('FBX texture sampling mirrors V to match Three.js image upload orientation', () => {
@@ -85,10 +84,7 @@ test('FBX texture sampling mirrors V to match Three.js image upload orientation'
   }
 
   const mesh = importedMeshFromFbxScene(node, 0.1, { decodedTextures: new Map([[texture, image]]) })
-  const firstColor = mesh.triangleCornerColors?.slice(0, 4) ?? []
-  assert.deepEqual(firstColor.slice(0, 2), [0, 0])
-  assert.ok(Math.abs(firstColor[2]! - 1) < 1e-7)
-  assert.equal(firstColor[3], 1)
+  assert.deepEqual(Array.from(mesh.triangleCornerColors?.subarray(0, 4) ?? []), [0, 0, 255, 255])
 })
 
 test('FBX scene conversion retains explicit flat material colours without colouring defaults', () => {

@@ -82,7 +82,8 @@ test('a GLB triangle parses, converted from metres to millimetres', () => {
   // would arrive 1mm across, which reads as an import that silently failed.
   const mesh = parseGltfMesh(triangleGlb())
   assert.equal(mesh.indices.length / 3, 1)
-  assert.deepEqual(mesh.bounds, { min: { x: 0, y: 0, z: 0 }, max: { x: 1000, y: 1000, z: 0 } })
+  // glTF's Y is up; it becomes the bed's Z.
+  assert.deepEqual(mesh.bounds, { min: { x: 0, y: 0, z: 0 }, max: { x: 1000, y: 0, z: 1000 } })
 })
 
 test('an embedded GLB base-colour texture becomes sampled source painting', async () => {
@@ -133,7 +134,29 @@ test('an embedded GLB base-colour texture becomes sampled source painting', asyn
   assert.equal(mesh.sourceColorMode, 'texture')
   assert.ok(mesh.indices.length / 3 >= 10_000)
   assert.equal(mesh.triangleCornerColors?.length, mesh.indices.length * 4)
-  assert.ok(Math.max(...mesh.triangleCornerColors!.filter((_value, index) => index % 4 === 0)) <= 0.5)
+  // Half the linear light is 188 on screen, not 128.
+  assert.ok(Math.max(...Array.from(mesh.triangleCornerColors!).filter((_value, index) => index % 4 === 0)) <= 188)
+})
+
+test('a plain base colour, stated as linear light, arrives as the screen colour it shows', () => {
+  const { bytes, positionBytes } = triangleBuffer()
+  const mesh = parseGltfMesh(glb({
+    asset: { version: '2.0' }, scenes: [{ nodes: [0] }], scene: 0,
+    nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1, material: 0 }] }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' },
+      { bufferView: 1, componentType: 5123, count: 3, type: 'SCALAR' }
+    ],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: positionBytes },
+      { buffer: 0, byteOffset: positionBytes, byteLength: 6 }
+    ],
+    buffers: [{ byteLength: bytes.length }],
+    materials: [{ pbrMetallicRoughness: { baseColorFactor: [0, 0.2384, 0.6724, 1] } }]
+  }, bytes))
+
+  assert.deepEqual(Array.from(mesh.triangleCornerColors!.slice(0, 4)), [0, 0x86, 0xd6, 255])
 })
 
 test('a used external glTF image is refused rather than silently losing its texture', async () => {
@@ -252,10 +275,11 @@ test('an interleaved vertex buffer is read through its byteStride', () => {
   }, data))
 
   assert.equal(mesh.indices.length / 3, 1)
-  assert.deepEqual(mesh.bounds, { min: { x: 0, y: 0, z: 0 }, max: { x: 1000, y: 1000, z: 0 } })
+  // glTF's Y is up; it becomes the bed's Z.
+  assert.deepEqual(mesh.bounds, { min: { x: 0, y: 0, z: 0 }, max: { x: 1000, y: 0, z: 1000 } })
 })
 
-test('several primitives become parts sharing one coordinate space', () => {
+test('several placed meshes become parts sharing one coordinate space', () => {
   const { bytes, positionBytes } = triangleBuffer()
   const mesh = parseGltfMesh(glb({
     asset: { version: '2.0' },
@@ -276,6 +300,76 @@ test('several primitives become parts sharing one coordinate space', () => {
   assert.equal(mesh.parts?.length, 2)
   // The second instance keeps its own placement, so the merged bounds span both.
   assert.equal(mesh.bounds.max.x, 6000)
+})
+
+/** A closed four-faced solid whose faces are split over two primitives, as an exporter splits two materials. */
+function twoMaterialTetrahedron(materials: Record<string, unknown>[], extra: Record<string, unknown> = {}): Uint8Array {
+  const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1])
+  const indices = new Uint16Array([0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3])
+  const uvs = new Float32Array([0, 0, 1, 0, 0, 1, 1, 1])
+  const bytes = new Uint8Array(108)
+  bytes.set(new Uint8Array(positions.buffer), 0)
+  bytes.set(new Uint8Array(indices.buffer), 48)
+  bytes.set(new Uint8Array(uvs.buffer), 72)
+  bytes.set([1, 2, 3, 4], 104)
+  const attributes = { POSITION: 0, TEXCOORD_0: 3 }
+  return glb({
+    asset: { version: '2.0' }, scenes: [{ nodes: [0] }], scene: 0,
+    nodes: [{ mesh: 0 }],
+    meshes: [{ name: 'Solid', primitives: [{ attributes, indices: 1, material: 0 }, { attributes, indices: 2, material: 1 }] }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 4, type: 'VEC3' },
+      { bufferView: 1, componentType: 5123, count: 3, type: 'SCALAR' },
+      { bufferView: 2, componentType: 5123, count: 9, type: 'SCALAR' },
+      { bufferView: 3, componentType: 5126, count: 4, type: 'VEC2' }
+    ],
+    bufferViews: [
+      { buffer: 0, byteOffset: 0, byteLength: 48 },
+      { buffer: 0, byteOffset: 48, byteLength: 6 },
+      { buffer: 0, byteOffset: 54, byteLength: 18 },
+      { buffer: 0, byteOffset: 72, byteLength: 32 },
+      { buffer: 0, byteOffset: 104, byteLength: 4 }
+    ],
+    buffers: [{ byteLength: bytes.length }],
+    materials,
+    ...extra
+  }, bytes)
+}
+
+/** Whether every edge is walked once in each direction, which is what gives a mesh an inside. */
+function isClosed(indices: readonly number[]): boolean {
+  const edges = new Set<string>()
+  for (let offset = 0; offset < indices.length; offset += 3) {
+    const [a, b, c] = indices.slice(offset, offset + 3)
+    for (const [from, to] of [[a, b], [b, c], [c, a]]) edges.add(`${from}>${to}`)
+  }
+  return edges.size === indices.length && [...edges].every((edge) => edges.has(edge.split('>').reverse().join('>')))
+}
+
+test('the materials of one mesh stay one closed solid, each face in its own colour', () => {
+  const mesh = parseGltfMesh(twoMaterialTetrahedron([
+    { pbrMetallicRoughness: { baseColorFactor: [1, 0, 0, 1] } },
+    { pbrMetallicRoughness: { baseColorFactor: [0, 0, 1, 1] } }
+  ]))
+
+  assert.equal(mesh.parts, undefined, 'open shells per colour have no inside, so nothing would print')
+  assert.ok(isClosed(mesh.indices))
+  const faceColors = Array.from({ length: 4 }, (_, face) => Array.from(mesh.triangleCornerColors!.slice(face * 12, face * 12 + 3)))
+  assert.deepEqual(faceColors, [[255, 0, 0], [0, 0, 255], [0, 0, 255], [0, 0, 255]])
+})
+
+test('a plain material beside a textured one is split with it, so the solid stays closed', async () => {
+  const source = twoMaterialTetrahedron([
+    { pbrMetallicRoughness: { baseColorTexture: { index: 0 } } },
+    { pbrMetallicRoughness: { baseColorFactor: [0, 0, 1, 1] } }
+  ], { images: [{ bufferView: 4, mimeType: 'image/png' }], textures: [{ source: 0 }] })
+  const decodedImages = await decodeGltfTextureImages(source, () => ({ width: 1, height: 1, rgba: Uint8Array.from([0, 255, 0, 255]) }))
+  const mesh = parseGltfMesh(source, { decodedImages })
+
+  assert.equal(mesh.parts, undefined)
+  assert.ok(isClosed(mesh.indices))
+  const colors = new Set(Array.from({ length: mesh.indices.length }, (_, corner) => mesh.triangleCornerColors!.slice(corner * 4, corner * 4 + 3).join()))
+  assert.deepEqual([...colors].sort(), ['0,0,255', '0,255,0'])
 })
 
 test('a child node composes its parent transform', () => {
@@ -500,7 +594,8 @@ test('a mirroring node has its triangle winding reversed', () => {
     }, bytes))
     const [a, b, c] = [0, 1, 2].map((corner) => {
       const at = mesh.indices[corner]! * 3
-      return [mesh.positions[at]!, mesh.positions[at + 1]!]
+      // The triangle is authored in XY and imported standing up, in XZ.
+      return [mesh.positions[at]!, mesh.positions[at + 2]!]
     })
     return (b![0]! - a![0]!) * (c![1]! - a![1]!) - (b![1]! - a![1]!) * (c![0]! - a![0]!)
   }

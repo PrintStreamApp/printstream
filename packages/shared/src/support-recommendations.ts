@@ -1,48 +1,71 @@
 /**
- * Support-settings recommendations for a change of support INTERFACE material.
+ * Support-settings prompts for a change of support material: what to offer when the user picks a
+ * support INTERFACE or support BASE filament, and what to offer back when the interface stops
+ * being a material that needed special settings.
  *
- * Owns BambuStudio's "Suggestion" behaviour: when the user points
- * `support_interface_filament` at a material that calls for a different support geometry
- * (soluble interface, a dedicated support material, or PLA interfacing a TPU print), Studio
- * offers to apply a small fixed set of process settings. This module is the pure decision
- * half of that, it classifies the chosen interface material and returns the settings that
- * should change, or null when there is nothing worth asking about.
+ * This is the pure decision half of BambuStudio's "Suggestion" dialogs, ported from
+ * `SupportComboAdvisor.cpp` (`compute_support_interface_recommendation`,
+ * `SupportComboBaseline::still_applied`) and the `support_filament` /
+ * `support_interface_filament` branches of `Tab::on_value_change`, as of BambuStudio 02.09.02.65.
+ * Every recommendation comes from the generated table through
+ * `support-recommended-combinations.ts`; Studio deleted its hard-coded cases in 2.9 and so did we.
  *
- * Contract for callers: pass the *pending* interface filament id (the value the user just
- * picked, not the one still in `config`) together with the config those changes would land
- * on. The returned `changes` are already filtered against `config`, so a non-null result
- * always means at least one value would really move: callers can prompt unconditionally.
+ * Three decisions, each returning null when there is nothing worth asking:
+ * - {@link decideSupportInterfaceChange}: the interface filament changed. Either the new one
+ *   forms a combination with every model material (offer its settings), or the old one did and
+ *   the new one does not (offer to put the settings that are still in place back to default).
+ * - {@link decideSupportBaseChange}: the base filament changed. A combination that suits the
+ *   base gets its settings offered, with the same filament taking over the interface; any other
+ *   combination is one Studio warns against using as the base.
+ * - {@link recommendSupportSettingsForInterfaceFilament}: the forward half on its own.
  *
- * Ported from `Tab.cpp`'s `opt_key == "support_interface_filament"` branch in BambuStudio
- * (the vendored source under `tmp/bambustudio-src`). Like Studio, the per-combination table
- * (`support-recommended-combinations.ts`, vendored from `support_recommended_params.json`) is
- * consulted FIRST, a table hit decides the outcome outright, even when every table value is
- * already configured and a fallback case would still move keys, and the three hard-coded
- * cases run only when it misses. The table needs to know which materials the plate's model
- * objects print with (`modelFilamentIds`), and only fires when they are homogeneous (all one
- * type or all one preset name), mirroring Studio's current-plate volume scan; a host that
- * cannot supply that context simply gets the fallback-only behaviour.
+ * Contract for callers: pass the config the edit has ALREADY landed in. Returned changes are
+ * filtered against it, so a non-null answer always means at least one value would really move.
  *
- * One deliberate omission remains: Studio has a parallel prompt on the support BASE filament
- * (`support_filament`), including a "non-soluble material as support base" warning. Not
- * ported; this module is scoped to the interface change the UI asks about. And one deliberate
- * divergence: Studio gates the table on the X2D printer model, we offer it everywhere (see
- * the combinations module header).
+ * A host has to say which materials the plate's model objects print with (`modelFilamentIds`).
+ * Studio scans the plate for them and recommends nothing when it finds none; a host that cannot
+ * tell therefore gets no prompt at all.
  *
- * Counterpart: `ProcessSettingsDialog` (apps/web) calls this from its scalar-change handler
- * and applies the result through the same config commit path as a manual edit
- * (via {@link applySupportRecommendationChanges}), so the proposal rides the existing
- * modified/reset/undo wiring.
+ * Where our inputs are weaker than Studio's, the fallbacks are kept and are deliberate:
+ * - `filament_is_support` and `filament_soluble` may be missing from a project. Then a material
+ *   counts as support by Bambu's naming and as soluble by its type; see
+ *   {@link isSupportMaterialFilament} and {@link isSolubleFilament}.
+ * - Our filament type can be the derived display type (`PLA-S`). Studio stores the base polymer
+ *   and a flag, and the table is written against that, so the suffix is removed before matching.
+ * - The model materials may be "every project material" where Studio would know the plate's
+ *   real ones, so the support filament's own slot is never counted among them (see
+ *   `distinctModelMaterials`).
+ *
+ * Not ported, and each is a prompt Studio has that we do not:
+ * - The stand-alone "turn thick bridges off" suggestion. Thick bridges IS added to a combination's
+ *   own suggestion, as in Studio; it is never suggested by itself.
+ * - The restore offer after a filament is DELETED, and the per-object and per-plate scopes. Only
+ *   the global process settings are covered.
+ * - The multi-diameter project gaps: the top and bottom gap are compared against, and written
+ *   to, the process config only.
+ * - A remembered baseline. Studio caches the last recommendation per tab; we recompute what the
+ *   previous interface filament recommended from the config as it stands. The one visible
+ *   difference: thick bridges, once switched off by a suggestion, is not offered back.
+ *
+ * Counterpart: `ProcessSettingsDialog` (apps/web) calls the two `decide` functions from its
+ * scalar-change handler and applies the answer through the same commit path as a manual edit.
  */
-import { serializeProcessBool, type ProcessConfig, type ProcessConfigValue } from './process-settings.js'
-import { normalizeMaterialNameKey, querySupportRecommendedCombination, stripPresetPrinterSuffix } from './support-recommended-combinations.js'
+import { isSupportDisplayFilamentType } from './slicing-preset-identity.js'
+import type { ProcessConfig, ProcessConfigValue } from './process-settings.js'
+import {
+  evaluateSupportMaterialCombinationForModels,
+  normalizeMaterialNameKey,
+  stripPresetPrinterSuffix,
+  supportCombinationChanges,
+  type SupportMaterialProperties
+} from './support-recommended-combinations.js'
 import { text, type LocalizedText } from './messages/catalogs.js'
 
 /** One project material, as much of it as the classification needs. */
 export interface SupportRecommendationFilament {
   /** 1-based slot index: the value `support_interface_filament` stores. */
   id: number
-  /** `filament_type` (e.g. `PLA`, `TPU`, `PLA-S`). */
+  /** `filament_type` (e.g. `PLA`, `TPU`, or the derived `PLA-S`). */
   filamentType: string | null
   /** Preset/display name (e.g. `Bambu Support For PLA/PETG`). */
   filamentName: string | null
@@ -52,63 +75,83 @@ export interface SupportRecommendationFilament {
   isSoluble?: boolean | null
 }
 
-export interface SupportRecommendationInput {
-  /** 1-based interface filament slot the user just chose; 0 is BambuStudio's "Default". */
-  interfaceFilamentId: number
-  /** 1-based support BASE filament slot currently configured; 0 is "Default". */
-  supportFilamentId: number
-  /** Every material the plate/project carries: the TPU check scans these. */
+/** What a decision needs to know besides the config: the materials and the printer. */
+export interface SupportRecommendationContext {
+  /** Every material the plate/project carries. */
   filaments: readonly SupportRecommendationFilament[]
   /**
-   * Ids (into `filaments`) of the materials the target plate's MODEL OBJECTS print with: the
-   * model-material side of the combination-table lookup, mirroring Studio's scan of the current
-   * plate's volumes. Dedicated support materials do not belong here (they are not model
-   * geometry). Omit when the host has no plate context: the table path is skipped and only the
-   * hard-coded fallback cases run.
+   * Ids (into `filaments`) of the materials the target plate's MODEL OBJECTS print with,
+   * mirroring Studio's scan of the current plate. Every one of them has to form a combination
+   * with the support material. Omitted or empty (the host has no plate context) means no prompt.
    */
   modelFilamentIds?: readonly number[]
-  /** The effective process config the change would land on. */
+  /**
+   * The printer being sliced for, in any spelling `canonicalBambuModelKey` reads. Selects the
+   * printer's own table entries; unknown or omitted leaves the default entries.
+   */
+  printerModel?: string | null
+}
+
+export interface SupportRecommendationInput extends SupportRecommendationContext {
+  /** 1-based interface filament slot the user just chose; 0 is BambuStudio's "Default". */
+  interfaceFilamentId: number
+  /** The effective process config the change has landed in. */
   config: ProcessConfig
 }
 
-/** The vendored combination table, or one of BambuStudio's three hard-coded fallback cases. */
-export type SupportRecommendationCase = 'combination' | 'supportTpu' | 'solubleInterface' | 'supportMaterial'
-
 export interface SupportRecommendation {
-  case: SupportRecommendationCase
   /** One sentence naming the material situation, for the prompt copy, as catalog text. */
   reason: LocalizedText
   /** Recommended values, already narrowed to the keys that would actually change. */
   changes: Record<string, string>
 }
 
+/** The answer to an interface filament change: see {@link decideSupportInterfaceChange}. */
+export type SupportInterfaceChangeDecision =
+  | { kind: 'recommend'; recommendation: SupportRecommendation }
+  /** `restore` maps each setting still at its recommended value to the default it would return to. */
+  | { kind: 'restore'; restore: ProcessConfig }
+
+/** The answer to a base filament change: see {@link decideSupportBaseChange}. */
+export type SupportBaseChangeDecision =
+  | { kind: 'recommend'; recommendation: SupportRecommendation }
+  /** The filament forms a combination that does not suit the support base. */
+  | { kind: 'notRecommended' }
+
+/** A support material that forms a combination, with everything Studio would recommend for it. */
+interface SupportCombinationResolution {
+  /** The full recommended set, NOT filtered against the config. */
+  recommended: Record<string, string>
+  reason: LocalizedText
+  /** The material also suits the support base. */
+  useAsSupportBase: boolean
+}
+
+const SUPPORT_FILAMENT_KEY = 'support_filament'
+const SUPPORT_INTERFACE_FILAMENT_KEY = 'support_interface_filament'
+const TOP_GAP_KEY = 'support_top_z_distance'
+const THICK_BRIDGES_KEY = 'thick_bridges'
+
 /**
  * Filament types treated as soluble when the project carries no `filament_soluble` flag.
  * Deliberately short: these are the only water-soluble families Bambu ships profiles for,
- * and a wrong guess here silently rewrites five support settings.
+ * and a wrong guess here offers a set of support settings the material does not need.
  */
 const SOLUBLE_FILAMENT_TYPES: ReadonlySet<string> = new Set(['PVA', 'BVOH'])
 
-/** Filament types that make the plate a TPU print for the PLA-interface case. */
-const TPU_FILAMENT_TYPES: ReadonlySet<string> = new Set(['TPU', 'TPU-AMS'])
-
-/** Enum value from the generated process catalogue (`support_interface_pattern`). */
-const RECTILINEAR_INTERLACED = 'rectilinear_interlaced'
-
-/**
- * The four settings every hard-coded FALLBACK case recommends (the combination table carries
- * its own sets). Case 3 stops here; cases 1 and 2 additionally zero
- * `support_object_xy_distance` (see {@link recommendSupportSettingsForInterfaceFilament}).
- */
-const SHARED_RECOMMENDED_CHANGES: Readonly<Record<string, string>> = {
-  support_top_z_distance: '0',
-  support_interface_spacing: '0',
-  support_interface_pattern: RECTILINEAR_INTERLACED,
-  independent_support_layer_height: serializeProcessBool(false)
-}
-
 function normalizeType(filamentType: string | null | undefined): string {
   return (filamentType ?? '').trim().toUpperCase()
+}
+
+/**
+ * The filament type as Studio stores it. Ours can be the derived display type of a support
+ * filament (`PLA-S`); Studio keeps the base polymer (`PLA`) and a flag, and the table's type
+ * entries are written against the base polymer.
+ */
+function studioFilamentType(filamentType: string | null): string | null {
+  const type = filamentType?.trim() ?? ''
+  if (!type) return null
+  return isSupportDisplayFilamentType(type) ? type.slice(0, -2) : type
 }
 
 /**
@@ -120,8 +163,7 @@ function normalizeType(filamentType: string | null | undefined): string {
  */
 export function isSupportMaterialFilament(filament: SupportRecommendationFilament): boolean {
   if (filament.isSupport != null) return filament.isSupport
-  const type = normalizeType(filament.filamentType)
-  if (type.endsWith('-S')) return true
+  if (isSupportDisplayFilamentType(filament.filamentType)) return true
   return (filament.filamentName ?? '').toUpperCase().includes('SUPPORT')
 }
 
@@ -134,70 +176,133 @@ export function isSolubleFilament(filament: SupportRecommendationFilament): bool
   return SOLUBLE_FILAMENT_TYPES.has(normalizeType(filament.filamentType))
 }
 
+/** One filament in the shape the table matcher reads. */
+function materialProperties(filament: SupportRecommendationFilament): SupportMaterialProperties {
+  return {
+    name: filament.filamentName,
+    type: studioFilamentType(filament.filamentType),
+    soluble: isSolubleFilament(filament),
+    support: isSupportMaterialFilament(filament)
+  }
+}
+
 /**
- * Propose the support settings BambuStudio would recommend for a newly-chosen support
- * interface material, or null when it would recommend nothing, no case matched, no
- * interface material is selected, or the config already holds every recommended value.
+ * Every distinct model material in scope, in first-seen order. Two slots holding the same
+ * material (same name and type) are one material to the table, as in Studio.
  *
- * The combination table is consulted first and a hit is DECISIVE (see the module header).
- * On a miss, the fallback cases are evaluated in BambuStudio's order, and only the first
- * match applies:
- *
- * 1. `supportTpu`, a PLA interface on a plate that prints TPU.
- * 2. `solubleInterface`, a soluble interface over a non-soluble support base. (A soluble
- *    base needs no special geometry, which is why the base is excluded.)
- * 3. `supportMaterial`, a dedicated support material as the interface. This case
- *    deliberately leaves `support_object_xy_distance` alone: support material releases
- *    cleanly from the side walls, so Studio only closes the vertical gap.
+ * The support filament's OWN slot is left out, which Studio does not do. Studio knows which
+ * slots the plate's objects really print with; a host here often only knows "every project
+ * material" (the editor, an all-plates slice), and that list includes the slot the user just
+ * picked for support. Counted as a model material it would have to form a combination with
+ * itself, which nothing does, and PLA chosen to support a TPU print would never prompt. The cost
+ * is a prompt Studio would withhold when the model genuinely prints with that slot too.
  */
-export function recommendSupportSettingsForInterfaceFilament(
-  input: SupportRecommendationInput
-): SupportRecommendation | null {
-  const { interfaceFilamentId, supportFilamentId, filaments, config } = input
-  if (interfaceFilamentId <= 0) return null
-
-  const interfaceFilament = filaments.find((filament) => filament.id === interfaceFilamentId)
-  if (!interfaceFilament) return null
-  const baseFilament = filaments.find((filament) => filament.id === supportFilamentId) ?? null
-
-  const combination = matchCombinationRecommendation(interfaceFilament, input.modelFilamentIds, filaments)
-  if (combination) {
-    // A table hit decides the outcome outright, matching Tab.cpp: `found_recommendation` is
-    // set before the config filter runs, so the fallback cases are never consulted, even
-    // when every table value is already in place and a fallback set would still move keys.
-    const changes = filterAgainstConfig(combination.changes, config)
-    if (Object.keys(changes).length === 0) return null
-    return { case: 'combination', reason: combination.reason, changes }
+function distinctModelMaterials(context: SupportRecommendationContext, supportFilamentId: number): SupportMaterialProperties[] {
+  const seen = new Set<string>()
+  const materials: SupportMaterialProperties[] = []
+  for (const id of context.modelFilamentIds ?? []) {
+    if (id === supportFilamentId) continue
+    const filament = context.filaments.find((entry) => entry.id === id)
+    if (!filament) continue
+    const material = materialProperties(filament)
+    const key = `${normalizeMaterialNameKey(material.name ?? '')}|${normalizeType(material.type)}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    materials.push(material)
   }
+  return materials
+}
 
-  const plateHasTpu = filaments.some((filament) => TPU_FILAMENT_TYPES.has(normalizeType(filament.filamentType)))
+/** The first element of a config value, or '' when the key is absent. */
+function configScalar(config: ProcessConfig, key: string): string {
+  const value = config[key]
+  if (value === undefined) return ''
+  return Array.isArray(value) ? value[0] ?? '' : value
+}
 
-  let matched: SupportRecommendation | null = null
-  if (normalizeType(interfaceFilament.filamentType) === 'PLA' && plateHasTpu) {
-    matched = {
-      case: 'supportTpu',
-      reason: text('support.recommendation.pla-supporting-tpu'),
-      changes: { ...SHARED_RECOMMENDED_CHANGES, support_object_xy_distance: '0' }
-    }
-  } else if (isSolubleFilament(interfaceFilament) && !(baseFilament && isSolubleFilament(baseFilament))) {
-    matched = {
-      case: 'solubleInterface',
-      reason: text('support.recommendation.soluble-interface'),
-      changes: { ...SHARED_RECOMMENDED_CHANGES, support_object_xy_distance: '0' }
-    }
-  } else if (isSupportMaterialFilament(interfaceFilament)) {
-    matched = {
-      case: 'supportMaterial',
-      // Case 3 omits support_object_xy_distance on purpose: see the doc comment above.
-      reason: text('support.recommendation.support-material'),
-      changes: { ...SHARED_RECOMMENDED_CHANGES }
-    }
+/** A filament-slot setting as a 1-based slot number; 0 for "Default", absent or unreadable. */
+function configFilamentId(config: ProcessConfig, key: string): number {
+  const id = Number.parseInt(configScalar(config, key), 10)
+  return Number.isFinite(id) && id > 0 ? id : 0
+}
+
+/** Whether a config holds a zero for a distance key (absent is not zero). */
+function isZeroDistance(value: string): boolean {
+  return value.trim() !== '' && Number(value) === 0
+}
+
+/**
+ * Whether the suggestion should also switch thick bridges off: they are on, and the top gap will
+ * be zero, either because the recommendation zeroes it or because it already is. Studio folds
+ * this into the same dialog so one change does not raise two.
+ */
+function shouldDisableThickBridges(recommended: Readonly<Record<string, string>>, config: ProcessConfig): boolean {
+  if (configScalar(config, THICK_BRIDGES_KEY) !== '1') return false
+  const topGap = recommended[TOP_GAP_KEY] ?? configScalar(config, TOP_GAP_KEY)
+  return isZeroDistance(topGap)
+}
+
+/**
+ * The prompt sentence. An entry that matched a particular model material names both materials;
+ * one that holds under any model material says what kind of support material it is instead.
+ */
+function combinationReason(
+  support: SupportRecommendationFilament,
+  matchedModel: SupportMaterialProperties,
+  modelMatch: string
+): LocalizedText {
+  if (modelMatch !== 'name' && modelMatch !== 'type') {
+    return isSolubleFilament(support)
+      ? text('support.recommendation.soluble-interface')
+      : text('support.recommendation.support-material')
   }
-  if (!matched) return null
+  const supportLabel = support.filamentName
+    ? stripPresetPrinterSuffix(support.filamentName)
+    : support.filamentType ?? text('support.recommendation.this-material')
+  const modelValue = modelMatch === 'name' ? matchedModel.name && stripPresetPrinterSuffix(matchedModel.name) : matchedModel.type
+  return text('support.recommendation.combination', {
+    material: supportLabel,
+    model: modelValue || text('support.recommendation.the-model-material')
+  })
+}
 
-  const changes = filterAgainstConfig(matched.changes, config)
-  if (Object.keys(changes).length === 0) return null
-  return { ...matched, changes }
+/**
+ * Whether `filamentId` forms a support-material combination with every model material in scope
+ * and, if so, the full set Studio would recommend (`compute_support_interface_recommendation`).
+ *
+ * @param requireInterface the interface prompt recommends nothing while there are no interface
+ *   layers to print; the base check passes false, because whether a filament suits the support
+ *   base does not depend on the interface.
+ */
+function resolveSupportCombination(
+  filamentId: number,
+  context: SupportRecommendationContext,
+  config: ProcessConfig,
+  requireInterface: boolean
+): SupportCombinationResolution | null {
+  if (filamentId <= 0) return null
+  const interfaceLayers = configScalar(config, 'support_interface_top_layers')
+  if (requireInterface && interfaceLayers !== '' && Number(interfaceLayers) <= 0) return null
+
+  const supportFilament = context.filaments.find((filament) => filament.id === filamentId)
+  if (!supportFilament) return null
+  const support = materialProperties(supportFilament)
+  if (!support.type) return null
+
+  const modelMaterials = distinctModelMaterials(context, filamentId)
+  const combination = evaluateSupportMaterialCombinationForModels(support, modelMaterials, context.printerModel)
+  if (!combination) return null
+
+  const recommended = supportCombinationChanges(combination)
+  // A filament fit for the support base is recommended for it as well.
+  if (combination.useAsSupportBase) recommended[SUPPORT_FILAMENT_KEY] = String(filamentId)
+  if (shouldDisableThickBridges(recommended, config)) recommended[THICK_BRIDGES_KEY] = '0'
+
+  return {
+    recommended,
+    reason: combinationReason(supportFilament, modelMaterials[combination.modelIndex]!, combination.entry.modelMatch),
+    useAsSupportBase: combination.useAsSupportBase
+  }
 }
 
 /** Narrow a recommended set to the keys whose value would actually move. */
@@ -209,63 +314,103 @@ function filterAgainstConfig(recommended: Readonly<Record<string, string>>, conf
   return changes
 }
 
-/**
- * The combination-table half of the decision: resolve the plate's model materials, require
- * them to be homogeneous (all one type, or all one preset name: Studio's precondition for
- * "the" model material being well-defined), and query the vendored table. Returns the
- * unfiltered recommended set plus the prompt sentence naming both materials.
- */
-function matchCombinationRecommendation(
-  interfaceFilament: SupportRecommendationFilament,
-  modelFilamentIds: readonly number[] | undefined,
-  filaments: readonly SupportRecommendationFilament[]
-): { changes: Readonly<Record<string, string>>; reason: LocalizedText } | null {
-  if (!modelFilamentIds || modelFilamentIds.length === 0) return null
-  const modelFilaments = modelFilamentIds
-    .map((id) => filaments.find((filament) => filament.id === id))
-    .filter((filament): filament is SupportRecommendationFilament => filament != null)
-  if (modelFilaments.length === 0) return null
-
-  const modelType = homogeneousValue(modelFilaments.map((filament) => filament.filamentType), normalizeType)
-  const modelName = homogeneousValue(modelFilaments.map((filament) => filament.filamentName), normalizeMaterialNameKey)
-  if (!modelType && !modelName) return null
-
-  const match = querySupportRecommendedCombination({
-    interfaceName: interfaceFilament.filamentName,
-    interfaceType: interfaceFilament.filamentType,
-    modelName,
-    modelType
-  })
-  if (!match) return null
-
-  const interfaceLabel = interfaceFilament.filamentName
-    ? stripPresetPrinterSuffix(interfaceFilament.filamentName)
-    : interfaceFilament.filamentType ?? text('support.recommendation.this-material')
-  const modelLabel = match.matchedModel === 'name' && modelName
-    ? stripPresetPrinterSuffix(modelName)
-    : modelType ?? modelName ?? text('support.recommendation.the-model-material')
-  return { changes: match.changes, reason: text('support.recommendation.combination', { material: interfaceLabel, model: modelLabel }) }
+/** A resolution as a prompt, or null when the config already holds everything it recommends. */
+function toRecommendation(
+  resolution: SupportCombinationResolution,
+  recommended: Readonly<Record<string, string>>,
+  config: ProcessConfig
+): SupportRecommendation | null {
+  const changes = filterAgainstConfig(recommended, config)
+  if (Object.keys(changes).length === 0) return null
+  return { reason: resolution.reason, changes }
 }
 
 /**
- * The one value every entry shares under `keyOf`, or null when any entry is missing/empty or
- * they disagree. Returns the FIRST raw value (not the comparison key), for display.
+ * The support settings BambuStudio would recommend for a newly chosen support interface
+ * material, or null when it would recommend nothing: no interface selected, no interface layers,
+ * a model material the table has no entry for, or a config that already holds every value.
  */
-function homogeneousValue(values: ReadonlyArray<string | null>, keyOf: (value: string) => string): string | null {
-  if (values.length === 0) return null
-  let firstRaw: string | null = null
-  let firstKey: string | null = null
-  for (const value of values) {
-    if (value == null || value.trim() === '') return null
-    const key = keyOf(value)
-    if (firstKey === null) {
-      firstRaw = value
-      firstKey = key
-    } else if (key !== firstKey) {
-      return null
-    }
+export function recommendSupportSettingsForInterfaceFilament(
+  input: SupportRecommendationInput
+): SupportRecommendation | null {
+  const resolution = resolveSupportCombination(input.interfaceFilamentId, input, input.config, true)
+  return resolution ? toRecommendation(resolution, resolution.recommended, input.config) : null
+}
+
+/**
+ * The settings a combination set that are still in place, mapped to the default each would go
+ * back to. A setting the user has since changed by hand is left out, and so is one whose default
+ * is the value it already holds or is unknown.
+ */
+function settingsLeftByCombination(
+  recommended: Readonly<Record<string, string>>,
+  config: ProcessConfig,
+  defaults: ProcessConfig
+): ProcessConfig {
+  const restore: ProcessConfig = {}
+  for (const [key, value] of Object.entries(recommended)) {
+    const fallback = defaults[key]
+    if (fallback === undefined) continue
+    if (!processValueMatches(config[key], value)) continue
+    if (processValueMatches(config[key], Array.isArray(fallback) ? fallback[0] ?? '' : fallback)) continue
+    restore[key] = fallback
   }
-  return firstRaw
+  return restore
+}
+
+/**
+ * What to ask after the support interface filament changed.
+ *
+ * `recommend` when the new filament forms a combination. `restore` when the previous one did and
+ * the new one does not: Studio's "are you exiting support material usage?" offer. The two cannot
+ * both apply, and null means neither does.
+ *
+ * @param input.previousConfig the config before the edit, which names the previous interface
+ * @param input.config the config after it
+ * @param input.defaults the values "back to default" means: the resolved preset the dialog
+ *   resets a setting to
+ */
+export function decideSupportInterfaceChange(
+  input: SupportRecommendationContext & { previousConfig: ProcessConfig; config: ProcessConfig; defaults: ProcessConfig }
+): SupportInterfaceChangeDecision | null {
+  const { previousConfig, config, defaults } = input
+  const current = resolveSupportCombination(configFilamentId(config, SUPPORT_INTERFACE_FILAMENT_KEY), input, config, true)
+  if (current) {
+    const recommendation = toRecommendation(current, current.recommended, config)
+    return recommendation ? { kind: 'recommend', recommendation } : null
+  }
+
+  const previous = resolveSupportCombination(
+    configFilamentId(previousConfig, SUPPORT_INTERFACE_FILAMENT_KEY),
+    input,
+    previousConfig,
+    true
+  )
+  if (!previous) return null
+  const restore = settingsLeftByCombination(previous.recommended, config, defaults)
+  return Object.keys(restore).length > 0 ? { kind: 'restore', restore } : null
+}
+
+/**
+ * What to ask after the support BASE filament changed.
+ *
+ * The same table lookup as for the interface, made even when there are no interface layers. A
+ * combination that suits the base is offered with the filament taking over the interface too;
+ * any other combination is one Studio warns against ("not recommended for support base"), and
+ * the caller should offer to go back to Default. Null when the filament forms no combination at
+ * all, which is the ordinary case of supporting a model with its own material.
+ */
+export function decideSupportBaseChange(
+  input: SupportRecommendationContext & { config: ProcessConfig }
+): SupportBaseChangeDecision | null {
+  const baseFilamentId = configFilamentId(input.config, SUPPORT_FILAMENT_KEY)
+  const resolution = resolveSupportCombination(baseFilamentId, input, input.config, false)
+  if (!resolution) return null
+  if (!resolution.useAsSupportBase) return { kind: 'notRecommended' }
+
+  const recommended = { ...resolution.recommended, [SUPPORT_INTERFACE_FILAMENT_KEY]: String(baseFilamentId) }
+  const recommendation = toRecommendation(resolution, recommended, input.config)
+  return recommendation ? { kind: 'recommend', recommendation } : null
 }
 
 /**
@@ -289,12 +434,12 @@ export function applySupportRecommendationChanges(
 /**
  * Whether a config entry already holds the recommended value. Numeric settings compare
  * numerically so a config carrying "0.00" is not proposed a change to "0"; anything else
- * compares as a string. Vectors compare through their first element, matching how the
- * settings dialog edits scalar-presented vector options.
+ * compares as a string. Every value of a vector has to match, since applying the change sets them all.
  */
 function processValueMatches(current: ProcessConfigValue | undefined, recommended: string): boolean {
   if (current === undefined) return false
-  const scalar = Array.isArray(current) ? current[0] ?? '' : current
+  if (Array.isArray(current)) return current.length > 0 && current.every((value) => processValueMatches(value, recommended))
+  const scalar = current
   const currentNumber = Number(scalar)
   const recommendedNumber = Number(recommended)
   if (scalar.trim() !== '' && Number.isFinite(currentNumber) && Number.isFinite(recommendedNumber)) {

@@ -7,7 +7,7 @@ import {
   declaredPrintersAcceptMachine,
   processPresetFitsMachine,
   projectProcessSystemName,
-  resolveRetargetProcessFallback,
+  resolveRetargetProcessReplacement,
   retargetProjectSettingsToMachine,
   stripSliceInfoPrinterModelId,
   type ProfileRecord
@@ -45,6 +45,10 @@ const h2dMachine = {
   default_nozzle_volume_type: ['High Flow', 'High Flow'],
   extruder_max_nozzle_count: ['1', '1']
 }
+
+/** The process that takes over, or null when the project keeps its own. */
+const fallbackFor = async (input: Parameters<typeof resolveRetargetProcessReplacement>[0]) =>
+  (await resolveRetargetProcessReplacement(input))?.process ?? null
 
 test('retargets project_settings to the target machine, preserving filaments + layout fields', () => {
   const out = retargetProjectSettingsToMachine(a1Project, h2dMachine, {
@@ -740,7 +744,7 @@ test('the retarget switches process when the project\'s own parent refuses the t
   }
   const project = { print_settings_id: '0.20mm Speed - Tablet Mount', inherits_group: ['0.20mm Strength @BBL P1P', '', ''] }
 
-  const fallback = await resolveRetargetProcessFallback({
+  const fallback = await fallbackFor({
     projectSettings: project,
     machineConfig: { default_print_profile: '0.20mm Standard @BBL X2D' },
     printerSettingsId: 'Bambu Lab X2D 0.4 nozzle',
@@ -763,7 +767,7 @@ test('a replacement carrying no name is refused, since it cannot clear the stale
   // `inherits_group[0]`, and that is gated on the preset's `name`. A nameless config would copy
   // values over the project while leaving it pointing at the OLD printer's process, i.e. exit 239
   // with the settings changed underneath the user: strictly worse than doing nothing.
-  const fallback = await resolveRetargetProcessFallback({
+  const fallback = await fallbackFor({
     projectSettings: { inherits_group: ['0.20mm Strength @BBL P1P', '', ''] },
     machineConfig: { default_print_profile: '0.20mm Standard @BBL X2D' },
     printerSettingsId: 'Bambu Lab X2D 0.4 nozzle',
@@ -777,7 +781,7 @@ test('a replacement carrying no name is refused, since it cannot clear the stale
 test('a parent that accepts the target, or one nobody can resolve, changes nothing', async () => {
   // The two ways this must stay out of the way. A fitting parent is not a mismatch, and an unknown
   // one is not evidence of one -- a project can name a preset from the user's own BambuStudio.
-  const accepted = await resolveRetargetProcessFallback({
+  const accepted = await fallbackFor({
     projectSettings: { inherits_group: ['0.20mm Strength @BBL P1P', '', ''] },
     machineConfig: { default_print_profile: '0.20mm Standard @BBL P1P' },
     printerSettingsId: 'Bambu Lab P1P 0.4 nozzle',
@@ -785,7 +789,7 @@ test('a parent that accepts the target, or one nobody can resolve, changes nothi
   })
   assert.equal(accepted, null)
 
-  const unknown = await resolveRetargetProcessFallback({
+  const unknown = await fallbackFor({
     projectSettings: { inherits_group: ['a preset this catalogue never shipped', '', ''] },
     machineConfig: { default_print_profile: '0.20mm Standard @BBL X2D' },
     printerSettingsId: 'Bambu Lab X2D 0.4 nozzle',
@@ -798,7 +802,7 @@ test('a replacement that does not itself fit is refused, rather than authored be
   // The machine's `default_print_profile` is the seed, not an override of the same rule it enforces:
   // a stale or wrong default must leave the project's process alone, which is the pre-existing
   // behaviour and therefore never worse than before.
-  const fallback = await resolveRetargetProcessFallback({
+  const fallback = await fallbackFor({
     projectSettings: { inherits_group: ['0.20mm Strength @BBL P1P', '', ''] },
     machineConfig: { default_print_profile: 'Something For Another Printer' },
     printerSettingsId: 'Bambu Lab X2D 0.4 nozzle',
@@ -887,7 +891,7 @@ test('a custom machine whose parent still accepts the process keeps it; a system
   const catalogue: Record<string, ProfileRecord> = {
     '0.20mm Strength @BBL P1P': { name: '0.20mm Strength @BBL P1P', compatible_printers: ['Bambu Lab P1P 0.4 nozzle'] }
   }
-  const run = (printerPresetInherits: string | null) => resolveRetargetProcessFallback({
+  const run = (printerPresetInherits: string | null) => fallbackFor({
     projectSettings: { print_settings_id: 'x', printer_model: 'Bambu Lab A1', inherits_group: ['0.20mm Strength @BBL P1P', '', ''] },
     machineConfig: { printer_model: 'Bambu Lab P1P', default_print_profile: 'missing' },
     printerSettingsId: 'Mine P1P',

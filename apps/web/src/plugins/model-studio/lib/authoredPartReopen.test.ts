@@ -263,7 +263,7 @@ test('non-svg archive entries never constrain the name', () => {
  * of "same file, different width", which is why they all survived a browser test of that path.
  */
 const baked = (pieceIndex: number): SvgArtworkPart =>
-  ({ kind: 'baked', partIndex: pieceIndex, pieceIndex, transform: IDENTITY_3MF, subtype: null, filamentId: 1 })
+  ({ kind: 'baked', record: { ...SVG_PART, pieceIndex }, operation: 'normal_part', partIndex: pieceIndex, pieceIndex, transform: IDENTITY_3MF, subtype: null, filamentId: 1 })
 
 test('turning the background ON adds the piece rather than doing nothing', () => {
   // The checkbox was rendered, honoured by the extrusion, and then ignored: no survivor carried the
@@ -319,4 +319,14 @@ test('a piece the user deleted is NOT resurrected', () => {
   const plan = planSvgReextrude([baked(1), baked(3)], [1, 3], true)
   assert.equal(plan.add.length, 0)
   assert.equal(plan.replace.length, 2)
+})
+
+test('BambuStudio\'s own record of a saved SVG part reaches the editor as well', () => {
+  const bambuShape = { filePath: 'logo.svg', filePathIn3mf: '3D/logo.svg', scale: 0.001, unhealed: false, depth: 2, useSurface: false, fixTransform: null }
+  const saved = scene()
+  const parsed = libraryThreeMfSceneSchema.parse({
+    ...saved, instances: [{ ...saved.instances[0], parts: saved.instances[0]!.parts.map((part) => part.svgPart ? { ...part, bambuShape } : part) }]
+  })
+  const parts = seedEditorState(index(), new Map([[1, parsed]])).plates[0]!.instances[0]!.parts
+  assert.deepEqual(parts.map((part) => part.bambuShape), [undefined, bambuShape, undefined])
 })

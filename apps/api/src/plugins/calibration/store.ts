@@ -7,13 +7,13 @@
  * `{ id, workspaceId }` so the workspace filter is enforced atomically.
  *
  * Saving a result de-dupes in code (not via a DB unique across nullable identity
- * columns): a save for the same target (kind + hardware target + nozzle + scope +
- * spool/identity) updates the existing row instead of accumulating duplicates.
+ * columns): a save for the same target (kind + hardware target + nozzle size and
+ * flow type + scope + spool/identity) updates the existing row instead of accumulating duplicates.
  */
 import { Prisma } from '@prisma/client'
 import type { CalibrationPrinterTarget } from '@printstream/shared'
 import type { CalibrationResult as CalibrationResultRow, CalibrationRun as CalibrationRunRow } from '@prisma/client'
-import type { CalibrationKind, CalibrationMeasurement, CalibrationParameters, CalibrationRunStatus, CalibrationScope, LocalizedText } from '@printstream/shared'
+import type { CalibrationKind, CalibrationMeasurement, CalibrationParameters, CalibrationRunStatus, CalibrationScope, LocalizedText, PrinterNozzleFlow } from '@printstream/shared'
 import type { AnyPrismaClient } from '../../lib/prisma.js'
 
 export interface FilamentIdentity {
@@ -118,6 +118,8 @@ export interface SaveResultInput extends FilamentIdentity {
   value: number
   printerModel: string
   nozzleDiameter: string
+  /** The flow type the value was measured on; null or absent for a value that holds for any. */
+  nozzleFlow?: PrinterNozzleFlow | null
   scope: CalibrationScope
   spoolId: string | null
   runId: string | null
@@ -126,7 +128,8 @@ export interface SaveResultInput extends FilamentIdentity {
 /**
  * Upsert a saved result: one row per target. For `scope: 'spool'` the target is
  * the spool; for `scope: 'identity'` it is the exact identity tuple stored (a
- * null field is a distinct target from a set field).
+ * null field is a distinct target from a set field). The flow type is matched the
+ * same way, so a value for one type never replaces a row that holds for any.
  */
 export async function saveResult(db: AnyPrismaClient, workspaceId: string, input: SaveResultInput): Promise<CalibrationResultRow> {
   const target: Prisma.CalibrationResultWhereInput = {
@@ -141,6 +144,7 @@ export async function saveResult(db: AnyPrismaClient, workspaceId: string, input
         ] }
       : { printerModel: input.printerModel, printerTargetJson: { equals: Prisma.DbNull } }),
     nozzleDiameter: input.nozzleDiameter,
+    nozzleFlow: input.nozzleFlow ?? null,
     scope: input.scope,
     ...(input.scope === 'spool'
       ? { spoolId: input.spoolId }
@@ -170,6 +174,7 @@ export async function saveResult(db: AnyPrismaClient, workspaceId: string, input
       pressureAdvanceMode: input.pressureAdvanceMode ?? 'native',
       printerModel: input.printerModel,
       nozzleDiameter: input.nozzleDiameter,
+      nozzleFlow: input.nozzleFlow ?? null,
       scope: input.scope,
       spoolId: input.scope === 'spool' ? input.spoolId : null,
       brand: input.scope === 'identity' ? input.brand : null,

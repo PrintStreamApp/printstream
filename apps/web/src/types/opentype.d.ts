@@ -34,6 +34,8 @@ declare module 'opentype.js' {
     unitsPerEm: number
     ascender: number
     descender: number
+    /** Raw tables. Only `hhea` is read, for the line metrics BambuStudio spaces lines with. */
+    tables?: { hhea?: { ascender?: number; descender?: number; lineGap?: number } }
     /** 2.x groups names by platform; there is no top-level `fontFamily`. */
     names: {
       unicode?: { fontFamily?: LocalizedName; fontSubfamily?: LocalizedName }

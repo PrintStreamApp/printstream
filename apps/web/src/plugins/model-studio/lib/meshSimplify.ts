@@ -1,10 +1,10 @@
 /**
- * Paint-preserving mesh simplification shared by the preview worker and its main-thread fallback.
+ * Mesh simplification shared by the preview worker and its main-thread fallback.
  *
- * Geometry is welded by exact position only. Paint is remapped after simplification: making paint
- * part of vertex identity disconnects shared edges and prevents painted models from simplifying.
+ * Geometry only, welded by exact position. Painting is carried over when the result is applied
+ * (`paintReproject.ts`): making paint part of vertex identity would disconnect shared edges and stop
+ * painted models from simplifying, and redrawing it for every step of a slider would be wasted.
  */
-import type { TrianglePaintChannel } from './threeMfScene'
 import { analyzeSoupTopology } from './meshTopology'
 import { text, withText } from '../../../localization/textError'
 
@@ -18,7 +18,6 @@ export const SIMPLIFY_DETAIL_LEVELS = [
 
 export type SimplifyDetailLevel = typeof SIMPLIFY_DETAIL_LEVELS[number]['value']
 export type SimplifyMode = 'detail' | 'ratio'
-export type SimplifyPaint = Partial<Record<TrianglePaintChannel, Record<number, string>>>
 
 export interface SimplifySettings {
   mode: SimplifyMode
@@ -29,21 +28,15 @@ export interface SimplifySettings {
 
 export interface SimplifyResult {
   soup: Float32Array
-  paint: SimplifyPaint
   triangleCount: number
   error: number
 }
 
-interface IndexedPaintMesh {
+interface IndexedMesh {
   positions: Float32Array
   indices: Uint32Array
-  sourceSoup: Float32Array
-  sourcePaint: SimplifyPaint
-  incidentOffsets: Uint32Array
-  incidentTriangles: Uint32Array
 }
 
-const CHANNELS: readonly TrianglePaintChannel[] = ['supports', 'seam', 'color', 'fuzzy']
 const MIN_PRINTABLE_TRIANGLES = 4
 
 /** Whether a soup has no boundary edge, without pulling the boolean engine into this worker. */
@@ -62,8 +55,8 @@ export function simplifyTargetTriangleCount(triangleCount: number, ratio: number
   return Math.min(triangleCount, Math.max(MIN_PRINTABLE_TRIANGLES, requested))
 }
 
-/** Index one connected topology and build compact source adjacency for later paint remapping. */
-export function indexPaintedTriangleSoup(soup: Float32Array, paint: SimplifyPaint): IndexedPaintMesh {
+/** Give a soup's triangles shared corners, so that it is one connected surface. */
+export function indexTriangleSoup(soup: Float32Array): IndexedMesh {
   if (soup.length % 9 !== 0) throw withText(new Error(), text('editor.simplify.invalid-triangles'))
   const positions: number[] = []
   const indices = new Uint32Array(soup.length / 3)
@@ -84,105 +77,28 @@ export function indexPaintedTriangleSoup(soup: Float32Array, paint: SimplifyPain
     indices[corner] = vertex
   }
 
-  const counts = new Uint32Array(positions.length / 3)
-  for (const vertex of indices) counts[vertex] = (counts[vertex] ?? 0) + 1
-  const incidentOffsets = new Uint32Array(counts.length + 1)
-  for (let vertex = 0; vertex < counts.length; vertex += 1) {
-    incidentOffsets[vertex + 1] = (incidentOffsets[vertex] ?? 0) + (counts[vertex] ?? 0)
-  }
-  const cursors = incidentOffsets.slice(0, counts.length)
-  const incidentTriangles = new Uint32Array(indices.length)
-  for (let corner = 0; corner < indices.length; corner += 1) {
-    const vertex = indices[corner]!
-    incidentTriangles[cursors[vertex]!] = Math.floor(corner / 3)
-    cursors[vertex] = cursors[vertex]! + 1
-  }
-
-  return {
-    positions: new Float32Array(positions),
-    indices,
-    sourceSoup: soup,
-    sourcePaint: paint,
-    incidentOffsets,
-    incidentTriangles
-  }
+  return { positions: new Float32Array(positions), indices }
 }
 
-/** Pick the nearest source facet incident to any output vertex, preferring shared edges. */
-function sourceTriangleFor(mesh: IndexedPaintMesh, a: number, b: number, c: number): number {
-  const outputX = ((mesh.positions[a * 3] ?? 0) + (mesh.positions[b * 3] ?? 0) + (mesh.positions[c * 3] ?? 0)) / 3
-  const outputY = ((mesh.positions[a * 3 + 1] ?? 0) + (mesh.positions[b * 3 + 1] ?? 0) + (mesh.positions[c * 3 + 1] ?? 0)) / 3
-  const outputZ = ((mesh.positions[a * 3 + 2] ?? 0) + (mesh.positions[b * 3 + 2] ?? 0) + (mesh.positions[c * 3 + 2] ?? 0)) / 3
-  let bestTriangle = 0
-  let bestShared = -1
-  let bestDistance = Number.POSITIVE_INFINITY
-
-  for (const vertex of [a, b, c]) {
-    const start = mesh.incidentOffsets[vertex] ?? 0
-    const end = mesh.incidentOffsets[vertex + 1] ?? start
-    for (let offset = start; offset < end; offset += 1) {
-      const triangle = mesh.incidentTriangles[offset] ?? 0
-      const sourceA = mesh.indices[triangle * 3]!
-      const sourceB = mesh.indices[triangle * 3 + 1]!
-      const sourceC = mesh.indices[triangle * 3 + 2]!
-      const shared = Number(sourceA === a || sourceA === b || sourceA === c)
-        + Number(sourceB === a || sourceB === b || sourceB === c)
-        + Number(sourceC === a || sourceC === b || sourceC === c)
-      const sourceOffset = triangle * 9
-      const dx = ((mesh.sourceSoup[sourceOffset] ?? 0) + (mesh.sourceSoup[sourceOffset + 3] ?? 0)
-        + (mesh.sourceSoup[sourceOffset + 6] ?? 0)) / 3 - outputX
-      const dy = ((mesh.sourceSoup[sourceOffset + 1] ?? 0) + (mesh.sourceSoup[sourceOffset + 4] ?? 0)
-        + (mesh.sourceSoup[sourceOffset + 7] ?? 0)) / 3 - outputY
-      const dz = ((mesh.sourceSoup[sourceOffset + 2] ?? 0) + (mesh.sourceSoup[sourceOffset + 5] ?? 0)
-        + (mesh.sourceSoup[sourceOffset + 8] ?? 0)) / 3 - outputZ
-      const distance = dx * dx + dy * dy + dz * dz
-      if (shared > bestShared || (shared === bestShared && distance < bestDistance)) {
-        bestTriangle = triangle
-        bestShared = shared
-        bestDistance = distance
-      }
-    }
-  }
-  return bestTriangle
-}
-
-/** Rebuild non-indexed geometry and remap all four paint channels from source facets. */
-export function expandSimplifiedMesh(mesh: IndexedPaintMesh, indices: Uint32Array, error: number): SimplifyResult {
+/** Write an indexed result back out as one corner after another. */
+function expandSimplifiedMesh(mesh: IndexedMesh, indices: Uint32Array, error: number): SimplifyResult {
   const soup = new Float32Array(indices.length * 3)
-  const paint: SimplifyPaint = {}
-
-  for (let triangle = 0; triangle < indices.length / 3; triangle += 1) {
-    const a = indices[triangle * 3]!
-    const b = indices[triangle * 3 + 1]!
-    const c = indices[triangle * 3 + 2]!
-    for (let corner = 0; corner < 3; corner += 1) {
-      const vertex = indices[triangle * 3 + corner]!
-      soup.set(mesh.positions.subarray(vertex * 3, vertex * 3 + 3), triangle * 9 + corner * 3)
-    }
-    const sourceTriangle = sourceTriangleFor(mesh, a, b, c)
-    for (const channel of CHANNELS) {
-      const code = mesh.sourcePaint[channel]?.[sourceTriangle]
-      if (!code) continue
-      const channelPaint = paint[channel] ?? {}
-      channelPaint[triangle] = code
-      paint[channel] = channelPaint
-    }
-  }
-
-  return { soup, paint, triangleCount: indices.length / 3, error }
+  indices.forEach((vertex, corner) => {
+    soup.set(mesh.positions.subarray(vertex * 3, vertex * 3 + 3), corner * 3)
+  })
+  return { soup, triangleCount: indices.length / 3, error }
 }
 
 /** Run meshoptimizer's quadric simplifier with BambuStudio-compatible controls. */
 export async function simplifyTriangleSoup(
   soup: Float32Array,
-  paint: SimplifyPaint,
   settings: SimplifySettings
 ): Promise<SimplifyResult> {
   const { MeshoptSimplifier } = await import('meshoptimizer/simplifier')
   await MeshoptSimplifier.ready
   if (!MeshoptSimplifier.supported) throw withText(new Error(), text('editor.simplify.unsupported-browser'))
 
-  const mesh = indexPaintedTriangleSoup(soup, paint)
+  const mesh = indexTriangleSoup(soup)
   const sourceTriangles = mesh.indices.length / 3
   if (sourceTriangles <= MIN_PRINTABLE_TRIANGLES) return expandSimplifiedMesh(mesh, mesh.indices, 0)
 

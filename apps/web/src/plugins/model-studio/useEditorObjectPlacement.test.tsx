@@ -36,9 +36,9 @@ function placementFixture(options: { locked?: boolean; maxZ?: number | null } = 
     allSelectedKeysRef: { current: () => ['first', 'second'] },
     activePlateIndex: 1,
     stateRef: { current: { plates: [plate] } as EditorState },
+    projectRevisionRef: { current: 0 },
     groupByKeyRef: { current: groups },
     recordHistory: () => events.push('history'),
-    bakeExactMatrix: (group) => events.push(`bake:${[...groups].find(([, value]) => value === group)?.[0]}`),
     writeBackGroupTransform: (group) => events.push(`write:${[...groups].find(([, value]) => value === group)?.[0]}`),
     syncSelectedTransform: (group) => events.push(`sync:${[...groups].find(([, value]) => value === group)?.[0]}`),
     regenerateActivePlateThumbnail: () => events.push('thumbnail')
@@ -54,7 +54,7 @@ test('nudge and centre preserve the multi-selection spacing with one checkpoint 
   act(() => fixture.result.current.nudgeSelection(5, -2))
   assert.deepEqual([first.position.x, second.position.x], [15, 35])
   assert.deepEqual(fixture.events, [
-    'history', 'bake:first', 'write:first', 'bake:second', 'write:second', 'sync:first', 'thumbnail'
+    'history', 'write:first', 'write:second', 'sync:first', 'thumbnail'
   ])
 
   fixture.events.length = 0
@@ -62,7 +62,7 @@ test('nudge and centre preserve the multi-selection spacing with one checkpoint 
   assert.deepEqual([first.position.x, second.position.x], [40, 60])
   assert.deepEqual([first.position.y, second.position.y], [50, 50])
   assert.deepEqual(fixture.events, [
-    'history', 'bake:first', 'write:first', 'bake:second', 'write:second', 'sync:first', 'thumbnail'
+    'history', 'write:first', 'write:second', 'sync:first', 'thumbnail'
   ])
 })
 

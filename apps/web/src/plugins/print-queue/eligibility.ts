@@ -22,7 +22,14 @@ export function buildPrinterContexts(printers: Printer[], statuses: Record<strin
   const contexts: WebPrinterContext[] = []
   for (const printer of printers) {
     const status = statuses[printer.id]
-    if (status) contexts.push({ printerId: printer.id, name: printer.name, model: printer.model, status })
+    if (!status) continue
+    contexts.push({
+      printerId: printer.id,
+      name: printer.name,
+      model: printer.model,
+      status,
+      savedNozzleDiameters: printer.currentNozzleDiameters
+    })
   }
   return contexts
 }
@@ -35,7 +42,8 @@ export function toQueuePlacement(item: QueueItem): QueueItemPlacement {
     targetModel: item.target.model ?? null,
     requiredFilaments: item.requiredFilaments,
     compatibleModels: item.compatibleModels,
-    projectExtruderCount: item.projectExtruderCount ?? null
+    projectExtruderCount: item.projectExtruderCount ?? null,
+    nozzleDiameters: item.nozzleDiameters
   }
 }
 

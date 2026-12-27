@@ -8,6 +8,7 @@ import {
   filamentBackground,
   filamentColorDisplayName,
   filamentColorSwatchesForDisplay,
+  filamentTextColor,
   hasLoadedFilament,
   humanizeFilamentColorsInText,
   resolveCompactFilamentTypeLabel,
@@ -16,6 +17,7 @@ import {
   resolveFilamentDisplay,
   resolveProjectFilamentColorName,
   resolveFilamentSwatchName,
+  trayColorToSend,
   type Lab
 } from './filamentColor.js'
 import { applyLocale } from '../localization/i18n.js'
@@ -327,6 +329,15 @@ test('filamentBackground returns a gradient for multi-color palettes', () => {
   assert.equal(filamentBackground(['#FFFFFF', '#9CDBD9'], null).startsWith('linear-gradient('), true)
 })
 
+test('a translucent filament is drawn over a checkerboard, with text that stays readable on it', () => {
+  assert.equal(filamentBackground(['#0086D6'], null), '#0086D6')
+  const background = filamentBackground(['#0086D6'], null, undefined, 0.5)
+  assert.match(background, /^linear-gradient\(135deg, #0086D680 0\.00%, #0086D680 100\.00%\), repeating-conic-gradient\(/)
+  assert.equal(filamentBackground([], null, 'gray', 0.5), 'gray')
+  assert.equal(filamentTextColor(['#202020'], null), '#fff')
+  assert.equal(filamentTextColor(['#202020'], null, undefined, 0.2), '#1a1a1a')
+})
+
 test('hasLoadedFilament treats palette-only AMS slots as loaded', () => {
   assert.equal(hasLoadedFilament(null, null, ['#0086D6FF']), true)
 })
@@ -417,4 +428,11 @@ test('filamentColorDisplayName shows every common colour name in the shown langu
   } finally {
     await applyLocale('en-US')
   }
+})
+
+test('saving a translucent slot keeps it translucent unless its colour changes', () => {
+  assert.equal(trayColorToSend('#ff6a13', { color: '#FF6A13', opacity: 0.5 }), 'FF6A1380')
+  assert.equal(trayColorToSend('#0086D6', { color: '#FF6A13', opacity: 0.5 }), '0086D6FF')
+  assert.equal(trayColorToSend('#FF6A13', { color: '#FF6A13' }), 'FF6A13FF')
+  assert.equal(trayColorToSend('#FF6A13', { color: null }), 'FF6A13FF')
 })

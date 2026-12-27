@@ -14,8 +14,11 @@
  * layer-height match by name, else that machine default anyway, else 0.20mm Standard, else whatever
  * is first. A fresh selection with no prior profile deliberately skips the "nearest" step rather
  * than latching onto an arbitrary preset.
+ *
+ * A re-picked preset is on loan: when the printer and nozzle allow the replaced preset again, the
+ * selection goes back to it, unless somebody chose another one meanwhile.
  */
-import { deriveProjectCarryOverrides } from '../../lib/processCarryOverrides'
+import { deriveProjectCarryOverrides, overridesOnReturn, type ReplacedPresetOverrides } from '../../lib/processCarryOverrides'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { isProjectSlicingPresetId, type ResolveProcessConfigResponse, type SlicingPresetSummary } from '@printstream/shared'
 import { dedupeVisibleProcessProfiles, isProcessProfileCompatible } from '../../lib/slicingPresetMatching'
@@ -74,6 +77,12 @@ export interface ProcessProfileSelectionInput {
   projectPresetsReady?: boolean
 }
 
+/** The preset a printer or nozzle change replaced, and the one that stands in for it. */
+interface ReplacedProfile extends ReplacedPresetOverrides {
+  id: string
+  standInId: string
+}
+
 export interface ProcessProfileSelection {
   compatibleProcessProfiles: SlicingPresetSummary[]
   /** The selection resolved against the COMPATIBLE list; null when the current pick is not allowed. */
@@ -86,6 +95,8 @@ export interface ProcessProfileSelection {
   setProcessSettingOverrides: React.Dispatch<React.SetStateAction<Record<string, string | string[]>>>
   /** Set once the user picks deliberately, so the fallback stops overriding an empty selection. */
   processProfileSelectionTouchedRef: React.MutableRefObject<boolean>
+  /** Name of the preset the selected one stands in for since a printer or nozzle change, or null. */
+  replacedProcessProfileName: string | null
 }
 
 export function useProcessProfileSelection(input: ProcessProfileSelectionInput): ProcessProfileSelection {
@@ -103,6 +114,10 @@ export function useProcessProfileSelection(input: ProcessProfileSelectionInput):
   // making the swap permanent. An empty id for one render is the price of not guessing.
   const [processProfileId, setProcessProfileId] = useState('')
   const [processSettingOverrides, setProcessSettingOverrides] = useState<Record<string, string | string[]>>({})
+
+  const [replacedProfile, setReplacedProfile] = useState<ReplacedProfile | null>(null)
+  // Only while the stand-in is still selected; any other choice is the user's own.
+  const replaced = replacedProfile?.standInId === processProfileId ? replacedProfile : null
 
   const compatibleProcessProfiles = useMemo(
     () => dedupeVisibleProcessProfiles(
@@ -138,6 +153,14 @@ export function useProcessProfileSelection(input: ProcessProfileSelectionInput):
       // The new engine may temporarily derive a fallback machine too. That is still an engine
       // switch, not permission to replace the process the user selected.
       selectionMachineRef.current = machineKey
+    }
+    const isAnotherMachine = selectionMachineRef.current !== machineKey
+    if (replaced && isAnotherMachine && compatibleProcessProfiles.some((profile) => profile.id === replaced.id)) {
+      selectionMachineRef.current = machineKey
+      setReplacedProfile(null)
+      setProcessSettingOverrides((current) => overridesOnReturn(replaced, current))
+      setProcessProfileId(replaced.id)
+      return
     }
     if (processProfileId && compatibleProcessProfiles.some((profile) => profile.id === processProfileId)) {
       selectionMachineRef.current = machineKey
@@ -180,14 +203,20 @@ export function useProcessProfileSelection(input: ProcessProfileSelectionInput):
     // Materialize the CURRENT project delta before abandoning its embedded values. Recompute
     // after session edits: a reset to the leaf baseline must not resurrect the original carry map.
     // The map-only fallback is retained for callers without a resolved source descriptor.
+    let carried = processSettingOverrides
     if (isProjectSlicingPresetId(processProfileId) && !isProjectSlicingPresetId(nextId) && carryOverridesOnRepick) {
-      setProcessSettingOverrides((prev) => projectProcessResolution
-        ? deriveProjectCarryOverrides(projectProcessResolution, prev)
-        : { ...carryOverridesOnRepick, ...prev })
+      carried = projectProcessResolution
+        ? deriveProjectCarryOverrides(projectProcessResolution, processSettingOverrides)
+        : { ...carryOverridesOnRepick, ...processSettingOverrides }
+      setProcessSettingOverrides(carried)
+    }
+    // Through several changes in a row the first preset stays the one to go back to.
+    if (processProfileId) {
+      setReplacedProfile({ ...(replaced ?? { id: processProfileId, before: processSettingOverrides, carried }), standInId: nextId })
     }
     selectionMachineRef.current = machineKey
     setProcessProfileId(nextId)
-  }, [catalogueKey, catalogueReady, carryOverridesReady, machineKey, bakedProcessProfileName, carryOverridesOnRepick, projectProcessResolution, compatibleProcessProfiles, hasSelectedProcessProfile, processProfileId, projectPresetsReady, selectedAnyProcessProfile?.name, selectedProcessLayerHeight, selectedMachineProfile?.defaultProcessProfile])
+  }, [catalogueKey, catalogueReady, carryOverridesReady, machineKey, bakedProcessProfileName, carryOverridesOnRepick, projectProcessResolution, compatibleProcessProfiles, hasSelectedProcessProfile, processProfileId, processSettingOverrides, projectPresetsReady, replaced, selectedAnyProcessProfile?.name, selectedProcessLayerHeight, selectedMachineProfile?.defaultProcessProfile])
 
   return {
     compatibleProcessProfiles,
@@ -197,6 +226,7 @@ export function useProcessProfileSelection(input: ProcessProfileSelectionInput):
     setProcessProfileId,
     processSettingOverrides,
     setProcessSettingOverrides,
-    processProfileSelectionTouchedRef
+    processProfileSelectionTouchedRef,
+    replacedProcessProfileName: processProfiles.find((profile) => profile.id === replaced?.id)?.name ?? null
   }
 }

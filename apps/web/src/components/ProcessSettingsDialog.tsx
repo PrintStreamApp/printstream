@@ -19,19 +19,25 @@
  * render as "Mixed" and, untouched, keep each member's own value on apply. The seed/apply rules
  * live in `lib/processBulkOverrides.ts`.
  */
-import { useEffect, useMemo, useState } from 'react'
-import { FormControl, FormLabel, Stack, Typography } from '@mui/joy'
+import { withChosenFeatureMaterials } from '@printstream/shared/three-mf'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { FormControl, FormLabel } from '@mui/joy'
 import {
   applyProcessConfigDefaults,
-  applySupportRecommendationChanges,
   computeProcessFieldStates,
   createProcessConfigAccessor,
   defaultProcessVisibilityContext,
   diffProcessConfig,
+  excessPaintDepths,
   getProcessFieldState,
+  isNilSettingValue,
+  linkedProcessEdits,
+  MIXED_NOZZLE_AUTO_PROCESS_KEYS,
+  parseStoredProcessSettings,
   processConfigValuesEqual,
+  processSettingAdvice,
   processSettingsCatalog,
-  recommendSupportSettingsForInterfaceFilament,
+  PROJECT_ONLY_PROCESS_KEYS,
   resolvedProcessConfigBaselines,
   validateProcessConfig,
   type ProcessSettingOverrides,
@@ -51,7 +57,8 @@ import { ProcessPresetPicker } from './library/ProcessPresetPicker'
 import { usePromptDialog } from './PromptDialogProvider'
 import { SettingsCatalogDialog } from './settings/SettingsCatalogDialog'
 import { SettingsBaselineNote } from './settings/SettingsBaselineNote'
-import { formatSettingValueForDisplay } from './settings/settingValueDisplay'
+import { SUPPORT_MATERIAL_PROMPT_KEYS, useSupportMaterialPrompts } from './settings/useSupportMaterialPrompts'
+import { useProcessSettingQuestions } from './settings/useProcessSettingQuestions'
 import { resolveWorkspaceProcessConfig } from './workspaceProcessResolver'
 import type { SettingsCatalogAdapter } from './settings/settingsCatalogAdapter'
 import type { SettingFilamentChoice } from './settings/SettingValueField'
@@ -162,19 +169,6 @@ export interface ProcessConfigResolver {
   peekSource?: (profileId: string) => ResolveProcessConfigResponse | undefined
 }
 
-/**
- * The one setting whose change offers a follow-up recommendation (see
- * `offerSupportRecommendation`). Not in `PER_OBJECT_PROCESS_KEYS`, so the prompt can only ever
- * appear in the global process dialog: per-object editing never reaches it.
- */
-const SUPPORT_INTERFACE_FILAMENT_KEY = 'support_interface_filament'
-
-/*
- * The suggestion prompt's value formatting lives in `settings/settingValueDisplay.ts`: the
- * parameter table renders the same settings and has to say the same thing about them. It stays
- * lower case here because the prompt reads the value inside a sentence.
- */
-
 export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps): JSX.Element {
   const { open, onClose, slicerTargetId, processProfileId, processProfileName, sourceFileId, initialOverrides, initialOverridesByMember, profileOptions, onProfileChange, allowedKeys, baseOverlay, titlePrefix, filamentChoices, applyScope = 'slice', canEditOriginal, initialQuery, resolveConfig, onApply } = props
   const draft = useProcessSettingsDraft({ open, profileId: processProfileId, overrides: initialOverrides, onProfileChange, onApply })
@@ -235,7 +229,7 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
   const [error, setError] = useState<string | null>(null)
   const [corrections, setCorrections] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
-  const { confirm, promptText } = usePromptDialog()
+  const { promptText } = usePromptDialog()
   // Re-renders on a language change; the text below calls the module-level `tr`, so the settings
   // load effect does not refetch when the language changes.
   useTr()
@@ -250,6 +244,10 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- content-keyed; read live value inside.
     [visibilityContextKey]
   )
+  // The support-material prompts after a support filament setting changes; see the hook.
+  const offerSupportMaterialPrompt = useSupportMaterialPrompts(filamentChoices, context.printerModel || null)
+
+  const askSettingQuestion = useProcessSettingQuestions()
 
   // Callers pass `baseOverlay`/`initialOverrides` as fresh object literals each render (e.g.
   // the per-part dialog: `baseOverlay={{ ...globalOverrides, ...objectOverrides }}`). Keying
@@ -292,7 +290,8 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
           // members the form seeds from ALL of them: agreed keys carry their value, disagreements
           // become "Mixed" (holding the inherited value so field-state computation stays sane).
           const seed = summarizeBulkOverrides(
-            initialOverridesByMember && initialOverridesByMember.length > 0 ? initialOverridesByMember : [initialOverrides]
+            (initialOverridesByMember && initialOverridesByMember.length > 0 ? initialOverridesByMember : [initialOverrides])
+              .map(parseStoredProcessSettings)
           )
           setExplicitKeys(new Set(seed.explicitKeys))
           setInitialSetKeys(new Set(seed.explicitKeys))
@@ -329,6 +328,12 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
 
   const fieldStates = useMemo(() => computeProcessFieldStates(config, context), [config, context])
   const accessor = useMemo(() => createProcessConfigAccessor(config), [config])
+  // Announced while editing and applied on the way out: see `excessPaintDepths` for why not per edit.
+  // An object has no paint depth of its own, and with mixed nozzle sizes the engine picks it.
+  const paintDepthLimits = useMemo(
+    () => perObjectMode || context.mixesNozzleSizes ? {} : excessPaintDepths(config),
+    [config, context.mixesNozzleSizes, perObjectMode]
+  )
 
   /**
    * True when this project/session changed the key relative to the preset in use.
@@ -404,17 +409,26 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
   const isKeyVisible = (key: string): boolean =>
     isKeyAllowed(key) && getProcessFieldState(fieldStates.states, key).visible
 
-  const commit = (next: ProcessConfig) => {
+  // The settings as of the last edit, for answers that arrive after others were made.
+  const latestConfigRef = useRef(config)
+  latestConfigRef.current = config
+
+  const commit = (next: ProcessConfig, editedKey?: string) => {
     // Apply BambuStudio's deterministic value clamps after each edit.
-    const issues = validateProcessConfig(next)
+    const issues = validateProcessConfig(next, {
+      nozzleDiameter: editedKey === 'layer_height' ? context.nozzleDiameter : null,
+      defaults: baseConfig
+    })
     if (issues.length > 0) {
       const fixed = { ...next }
       for (const issue of issues) {
         for (const [key, value] of Object.entries(issue.fix)) fixed[key] = value
       }
+      latestConfigRef.current = fixed
       setConfig(fixed)
       setCorrections(issues.map((issue) => trText(issue.message)))
     } else {
+      latestConfigRef.current = next
       setConfig(next)
       setCorrections([])
     }
@@ -434,102 +448,143 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
     })
   }
 
-  const setScalar = (key: string, scalar: string) => {
-    markExplicit(key)
-    const current = config[key]
-    let value: string | string[] = scalar
-    if (Array.isArray(current)) {
-      const vector = [...current]
-      vector[0] = scalar
-      value = vector
-    }
-    const next = { ...config, [key]: value }
-    commit(next)
-    if (key === SUPPORT_INTERFACE_FILAMENT_KEY) void offerSupportRecommendation(next, scalar)
+  /**
+   * Adds changes to the config with the settings that follow them, pinning each on an object the same
+   * way a typed value is. An object only holds a subset, so it only takes what it can keep.
+   */
+  const commitChanges = (current: ProcessConfig, changes: ProcessConfig, editedKey?: string): ProcessConfig => {
+    const changed = { ...current, ...changes }
+    const linked = Object.assign({}, ...Object.keys(changes).map((key) => linkedProcessEdits(key, changed))) as ProcessConfig
+    const kept = Object.fromEntries(Object.entries({ ...linked, ...changes }).filter(([key]) => isKeyAllowed(key)))
+    for (const key of Object.keys(kept)) markExplicit(key)
+    const next = { ...current, ...kept }
+    commit(next, editedKey)
+    return next
   }
 
   /**
-   * BambuStudio's "Suggestion" prompt: choosing a support interface material that calls for a
-   * different support geometry (soluble, a dedicated support material, or PLA over TPU) offers
-   * the settings it recommends. Decision logic, including "the config already matches, say
-   * nothing", lives in `recommendSupportSettingsForInterfaceFilament`; this only asks and applies.
-   *
-   * Applies through `commit`, the same path a manual edit takes, so the proposed values land in
-   * the dialog's config and ride the existing modified/reset markers and the Apply diff. Nothing
-   * is written anywhere until the user hits Apply, exactly as with a hand edit.
-   *
-   * `nextConfig` is captured rather than re-read after the await: the confirm is a blocking modal
-   * over this dialog, so no other edit can land in between.
+   * The settings as each selected object has them. The form shows an inherited value for a setting they
+   * disagree on, which may be none of theirs, so a question about it has to look at each.
    */
-  const offerSupportRecommendation = async (nextConfig: ProcessConfig, interfaceScalar: string) => {
-    if (!filamentChoices || filamentChoices.length === 0) return
-    const accessorForNext = createProcessConfigAccessor(nextConfig)
-    // The combination-table lookup needs to know which materials the plate's model objects
-    // print with; only hosts with plate context declare `usedByPlateModels`. When none do,
-    // pass undefined (host cannot tell) so the table path is skipped rather than treating
-    // "unknown" as "no model materials".
-    const declaresPlateModels = filamentChoices.some((choice) => choice.usedByPlateModels != null)
-    const recommendation = recommendSupportSettingsForInterfaceFilament({
-      interfaceFilamentId: Number.parseInt(interfaceScalar, 10) || 0,
-      supportFilamentId: Number.parseInt(accessorForNext.str('support_filament'), 10) || 0,
-      filaments: filamentChoices.map((choice) => ({
-        id: choice.id,
-        filamentType: choice.filamentType ?? null,
-        filamentName: choice.materialName ?? choice.label,
-        isSupport: choice.isSupport ?? null,
-        isSoluble: choice.isSoluble ?? null
-      })),
-      modelFilamentIds: declaresPlateModels
-        ? filamentChoices.filter((choice) => choice.usedByPlateModels).map((choice) => choice.id)
-        : undefined,
-      config: nextConfig
+  const memberConfigs = (shown: ProcessConfig, editedKey: string): ProcessConfig[] => {
+    const stillMixed = [...mixedKeys].filter((key) => key !== editedKey)
+    if (!bulkSelection || stillMixed.length === 0) return [shown]
+    return (initialOverridesByMember ?? []).map((member) => {
+      const stored = parseStoredProcessSettings(member)
+      return { ...shown, ...Object.fromEntries(stillMixed.flatMap((key) => stored[key] === undefined ? [] : [[key, stored[key]]])) }
     })
-    if (!recommendation) return
-
-    const changedEntries = Object.entries(recommendation.changes).map(([key, value]) => {
-      const option = processSettingsCatalog.options[key]
-      return { key, label: option?.label ?? key, value: formatSettingValueForDisplay(option, value) }
-    })
-    const accepted = await confirm({
-      title: tr('slicing.process-settings.suggestion-title'),
-      description: (
-        <Stack spacing={1}>
-          <Typography level="body-sm">{tr('slicing.process-settings.suggestion-reason', { reason: trText(recommendation.reason) })}</Typography>
-          <Stack component="ul" spacing={0.25} sx={{ pl: 2.5, my: 0 }}>
-            {changedEntries.map((entry) => (
-              <Typography key={entry.key} component="li" level="body-sm">
-                {entry.label}: <Typography fontWeight="lg">{entry.value}</Typography>
-              </Typography>
-            ))}
-          </Stack>
-        </Stack>
-      ),
-      confirmLabel: tr('slicing.process-settings.suggestion-accept'),
-      cancelLabel: tr('slicing.process-settings.suggestion-decline')
-    })
-    if (!accepted) return
-    commit(applySupportRecommendationChanges(nextConfig, recommendation.changes))
   }
 
-  /** Reverts a key to its resolved system value (BambuStudio "back to system value"). */
-  const resetKey = (key: string) => {
-    if (!baseConfig) return
-    const next = { ...config }
-    if (baseConfig[key] === undefined) delete next[key]
-    else next[key] = baseConfig[key]
-    // Resetting a per-object override REMOVES it (the object goes back to inheriting the global),
-    // even when its value already matched, that is the whole point of the "set but matching" case.
-    // On a "Mixed" key, reset clears the override from EVERY member (back to inherited for all).
-    if (perObjectMode && explicitKeys.has(key)) {
-      setExplicitKeys((prev) => { const nextKeys = new Set(prev); nextKeys.delete(key); return nextKeys })
-      setMixedKeys((prev) => {
-        if (!prev.has(key)) return prev
-        const nextKeys = new Set(prev)
-        nextKeys.delete(key)
-        return nextKeys
+  // Apply waits for an open question, whose answer may still change what would be applied. An edit made
+  // meanwhile is judged once that answer is in, since the answer may have settled it.
+  const questionOpenRef = useRef(false)
+  const waitingQuestionsRef = useRef<Array<{ key: string; previous: ProcessConfig }>>([])
+  const askAbout = (key: string, previous: ProcessConfig) => {
+    if (questionOpenRef.current) {
+      waitingQuestionsRef.current.push({ key, previous })
+      return
+    }
+    for (const member of memberConfigs(latestConfigRef.current, key)) {
+      const asked = askSettingQuestion({
+        edit: { key, config: member, previous, defaults: baseConfig, printerModel: context.printerModel },
+        isKeyAllowed,
+        onAnswer: (changes) => commitChanges(latestConfigRef.current, changes)
       })
+      if (!asked) continue
+      questionOpenRef.current = true
+      void asked.finally(() => {
+        questionOpenRef.current = false
+        // The first of these that still conflicts opens its question, and the rest wait again.
+        const waiting = waitingQuestionsRef.current
+        waitingQuestionsRef.current = []
+        for (const edit of waiting) askAbout(edit.key, edit.previous)
+      })
+      return
+    }
+  }
+
+  // A number is typed digit by digit, so it is only judged once the field is left.
+  const typedEditRef = useRef<{ key: string; previous: ProcessConfig } | null>(null)
+  useEffect(() => {
+    typedEditRef.current = null
+    waitingQuestionsRef.current = []
+  }, [open])
+  const finishTypedEdit = (key: string) => {
+    const typed = typedEditRef.current
+    typedEditRef.current = null
+    if (typed?.key !== key) return
+    const isSame = processConfigValuesEqual(typed.previous[key], latestConfigRef.current[key], processSettingsCatalog.options[key])
+    if (!isSame) askAbout(key, typed.previous)
+  }
+
+  /** What the field shows. An object may set only some nozzles, so there it is the first value it has. */
+  const shownValue = (key: string): string => {
+    const current = config[key]
+    if (!perObjectMode || !Array.isArray(current)) return accessor.str(key)
+    return current.find((value) => !isNilSettingValue(value)) ?? accessor.str(key)
+  }
+
+  /** A setting's value with the field's one number in it. */
+  const withScalar = (key: string, scalar: string): string | string[] => {
+    const current = config[key]
+    if (!Array.isArray(current)) return scalar
+    if (!perObjectMode) return [scalar, ...current.slice(1)]
+    // One field stands for every nozzle the object sets itself. BambuStudio leaves the others nil, which
+    // means they follow the project, and filling them in would pin them.
+    const setsNone = current.every((value) => isNilSettingValue(value))
+    return current.map((value) => isNilSettingValue(value) && !setsNone ? value : scalar)
+  }
+
+  const setScalar = (key: string, scalar: string) => {
+    const next = commitChanges(config, { [key]: withScalar(key, scalar) }, key)
+    if (SUPPORT_MATERIAL_PROMPT_KEYS.includes(key)) {
+      void offerSupportMaterialPrompt({
+        key,
+        previousConfig: config,
+        config: next,
+        defaults: baseConfig,
+        isKeyAllowed,
+        commit: (accepted) => commitChanges(latestConfigRef.current, Object.fromEntries(
+          Object.entries(accepted).filter(([changed, entry]) => entry !== next[changed])
+        )),
+        // On an object, going back means inheriting again, not pinning the inherited values.
+        reset: perObjectMode ? (keys) => resetKeys(keys, latestConfigRef.current) : undefined
+      })
+      return
+    }
+    const type = processSettingsCatalog.options[key]?.type
+    if (type === 'bool' || type === 'enum') askAbout(key, config)
+    else if (typedEditRef.current?.key !== key) typedEditRef.current = { key, previous: config }
+  }
+
+  /**
+   * Reverts settings to their resolved system value (BambuStudio "back to system value"). On an object
+   * that REMOVES the override (it goes back to inheriting), even when its value already matched, and on
+   * a "Mixed" key it does so for every member.
+   */
+  const resetKeys = (keys: readonly string[], current: ProcessConfig = config) => {
+    if (!baseConfig) return
+    const next = { ...current }
+    for (const key of keys) {
+      if (baseConfig[key] === undefined) delete next[key]
+      else next[key] = baseConfig[key]
+    }
+    // Settings that followed the edit follow it back, unless they are being reset themselves.
+    const followers = Object.fromEntries(keys.flatMap((key) => Object.entries(linkedProcessEdits(key, next)))
+      .filter(([key]) => !keys.includes(key) && isKeyAllowed(key)))
+    for (const [key, value] of Object.entries(followers)) {
+      const inherited = perObjectMode ? baseConfig[key] : value
+      if (inherited !== undefined) next[key] = inherited
+    }
+    if (perObjectMode) {
+      const reset = new Set([...keys, ...Object.keys(followers)])
+      const without = (previous: Set<string>) => new Set([...previous].filter((key) => !reset.has(key)))
+      setExplicitKeys(without)
+      setMixedKeys(without)
     }
     commit(next)
+    // Going back can bring a conflict back, so it is judged like any other edit.
+    for (const key of keys) askAbout(key, current)
   }
 
   /** True when a key can be reset, a value differs from the baseline, OR (per-object) it is an
@@ -560,11 +615,11 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
     if (perObjectMode) {
       return collectBulkOverridesResult({ config, explicitKeys, mixedKeys, initialSetKeys })
     }
-    return { overrides: diffProcessConfig(sliceBase, config), clearedKeys: [] }
+    return { overrides: diffProcessConfig(sliceBase, { ...config, ...paintDepthLimits }), clearedKeys: [] }
   }
 
   const handleApply = () => {
-    if (!baseConfig) return
+    if (!baseConfig || questionOpenRef.current) return
     const result = computeAppliedOverrides()
     draft.apply(result.overrides, { clearedKeys: result.clearedKeys })
     onClose()
@@ -582,10 +637,12 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
 
   /** Save the edited process as a preset. `overwrite` updates the original custom preset in place. */
   const savePreset = async (name: string, overwrite: boolean) => {
+    if (questionOpenRef.current) return
     setSaving(true)
     setError(null)
     try {
-      const presetConfig: Record<string, string | string[]> = { ...config, name, type: 'process' }
+      const presetConfig: Record<string, string | string[]> = withChosenFeatureMaterials({ ...config, ...paintDepthLimits, name, type: 'process' })
+      for (const key of PROJECT_ONLY_PROCESS_KEYS) delete presetConfig[key]
       await saveSlicingPreset({ kind: 'process', name, overwrite, config: presetConfig }, () => {
         const result = computeAppliedOverrides()
         draft.apply(result.overrides, { clearedKeys: result.clearedKeys })
@@ -599,7 +656,7 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
   }
 
   const handleSaveAsPreset = async () => {
-    if (!baseConfig) return
+    if (!baseConfig || questionOpenRef.current) return
     const name = await promptText({
       title: tr('slicing.process-settings.save-as-title'),
       label: tr('slicing.process-settings.preset-name'),
@@ -627,11 +684,15 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
       return [{
         id: key,
         settingKey: key,
-        value: accessor.str(key),
+        value: shownValue(key),
         enabled: getProcessFieldState(fieldStates.states, key).enabled,
         enumRestriction: fieldStates.enumRestrictions.get(key),
         mixed: mixedKeys.has(key),
-        onChange: (value) => setScalar(key, value)
+        fixedText: context.mixesNozzleSizes && MIXED_NOZZLE_AUTO_PROCESS_KEYS.has(key)
+          ? { label: tr('settings.value.auto'), tooltip: tr('settings.value.auto-nozzle-size') }
+          : undefined,
+        onChange: (value) => setScalar(key, value),
+        onEditFinished: () => finishTypedEdit(key)
       }]
     },
     isModified,
@@ -643,7 +704,7 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
     isFieldChanged: isValueChanged,
     isPresetOverride,
     canReset,
-    onReset: resetKey,
+    onReset: (key) => resetKeys([key]),
     originalOf,
     // The per-object "set, but matching what it inherits" state: an explicit pin with no value
     // difference to show, which is still resettable. Three flavours behind the one dot, each
@@ -709,7 +770,14 @@ export default function ProcessSettingsDialog(props: ProcessSettingsDialogProps)
       showDeveloperOptions={showDeveloperOptions}
       isKeyVisible={isKeyVisible}
       adapter={adapter}
-      corrections={corrections}
+      corrections={[
+        ...corrections,
+        ...Object.entries(paintDepthLimits).map(([key, layers]) => tr('process.advice.paint-depth', {
+          setting: processSettingsCatalog.options[key]?.label ?? key,
+          layers: String(layers)
+        })),
+        ...processSettingAdvice(config, context).map((advice) => trText(advice))
+      ]}
       filamentChoices={filamentChoices}
       actions={{
         onResetAll: handleResetAll,

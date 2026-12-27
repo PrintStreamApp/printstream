@@ -55,6 +55,9 @@ const ALLOWED_WRITERS = new Set([
   // The repair stage: it owns the SIZE of `inherits_group`, which is the one defect the writers
   // above deliberately decline to heal during an ordinary save.
   'packages/shared/src/repairs/inherits-group.ts',
+  // Writes what that repair helper returns, once the engine's export has given a project authored
+  // without a filament its first one.
+  'apps/slicer/src/project-settings-fallback.ts',
   // Blanks slot 0 (the process parent) when dropping an incompatible process preset. Slot 0 is the
   // one index in either array that no count arithmetic can get wrong.
   'apps/api/src/lib/slicing-jobs.ts'

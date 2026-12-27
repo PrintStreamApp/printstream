@@ -295,7 +295,12 @@ test('a slice the slicer stops acknowledging fails with the real reason, not a h
     aborted = input.signal
     // Never resolves on its own, only the watchdog's abort can end this slice, which is the
     // half-open socket the ceiling would otherwise cover for.
-    await new Promise<void>((resolve) => input.signal?.addEventListener('abort', () => resolve(), { once: true }))
+    // The watchdog can fire before the request starts when the machine is busy, and an abort that
+    // has already happened sends no event. Like the real request, this must end at once then: a
+    // slice that never ends holds the only slot and fails every test after it.
+    if (!input.signal?.aborted) {
+      await new Promise<void>((resolve) => input.signal?.addEventListener('abort', () => resolve(), { once: true }))
+    }
     throw new Error('The operation was aborted')
   })) as unknown as typeof slicerClient.run
 
@@ -608,6 +613,56 @@ test('slicing jobs persist slice-to-print artifacts as hidden files', async () =
 
     assert.deepEqual(persistedInputs, [{ hidden: true, folderId: 'folder-1', fileName: 'result.gcode.3mf' }])
     assert.deepEqual(cachedInputs, [{ cacheKey: 'cache-miss-key', outputFileId: 'hidden-output-file' }])
+  } finally {
+    await rm(tempDir, { recursive: true, force: true })
+  }
+})
+
+test('a result with plates missing is not kept for the next identical slice', async () => {
+  let storeCalls = 0
+  const tempDir = await mkdtemp(path.join(tmpdir(), 'slicing-jobs-partial-'))
+  const artifactPath = path.join(tempDir, 'result.gcode.3mf')
+  await createTestThreeMf(artifactPath, { printer_settings_id: 'Bambu Lab X1C 0.4 nozzle' })
+  const jobs = new SlicingJobs({
+    progressPollIntervalMs: 10,
+    progressHeartbeatIntervalMs: 10_000,
+    resolveSource: passthroughResolveSource,
+    authorSliceSettings: noAuthoring,
+    persistArtifact: async (input) => ({
+      file: { id: 'partial-output', ownerBridgeId: input.bridgeId, name: input.fileName },
+      unchanged: false
+    } as Awaited<ReturnType<PersistSlicedArtifact>>),
+    persistThumbnail: async () => null,
+    preserveProject: async () => null,
+    resolveSlicerCapabilities: async () => makeCacheCapabilities(),
+    lookupResultCache: async () => ({ cacheKey: 'partial-key', hit: null }),
+    storeResultCache: async () => { storeCalls += 1 }
+  })
+  slicerClient.isConfigured = (() => true) as typeof slicerClient.isConfigured
+  slicerClient.progress = (async () => ({ kind: 'unclaimed' })) as typeof slicerClient.progress
+  slicerClient.run = (async () => ({
+    outputFileName: 'result.gcode.3mf',
+    output: [],
+    metadata: { plates: [{ index: 2 }], failedPlates: [{ plate: 1 }] },
+    artifactPath
+  })) as typeof slicerClient.run
+
+  try {
+    const job = jobs.enqueue({
+      workspaceId: 'workspace-1',
+      workspace: { id: 'workspace-1', slug: 'alpha', name: 'Alpha' },
+      sourceFileId: 'file-1',
+      sourceFileName: 'part.3mf',
+      sourcePath: '/tmp/part.3mf',
+      targetBridgeId: 'bridge-1',
+      request: { ...makeRequest(), hiddenOutput: true }
+    })
+    await waitFor(async () => {
+      const current = jobs.get('workspace-1', job.id)
+      assert.equal(current.status, 'ready')
+      assert.deepEqual(current.metadata?.failedPlates, [{ plate: 1 }])
+    })
+    assert.equal(storeCalls, 0)
   } finally {
     await rm(tempDir, { recursive: true, force: true })
   }
@@ -1019,6 +1074,12 @@ test('closing the tab that started a slice cancels it, and leaves other tabs and
   const finishedStatus = jobs.get('workspace-1', theirs.id).status
   jobs.cancelForOwner('tab-2')
   assert.equal(jobs.get('workspace-1', theirs.id).status, finishedStatus, 'a terminal job is never re-cancelled')
+
+  // Every slice shares one slot, so one still waiting here would run inside the next test, against
+  // that test's stand-in slicer, and delete its artifact.
+  await waitFor(async () => {
+    assert.equal(jobs.get('workspace-1', unowned.id).status, 'failed')
+  })
 })
 
 test('slicing jobs persist durable history thumbnails and clean them up on delete', async () => {

@@ -101,3 +101,23 @@ test('a mutation that refreshes the job list settles even while the list fetch i
   assert.equal(awaitedInvalidationSettled, false, 'awaiting the invalidation blocks while the list fetch is wedged')
   assert.equal(refreshingMutationSettled, true, 'the mutation must not wait on the list refetch')
 })
+
+test('a dialog opened on a seeded job asks again at once, for a slice that finished before the response', async () => {
+  const queryClient = buildClient()
+  // The app's default freshness, under which a seed alone would count as current.
+  queryClient.setDefaultOptions({ queries: { retry: false, gcTime: Infinity, staleTime: 60_000 } })
+  seedSlicingJob(queryClient, buildJob({ status: 'queued' }))
+
+  const seen: string[] = []
+  const observer = new QueryObserver<{ job: SlicingJob }>(queryClient, {
+    queryKey: ['slicing-job', 'job-1'],
+    queryFn: async () => ({ job: buildJob({ status: 'ready' }) })
+  })
+  const unsubscribe = observer.subscribe(() => {})
+  seen.push(observer.getCurrentResult().data!.job.status)
+  await settleTasks()
+  seen.push(observer.getCurrentResult().data!.job.status)
+  unsubscribe()
+
+  assert.deepEqual(seen, ['queued', 'ready'])
+})

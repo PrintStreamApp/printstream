@@ -1,174 +1,81 @@
 /**
- * BambuStudio's per-material-combination support recommendations: the vendored table from
- * `resources/profiles/BBL/filament/support_recommended_params.json` (v3.0, as vendored at
- * BambuStudio 02.08.02.61) plus the lookup that mirrors `query_support_recommended_params_for_combination` (ConfigManipulation.cpp) and
- * `PresetBundle::load_support_recommended_params`.
+ * BambuStudio's support-material combination lookup: which table entry applies when one support
+ * material is printed under one or more model materials on a given printer.
  *
- * This module owns only the DATA and the raw pairing lookup. Deciding whether a lookup should
- * run at all (homogeneous model materials, an interface actually selected) and filtering the
- * result against a live config belong to `support-recommendations.ts`, the one caller.
+ * The table itself is GENERATED from Studio's `support_recommended_params.json`
+ * (`generated/support-recommended-params.generated.ts`, by
+ * `scripts/dev/generate-support-recommended-params.mjs`). This module is the port of the matcher
+ * in `src/libslic3r/SupportRecommendedParams.cpp` plus the gap fix-up of
+ * `query_support_recommended_params_for_combination` (ConfigManipulation.cpp), as of BambuStudio
+ * 02.09.02.65. It owns only the raw lookup; deciding when to ask, what to add to the answer and
+ * what to filter against a live config belongs to `support-recommendations.ts`, the one caller.
  *
- * How Studio actually matches: the JSON is more decorative than it looks:
- * - Entries declare `model_material_type`/`support_material_type` (`name` vs `type`) and a
- *   `priority`, but the LOOKUP consults neither: load flattens every entry into a map keyed
- *   `"<support>|<model>"`, and the query probes four key combinations in a fixed order,
- *   interface name+model name, interface type+model name, interface name+model type, interface
- *   type+model type, taking the first hit. That probe order IS the precedence; the declared
- *   kinds are kept here as documentation of each entry's intent, and `priority` is omitted
- *   because Studio loads it and never reads it.
- * - Studio gates the whole table on `printer_model == "Bambu Lab X2D"` (Tab.cpp). We deliberately
- *   do NOT: the entries encode material pairings (what releases cleanly from what), not printer
- *   geometry, and the prompt is confirm-only, so every printer gets the suggestion.
+ * The rules, in Studio's own order:
+ * - An entry matches a material by `name`, by `type`, by a filament property (`soluble`,
+ *   `support`) or, on the model side only, `any`. A name match is more specific than a type
+ *   match, which is more specific than the rest.
+ * - Among matching entries the highest `priority` wins. Ties go to the more specific match,
+ *   model side compared first, and then to the LATER entry in the table.
+ * - Entries naming printers are tried first; entries naming none are the defaults, used when no
+ *   printer entry matches. A printer entry that leaves a top or bottom Z distance out inherits
+ *   the zero-gap decision of the matching default entry.
+ * - With several model materials every one of them must match. The entry with the lowest
+ *   priority is the one offered (the first material wins a tie), and a zero gap or the
+ *   support-base permission holds only when it holds for every material.
  *
- * Name normalization: Studio matches its preset ALIAS (the name minus the `@printer` suffix)
- * case-sensitively. Our classification names arrive less uniformly, a 3MF carries the full
- * preset name with the suffix, while picker labels drop the vendor prefix (see
- * `formatSlicingPresetDisplayName`, which strips it because those pickers group by vendor). So
- * keys here are compared case-insensitively with the `@printer` suffix stripped, and a candidate
- * missing the `Bambu` prefix is also tried with it. That is slightly broader than Studio (a
- * non-Bambu "ASA"-named preset can reach the "Bambu ASA" entry), which we accept: the
- * recommendation is about the material pairing, and the user still confirms.
- *
- * Values are serialized process-config scalars in our catalogue's encoding (`tree(auto)`,
- * `rectilinear_interlaced`, `1`/`0` bools). `support_interface_speed` is a per-extruder vector
- * in real configs; the table's uniform `[50,50,50,50]` is expressed as the scalar `50` and
- * spread across the vector at apply time (`applySupportRecommendationChanges`).
+ * Deliberate differences from Studio, all on the INPUT side:
+ * - Names. Studio compares its preset alias exactly. Ours arrive less uniformly: a 3MF carries
+ *   the full preset name with its `@printer` suffix, while picker labels drop the vendor prefix.
+ *   So names compare case-insensitively with the suffix stripped, and a name missing the `Bambu`
+ *   prefix is also tried with it. That is slightly broader (a non-Bambu "ASA"-named preset can
+ *   reach a "Bambu ASA" entry), which is accepted: the user still confirms.
+ * - Printers. Studio compares `printer_model` strings exactly. Ours arrive as a model key, a
+ *   display name or a preset name, so both sides go through `canonicalBambuModelKey`. Distinct
+ *   models stay distinct (an H2D Pro never takes an H2D entry); an unrecognised printer simply
+ *   gets the default entries.
  */
-import { serializeProcessBool } from './process-settings.js'
+import { canonicalBambuModelKey } from './bambu-model-keys.js'
+import {
+  SUPPORT_RECOMMENDED_PARAMS,
+  type SupportRecommendedMatchKind,
+  type SupportRecommendedParamsEntry
+} from './generated/support-recommended-params.generated.js'
 
-/** One vendored combination: "when <supportMaterials> supports <modelMaterial>, recommend this". */
-export interface SupportRecommendedCombination {
-  modelMaterial: string
-  /** How Studio's JSON declares the model side is meant to match (not consulted: see header). */
-  modelMatch: 'name' | 'type'
-  supportMaterials: readonly string[]
-  /** How Studio's JSON declares the support side is meant to match (not consulted: see header). */
-  supportMatch: 'name' | 'type'
-  /** Recommended values as serialized process-config scalars, unfiltered. */
-  changes: Readonly<Record<string, string>>
+/** What the matcher needs to know about one filament (Studio's `SupportMaterialProperties`). */
+export interface SupportMaterialProperties {
+  /** Preset or display name; null or blank never matches a `name` entry. */
+  name: string | null
+  /** `filament_type` as Studio stores it (`PLA`, not a derived `PLA-S`). */
+  type: string | null
+  /** `filament_soluble`. */
+  soluble: boolean
+  /** `filament_is_support`. */
+  support: boolean
 }
 
-/**
- * The full tree-hybrid conversion recommended for PLA<->PETG pairings: turn support on, switch
- * to hybrid tree, zero the interface gaps, and slow the interface passes.
- */
-const TREE_HYBRID_FULL_CHANGES: Readonly<Record<string, string>> = {
-  enable_support: serializeProcessBool(true),
-  support_type: 'tree(auto)',
-  support_style: 'tree_hybrid',
-  support_threshold_angle: '35',
-  support_on_build_plate_only: serializeProcessBool(false),
-  raft_first_layer_expansion: '5',
-  support_top_z_distance: '0',
-  support_interface_pattern: 'rectilinear_interlaced',
-  support_interface_spacing: '0',
-  tree_support_branch_diameter: '3',
-  tree_support_branch_diameter_angle: '7',
-  support_interface_speed: '50'
+/** The outcome of a lookup that found an entry (Studio's `SupportMaterialCombination`). */
+export interface SupportMaterialCombination {
+  /** The entry whose values are recommended. */
+  entry: SupportRecommendedParamsEntry
+  /** The top interface gap should be zero. */
+  zeroTop: boolean
+  /** The bottom interface gap should be zero. */
+  zeroBottom: boolean
+  /** The support material also suits the support base. */
+  useAsSupportBase: boolean
 }
 
-/** Tree support with the top gap and the side walls zeroed (TPU printed against PLA). */
-const TREE_ZERO_GAP_CHANGES: Readonly<Record<string, string>> = {
-  enable_support: serializeProcessBool(true),
-  support_type: 'tree(auto)',
-  support_on_build_plate_only: serializeProcessBool(false),
-  support_top_z_distance: '0',
-  support_interface_pattern: 'rectilinear_interlaced',
-  support_interface_spacing: '0',
-  support_object_xy_distance: '0'
+/** A multi-material outcome: also which model material's entry was chosen. */
+export interface SupportMaterialCombinationForModels extends SupportMaterialCombination {
+  /** Index into the model materials passed in. */
+  modelIndex: number
 }
 
-/**
- * {@link TREE_ZERO_GAP_CHANGES} plus the UNDERSIDE gap, for a genuinely soluble interface (PVA).
- *
- * The two were one constant until BambuStudio 02.08.02.61 added `support_bottom_z_distance` to the
- * PVA entry alone, so they are kept apart deliberately: a soluble interface dissolves away and can
- * sit flush on the model, while TPU-on-PLA still needs its release gap underneath.
- */
-const TREE_ZERO_GAP_SOLUBLE_CHANGES: Readonly<Record<string, string>> = {
-  ...TREE_ZERO_GAP_CHANGES,
-  support_bottom_z_distance: '0'
-}
+const TOP_GAP_KEY = 'support_top_z_distance'
+const BOTTOM_GAP_KEY = 'support_bottom_z_distance'
 
-/** Tree support with the vertical interface gaps zeroed (dedicated support materials). */
-const TREE_INTERFACE_CHANGES: Readonly<Record<string, string>> = {
-  enable_support: serializeProcessBool(true),
-  support_type: 'tree(auto)',
-  support_on_build_plate_only: serializeProcessBool(false),
-  support_top_z_distance: '0',
-  support_interface_pattern: 'rectilinear_interlaced',
-  support_interface_spacing: '0'
-}
-
-/** {@link TREE_INTERFACE_CHANGES} plus the hybrid tree style (the PA pairings). */
-const TREE_HYBRID_INTERFACE_CHANGES: Readonly<Record<string, string>> = {
-  ...TREE_INTERFACE_CHANGES,
-  support_style: 'tree_hybrid'
-}
-
-/** Interface-contact keys only, no support enablement (the engineering-filament pairings). */
-const INTERFACE_CONTACT_CHANGES: Readonly<Record<string, string>> = {
-  support_top_z_distance: '0',
-  support_interface_pattern: 'rectilinear_interlaced',
-  support_interface_spacing: '0'
-}
-
-/**
- * The table, transcribed 1:1 from Studio's `support_recommended_params.json` combinations
- * (including its inconsistent "For"/"for" casing: matching is case-insensitive anyway).
- * Keep the order and content diffable against the vendored JSON when re-vendoring.
- */
-export const SUPPORT_RECOMMENDED_COMBINATIONS: readonly SupportRecommendedCombination[] = [
-  {
-    modelMaterial: 'PLA',
-    modelMatch: 'type',
-    supportMaterials: ['Bambu Support For PLA/PETG', 'Bambu Support For PLA'],
-    supportMatch: 'name',
-    changes: TREE_HYBRID_FULL_CHANGES
-  },
-  { modelMaterial: 'PLA', modelMatch: 'type', supportMaterials: ['PETG'], supportMatch: 'type', changes: TREE_HYBRID_FULL_CHANGES },
-  { modelMaterial: 'PLA', modelMatch: 'type', supportMaterials: ['PVA'], supportMatch: 'type', changes: TREE_ZERO_GAP_SOLUBLE_CHANGES },
-  {
-    modelMaterial: 'PETG',
-    modelMatch: 'type',
-    supportMaterials: ['Bambu Support For PLA/PETG'],
-    supportMatch: 'name',
-    changes: TREE_HYBRID_FULL_CHANGES
-  },
-  { modelMaterial: 'PETG', modelMatch: 'type', supportMaterials: ['PLA'], supportMatch: 'type', changes: TREE_HYBRID_FULL_CHANGES },
-  { modelMaterial: 'ABS', modelMatch: 'type', supportMaterials: ['Bambu Support for ABS'], supportMatch: 'name', changes: TREE_INTERFACE_CHANGES },
-  {
-    modelMaterial: 'PA',
-    modelMatch: 'type',
-    supportMaterials: ['Bambu Support For PA/PET', 'Bambu ASA', 'Bambu ABS'],
-    supportMatch: 'name',
-    changes: TREE_HYBRID_INTERFACE_CHANGES
-  },
-  { modelMaterial: 'TPU', modelMatch: 'type', supportMaterials: ['PLA'], supportMatch: 'type', changes: TREE_ZERO_GAP_CHANGES },
-  { modelMaterial: 'Bambu PA6-GF', modelMatch: 'name', supportMaterials: ['ABS'], supportMatch: 'type', changes: INTERFACE_CONTACT_CHANGES },
-  { modelMaterial: 'Bambu PET-CF', modelMatch: 'name', supportMaterials: ['ASA'], supportMatch: 'type', changes: INTERFACE_CONTACT_CHANGES },
-  { modelMaterial: 'Bambu PPA-CF', modelMatch: 'name', supportMaterials: ['ASA'], supportMatch: 'type', changes: INTERFACE_CONTACT_CHANGES },
-  { modelMaterial: 'Bambu PAHT-CF', modelMatch: 'name', supportMaterials: ['ASA'], supportMatch: 'type', changes: INTERFACE_CONTACT_CHANGES },
-  { modelMaterial: 'Bambu PA6-CF', modelMatch: 'name', supportMaterials: ['ASA'], supportMatch: 'type', changes: INTERFACE_CONTACT_CHANGES }
-]
-
-export interface SupportCombinationQuery {
-  /** The chosen interface material's preset/display name, as full as the host has it. */
-  interfaceName: string | null
-  /** The chosen interface material's `filament_type`. */
-  interfaceType: string | null
-  /** The plate's one model-material NAME, when the model materials share one; else null. */
-  modelName: string | null
-  /** The plate's one model-material TYPE, when the model materials share one; else null. */
-  modelType: string | null
-}
-
-export interface SupportCombinationMatch {
-  /** Recommended values as serialized scalars, NOT yet filtered against any config. */
-  changes: Readonly<Record<string, string>>
-  /** Which model-side key matched, so prompt copy can name the material the same way. */
-  matchedModel: 'name' | 'type'
-}
+/** Studio's `EPSILON`: a recommended distance this close to zero counts as a zero gap. */
+const ZERO_GAP_EPSILON = 1e-4
 
 /** Drop a preset name's `@printer` compatibility suffix ("Bambu ASA @BBL H2D" -> "Bambu ASA"). */
 export function stripPresetPrinterSuffix(name: string): string {
@@ -177,70 +84,187 @@ export function stripPresetPrinterSuffix(name: string): string {
 }
 
 /**
- * The comparison key material names/types are matched under: `@printer` suffix stripped,
- * whitespace collapsed, case folded. Also what callers should use to COMPARE material names
- * (e.g. the homogeneity check), so "the same name" means the same thing on both sides.
+ * The comparison key material names and types are matched under: `@printer` suffix stripped,
+ * whitespace collapsed, case folded. Also what callers should use to COMPARE material names, so
+ * "the same name" means the same thing on both sides.
  */
 export function normalizeMaterialNameKey(value: string): string {
   return stripPresetPrinterSuffix(value).replace(/\s+/g, ' ').trim().toLowerCase()
 }
 
-/** A name candidate also tries the `Bambu`-prefixed form: see the header on vendor stripping. */
-function nameKeyCandidates(name: string | null | undefined): string[] {
-  if (!name) return []
-  const key = normalizeMaterialNameKey(name)
+/** A name also tries its `Bambu`-prefixed form: see the header on vendor stripping. */
+function nameKeyCandidates(name: string | null): string[] {
+  const key = name ? normalizeMaterialNameKey(name) : ''
   if (!key) return []
   return key.startsWith('bambu ') ? [key] : [key, `bambu ${key}`]
 }
 
-function typeKeyCandidates(type: string | null | undefined): string[] {
-  if (!type) return []
-  const key = normalizeMaterialNameKey(type)
-  return key ? [key] : []
-}
-
-/** Studio's flattened `"<support>|<model>"` map, built once from the table. */
-let combinationMap: Map<string, SupportRecommendedCombination> | null = null
-
-function lookupMap(): Map<string, SupportRecommendedCombination> {
-  if (combinationMap) return combinationMap
-  combinationMap = new Map()
-  for (const combination of SUPPORT_RECOMMENDED_COMBINATIONS) {
-    for (const supportMaterial of combination.supportMaterials) {
-      combinationMap.set(`${normalizeMaterialNameKey(supportMaterial)}|${normalizeMaterialNameKey(combination.modelMaterial)}`, combination)
-    }
-  }
-  return combinationMap
+/** Whether a table list holds one of the candidate keys. An empty candidate never matches. */
+function listContains(list: readonly string[], candidates: readonly string[]): boolean {
+  return list.some((item) => candidates.includes(normalizeMaterialNameKey(item)))
 }
 
 /**
- * The recommendation for an interface/model material pairing, or null when the table has none.
- * Probes Studio's four key combinations in its order, interface name+model name, type+name,
- * name+type, type+type, so a name pairing always beats a type pairing.
- *
- * Callers own the preconditions Studio checks before querying (a real interface selection,
- * homogeneous model materials) and the filtering of `changes` against the live config.
+ * How specifically one side of an entry matches a material: 0 for no match, then name (3) over
+ * type (2) over a property or `any` (1). Studio's `material_specificity`.
  */
-export function querySupportRecommendedCombination(query: SupportCombinationQuery): SupportCombinationMatch | null {
-  const interfaceNames = nameKeyCandidates(query.interfaceName)
-  const interfaceTypes = typeKeyCandidates(query.interfaceType)
-  const modelNames = nameKeyCandidates(query.modelName)
-  const modelTypes = typeKeyCandidates(query.modelType)
+function materialSpecificity(
+  kind: SupportRecommendedMatchKind,
+  list: readonly string[],
+  material: SupportMaterialProperties
+): number {
+  switch (kind) {
+    case 'name':
+      return listContains(list, nameKeyCandidates(material.name)) ? 3 : 0
+    case 'type': {
+      const typeKey = material.type ? normalizeMaterialNameKey(material.type) : ''
+      return typeKey && listContains(list, [typeKey]) ? 2 : 0
+    }
+    case 'any':
+      return 1
+    case 'soluble':
+      return material.soluble ? 1 : 0
+    case 'support':
+      return material.support ? 1 : 0
+  }
+}
 
-  const probes: Array<{ interfaceKeys: string[]; modelKeys: string[]; matchedModel: 'name' | 'type' }> = [
-    { interfaceKeys: interfaceNames, modelKeys: modelNames, matchedModel: 'name' },
-    { interfaceKeys: interfaceTypes, modelKeys: modelNames, matchedModel: 'name' },
-    { interfaceKeys: interfaceNames, modelKeys: modelTypes, matchedModel: 'type' },
-    { interfaceKeys: interfaceTypes, modelKeys: modelTypes, matchedModel: 'type' }
-  ]
-  const map = lookupMap()
-  for (const probe of probes) {
-    for (const interfaceKey of probe.interfaceKeys) {
-      for (const modelKey of probe.modelKeys) {
-        const combination = map.get(`${interfaceKey}|${modelKey}`)
-        if (combination) return { changes: combination.changes, matchedModel: probe.matchedModel }
-      }
+/** Whether an entry is in the scope being searched: the printer's own entries, or the defaults. */
+function entryInScope(entry: SupportRecommendedParamsEntry, printerKey: string | null, defaults: boolean): boolean {
+  if (defaults) return entry.printerModels.length === 0
+  return printerKey !== null && entry.printerModels.some((model) => canonicalBambuModelKey(model) === printerKey)
+}
+
+/** Lexicographic comparison of two `(priority, modelRank, supportRank)` ranks. */
+function compareRank(left: readonly number[], right: readonly number[]): number {
+  for (let index = 0; index < left.length; index += 1) {
+    const difference = left[index]! - right[index]!
+    if (difference !== 0) return difference
+  }
+  return 0
+}
+
+/**
+ * The best entry for one support/model pair within one scope. Studio's
+ * `find_support_recommended_params`: the comparison is `>=`, so of two equally ranked entries the
+ * later one in the table wins.
+ */
+function findEntry(
+  support: SupportMaterialProperties,
+  model: SupportMaterialProperties,
+  printerKey: string | null,
+  defaults: boolean
+): SupportRecommendedParamsEntry | null {
+  let best: SupportRecommendedParamsEntry | null = null
+  let bestRank: readonly number[] = []
+  for (const entry of SUPPORT_RECOMMENDED_PARAMS) {
+    if (!entryInScope(entry, printerKey, defaults)) continue
+    const supportRank = materialSpecificity(entry.supportMatch, entry.supportMaterials, support)
+    if (supportRank === 0) continue
+    const modelRank = materialSpecificity(entry.modelMatch, entry.modelMaterials, model)
+    if (modelRank === 0) continue
+
+    const rank = [entry.priority, modelRank, supportRank]
+    if (best === null || compareRank(rank, bestRank) >= 0) {
+      best = entry
+      bestRank = rank
     }
   }
-  return null
+  return best
+}
+
+/** An entry's recommended distance for one gap key, or null when it does not set one. */
+function recommendedDistance(entry: SupportRecommendedParamsEntry | null, key: string): number | null {
+  const value = entry?.params[key]
+  if (value === undefined) return null
+  const distance = Number(value)
+  return Number.isFinite(distance) ? distance : null
+}
+
+/**
+ * The entry for ONE support/model material pair: the printer's entry when one matches, otherwise
+ * the default entry, or null when neither does.
+ *
+ * The gap decisions fall back from the printer entry to the default entry key by key, so a
+ * printer entry that only changes a speed keeps the zero gap its default counterpart asks for.
+ * The support-base permission does not fall back: the chosen entry decides alone, so a printer
+ * entry can withhold what its default allows.
+ */
+export function evaluateSupportMaterialCombination(
+  support: SupportMaterialProperties,
+  model: SupportMaterialProperties,
+  printerModel: string | null | undefined
+): SupportMaterialCombination | null {
+  const printerKey = canonicalBambuModelKey(printerModel)
+  const printerEntry = printerKey ? findEntry(support, model, printerKey, false) : null
+  const defaultEntry = findEntry(support, model, printerKey, true)
+  const entry = printerEntry ?? defaultEntry
+  if (!entry) return null
+
+  const zeroGap = (key: string): boolean => {
+    const distance = recommendedDistance(printerEntry, key) ?? recommendedDistance(defaultEntry, key)
+    return distance !== null && Math.abs(distance) < ZERO_GAP_EPSILON
+  }
+  return {
+    entry,
+    zeroTop: zeroGap(TOP_GAP_KEY),
+    zeroBottom: zeroGap(BOTTOM_GAP_KEY),
+    useAsSupportBase: entry.useAsSupportBase
+  }
+}
+
+/**
+ * The entry for one support material under SEVERAL model materials, or null when any of them has
+ * none (or the list is empty).
+ *
+ * When the materials match different entries, the lowest priority one is the most conservative
+ * choice and is the one returned; the first material wins a tie. The zero gaps and the
+ * support-base permission are true only if they are for every material.
+ */
+export function evaluateSupportMaterialCombinationForModels(
+  support: SupportMaterialProperties,
+  models: readonly SupportMaterialProperties[],
+  printerModel: string | null | undefined
+): SupportMaterialCombinationForModels | null {
+  let chosen: SupportMaterialCombination | null = null
+  let modelIndex = 0
+  let zeroTop = true
+  let zeroBottom = true
+  let useAsSupportBase = true
+
+  for (const [index, model] of models.entries()) {
+    const combination = evaluateSupportMaterialCombination(support, model, printerModel)
+    if (!combination) return null
+
+    zeroTop &&= combination.zeroTop
+    zeroBottom &&= combination.zeroBottom
+    useAsSupportBase &&= combination.useAsSupportBase
+    if (chosen === null || combination.entry.priority < chosen.entry.priority) {
+      chosen = combination
+      modelIndex = index
+    }
+  }
+  if (!chosen) return null
+  return { entry: chosen.entry, zeroTop, zeroBottom, useAsSupportBase, modelIndex }
+}
+
+/**
+ * The values a combination recommends, as serialized process-config scalars.
+ *
+ * Starts from the chosen entry's values, then makes the two gaps follow the COMBINED decision
+ * rather than that one entry: a zero gap every material agrees on is added even when the entry
+ * inherited it, and the entry's own zero gap is dropped when another material does not share it.
+ */
+export function supportCombinationChanges(combination: SupportMaterialCombination): Record<string, string> {
+  const changes: Record<string, string> = { ...combination.entry.params }
+  const gaps: Array<[string, boolean]> = [[TOP_GAP_KEY, combination.zeroTop], [BOTTOM_GAP_KEY, combination.zeroBottom]]
+  for (const [key, zero] of gaps) {
+    if (zero) {
+      changes[key] = '0'
+      continue
+    }
+    const own = recommendedDistance(combination.entry, key)
+    if (own !== null && Math.abs(own) < ZERO_GAP_EPSILON) delete changes[key]
+  }
+  return changes
 }

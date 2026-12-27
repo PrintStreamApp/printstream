@@ -6,7 +6,7 @@
  * library / custom entry ({@link QueueMaterialEditor}). Used both to add new items
  * and to edit a queued one before it dispatches.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded'
 import {
   Button,
@@ -24,7 +24,6 @@ import { BackAwareModal } from '../../components/BackAwareModal'
 import { usePlateObjectDeselection } from '../../hooks/usePlateObjectDeselection'
 import { useQuery } from '@tanstack/react-query'
 import {
-  evaluateQueueMatch,
   getPrinterPrintStartOptions,
   isPrinterModelCompatible,
   platePrintUnits,
@@ -44,10 +43,12 @@ import {
   type QueueRequiredFilament,
   type QueueTarget,
   type ThreeMfIndex,
-  type ThreeMfProjectFilament
+  type ThreeMfProjectFilament,
+  plainFilamentType
 } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
-import { autoSelectedFilamentIds, buildAutoMatchSlots } from '../../lib/autoTrayMatch'
+import { autoSelectedFilamentIds, computeAutoTrayMapping } from '../../lib/autoTrayMatch'
+import { slicedNozzlesByFilament } from '../../lib/slicedNozzles'
 import { useSlotFilamentIdentityLookup } from '../../lib/slotFilamentIdentity'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../../components/ScrollableDialog'
 import { DialogSection } from '../../components/DialogSection'
@@ -67,6 +68,8 @@ import {
 } from '../../lib/printStartOptions'
 import { readCurrentWorkspaceScopeKey, workspaceQueryKeys } from '../../lib/workspaceScope'
 import { toast } from '../../lib/toast'
+import { confirmTimelapseRisks, timelapseUnavailableReason } from '../../lib/timelapseIssues'
+import { usePromptDialog } from '../../components/PromptDialogProvider'
 import { trText, useTr } from '../../localization/i18n'
 import { useAddQueueItem, useUpdateQueueItem } from './api'
 import { QueueMaterialEditor } from './QueueMaterialEditor'
@@ -100,6 +103,8 @@ interface QueueItemDialogProps {
    * mounted underneath. Without it, only Cancel is offered.
    */
   onBack?: () => void
+  /** Shown above everything else, such as the warnings of the slice that just made the file. */
+  notice?: ReactNode
   /** Create with a known file (library menu); omit for the searchable Queue-tab add. */
   fixedFile?: SelectedFile
   /** Preselect this plate (e.g. an order item's plate). */
@@ -125,7 +130,7 @@ function encodeTarget(target: QueueItem['target']): string {
 function toProjectFilament(filament: ThreeMfIndex['plates'][number]['filaments'][number]): ThreeMfProjectFilament {
   return {
     id: filament.id,
-    filamentType: filament.filamentType,
+    filamentType: filament.filamentType && plainFilamentType(filament.filamentType),
     filamentName: filament.filamentName,
     color: filament.color,
     nozzleId: filament.nozzleId ?? null,
@@ -133,8 +138,9 @@ function toProjectFilament(filament: ThreeMfIndex['plates'][number]['filaments']
   }
 }
 
-export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate, orderLink, item }: QueueItemDialogProps) {
+export function QueueItemDialog({ open, onClose, onBack, notice, fixedFile, defaultPlate, orderLink, item }: QueueItemDialogProps) {
   const { tr } = useTr()
+  const { confirm } = usePromptDialog()
   const isEdit = Boolean(item)
   const initialFile: SelectedFile | null = item
     ? (item.libraryFileId ? { id: item.libraryFileId, name: item.fileName } : null)
@@ -175,9 +181,11 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
   const statuses = useMemo(() => statusQuery.data ?? {}, [statusQuery.data])
 
   const isThreeMf = selectedFile ? /\.3mf$/i.test(selectedFile.name) : false
-  const resourceBasePath = selectedFile ? buildLibraryResourceBasePath(selectedFile.id, null) : null
+  // A job prints the version it was queued with, so its plates are read from there once the file moved on.
+  const versionId = item?.libraryFileVersionId ?? null
+  const resourceBasePath = selectedFile ? buildLibraryResourceBasePath(selectedFile.id, versionId) : null
   const platesQuery = useQuery<ThreeMfIndex>({
-    queryKey: ['library-plates', selectedFile?.id ?? 'none'],
+    queryKey: ['library-plates', selectedFile?.id ?? 'none', versionId ?? 'current'],
     queryFn: ({ signal }) => apiFetch<ThreeMfIndex>(`${resourceBasePath}/plates`, { signal }),
     enabled: open && Boolean(selectedFile) && isThreeMf,
     staleTime: 60_000
@@ -247,20 +255,24 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
   // Default AMS mapping for a specific-printer target (overridden once the user edits a slot).
   // Exact matches only, nozzle/refill/remaining-aware, the same suggestion the print dialogs show.
   const resolveSlotFilament = useSlotFilamentIdentityLookup()
+  const slicedNozzles = useMemo(
+    () => slicedNozzlesByFilament(activePlate?.filaments, activePlate?.nozzleSizes),
+    [activePlate]
+  )
   const computedMapping = useMemo(() => {
     if (target.kind !== 'printer' || !target.printerId) return []
     const status = statuses[target.printerId]
     if (!status) return []
-    const required = visibleFilaments.map((filament) => queueRequiredFilamentFromPlate({
-      ...filament,
-      usedGrams: usedGramsById.get(filament.id) ?? null
-    }))
     const printerModel = printers.find((printer) => printer.id === target.printerId)?.model
-    return evaluateQueueMatch(withPrintNozzleIds(required, nozzleLayout, printerModel), buildAutoMatchSlots(target.printerId, status, resolveSlotFilament), {
-      allowTypeOnlyMatch: false,
-      autoRefillEnabled: status.amsSettings.autoRefill === true
-    }).amsMapping
-  }, [target.kind, target.printerId, statuses, usedGramsById, visibleFilaments, resolveSlotFilament, nozzleLayout, printers])
+    return computeAutoTrayMapping(
+      target.printerId,
+      status,
+      withPrintNozzleIds(visibleFilaments, nozzleLayout, printerModel),
+      usedGramsById,
+      resolveSlotFilament,
+      slicedNozzles
+    )
+  }, [target.kind, target.printerId, statuses, usedGramsById, visibleFilaments, resolveSlotFilament, slicedNozzles, nozzleLayout, printers])
   const effectiveMapping = mappingOverride ?? computedMapping
   const needsExternalSpoolChangeAssist = useMemo(
     () => plateMappingNeedsExternalSpoolChangeAssist(effectiveMapping, visibleFilaments),
@@ -338,8 +350,15 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
 
   const hasValidPrintOptions = arePrintStartModesAvailable(options, targetPrintStartOptions)
 
+  // What the slice says about recording this plate. Nobody is there to ask when the queue starts the
+  // print, so it is settled here: the option is kept as chosen and only what is saved follows the file.
+  const noTimelapseReason = timelapseUnavailableReason(activePlate?.timelapseIssues)
+  const recordsTimelapse = options.timelapse && noTimelapseReason === null
+
   const submit = async () => {
     if (!selectedFile || !hasValidPrintOptions) return
+    const savesTimelapse = recordsTimelapse && optionCapabilities?.timelapse !== false
+    if (!await confirmTimelapseRisks(savesTimelapse, activePlate?.timelapseIssues, confirm)) return
     const isSpecific = target.kind === 'printer'
     // Preserve -1 (material-mode) entries so the dispatcher resolves those slots by material match.
     const amsMapping = isSpecific ? sanitizeQueueMapping(effectiveMapping) : undefined
@@ -351,6 +370,7 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
     const { skipInstances } = showObjectSelection ? objectDeselection.skipSelection : { skipInstances: [] }
     const submittedOptions: QueuePrintOptions = {
       ...options,
+      timelapse: recordsTimelapse,
       externalFilamentChangeAssist:
         Boolean(optionCapabilities?.externalFilamentChangeAssist)
         && needsExternalSpoolChangeAssist
@@ -407,9 +427,11 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
         <DialogTitle>{isEdit ? tr('queue.dialog.edit-title') : tr('queue.add-to-queue')}</DialogTitle>
         <ScrollableDialogBody>
           <Stack spacing={2} sx={{ pt: 1 }}>
+              {notice}
               <FormControl>
                 <FormLabel>{tr('queue.dialog.file')}</FormLabel>
                 <Typography level="body-sm" noWrap>{selectedFile?.name ?? '–'}</Typography>
+                {versionId ? <Typography level="body-xs" textColor="text.tertiary">{tr('queue.earlier-version')}</Typography> : null}
               </FormControl>
 
               {isThreeMf && plates.length > 0 ? (
@@ -464,6 +486,7 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
                         filaments={withPrintNozzleIds(visibleFilaments, nozzleLayout, targetPrinter.model)}
                         notice={printsOnRightNozzleOnly(nozzleLayout, targetPrinter.model) ? trText(singleNozzleFileRightNozzleMessage()) : null}
                         fileFilaments={fileFilaments}
+                        slicedNozzles={slicedNozzles}
                         usedGramsById={usedGramsById}
                         mapping={effectiveMapping}
                         materials={effectiveMaterials}
@@ -492,6 +515,7 @@ export function QueueItemDialog({ open, onClose, onBack, fixedFile, defaultPlate
                 <PrintStartOptionsFields
                   timelapse={options.timelapse}
                   onTimelapseChange={(value) => setOptions({ ...options, timelapse: value })}
+                  timelapseUnavailableReason={noTimelapseReason}
                   timelapseStorage={options.timelapseStorage}
                   onTimelapseStorageChange={(value) => setOptions({ ...options, timelapseStorage: value })}
                   externalFilamentChangeAssist={options.externalFilamentChangeAssist}

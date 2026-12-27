@@ -19,6 +19,7 @@
  * relative to the plate centre. The arrangement writer (`three-mf-scene-builder.ts`) re-adds that
  * origin at save/slice time; the two must stay inverses of each other.
  */
+import { purgeLayerHeight } from './nozzle-sizes.js'
 import { isProcessSettingKey } from '../process-settings.js'
 import { objectHeadOf, readObjectProcessOverridesFromHead } from './object-overrides.js'
 import {
@@ -26,6 +27,7 @@ import {
   threeMfPartSubtypeCarriesFilament
 } from '../three-mf-part-subtype.js'
 import { parseTextInfo, type TextInfo } from './text-info.js'
+import { readMeshSource, type MeshSource } from './mesh-source.js'
 import { escapeRegExp } from './xml-write.js'
 import {
   BAMBU_SHAPE_ELEMENT,
@@ -34,9 +36,12 @@ import {
   parseBambuStudioShape,
   parseSvgPartRecord,
   svgPartRecordFromBambuShape,
+  canWriteBambuStudioShape,
+  type BambuStudioShape,
   type SvgPartRecord
 } from './svg-shape.js'
 import type { PrinterModel } from '../printer.js'
+import { parseBrimEarPoints } from './brim-ear-points.js'
 import { parseLayerConfigRanges, type ThreeMfHeightRange } from './layer-config-ranges.js'
 import { parseLayerHeightProfiles } from './layer-height-profile.js'
 import { parseCutInformation, type ParsedCutObject } from './cut-information.js'
@@ -134,6 +139,8 @@ export interface ThreeMfScenePart {
   color: string | null
   /** Raw part subtype (support_blocker/support_enforcer/modifier_part/...) or null for a normal part. */
   subtype: string | null
+  /** Which file the mesh came from, for a geometry import of this project. */
+  meshSource?: MeshSource
 }
 
 export interface ThreeMfSceneInstancePart {
@@ -147,6 +154,10 @@ export interface ThreeMfSceneInstancePart {
   textInfo?: TextInfo
   /** What an SVG part was extruded from, so the editor reopens it editable instead of as geometry. */
   svgPart?: SvgPartRecord
+  /** BambuStudio's own record of the same artwork, for a part that has to be written anew. */
+  bambuShape?: BambuStudioShape
+  /** Which file the mesh came from, to line a revised one up with it. */
+  meshSource?: MeshSource
   /**
    * True when `cut_information.xml` names this volume as a cut connector.
    *
@@ -202,6 +213,7 @@ export interface ThreeMfPrimeTowerSizing {
   ribWall: boolean
   ribWidth: number
   extraRibLength: number
+  brimWidth?: number
   extruderCount: number
   needWipeTower: boolean
   /**
@@ -210,6 +222,12 @@ export interface ThreeMfPrimeTowerSizing {
    * final term is `!spiral_mode && filament_diameter.size() > 1`.
    */
   spiralMode: boolean
+  /** Material one hotend or extruder change pushes out, in mm3. */
+  changeVolume?: number
+  /** Whether every material has a hotend of its own, so each change purges (H3C, P3C). */
+  changesHotends?: boolean
+  hasWrappingDetection?: boolean
+  hasSmoothTimelapse?: boolean
 }
 
 /** Prime/wipe tower footprint (plate-local bed coords) when the plate prints one. */
@@ -276,6 +294,10 @@ interface ThreeMfModelSettingsPartMetadata {
   textInfo?: TextInfo
   /** What an SVG part was extruded from, so the editor can reopen it rather than rebuild. */
   svgPart?: SvgPartRecord
+  /** BambuStudio's own record of the same artwork. */
+  bambuShape?: BambuStudioShape
+  /** Which file the mesh came from, to line a revised one up with it. */
+  meshSource?: MeshSource
 }
 
 interface ThreeMfModelSettingsPlateScene {
@@ -308,7 +330,9 @@ const RAW_SCENE_BED_DIMENSIONS_BY_PRINTER_MODEL: Partial<Record<PrinterModel, { 
   H2D: { width: 350, depth: 320, height: 325 },
   H2DPRO: { width: 350, depth: 320, height: 325 },
   H2C: { width: 330, depth: 320, height: 325 },
-  H2S: { width: 340, depth: 320, height: 340 }
+  H2S: { width: 340, depth: 320, height: 340 },
+  H3C: { width: 330, depth: 320, height: 325 },
+  P3C: { width: 256, depth: 256, height: 260 }
 }
 
 /**
@@ -481,7 +505,8 @@ export function buildSceneManifest(
         filamentId,
         filamentName: filament?.filamentName ?? null,
         color: filament?.color ?? null,
-        subtype
+        subtype,
+        ...(metadata?.meshSource ? { meshSource: metadata.meshSource } : {})
       })
       instanceParts.push({
         entryPath: component.entryPath,
@@ -491,6 +516,8 @@ export function buildSceneManifest(
         ...(metadata?.processOverrides ? { processOverrides: metadata.processOverrides } : {}),
         ...(metadata?.textInfo ? { textInfo: metadata.textInfo } : {}),
         ...(metadata?.svgPart ? { svgPart: metadata.svgPart } : {}),
+        ...(metadata?.bambuShape ? { bambuShape: metadata.bambuShape } : {}),
+        ...(metadata?.meshSource ? { meshSource: metadata.meshSource } : {}),
         ...(cutConnectorVolumeIds?.has(volumeOrdinal) ? { cutConnector: true } : {})
       })
       if (isHelper) continue
@@ -549,7 +576,7 @@ export function buildSceneManifest(
 
   const filamentChanges = parseCustomGcodeToolChanges(customGcodeText, plate.index)
   const pauses = parseCustomGcodePauses(customGcodeText, plate.index)
-  const primeTower = parsePrimeTower(projectSettingsJson, plate.index)
+  const primeTower = parsePrimeTower(projectSettingsJson, plate.index, sourceBed.bed)
   const scene: ThreeMfScene = {
     plateIndex: plate.index,
     plateName: plate.name,
@@ -570,7 +597,64 @@ export function buildSceneManifest(
   return scene
 }
 
-function parsePrimeTower(projectSettingsJson: string | null, plateIndex: number): ThreeMfPrimeTower | null {
+/** How far BambuStudio keeps a tower it places itself from the edge of the bed, in mm. */
+export const PRIME_TOWER_EDGE_MARGIN = 15
+
+/** BambuStudio's own corner for a printer that names none (`WIPE_TOWER_DEFAULT_X_POS` / `_Y_POS`), in mm. */
+const DEFAULT_TOWER_CORNER = { x: 165, y: 250 }
+
+/**
+ * The corner a tower gets in a project that has not placed one: where its printer wants it, such as
+ * front right on an H3C and back left on an A1, or BambuStudio's default when the project does not
+ * say, as none did before BambuStudio 2.8.3.
+ *
+ * The setting is a fraction of the bed per axis, and the bed is the project's own `printable_area`,
+ * which is measured from the same corner as the tower's position. Either corner is pulled in from the
+ * edge of a bed the project states: both can be past it. A tower is drawn from its lower left corner
+ * and its real size is only known once the plate is built, so `width` stands in for both sides here.
+ *
+ * @param fallback The bed to measure from when the project states none; an unknown printer's starts below zero.
+ */
+function unplacedTowerCorner(
+  record: Record<string, unknown>,
+  width: number,
+  fallback: { minX: number; minY: number }
+): { x: number; y: number } {
+  const bed = parseBedExcludeAreas(record.printable_area).flat()
+  if (bed.length === 0) {
+    return { x: fallback.minX + DEFAULT_TOWER_CORNER.x, y: fallback.minY + DEFAULT_TOWER_CORNER.y }
+  }
+
+  const wanted = /^\s*(\d*\.?\d+)\s*[x,]\s*(\d*\.?\d+)\s*$/.exec(String([record.default_wipe_tower_pos].flat()[0] ?? ''))
+  const place = (fraction: string | undefined, distance: number, positions: number[]) => {
+    const min = Math.min(...positions)
+    const max = Math.max(...positions)
+    const lowest = min + PRIME_TOWER_EDGE_MARGIN
+    const highest = Math.max(lowest, max - PRIME_TOWER_EDGE_MARGIN - width)
+    const corner = fraction === undefined ? min + distance : min + Number(fraction) * (max - min)
+    return Math.min(highest, Math.max(lowest, corner))
+  }
+  return {
+    x: place(wanted?.[1], DEFAULT_TOWER_CORNER.x, bed.map((point) => point.x)),
+    y: place(wanted?.[2], DEFAULT_TOWER_CORNER.y, bed.map((point) => point.y))
+  }
+}
+
+/**
+ * The plate's prime tower, or null for a project that has none.
+ *
+ * A project that does not say, such as a new one whose printer is still to be chosen, gets one: every
+ * Bambu process turns the tower on, and the editor only shows it from the second material. Without it
+ * the choice of a printer switched on a tower nobody could see, saved without a position, which the
+ * engine then put where an H2D's right nozzle cannot reach.
+ *
+ * @param bed The bed to measure from when the project states none; an unknown printer's starts below zero.
+ */
+function parsePrimeTower(
+  projectSettingsJson: string | null,
+  plateIndex: number,
+  bed: { minX: number; minY: number }
+): ThreeMfPrimeTower | null {
   if (!projectSettingsJson) return null
   let parsed: unknown
   try {
@@ -580,19 +664,18 @@ function parsePrimeTower(projectSettingsJson: string | null, plateIndex: number)
   }
   if (!parsed || typeof parsed !== 'object') return null
   const record = parsed as Record<string, unknown>
-  if (!parseConfigBoolean(record.enable_prime_tower)) return null
+  if (record.enable_prime_tower !== undefined && !parseConfigBoolean(record.enable_prime_tower)) return null
   const index = Math.max(0, plateIndex - 1)
   const xs = nullableNumberArray(record.wipe_tower_x)
   const ys = nullableNumberArray(record.wipe_tower_y)
-  // BambuStudio's own defaults for a project that names no tower position
-  // (`WIPE_TOWER_DEFAULT_X_POS` / `_Y_POS`, PartPlate.cpp). Mid-bed, NOT hard against the left
-  // edge: the previous 15/220 put the tower inside a dual-nozzle machine's left-nozzle-only strip
-  // (an H2D's shared area starts at x=25), so a project that never positioned its tower opened
-  // unprintable, and saving baked that 15 in. See `lib/primeTowerReach.ts` for why the tower,
-  // unlike an object, may never sit in such a strip.
-  const x = xs[index] ?? xs[0] ?? 165
-  const y = ys[index] ?? ys[0] ?? 250
   const width = parseConfigNumber(record.prime_tower_width) ?? 35
+  // Never hard against the left edge: 15/220 once put the tower inside a dual-nozzle machine's
+  // left-nozzle-only strip (an H2D's shared area starts at x=25), so a project that never positioned
+  // its tower opened unprintable, and saving baked that in. See `lib/primeTowerReach.ts` for why the
+  // tower, unlike an object, may never sit in such a strip.
+  const unplaced = unplacedTowerCorner(record, width, bed)
+  const x = xs[index] ?? xs[0] ?? unplaced.x
+  const y = ys[index] ?? ys[0] ?? unplaced.y
   return { x, y, width, sizing: parsePrimeTowerSizing(record) }
 }
 
@@ -605,18 +688,30 @@ function parsePrimeTowerSizing(record: Record<string, unknown>): ThreeMfPrimeTow
   const savingMode = isPrimeVolumeSavingMode(record.prime_volume_mode)
   const primeVolumes = nullableNumberArray(record.filament_prime_volume).filter((value): value is number => value != null)
   const wipeVolume = savingMode ? 15 : (primeVolumes.length > 0 ? Math.max(...primeVolumes) : 45)
-  const layerHeight = parseConfigNumber(record.layer_height) ?? 0.2
+  const layerHeight = purgeLayerHeight(record, parseConfigNumber(record.layer_height) ?? 0.2)
   const infillGap = (parseConfigNumber(record.prime_tower_infill_gap) ?? 150) / 100
   const ribWall = record.prime_tower_rib_wall == null ? true : parseConfigBoolean(record.prime_tower_rib_wall)
   const ribWidth = parseConfigNumber(record.prime_tower_rib_width) ?? 8
   const extraRibLength = parseConfigNumber(record.prime_tower_extra_rib_length) ?? 0
+  const brimWidth = parseConfigNumber(record.prime_tower_brim_width) ?? 3
   // Number of physical extruders: nozzle_diameter is one entry per nozzle (2 ⇒ dual-nozzle).
   const extruderCount = Math.max(1, nullableNumberArray(record.nozzle_diameter).length || 1)
   const wrapping = parseConfigBoolean(record.enable_wrapping_detection)
-  const timelapse = typeof record.timelapse_type === 'string' ? record.timelapse_type.toLowerCase() : null
-  const needWipeTower = wrapping || timelapse === 'smooth'
+  // Stored as BambuStudio's number for it: 0 is traditional, 1 is smooth.
+  const isSmoothTimelapse = String([record.timelapse_type].flat()[0] ?? '') === '1'
+  const needWipeTower = wrapping || isSmoothTimelapse
   const spiralMode = parseConfigBoolean(record.spiral_mode)
-  return { wipeVolume, layerHeight, infillGap, ribWall, ribWidth, extraRibLength, extruderCount, needWipeTower, spiralMode }
+  // What one change of hotend or extruder pushes out, on the printers that ram before changing.
+  const largest = (value: unknown) => Math.max(0, ...nullableNumberArray(value).filter((entry): entry is number => entry != null))
+  const filamentDiameter = largest(record.filament_diameter) || 1.75
+  const changeVolume = largest(record.filament_change_length) * Math.PI * filamentDiameter ** 2 / 4
+  return {
+    wipeVolume, layerHeight, infillGap, ribWall, ribWidth, extraRibLength, brimWidth, extruderCount, needWipeTower, spiralMode,
+    changeVolume,
+    changesHotends: parseConfigBoolean(record.handle_hotend_as_extruder),
+    hasWrappingDetection: wrapping,
+    hasSmoothTimelapse: isSmoothTimelapse
+  }
 }
 
 /** BambuStudio's `prime_volume_mode` enum: "Saving" (or its index 1) halves purge to a flat 15. */
@@ -662,8 +757,10 @@ export function parseRootModelComponents(xml: string): Map<number, ThreeMfRootCo
       // volumes the editor adds): the referenced object lives in the root model entry.
       const entryPath = (attrs['p:path'] ?? attrs.path ?? '').replace(/^\/+/, '') || '3D/3dmodel.model'
       const objectId = Number.parseInt(attrs.objectid ?? '', 10)
-      const transform = parseThreeMfTransform(attrs.transform)
-      if (!Number.isInteger(objectId) || objectId <= 0 || !transform) continue
+      // A part with no transform, or one that cannot be read, sits at its mesh's own origin, as in
+      // BambuStudio. Leaving it out would also renumber every part after it, which edits address by place.
+      const transform = parseThreeMfTransform(attrs.transform) ?? [...IDENTITY_THREE_MF_TRANSFORM]
+      if (!Number.isInteger(objectId) || objectId <= 0) continue
       components.push({ entryPath, objectId, transform })
     }
 
@@ -678,9 +775,6 @@ export function parseRootModelComponents(xml: string): Map<number, ThreeMfRootCo
   }
   return out
 }
-
-/** Archive entry BambuStudio/Orca use for manual brim ears. */
-export const BRIM_EAR_POINTS_ENTRY = 'Metadata/brim_ear_points.txt'
 
 /**
  * The placed root objects in BambuStudio's own list order: the order each object is FIRST
@@ -723,10 +817,6 @@ export function parseRootModelObjectIdOrder(xml: string): number[] {
 }
 
 /**
- * Parse `Metadata/brim_ear_points.txt` ("object_id=<1-based ordinal>|x y z r ..." per
- * line, optional version header) into a map keyed by the ROOT 3MF object id.
- */
-/**
  * The machine's layer-height band from `project_settings.config`. Both keys are per-extruder
  * arrays; the first entry is taken, matching how the engine narrows the band across extruders.
  * Null when the project states neither, so the caller applies BambuStudio's default rule instead
@@ -748,32 +838,6 @@ export function parseLayerHeightLimits(projectSettingsJson: string | null | unde
   // so the whole band is reported as unknown and the caller applies the default rule.
   if (min == null || max == null || min <= 0 || max <= min) return null
   return { min, max }
-}
-
-export function parseBrimEarPoints(
-  text: string | null,
-  rootModelXml: string
-): Map<number, Array<{ x: number; y: number; z: number; radius: number }>> {
-  const out = new Map<number, Array<{ x: number; y: number; z: number; radius: number }>>()
-  if (!text) return out
-  const orderedObjectIds = parseRootModelObjectIdOrder(rootModelXml)
-  const lines = text.split('\n').map((line) => line.trim()).filter(Boolean)
-  if (lines[0]?.startsWith('brim_points_format_version=')) lines.shift()
-  for (const line of lines) {
-    const match = /^object_id=(\d+)\|(.*)$/.exec(line)
-    if (!match) continue
-    const ordinal = Number.parseInt(match[1] ?? '', 10)
-    const objectId = orderedObjectIds[ordinal - 1]
-    if (!objectId) continue
-    const values = (match[2] ?? '').split(/\s+/).map((value) => Number.parseFloat(value))
-    const points: Array<{ x: number; y: number; z: number; radius: number }> = []
-    for (let i = 0; i + 3 < values.length; i += 4) {
-      const [x, y, z, radius] = [values[i]!, values[i + 1]!, values[i + 2]!, values[i + 3]!]
-      if ([x, y, z, radius].every((value) => Number.isFinite(value))) points.push({ x, y, z, radius })
-    }
-    if (points.length > 0) out.set(objectId, points)
-  }
-  return out
 }
 
 /**
@@ -882,11 +946,13 @@ export function parseModelSettingsScene(xml: string): {
       // is left at 0 for the reopen path to resolve once it has parsed the artwork.
       const svgMatch = PRINTSTREAM_SVG_RE.exec(partBlock)
       const bambuMatch = BAMBU_SHAPE_RE.exec(partBlock)
+      const bambuShape = bambuMatch ? parseBambuStudioShape(bambuMatch[0]) : null
       const svgPart = svgMatch
         ? parseSvgPartRecord(svgMatch[0])
-        : bambuMatch
-          ? svgPartRecordFromBambuShape(parseBambuStudioShape(bambuMatch[0]))
+        : bambuShape
+          ? svgPartRecordFromBambuShape(bambuShape)
           : null
+      const meshSource = readMeshSource(partBlock)
       partMap.set(partId, {
         id: partId,
         name: readModelSettingsMetadataString(partBlock, 'name') ?? objectName,
@@ -895,7 +961,9 @@ export function parseModelSettingsScene(xml: string): {
         subtype,
         ...(Object.keys(partOverrides).length > 0 ? { processOverrides: partOverrides } : {}),
         ...(textInfo ? { textInfo } : {}),
-        ...(svgPart ? { svgPart } : {})
+        ...(svgPart ? { svgPart } : {}),
+        ...(svgPart && bambuShape && canWriteBambuStudioShape(bambuShape) ? { bambuShape } : {}),
+        ...(meshSource ? { meshSource } : {})
       })
     }
     if (partMap.size > 0) partsByObjectId.set(objectId, partMap)

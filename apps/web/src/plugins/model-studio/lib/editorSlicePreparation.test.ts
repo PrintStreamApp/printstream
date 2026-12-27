@@ -162,3 +162,19 @@ test('late recovery callbacks from a superseded slice leave the new dialog alone
   await first
   assert.deepEqual(harness.preparing, [true, true, false])
 })
+
+test('a slice keeps the project and the plate numbers of its click, whatever lands while it is prepared', async () => {
+  // Arrange all plates can finish meanwhile and renumber the plates. The request must not mix the
+  // plate the user asked for with a scene in which that number is another plate.
+  const received = { current: null as EditorSliceRequest | null }
+  const harness = preparationOptions((request) => { received.current = request })
+  const clicked = harness.options.stateRef.current!
+  const second = { ...clicked.plates[0]!, plateId: clicked.plates[0]!.plateId + 1, index: 2, name: 'Second' }
+  harness.options.stateRef.current = { ...clicked, plates: [...clicked.plates, second] }
+  harness.options.waitForPaint = async () => {
+    harness.options.stateRef.current = { ...clicked, plates: [{ ...second, index: 1 }] }
+  }
+  await startEditorSlicePreparation(2, harness.options)
+  assert.equal(received.current?.plate, 2)
+  assert.equal(received.current?.sceneEdit.plates.find((plate) => plate.index === 2)?.name, 'Second')
+})

@@ -18,10 +18,11 @@
 import { tr } from '../../../localization/i18n'
 import type { ProcessConfigResolver } from '../../../components/ProcessSettingsDialog'
 import type { ExportArrangedThreeMf, SaveArrangedThreeMf, SlicingPresetSummary } from '@printstream/shared'
+import { sceneEditImportIds } from '@printstream/shared'
 import { bakeClientThreeMf, bakeCompleteProjectThreeMf } from './clientThreeMfBake'
 import { PUBLIC_RETARGET_RESOLVERS } from './browserMachineRetarget'
 import { bakeOptionsFor, bakePassesFor } from './editorBakePasses'
-import { importIdsReferencedBy, type EditorImportStore } from './editorImportStore'
+import type { EditorImportStore } from './editorImportStore'
 import type { EditorSaveTarget } from './editorSaveTarget'
 import type { ThreeMfArchive } from './threeMfArchive'
 import { saveLocalProjectAs, suggestedSaveName, type LocalProjectFile } from './localProjectFile'
@@ -64,7 +65,7 @@ export function createLocalSaveTarget(options: LocalSaveTargetOptions): EditorSa
     const bakeArgs = [
       options.archive(),
       payload.sceneEdit,
-      await options.importStore.importsForBake(signal, importIdsReferencedBy(payload.sceneEdit)),
+      await options.importStore.importsForBake(signal, sceneEditImportIds(payload.sceneEdit)),
       bakeOptionsFor(payload),
       // Builtin machine/material lookups and the same stored-process resolver as the tune dialog.
       bakePassesFor(payload, {
@@ -121,7 +122,7 @@ export function createLocalSaveTarget(options: LocalSaveTargetOptions): EditorSa
       const { bytes } = await bakeCompleteProjectThreeMf(
         archive,
         input.sceneEdit,
-        await options.importStore.importsForBake(signal, importIdsReferencedBy(input.sceneEdit)),
+        await options.importStore.importsForBake(signal, sceneEditImportIds(input.sceneEdit)),
         input.objectProcessOverrides ? { objectProcessOverrides: input.objectProcessOverrides } : {},
         {
           stripHostScripts: true,

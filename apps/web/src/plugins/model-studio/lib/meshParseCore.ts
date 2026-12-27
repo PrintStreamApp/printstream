@@ -15,6 +15,7 @@
 import * as THREE from 'three'
 import { STLLoader } from 'three-stdlib'
 import { meshWithCreasedNormals } from './meshCreasedNormals'
+import { soupHasReversedFaces } from './meshWinding'
 
 export const THREE_MF_SMOOTH_NORMAL_ANGLE = THREE.MathUtils.degToRad(45)
 
@@ -49,6 +50,9 @@ export type TrianglePaintUserDataKey = (typeof TRIANGLE_PAINT_SOURCES)[number]['
 
 /** Every channel's codes for one mesh: the shape paint travels in across the worker boundary. */
 export type MeshPaintByChannel = Partial<Record<TrianglePaintUserDataKey, MeshPaintCodes>>
+
+/** `geometry.userData` key set to true on a mesh with reversed faces; absent otherwise. */
+export const REVERSED_FACES_USER_DATA_KEY = 'hasReversedFaces'
 
 /** Raw arrays parsed from one 3MF `<object>`'s mesh, before geometry processing. */
 export interface ThreeMfMeshArrays {
@@ -167,6 +171,8 @@ function prepareMeshGeometry(geometry: THREE.BufferGeometry): THREE.BufferGeomet
   const smoothed = meshWithCreasedNormals(geometry, THREE_MF_SMOOTH_NORMAL_ANGLE)
   const corrected = flattenPlanarPatchNormals(smoothed)
   corrected.computeBoundingSphere()
+  const soup = corrected.getAttribute('position').array as Float32Array
+  if (soupHasReversedFaces(soup)) corrected.userData[REVERSED_FACES_USER_DATA_KEY] = true
   return corrected
 }
 

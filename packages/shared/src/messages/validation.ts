@@ -14,8 +14,25 @@
  * {@link zodErrorText} is what the API throws (through `invalidRequest` in
  * `apps/api/src/lib/validation-error.ts`) and what a web form shows with `trText`.
  */
-import type { ZodError, ZodIssue } from 'zod'
+import { z, type ZodError } from 'zod'
 import { hasMessage, text, type LocalizedText, type MessageParams } from './catalogs.js'
+
+type ZodIssue = z.core.$ZodIssue
+
+/** Zod's message for a value that was not given at all; see the handler below. */
+const MISSING_VALUE_MESSAGE = 'Required'
+
+// A finished issue no longer says what it received, so a missing value would read as an invalid one
+// and "Name is required" would be lost. The raw issue still has the value, and this message carries
+// the answer to `isMissing`. A schema's own message still wins over it.
+z.config({
+  customError: (issue) => {
+    const missing = issue.input === undefined || issue.input === null
+    const reportsMissing = issue.code === 'invalid_type'
+      || (issue.code === 'invalid_value' && issue.inst instanceof z.ZodEnum)
+    return missing && reportsMissing ? MISSING_VALUE_MESSAGE : undefined
+  }
+})
 
 /**
  * Marks a Zod message as a catalog key. Returns the key unchanged; it exists so a schema's own
@@ -75,7 +92,7 @@ function templated(
 
 /** Whether the value the issue reports was missing altogether. */
 function isMissing(issue: ZodIssue): boolean {
-  return issue.code === 'invalid_type' && (issue.received === 'undefined' || issue.received === 'null')
+  return issue.message === MISSING_VALUE_MESSAGE
 }
 
 /** A size limit as a plain number, or null for an unusable one (a date, or infinity). */
@@ -85,8 +102,8 @@ function limitOf(value: unknown): number | null {
 }
 
 /** An exact length (`.length(n)`) that the text or list missed, in either direction. */
-function exactSizeText(issue: ZodIssue & { type: string }, count: number): LocalizedText {
-  if (issue.type === 'array') {
+function exactSizeText(issue: ZodIssue & { origin: string }, count: number): LocalizedText {
+  if (issue.origin === 'array') {
     return templated(issue, (field) => text('validation.exact-items', { count, field }), () => text('validation.exact-items-generic', { count }))
   }
   return templated(issue, (field) => text('validation.exact-length', { count, field }), () => text('validation.exact-length-generic', { count }))
@@ -94,24 +111,26 @@ function exactSizeText(issue: ZodIssue & { type: string }, count: number): Local
 
 /** Zod's own message for an issue, mapped to one of the templates by kind of problem. */
 function builtInIssueText(issue: ZodIssue): LocalizedText {
+  // A bad record key wraps the reason it was refused.
+  if (issue.code === 'invalid_key' && issue.issues[0]) return zodIssueText({ ...issue.issues[0], path: issue.path })
   if (isMissing(issue)) return templated(issue, (field) => text('validation.required', { field }), () => text('validation.required-generic'))
   if (issue.code === 'invalid_type' && issue.expected === 'number') {
     return templated(issue, (field) => text('validation.not-a-number', { field }), () => text('validation.invalid-generic'))
   }
   if (issue.code === 'too_small') {
     const min = limitOf(issue.minimum)
-    if (min !== null && issue.exact && (issue.type === 'string' || issue.type === 'array')) return exactSizeText(issue, min)
-    if (issue.type === 'string' && min !== null) {
+    if (min !== null && issue.exact && (issue.origin === 'string' || issue.origin === 'array')) return exactSizeText(issue, min)
+    if (issue.origin === 'string' && min !== null) {
       // An exclusive bound (`> n`) means at least n + 1 characters.
       const count = issue.inclusive ? min : min + 1
       if (count <= 1) return templated(issue, (field) => text('validation.required', { field }), () => text('validation.required-generic'))
       return templated(issue, (field) => text('validation.too-short', { count, field }), () => text('validation.too-short-generic', { count }))
     }
-    if (issue.type === 'array' && min !== null) {
+    if (issue.origin === 'array' && min !== null) {
       const count = issue.inclusive ? min : min + 1
       return templated(issue, (field) => text('validation.too-few-items', { count, field }), () => text('validation.too-few-items-generic', { count }))
     }
-    if (issue.type === 'number' && min !== null) {
+    if (issue.origin === 'number' && min !== null) {
       // `.positive()` and `.gt(n)` are exclusive: "more than n", not "at least n".
       if (!issue.inclusive) return templated(issue, (field) => text('validation.more-than', { min, field }), () => text('validation.too-small-generic', { min }))
       return templated(issue, (field) => text('validation.too-small', { min, field }), () => text('validation.too-small-generic', { min }))
@@ -119,24 +138,24 @@ function builtInIssueText(issue: ZodIssue): LocalizedText {
   }
   if (issue.code === 'too_big') {
     const max = limitOf(issue.maximum)
-    if (max !== null && issue.exact && (issue.type === 'string' || issue.type === 'array')) return exactSizeText(issue, max)
-    if (issue.type === 'string' && max !== null) {
+    if (max !== null && issue.exact && (issue.origin === 'string' || issue.origin === 'array')) return exactSizeText(issue, max)
+    if (issue.origin === 'string' && max !== null) {
       const count = issue.inclusive ? max : max - 1
       return templated(issue, (field) => text('validation.too-long', { count, field }), () => text('validation.too-long-generic', { count }))
     }
-    if (issue.type === 'array' && max !== null) {
+    if (issue.origin === 'array' && max !== null) {
       const count = issue.inclusive ? max : max - 1
       return templated(issue, (field) => text('validation.too-many-items', { count, field }), () => text('validation.too-many-items-generic', { count }))
     }
-    if (issue.type === 'number' && max !== null) {
+    if (issue.origin === 'number' && max !== null) {
       if (!issue.inclusive) return templated(issue, (field) => text('validation.less-than', { max, field }), () => text('validation.too-large-generic', { max }))
       return templated(issue, (field) => text('validation.too-large', { max, field }), () => text('validation.too-large-generic', { max }))
     }
   }
-  if (issue.code === 'invalid_string' && issue.validation === 'email') {
+  if (issue.code === 'invalid_format' && issue.format === 'email') {
     return templated(issue, (field) => text('validation.email', { field }), () => text('validation.email-generic'))
   }
-  if (issue.code === 'invalid_string' && issue.validation === 'url') {
+  if (issue.code === 'invalid_format' && issue.format === 'url') {
     return templated(issue, (field) => text('validation.url', { field }), () => text('validation.url-generic'))
   }
   return templated(issue, (field) => text('validation.invalid', { field }), () => text('validation.invalid-generic'))

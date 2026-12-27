@@ -58,6 +58,7 @@ import { slicerEngineVisibilityUpdateSchema, type SlicerEngineVisibility } from 
 import { env } from '../lib/env.js'
 import { slicerClient } from '../lib/slicer-client.js'
 import { slicingJobs } from '../lib/slicing-jobs.js'
+import { withoutClientPinnedNozzle } from '../lib/slicing-nozzle-inventory.js'
 import { resolveLibraryFileToLocalPath } from '../lib/bridge-library-files.js'
 import { readEntry } from '../lib/three-mf.js'
 import { enqueueLibraryPrint } from '../lib/library-printing.js'
@@ -340,6 +341,14 @@ slicingRouter.get('/flush-data', requireRequestPermission(LIBRARY_VIEW_PERMISSIO
   // Immutable per slicer image; let the browser keep it for the session.
   response.setHeader('Cache-Control', 'private, max-age=86400')
   response.json({ datasets })
+})
+
+/** Bambu's measured filament mixes, for the colour mixing dialog. Always 200, like the flush tables. */
+slicingRouter.get('/measured-mixes', requireRequestPermission(LIBRARY_VIEW_PERMISSION), async (request, response) => {
+  const targetId = typeof request.query.targetId === 'string' ? request.query.targetId : null
+  const recipes = await slicerClient.measuredMixes(targetId)
+  response.setHeader('Cache-Control', 'private, max-age=86400')
+  response.json({ recipes })
 })
 
 /**
@@ -748,7 +757,7 @@ slicingRouter.post('/jobs', requireRequestPermission(LIBRARY_UPLOAD_PERMISSION),
     sourcePath,
     targetBridgeId: sourceEntry.ownerBridgeId,
     executionPrinterModel,
-    request: parsed.data,
+    request: withoutClientPinnedNozzle(parsed.data),
     profileFiles
   })
   annotateRequestAuditLog(request, {

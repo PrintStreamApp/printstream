@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { editorMaterialUsage, liveColorPaintMaterialIds, liveSourceColorPaintMaterialIds, remapBaseMaterialPaint, replaceEditorMaterial, sceneObjectMaterialIds, sourceColorPaintMaterialIds, unverifiedSourceMaterialIds, withBaseMaterialReferences } from './materialReplacement'
+import { editorMaterialUsage, liveColorPaintMaterialIds, liveSourceColorPaintMaterialIds, remapBaseMaterialPaint, reorderEditorMaterials, replaceEditorMaterial, sceneObjectMaterialIds, sourceColorPaintMaterialIds, unverifiedSourceMaterialIds, withBaseMaterialReferences } from './materialReplacement'
 import { cloneEditorState, rebaseEditorStateFilamentIds, type EditorState } from './editorModel'
 import type { ThreeMfArchive } from './threeMfArchive'
 import { encodePaintTree } from './trianglePaintTree'
@@ -28,6 +28,21 @@ test('replacement covers scene, paint, settings, sequences and preserves the ori
   assert.equal(next.supportPaint?.['10:0']?.[0], '8')
   assert.equal(state.plates[0]?.instances[0]?.filamentId, 2)
   assert.equal(state.colorPaint?.['10:0']?.[0], '8')
+})
+
+test('a reorder renumbers what parts and height ranges name by position, and nothing that goes by id', () => {
+  const state = {
+    plates: [{ index: 1, instances: [{ source: { kind: 'object' }, objectId: 10, filamentId: 2, parts: [{ filamentId: 2 }],
+      heightRanges: [{ minZ: 0, maxZ: 5, settings: { layer_height: '0.2', extruder: '2' } }] }] }],
+    partProcessOverrides: { '10:0': { wall_filament: '2', wall_loops: '2' } },
+    addedParts: { 10: [{ filamentId: 2, settings: { support_interface_filament: '1' } }] }
+  } as unknown as EditorState
+  const next = reorderEditorMaterials(state, new Map([[1, 2], [2, 1]]))
+  assert.deepEqual(next.partProcessOverrides?.['10:0'], { wall_filament: '1', wall_loops: '2' })
+  assert.equal(next.addedParts?.[10]?.[0]?.settings?.support_interface_filament, '2')
+  assert.deepEqual(next.heightRanges?.[10]?.[0]?.settings, { layer_height: '0.2', extruder: '1' })
+  assert.equal(next.plates[0]?.instances[0]?.filamentId, 2)
+  assert.equal(state.partProcessOverrides?.['10:0']?.wall_filament, '2', 'undo needs the old scene')
 })
 
 test('unopened plates and subsequent brush strokes remap base paint through chained deletion and save renumbering', () => {

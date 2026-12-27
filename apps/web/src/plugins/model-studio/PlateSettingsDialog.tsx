@@ -49,7 +49,7 @@ import {
   type ProcessConfig
 } from '@printstream/shared'
 import { formatSettingValueForDisplay } from '../../components/settings/settingValueDisplay'
-import { matchPlateTypeByLabel, plateTypeDisplayLabel } from '../../lib/slicingPresetMatching'
+import { matchPlateTypeByLabel, plateTypeDisplayLabel, plateTypeRejectedWarning } from '../../lib/slicingPresetMatching'
 import { FormDialog } from '../../components/FormDialog'
 import { DialogSection } from '../../components/DialogSection'
 import { useResolvedProcessConfig } from './lib/useResolvedProcessConfig'
@@ -74,6 +74,8 @@ interface PlateSettingsDialogProps {
   plateTypeOptions: string[]
   /** The global bed type, named in the inherit option so the choice is not blind. */
   globalPlateType: string | null
+  /** The target printer, so a bed type it does not take can be flagged. Absent flags nothing. */
+  printerModel?: string | null
   /** Process context used to resolve the advisory skirt-collision warning. */
   processContext: {
     slicerTargetId: string
@@ -121,6 +123,7 @@ export function PlateSettingsDialog({
   settings,
   plateTypeOptions,
   globalPlateType,
+  printerModel = null,
   processContext,
   globalProcessOverrides,
   filaments,
@@ -161,6 +164,8 @@ export function PlateSettingsDialog({
   const unlistedPlateType = draft.plateTypeOverride && !selectedPlateTypeOption
     ? draft.plateTypeOverride
     : null
+  // The plate's own bed type can be one the target printer does not take: it is kept, and said.
+  const plateTypeWarning = plateTypeRejectedWarning(draft.plateTypeOverride, printerModel)
 
   const { config: presetConfig } = useResolvedProcessConfig({
     enabled: processContext != null,
@@ -315,6 +320,9 @@ export function PlateSettingsDialog({
             <Option key={option} value={option}>{plateTypeDisplayLabel(option)}</Option>
           ))}
         </Select>
+        {plateTypeWarning && (
+          <Alert size="sm" color="warning" variant="soft" sx={{ mt: 1 }}>{plateTypeWarning}</Alert>
+        )}
       </DialogSection>
 
       <DialogSection

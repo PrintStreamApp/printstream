@@ -20,22 +20,88 @@
  * pressure-advance-profiles route, so it is exported alongside the translator.
  */
 import {
+  addAmsBackupPayload,
+  moveAmsBackupPayload,
+  changeAmsSpoolsPayload,
+  moveNozzleRackHotendPayload,
+  rereadNozzleRackHotendPayload,
+  removeAmsBackupPayload,
+  resetAmsBackupsPayload,
+  setFilamentWeightPayload
+} from './ams-spool-command-payloads.js'
+import {
+  feedsHotendsDirectly,
+  isExternalTrayIndex,
+  isRackAmsUnitId,
+  rackHotendFedByTray,
   AMS_HT_TRAY_INDEX_MIN,
+  amsDryingTarget,
   amsTrayIndex,
+  amsUnitRotatesSpoolsWhileDrying,
   getPrinterControlCapabilities,
   printerCommandSchema,
   printerModelSchema,
   supportsPrinterSecondaryChamberLight,
   usesCoreXyMotionSystem,
   type Printer,
+  type PrinterNozzleDiameterSelection,
+  type PrinterNozzleFlow,
   text
 } from '@printstream/shared'
 import { badRequest } from './http-error.js'
+import { pressureAdvanceNozzleId } from './nozzle-type-code.js'
 import { printerManager } from './printer-manager.js'
 import { calibrationOption } from './printer-calibration.js'
 
+/** The coefficient of a K value typed by hand. Only an automatic calibration measures one. */
+const DEFAULT_PRESSURE_ADVANCE_N_COEF = 1.4
 const VIRTUAL_TRAY_SETTING_ID = 254
+
+/**
+ * The `tray_id` of a filament-setting command for an external spool. BambuStudio sends 254 for both
+ * classic holders and the slot (0) for a nozzle rack's other ones; `ams_id` names the spool.
+ */
+function externalSpoolSettingTrayId(amsId: number): number {
+  return amsId >= VIRTUAL_TRAY_SETTING_ID ? VIRTUAL_TRAY_SETTING_ID : 0
+}
 const VIRTUAL_TRAY_UNLOAD_TARGET = 255
+
+type LiveStatus = ReturnType<typeof printerManager.getStatus>
+
+/** Whether the command goes to a printer with a hotend per slot (H3C, P3C). */
+function isOnDirectRack(status: LiveStatus): boolean {
+  return status !== undefined && feedsHotendsDirectly(status)
+}
+
+/**
+ * The `slot_id` of a single unload. 255 asks for whatever sits in the toolhead.
+ *
+ * On a direct-feed rack every hotend keeps its own filament, so the slot has to be named, as
+ * `255 - slot`. That is what BambuStudio sends from the two places its user can unload one slot there,
+ * for the built-in AMS and an attached one alike (`s_command_unload_filament` in `PageFilament.cpp`,
+ * `command_unload_slot` in `ConnectedSlots/ViewModelActions.cpp`). Its classic AMS panel still sends
+ * 255, and is hidden whenever the rack feeds directly (`StatusPanel`, `IsDirectConnectedRack`).
+ */
+function unloadSlotId(status: LiveStatus, slotId: number): number {
+  return isOnDirectRack(status) ? VIRTUAL_TRAY_UNLOAD_TARGET - slotId : VIRTUAL_TRAY_UNLOAD_TARGET
+}
+
+/**
+ * The `extruder_id` of a load or unload. A direct-feed rack has one extruder, which BambuStudio always
+ * names; elsewhere it goes out only when the command carries one.
+ */
+function spoolChangeExtruder(status: LiveStatus, extruderId: number | undefined): { extruder_id?: number } {
+  if (isOnDirectRack(status)) return { extruder_id: 0 }
+  return extruderId != null ? { extruder_id: extruderId } : {}
+}
+
+/**
+ * The `slot_id` of a slot's filament setting, only where a nozzle rack may need it. BambuStudio sends
+ * it beside `tray_id` to every printer; older ones have always been sent `tray_id` alone and keep that.
+ */
+function rackSlotSettingId(status: LiveStatus, amsId: number, slotId: number): { slot_id?: number } {
+  return isRackAmsUnitId(amsId) || isOnDirectRack(status) ? { slot_id: slotId } : {}
+}
 
 function resolveAmsChangeFilamentTarget(amsId: number, slotId: number): number {
   if (amsId < 16) {
@@ -61,10 +127,17 @@ function resolveCommandTrayId(
   return amsTrayIndex(unitType, amsId, slotId)
 }
 
+/**
+ * The MQTT payloads for one validated command.
+ *
+ * @param savedNozzleDiameters The sizes saved on the printer, used for a pressure-advance profile when
+ *   the live status names none.
+ */
 export function commandToMqttPayloads(
   model: string,
   command: ReturnType<typeof printerCommandSchema.parse>,
-  status: ReturnType<typeof printerManager.getStatus>
+  status: ReturnType<typeof printerManager.getStatus>,
+  savedNozzleDiameters: readonly PrinterNozzleDiameterSelection[] = []
 ): Record<string, unknown>[] {
   const normalizedModel = printerModelSchema.safeParse(model).success ? printerModelSchema.parse(model) : 'unknown'
 
@@ -108,6 +181,8 @@ export function commandToMqttPayloads(
       return [{ print: { command: 'ams_control', param: 'resume' } }]
     case 'confirmAmsFilamentExtruded':
       return [{ print: { command: 'ams_control', param: 'done' } }]
+    case 'stopAmsFilamentChange':
+      return [{ print: { command: 'ams_control', param: 'abort' } }]
     case 'stop':
       return [{ print: { command: 'stop' } }]
     case 'light':
@@ -133,7 +208,7 @@ export function commandToMqttPayloads(
       return [{
         system: {
           command: 'set_door_stat',
-          config: command.mode === 'notify' ? 1 : command.mode === 'pause' ? 2 : 0
+          config: DOOR_DETECTION_WIRE_VALUE[command.mode]
         }
       }]
     case 'setSmartNozzleBlobDetection':
@@ -147,6 +222,12 @@ export function commandToMqttPayloads(
       return [{ camera: { command: 'ipcam_resolution_set', resolution: command.resolution } }]
     case 'controlNozzleRack':
       return [nozzleRackControlPayload(command.action)]
+    case 'moveNozzleRackHotend':
+      return [moveNozzleRackHotendPayload(command.action, command.address)]
+    case 'rereadNozzleRackHotend':
+      return [rereadNozzleRackHotendPayload(command.address)]
+    case 'setFilamentWeight':
+      return [setFilamentWeightPayload(command)]
     case 'refresh':
       return [
         { info: { command: 'get_version' } },
@@ -214,6 +295,26 @@ export function commandToMqttPayloads(
           auto_switch_filament: command.enabled
         }
       }]
+    case 'addAmsBackup':
+      return [addAmsBackupPayload(status, command.main, command.backup)]
+    case 'removeAmsBackup':
+      return [removeAmsBackupPayload(command.spool)]
+    case 'moveAmsBackup':
+      return [moveAmsBackupPayload(command.spool, command.member, command.asFirst)]
+    case 'resetAmsBackups':
+      return [resetAmsBackupsPayload(command.groupId)]
+    case 'changeAmsSpools': {
+      const [only, ...others] = command.slots
+      if (!only || others.length > 0) return [changeAmsSpoolsPayload(command.action, command.slots)]
+      if (isExternalTrayIndex(only.amsId)) {
+        const type = command.action === 'load' ? 'loadExternalSpool' as const : 'unloadExternalSpool' as const
+        return commandToMqttPayloads(model, { type, amsId: only.amsId, nozzleTemp: 210 }, status)
+      }
+      // BambuStudio sends a lone slot with the ordinary command too, at this temperature. Its batch list
+      // then unloads with slot id 255; we name the slot, as its per-slot buttons do (`unloadSlotId`).
+      const type = command.action === 'load' ? 'loadAmsFilament' as const : 'unloadAmsFilament' as const
+      return commandToMqttPayloads(model, { type, ...only, nozzleTemp: 210 }, status)
+    }
     // The one payload here under a top-level key other than `print`. `stampSequenceId` walks every
     // top-level object, so this is stamped like any other; do not "normalize" it under `print`,
     // where the firmware does not look for it.
@@ -233,26 +334,32 @@ export function commandToMqttPayloads(
           command: 'ams_reset'
         }
       }]
-    case 'startAmsDrying':
+    case 'startAmsDrying': {
+      const unit = status?.ams.find((entry) => entry.unitId === command.amsId)
       return [{
         print: {
           command: 'ams_filament_drying',
           ams_id: command.amsId,
+          ...amsDryingStartTarget(unit),
           mode: 1,
           filament: command.filamentType,
           temp: command.temperature,
           duration: command.durationHours,
           humidity: 0,
-          rotate_tray: command.rotateTray,
+          // Decided from the live unit, never the request: a unit that cannot pull filament back
+          // must not be asked to turn its spools, whatever a client sends.
+          rotate_tray: command.rotateTray && (unit ? amsUnitRotatesSpoolsWhileDrying(unit.type) : true),
           cooling_temp: command.coolingTemp,
           close_power_conflict: command.closePowerConflict
         }
       }]
+    }
     case 'stopAmsDrying':
       return [{
         print: {
           command: 'ams_filament_drying',
           ams_id: command.amsId,
+          ...(isDriedByModule(status, command.amsId) ? { is_ht: 1 } : {}),
           mode: 0,
           filament: '',
           temp: 0,
@@ -292,6 +399,7 @@ export function commandToMqttPayloads(
         print: {
           command: 'ams_filament_setting',
           ams_id: command.amsId,
+          ...rackSlotSettingId(status, command.amsId, command.slotId),
           tray_id: command.slotId,
           tray_info_idx: command.trayInfoIdx,
           tray_color: command.trayColor.toUpperCase(),
@@ -306,6 +414,7 @@ export function commandToMqttPayloads(
         print: {
           command: 'ams_filament_setting',
           ams_id: command.amsId,
+          ...rackSlotSettingId(status, command.amsId, command.slotId),
           tray_id: command.slotId,
           tray_info_idx: '',
           tray_type: '',
@@ -320,12 +429,12 @@ export function commandToMqttPayloads(
       return [{
         print: {
           command: 'ams_change_filament',
-          curr_temp: command.nozzleTemp,
+          curr_temp: command.currentNozzleTemp ?? command.nozzleTemp,
           tar_temp: command.nozzleTemp,
           ams_id: command.amsId,
           target: resolveAmsChangeFilamentTarget(command.amsId, command.slotId),
           slot_id: command.slotId,
-          ...(command.extruderId != null ? { extruder_id: command.extruderId } : {})
+          ...spoolChangeExtruder(status, command.extruderId)
         }
       }]
     case 'unloadAmsFilament':
@@ -336,8 +445,8 @@ export function commandToMqttPayloads(
           tar_temp: command.nozzleTemp,
           ams_id: command.amsId,
           target: VIRTUAL_TRAY_UNLOAD_TARGET,
-          slot_id: VIRTUAL_TRAY_UNLOAD_TARGET,
-          ...(command.extruderId != null ? { extruder_id: command.extruderId } : {})
+          slot_id: unloadSlotId(status, command.slotId),
+          ...spoolChangeExtruder(status, command.extruderId)
         }
       }]
     case 'setExternalSpool':
@@ -348,7 +457,7 @@ export function commandToMqttPayloads(
           // Virtual spools still use slot 0. `tray_id` remains the firmware's shared
           // virtual-tray marker, rather than identifying which of the two spools this is.
           slot_id: 0,
-          tray_id: VIRTUAL_TRAY_SETTING_ID,
+          tray_id: externalSpoolSettingTrayId(command.amsId),
           tray_info_idx: command.trayInfoIdx,
           tray_color: command.trayColor.toUpperCase(),
           tray_type: command.trayType,
@@ -363,7 +472,7 @@ export function commandToMqttPayloads(
           command: 'ams_filament_setting',
           ams_id: command.amsId,
           slot_id: 0,
-          tray_id: VIRTUAL_TRAY_SETTING_ID,
+          tray_id: externalSpoolSettingTrayId(command.amsId),
           tray_info_idx: '',
           tray_type: '',
           tray_sub_brands: '',
@@ -377,12 +486,12 @@ export function commandToMqttPayloads(
       return [{
         print: {
           command: 'ams_change_filament',
-          curr_temp: command.nozzleTemp,
+          curr_temp: command.currentNozzleTemp ?? command.nozzleTemp,
           tar_temp: command.nozzleTemp,
           ams_id: command.amsId,
           target: command.amsId,
           slot_id: 0,
-          ...(command.extruderId != null ? { extruder_id: command.extruderId } : {})
+          ...spoolChangeExtruder(status, command.extruderId)
         }
       }]
     case 'unloadExternalSpool':
@@ -394,11 +503,11 @@ export function commandToMqttPayloads(
           ams_id: command.amsId,
           target: VIRTUAL_TRAY_UNLOAD_TARGET,
           slot_id: VIRTUAL_TRAY_UNLOAD_TARGET,
-          ...(command.extruderId != null ? { extruder_id: command.extruderId } : {})
+          ...spoolChangeExtruder(status, command.extruderId)
         }
       }]
     case 'selectAmsPressureAdvanceProfile': {
-      const context = resolvePressureAdvanceCommandContext(status, command.amsId)
+      const context = resolvePressureAdvanceCommandContext(status, command.amsId, command.slotId, { savedNozzleDiameters, requestedDiameter: command.nozzleDiameter })
       return [{
         print: {
           command: 'extrusion_cali_sel',
@@ -408,44 +517,54 @@ export function commandToMqttPayloads(
           cali_idx: command.caliIdx,
           filament_id: command.filamentId,
           extruder_id: context.extruderId,
-          nozzle_id: formatPressureAdvanceNozzleId(context.nozzleTypeCode, context.nozzleDiameter),
+          nozzle_id: pressureAdvanceNozzleId(context.nozzleFlow, context.nozzleDiameter),
+          ...context.hotendPosition,
           nozzle_diameter: context.nozzleDiameter
         }
       }]
     }
     case 'createAmsPressureAdvanceProfile': {
-      const context = resolvePressureAdvanceCommandContext(status, command.amsId)
+      const context = resolvePressureAdvanceCommandContext(status, command.amsId, command.slotId, { savedNozzleDiameters, requestedDiameter: command.nozzleDiameter })
+      // The slot's own nozzle, whatever the command names: the profile is looked up there afterwards,
+      // and BambuStudio's new-profile dialog starts on the fitted size too (`CaliHistoryDialog.cpp`). A client that
+      // names 0.4 mm by default would otherwise file it where it is neither found nor used.
+      const { extruderId, nozzleDiameter } = context
       return [{
         print: {
           command: 'extrusion_cali_set',
-          nozzle_diameter: command.nozzleDiameter,
+          nozzle_diameter: nozzleDiameter,
           filaments: [
             {
               tray_id: resolveCommandTrayId(status, command.amsId, command.slotId),
               ams_id: command.amsId,
               slot_id: command.slotId,
-              extruder_id: command.extruderId,
+              // Naming a stored profile overwrites it in place, as Bambu Studio's Edit does.
+              ...(command.replaces ? { cali_idx: command.replaces.caliIdx } : {}),
+              extruder_id: extruderId,
               filament_id: command.filamentId,
               setting_id: command.settingId,
               name: command.profileName,
               k_value: command.kValue.toFixed(6),
-              n_coef: '1.400000',
-              nozzle_id: formatPressureAdvanceNozzleId(context.nozzleTypeCode, command.nozzleDiameter),
-              nozzle_diameter: command.nozzleDiameter
+              n_coef: (command.replaces?.nCoef ?? DEFAULT_PRESSURE_ADVANCE_N_COEF).toFixed(6),
+              nozzle_id: command.replaces?.nozzleId ?? pressureAdvanceNozzleId(context.nozzleFlow, nozzleDiameter),
+              nozzle_diameter: nozzleDiameter,
+              ...context.hotendPosition
             }
           ]
         }
       }]
     }
     case 'deleteAmsPressureAdvanceProfile': {
-      const context = resolvePressureAdvanceCommandContext(status, command.amsId)
+      const context = resolvePressureAdvanceCommandContext(status, command.amsId, command.slotId, { savedNozzleDiameters, requestedDiameter: command.nozzleDiameter })
       return [{
         print: {
           command: 'extrusion_cali_del',
           extruder_id: context.extruderId,
-          nozzle_id: formatPressureAdvanceNozzleId(context.nozzleTypeCode, context.nozzleDiameter),
+          // The profile's own id, as BambuStudio sends: earlier versions filed some under another name.
+          nozzle_id: command.nozzleId ?? pressureAdvanceNozzleId(context.nozzleFlow, context.nozzleDiameter),
           filament_id: command.filamentId,
           cali_idx: command.caliIdx,
+          ...context.hotendPosition,
           nozzle_diameter: context.nozzleDiameter
         }
       }]
@@ -458,7 +577,7 @@ export function commandToMqttPayloads(
           command: 'extrusion_cali_set',
           tray_id: resolveCommandTrayId(status, command.amsId, command.slotId),
           k_value: command.kValue.toFixed(6),
-          n_coef: '1.400000'
+          n_coef: DEFAULT_PRESSURE_ADVANCE_N_COEF.toFixed(6)
         }
       }]
     }
@@ -521,19 +640,55 @@ function printOptionToMqttPayload(
       return { system: { command: 'print_cache_set', config: command.enabled } }
     case 'cameraAutoRecord':
       return { camera: { command: 'ipcam_record_set', control: command.enabled ? 'enable' : 'disable' } }
+    case 'sensorAirPrintingDetection':
+      // Not `air_print_detect`, the older AMS-side switch BambuStudio sends from a neighbouring
+      // checkbox: this is the option reported in `fun2` bit 32 and `cfg` bit 41.
+      return { print: { command: 'print_option', air_printing_detection: command.enabled } }
   }
 }
 
+const DOOR_DETECTION_WIRE_VALUE = { off: 0, notify: 1, pause: 2, slow: 3 } as const
+
+type CommandAmsUnit = NonNullable<ReturnType<typeof printerManager.getStatus>>['ams'][number]
+
+/**
+ * The part of a start-drying command that says WHAT to dry, beyond the unit id.
+ *
+ * BambuStudio 2.9 sends `zone_id` on every start, 0 for a unit that reports no zones
+ * (`DevDryer::CtrlStartDrying`). We send it only for a unit that reports zones, or for the P3C's
+ * drying module: nobody has seen what AMS 2 Pro or AMS HT firmware from before zones existed does
+ * with the extra field, and those units dry correctly without it today. The module is always zone 0
+ * and is marked with `is_ht` (`DevDryer::FillCommandTarget`).
+ */
+function amsDryingStartTarget(unit: CommandAmsUnit | undefined): Record<string, number> {
+  const target = unit ? amsDryingTarget(unit) : null
+  if (target?.kind === 'module') return { zone_id: 0, is_ht: 1 }
+  if (target?.kind === 'zone' && target.zoneId != null) return { zone_id: target.zoneId }
+  return {}
+}
+
+/** Whether the P3C's drying module, rather than the AMS itself, dries this unit. */
+function isDriedByModule(status: ReturnType<typeof printerManager.getStatus>, amsId: number): boolean {
+  const unit = status?.ams.find((entry) => entry.unitId === amsId)
+  return unit?.dryingModule != null
+}
+
+/**
+ * A rack maintenance command. The H2C's "raise row A/B" and a direct-feed rack's "raise/lower" are
+ * the same two wire actions, meaning different movements. The re-read carries the mode BambuStudio
+ * 2.9 sends to every rack, whatever its model or firmware (`DevNozzleRack::CtrlRackReadAll`).
+ */
 function nozzleRackControlPayload(
-  action: 'home' | 'raiseA' | 'raiseB' | 'refreshAll'
+  action: 'home' | 'raiseA' | 'raiseB' | 'raise' | 'lower' | 'refreshAll'
 ): Record<string, unknown> {
   if (action === 'refreshAll') {
-    return { print: { command: 'holder_nozzle_refresh', id: 0xff } }
+    return { print: { command: 'holder_nozzle_refresh', id: 0xff, mode: 1 } }
   }
+  const wireAction = { home: 0, raiseA: 1, raise: 1, raiseB: 2, lower: 2 }[action]
   return {
     print: {
       command: 'nozzle_holder_ctrl',
-      action: action === 'raiseA' ? 1 : action === 'raiseB' ? 2 : 0
+      action: wireAction
     }
   }
 }
@@ -564,15 +719,56 @@ function requireDetectionSensitivity(
   return command.sensitivity
 }
 
+/** The nozzle a slot's pressure-advance profiles belong to. */
+export interface PressureAdvanceCommandContext {
+  extruderId: number
+  nozzleDiameter: string
+  /** Null when the printer does not say. */
+  nozzleFlow: PrinterNozzleFlow | null
+  /** Only on a direct-feed rack, when the hotend's position is known. */
+  hotendPosition?: PressureAdvanceHotendPosition
+  /** Only on a direct-feed rack: whether that hotend is on the toolhead right now. */
+  hotendMounted?: boolean
+}
+
+/** Where a nozzle's size comes from when the live status does not name it. */
+interface NozzleSizeFallbacks {
+  /** The sizes saved on the printer. */
+  savedNozzleDiameters?: readonly PrinterNozzleDiameterSelection[]
+  /** The size the command itself carries. */
+  requestedDiameter?: string
+}
+
 /**
- * Resolves the extruder/nozzle context for a pressure-advance command from
- * live status. Shared by `commandToMqttPayloads` and the pressure-advance
- * profiles route.
+ * Resolves the extruder/nozzle context for a pressure-advance command from live status. Shared by
+ * `commandToMqttPayloads` and the pressure-advance profiles route.
+ *
+ * A size the status leaves out (seen on an H2D) comes from the printer's saved one, then from the
+ * request, and is never made up: a profile filed under another size is neither found nor used.
+ *
+ * Throws when a rack printer does not say which hotend the slot feeds, or when no size is known.
  */
 export function resolvePressureAdvanceCommandContext(
   status: ReturnType<typeof printerManager.getStatus>,
-  amsId: number
-): { extruderId: number; nozzleDiameter: string; nozzleTypeCode: string | null } {
+  amsId: number,
+  slotId = 0,
+  fallbacks: NozzleSizeFallbacks = {}
+): PressureAdvanceCommandContext {
+  if (isOnDirectRack(status)) {
+    // One extruder, and the slot's own hotend rather than whichever is mounted.
+    const trayIndex = isExternalTrayIndex(amsId) ? amsId : resolveCommandTrayId(status, amsId, slotId)
+    const hotend = rackHotendFedByTray(status, trayIndex)
+    // A guess would file the profile under another nozzle, where it is neither used nor found.
+    if (!hotend?.diameter || !hotend.typeCode) throw badRequest(text('error.printer-commands.slot-hotend-unknown'))
+    return {
+      extruderId: 0,
+      nozzleDiameter: hotend.diameter,
+      nozzleFlow: hotend.flow,
+      hotendMounted: !hotend.onRack,
+      ...pressureAdvanceHotendPosition(hotend)
+    }
+  }
+
   const extruderId = amsId === 254
     ? 1
     : amsId === 255
@@ -580,15 +776,37 @@ export function resolvePressureAdvanceCommandContext(
       : status?.ams.find((unit) => unit.unitId === amsId)?.nozzleId ?? 0
 
   const nozzle = status?.nozzles.find((entry) => entry.extruderId === extruderId)
+  const savedDiameter = fallbacks.savedNozzleDiameters?.find((entry) => entry.extruderId === extruderId)?.diameter
+  const nozzleDiameter = nozzle?.diameter ?? savedDiameter ?? fallbacks.requestedDiameter
+  if (!nozzleDiameter) throw badRequest(text('error.printer-commands.slot-nozzle-size-unknown'))
   return {
     extruderId,
-    nozzleDiameter: nozzle?.diameter ?? '0.4',
-    nozzleTypeCode: nozzle?.typeCode ?? 'HS00'
+    nozzleDiameter,
+    nozzleFlow: nozzle?.flow ?? null
   }
 }
 
-function formatPressureAdvanceNozzleId(nozzleTypeCode: string | null, nozzleDiameter: string): string {
-  return `${nozzleTypeCode ?? 'HS00'}-${nozzleDiameter}`
+/** The two fields that tie a pressure-advance profile to one hotend of a direct-feed rack. */
+export interface PressureAdvanceHotendPosition {
+  nozzle_pos: number
+  nozzle_sn: string
+}
+
+/** BambuStudio's `DevNozzle::GetNozzlePosId`: a rack position is its address plus 16. */
+const RACK_NOZZLE_POS_OFFSET = 0x10
+
+/**
+ * Where a profile's hotend sits, as BambuStudio sends it on every pressure-advance command for a
+ * rack hotend (`MachineObject::command_set_pa_calibration`): the position whenever it is known, with
+ * whatever serial the hotend reports, an empty one included. Without the position the printer is left
+ * to file the value under the hotend it has mounted.
+ */
+function pressureAdvanceHotendPosition(
+  hotend: { address?: number | null; onRack: boolean; nozzleId: number; serialNumber?: string | null }
+): { hotendPosition?: PressureAdvanceHotendPosition } {
+  const address = hotend.address ?? (hotend.onRack ? hotend.nozzleId : null)
+  if (address == null) return {}
+  return { hotendPosition: { nozzle_pos: address + RACK_NOZZLE_POS_OFFSET, nozzle_sn: hotend.serialNumber ?? '' } }
 }
 
 function lightNodeToMqttNode(node: Extract<ReturnType<typeof printerCommandSchema.parse>, { type: 'light' }>['node']): string {

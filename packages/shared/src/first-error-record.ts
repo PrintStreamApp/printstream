@@ -9,7 +9,7 @@ import { z } from 'zod'
 export function firstErrorRecord<Value extends z.ZodTypeAny>(
   keySchema: z.ZodType<string>,
   valueSchema: Value
-): z.ZodType<Record<string, z.output<Value>>, z.ZodTypeDef, Record<string, z.input<Value>>> {
+): z.ZodType<Record<string, z.output<Value>>, Record<string, z.input<Value>>> {
   return z.record(z.string(), z.unknown()).transform((source, context) => {
     const result: Record<string, z.output<Value>> = {}
     for (const [key, value] of Object.entries(source)) {
@@ -23,5 +23,5 @@ export function firstErrorRecord<Value extends z.ZodTypeAny>(
       if (parsedKey.success && parsedValue?.success) result[parsedKey.data] = parsedValue.data as z.output<Value>
     }
     return result
-  }) as unknown as z.ZodType<Record<string, z.output<Value>>, z.ZodTypeDef, Record<string, z.input<Value>>>
+  }) as unknown as z.ZodType<Record<string, z.output<Value>>, Record<string, z.input<Value>>>
 }

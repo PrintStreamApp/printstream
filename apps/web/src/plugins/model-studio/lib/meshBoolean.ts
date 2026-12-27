@@ -24,7 +24,7 @@
  * their inputs fold in any order; difference is A minus B, which is why Studio keeps two lists and
  * why this takes two groups rather than a flat list.
  *
- * The EVALUATION is not here: it runs in a worker (`meshBooleanWorker.ts` via
+ * The EVALUATION is not here: it runs in a worker (`meshToolWorker.ts` via
  * `meshBooleanClient.ts`, over the DOM-free `meshBooleanCore.ts`) because CSG over two real models
  * is seconds of synchronous work. `evaluateMeshBoolean` is re-exported below so callers see one
  * module, and the split stays an implementation detail of where the work happens.
@@ -198,13 +198,14 @@ export interface MeshBooleanConsumptionPlan {
 /**
  * Studio's own rules for who survives an apply and whose helper volumes follow the result.
  *
- * Ported from `prepare_job_data`'s collection block (`GLGizmoMeshBoolean.cpp:2200-2229`) and the
- * deletion block that runs after the job (`:2898-2917`). Three of them are easy to get wrong.
+ * Ported from `prepare_job_data`'s collection block and the deletion block that runs after the job
+ * in `GLGizmoMeshBoolean.cpp`. Three of them are easy to get wrong.
  *
- * **Difference always consumes A, even under "keep the originals"** (`:2899` "Difference: Always
- * delete A group objects"). A has BECOME the result, so keeping it would leave two solids in the
- * same place, one of them the shape the user just carved away from; the toggle protects B, which
- * the operation only read. Union and intersection consume the whole working list or nothing.
+ * **"Keep the originals" keeps all of them, A in a difference included.** Studio 2.8 always
+ * consumed A; 2.9 stopped ("Keeping the originals keeps all of them, the difference minuend A
+ * included"), and the result is then a new object left where it was made. That holds in part mode
+ * too, where the caller makes the result its own object: overlapping parts of one object merge
+ * when sliced, so a result kept beside its operands inside it would change nothing.
  *
  * **A helper volume follows its object only where that object is consumed.** Under "keep the
  * originals" the sources survive and keep their own volumes, so carrying a copy onto the result too
@@ -224,9 +225,8 @@ export function planMeshBooleanConsumption(
   lists: MeshBooleanLists,
   options: { keepOriginals: boolean; solidPartsOnly: boolean }
 ): MeshBooleanConsumptionPlan {
-  const consumed = operation === 'difference'
-    ? [...lists.a, ...(options.keepOriginals ? [] : lists.b)]
-    : (options.keepOriginals ? [] : [...lists.working])
+  const taken = operation === 'difference' ? [...lists.a, ...lists.b] : [...lists.working]
+  const consumed = options.keepOriginals ? [] : taken
   if (!options.solidPartsOnly) return { consumed, carried: [], dropped: [] }
   const consumedSet = new Set(consumed)
   return {
@@ -306,11 +306,15 @@ export function meshBooleanTargetMode(counts: { objects: number; partsInOneObjec
 }
 
 // The evaluation, re-exported so a caller needs only this module. It runs off the main thread; see
-// `meshBooleanClient.ts` for the readiness handshake, the deadline, and the fallback.
-export { evaluateMeshBoolean } from './meshBooleanClient'
+// `meshToolWorkerClient.ts` for the readiness handshake, the deadline, and the fallback.
+export { evaluateMeshBoolean, runMeshBoolean } from './meshBooleanClient'
 // The closed-solid gate lives with the evaluation, not with the rules: it now WELDS the soup first
 // (see its own doc), which is the same cost class as the boolean and belongs on the same thread.
-export { isClosedSoup, MeshBooleanDataError, MeshBooleanOpenOperandError } from './meshBooleanCore'
+export {
+  isClosedSoup,
+  MeshBooleanOpenOperandError,
+  type MeshBooleanProgress
+} from './meshBooleanCore'
 
 /**
  * Whether an operand takes part in the evaluation, given the solid-parts toggle.

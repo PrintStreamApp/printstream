@@ -15,7 +15,7 @@ test('added-part manual and keyboard transforms use local placement and one hist
   const group = new THREE.Group()
   const rotor = new THREE.Group()
   rotor.rotation.z = Math.PI / 2
-  const part = new THREE.Group()
+  const part = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshBasicMaterial())
   part.userData.addedPartKey = 'part-1'
   group.add(rotor)
   rotor.add(part)
@@ -30,17 +30,21 @@ test('added-part manual and keyboard transforms use local placement and one hist
     uniformScale: false,
     recordHistory: () => events.push('history'),
     writeBackPart: (object) => { assert.equal(object, part); events.push('write') },
+    watchPartHost: (_part, change) => () => { events.push(`settle ${change}`) },
     syncSelectedTransform: (object) => { assert.equal(object, part); events.push('sync') },
     regenerateActivePlateThumbnail: () => events.push('thumbnail'),
-    mutateSelectedGroup: () => assert.fail('added part changed the object transform'),
+    scaleCoordinates: 'world', selectedGroups: () => [group],
+    changeSelection: () => assert.fail('added part changed the object transform'),
     nudgeSelection: () => assert.fail('added part nudged the object selection')
   }))
 
   result.current.applyManualPosition('z', 4)
   assert.equal(part.position.z, 4)
-  assert.deepEqual(events, ['history', 'write', 'sync', 'thumbnail'])
+  assert.deepEqual(events, ['history', 'write', 'settle move', 'sync', 'thumbnail'])
 
+  events.length = 0
   result.current.applyManualRotation('x', 90)
+  assert.deepEqual(events, ['history', 'write', 'settle reshape', 'sync', 'thumbnail'])
   assert.ok(Math.abs(part.rotation.x - Math.PI / 2) < 1e-6)
   result.current.applyManualScale('y', 150)
   assert.equal(part.scale.y, 1.5)
@@ -64,9 +68,11 @@ test('selected body falls through to instance transforms without part history', 
     uniformScale: true,
     recordHistory: () => events.push('part-history'),
     writeBackPart: () => assert.fail('body wrote as a part'),
+    watchPartHost: () => assert.fail('the body is the object'),
     syncSelectedTransform: () => events.push('part-sync'),
     regenerateActivePlateThumbnail: () => events.push('part-thumbnail'),
-    mutateSelectedGroup: (mutate) => { events.push('object'); mutate(group) },
+    scaleCoordinates: 'world', selectedGroups: () => [group],
+    changeSelection: (_kind, change) => { events.push('object'); change([group]) },
     nudgeSelection: (dx, dy) => events.push(`nudge:${dx},${dy}`)
   }))
 
@@ -79,6 +85,15 @@ test('selected body falls through to instance transforms without part history', 
   assert.deepEqual(group.scale.toArray(), [2, 2, 2])
   assert.ok(Math.abs(group.rotation.z - Math.PI / 4) < 1e-6)
   assert.deepEqual(events, ['object', 'object', 'object', 'nudge:2,-3'])
+
+  // What a field shows, typed again, is no edit.
+  events.length = 0
+  group.position.x = 7.0000004
+  result.current.applyManualPosition('x', 7)
+  result.current.applyManualRotation('z', 45)
+  result.current.applyManualScale('x', 200)
+  assert.deepEqual(events, [])
+  assert.equal(group.position.x, 7.0000004)
 })
 
 test('baked-part manual position composes with its mesh matrix before writeback', () => {
@@ -86,7 +101,7 @@ test('baked-part manual position composes with its mesh matrix before writeback'
   const part = new THREE.Group()
   part.userData.partRef = { componentObjectId: 20, partIndex: 2 }
   part.position.x = 1
-  const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial())
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial())
   mesh.position.x = 4
   part.add(mesh)
   group.add(part)
@@ -99,14 +114,16 @@ test('baked-part manual position composes with its mesh matrix before writeback'
     uniformScale: false,
     recordHistory: () => events.push('history'),
     writeBackPart: (object) => { assert.equal(object, part); events.push('write') },
+    watchPartHost: (_part, change) => () => { events.push(`settle ${change}`) },
     syncSelectedTransform: (object) => { assert.equal(object, part); events.push('sync') },
     regenerateActivePlateThumbnail: () => events.push('thumbnail'),
-    mutateSelectedGroup: () => assert.fail('baked part changed the object transform'),
+    scaleCoordinates: 'world', selectedGroups: () => [group],
+    changeSelection: () => assert.fail('baked part changed the object transform'),
     nudgeSelection: () => assert.fail('baked part nudged the object selection')
   }))
 
   result.current.applyManualPosition('x', 9)
   assert.equal(part.position.x, 5)
   assert.equal(mesh.position.x, 4)
-  assert.deepEqual(events, ['history', 'write', 'sync', 'thumbnail'])
+  assert.deepEqual(events, ['history', 'write', 'settle move', 'sync', 'thumbnail'])
 })

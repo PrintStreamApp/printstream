@@ -1,5 +1,6 @@
 /** Shared K command policy for calibration tests and saved-value application. */
-import { MAX_PA_K_VALUE, type PressureAdvanceMode } from './calibration.js'
+import type { PressureAdvanceMode } from './calibration.js'
+import { MAX_PA_K_VALUE } from './pressure-advance-limits.js'
 
 /** Internal slice metadata, consumed before filament settings are written to the engine input. */
 export const PRESSURE_ADVANCE_MODE_SETTING = 'printstream_pressure_advance_mode'

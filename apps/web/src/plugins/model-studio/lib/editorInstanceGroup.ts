@@ -12,6 +12,8 @@ import {
   type EditorState
 } from './editorModel'
 import { createThreeMfMatrix, disposeObject3D } from './threeMfScene'
+import { poseGroupFromInstance } from './editorObjectPose'
+import { measuredAddedPartMeshes } from './measuredPartObject'
 import type { LayerBandUniforms } from '../editorGeometry'
 import { buildImportedInstanceMeshes } from './editorImportedInstanceMeshes'
 import { buildSavedInstanceMeshes } from './editorSavedInstanceMeshes'
@@ -28,11 +30,32 @@ interface InstanceGroupBuilderOptions {
   addSessionPartMeshes: (group: THREE.Group, instance: EditorInstance) => void
 }
 
+/** What a built group is for. */
+export interface InstanceGroupPurpose {
+  /**
+   * The group is measured and thrown away, never drawn: it stands exactly as the scene's would, but
+   * holds only the printed meshes, without outlines, materials, paint or brim ear markers.
+   */
+  measureOnly?: boolean
+  /**
+   * The group is drawn once, for a plate's picture on its tile. A part of many triangles gets no
+   * edge outlines there: they cost the page far more than the rest of the picture, and at that size
+   * they are finer than a pixel on such a part.
+   */
+  forPicture?: boolean
+}
+
+/** The most triangles a part may have to be drawn with its outlines in a plate's picture. */
+const PICTURE_OUTLINE_TRIANGLES = 10_000
+
+/** Builds one instance as the viewport shows it, or bare for measuring. */
+export type InstanceGroupBuilder = (instance: EditorInstance, purpose?: InstanceGroupPurpose) => Promise<THREE.Group | null>
+
 /**
  * Return an async group builder. A saved object with no source or session-added geometry
  * returns null after disposing its empty group; a staged import may have a removed body.
  */
-export function createEditorInstanceGroupBuilder(options: InstanceGroupBuilderOptions) {
+export function createEditorInstanceGroupBuilder(options: InstanceGroupBuilderOptions): InstanceGroupBuilder {
   const {
     getState,
     resolveColorFilamentId,
@@ -45,7 +68,8 @@ export function createEditorInstanceGroupBuilder(options: InstanceGroupBuilderOp
     addSessionPartMeshes
   } = options
 
-  return async (instance: EditorInstance): Promise<THREE.Group | null> => {
+  return async (instance, { measureOnly = false, forPicture = false } = {}) => {
+    const outlineTriangleLimit = forPicture ? PICTURE_OUTLINE_TRIANGLES : undefined
     const group = new THREE.Group()
     group.userData.instanceKey = instance.key
     // Rotation belongs inside the outer scale so gizmo scaling follows bed axes.
@@ -76,7 +100,9 @@ export function createEditorInstanceGroupBuilder(options: InstanceGroupBuilderOp
         getFilamentColors,
         getLayerBandUniforms,
         fetchImportGeometry,
-        seedPaintOverlays
+        seedPaintOverlays,
+        measureOnly,
+        outlineTriangleLimit
       })
     } else {
       const placedParts = await buildSavedInstanceMeshes({
@@ -90,7 +116,9 @@ export function createEditorInstanceGroupBuilder(options: InstanceGroupBuilderOp
         getLayerBandUniforms,
         fetchGeometry,
         fetchImportGeometry,
-        seedPaintOverlays
+        seedPaintOverlays,
+        measureOnly,
+        outlineTriangleLimit
       })
       // Session-added volumes can be an object's only geometry. A helper-only object must
       // remain visible so the user can fix it, even though it has no printed part.
@@ -100,19 +128,12 @@ export function createEditorInstanceGroupBuilder(options: InstanceGroupBuilderOp
       }
     }
 
-    if (instance.exactMatrix) {
-      // A shearing foreign matrix cannot be reconstructed from editable T * R * S. The first
-      // transform edit deliberately bakes it to TRS in the editor session.
-      group.matrixAutoUpdate = false
-      group.matrix.copy(placement)
-      group.matrixWorldNeedsUpdate = true
-    } else {
-      group.matrixAutoUpdate = true
-      group.position.copy(instance.position)
-      group.scale.copy(instance.scale)
-      rotor.rotation.copy(instance.rotation)
-    }
+    poseGroupFromInstance(group, instance)
 
+    if (measureOnly) {
+      for (const mesh of measuredAddedPartMeshes(effectiveAddedParts(getState(), instance))) rotor.add(mesh)
+      return group
+    }
     addBrimEarMarkers(group, effectiveBrimEars(getState(), instance))
     addSessionPartMeshes(group, instance)
     return group

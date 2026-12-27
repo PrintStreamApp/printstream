@@ -140,6 +140,19 @@ test('the 3MF slot count wins when the request carries fewer mappings than the p
   assert.deepEqual(paths?.[0], { origin: 'requested', profileId: 'builtin:filament:petg' })
 })
 
+// The other half of the invariant: four presets for a project of one material segfault 2.9.2 while
+// it loads the project (exit 139, nothing logged but the version).
+test('materials the project does not hold are ignored, and the choices for its own are kept', async () => {
+  const sources = await buildFilamentSlotCoverage({
+    slots: [4, 3, 2, 1].map((projectFilamentId) => ({ projectFilamentId, profileId: `pick-${projectFilamentId}` })),
+    requestedProfileIds: new Set(['pick-1', 'pick-2', 'pick-3', 'pick-4']),
+    suppliedProfileIdsByName: new Map(),
+    embeddedPresetNames: ['Bambu PLA Basic @BBL P1S 0.4 nozzle'],
+    hasBuiltinPreset: async () => true
+  })
+  assert.deepEqual(sources, [{ origin: 'requested', profileId: 'pick-1' }])
+})
+
 test('a project with no filament slots loads no filaments', async () => {
   const paths = await buildFilamentSlotCoverage({
     slots: [],

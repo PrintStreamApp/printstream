@@ -59,8 +59,32 @@ export const slicerTargets = [
     family: 'bambustudio',
     version: '2.8.2.61',
     slicerName: 'Bambu Studio',
-    isDefault: true,
     downloadUrl: 'https://github.com/bambulab/BambuStudio/releases/download/v02.08.02.61/BambuStudio_ubuntu24.04-v02.08.02.61-20260820225108.AppImage'
+  },
+  {
+    id: 'bambustudio-2-9-1-70',
+    label: 'Bambu Studio 2.9.1.70',
+    family: 'bambustudio',
+    version: '2.9.1.70',
+    slicerName: 'Bambu Studio',
+    downloadUrl: 'https://github.com/bambulab/BambuStudio/releases/download/v02.09.01.70/BambuStudio_ubu24-v02.09.01.70-20261103183404.AppImage'
+  },
+  {
+    id: 'bambustudio-2-9-2-62',
+    label: 'Bambu Studio 2.9.2.62',
+    family: 'bambustudio',
+    version: '2.9.2.62',
+    slicerName: 'Bambu Studio',
+    downloadUrl: 'https://github.com/bambulab/BambuStudio/releases/download/v02.09.02.62/BambuStudio_ubu24-v02.09.02.62-20261124164959.AppImage'
+  },
+  {
+    id: 'bambustudio-2-9-2-65',
+    label: 'Bambu Studio 2.9.2.65',
+    family: 'bambustudio',
+    version: '2.9.2.65',
+    slicerName: 'Bambu Studio',
+    isDefault: true,
+    downloadUrl: 'https://github.com/bambulab/BambuStudio/releases/download/v02.09.02.65/BambuStudio_ubuntu24.04-v02.09.02.65-20261208142859.AppImage'
   },
   // BETAS. Bambu ships these as GitHub PRE-releases, and BambuStudio's own file-version refusal
   // tells users a 3MF should come from "the official version ... not a beta version". They exist

@@ -53,6 +53,12 @@ export function clearPrinterStorageThreeMfInspectionCache(printerId?: string): v
   }
 }
 
+/** Keep an inspection for the next caller, unless it was cancelled and so may lack what the file has. */
+function rememberInspection(cacheKey: string, result: PrinterStorageThreeMfInspection, signal: AbortSignal | undefined): void {
+  if (signal?.aborted) return
+  inspectionCache.set(cacheKey, { expiresAt: Date.now() + PRINTER_STORAGE_3MF_CACHE_TTL_MS, result })
+}
+
 export async function inspectPrinterStorageThreeMf(
   printer: Printer,
   printerPath: string,
@@ -77,10 +83,7 @@ export async function inspectPrinterStorageThreeMf(
       hasIndex: partial.index != null,
       hasThumbnail: partial.thumbnail != null
     })
-    inspectionCache.set(cacheKey, {
-      expiresAt: Date.now() + PRINTER_STORAGE_3MF_CACHE_TTL_MS,
-      result: partial
-    })
+    rememberInspection(cacheKey, partial, options.signal)
     return partial
   }
 
@@ -114,10 +117,7 @@ export async function inspectPrinterStorageThreeMf(
       bytesRead: archive.byteLength
     })
     if (index || thumbnail) {
-      inspectionCache.set(cacheKey, {
-        expiresAt: Date.now() + PRINTER_STORAGE_3MF_CACHE_TTL_MS,
-        result
-      })
+      rememberInspection(cacheKey, result, options.signal)
     }
     return result
   } finally {

@@ -1,9 +1,9 @@
 /**
  * Printer controls dialog extracted from `pages/PrintersView.tsx`: a tabbed
- * modal (lights, speed, temperatures, nozzles, fans, motion, extruder) that
+ * modal (lights, speed, temperatures, fans, motion, extruder) that
  * only enables controls supported and safe for the printer's current state,
- * and emits `PrinterControlCommand`s to its caller. The Nozzles tab appears
- * only on printers that report a nozzle rack (H2C).
+ * and emits `PrinterControlCommand`s to its caller. The nozzle
+ * rack has its own dialog (`NozzleRackDialog`).
  */
 import { useState } from 'react'
 import {
@@ -26,7 +26,6 @@ import {
 } from '@printstream/shared'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../ScrollableDialog'
 import { DialogSection } from '../DialogSection'
-import { NozzleRackSection } from './NozzleRackSection'
 import { FilamentTrackSwitchSection } from './FilamentTrackSwitchSection'
 import { BackAwareModal as Modal } from '../BackAwareModal'
 import { LightbulbIcon } from './PrinterGlyphs'
@@ -147,7 +146,6 @@ export function PrinterControlsDialog({
             <Tab value="printer">{tr('printer.controls.tab-lights')}</Tab>
             <Tab value="speed">{tr('printer.controls.tab-speed')}</Tab>
             <Tab value="temperature">{tr('printer.controls.tab-temperatures')}</Tab>
-            {status.nozzleRack != null && <Tab value="nozzles">{tr('printer.controls.tab-nozzles')}</Tab>}
             {status.filamentTrackSwitch?.installed === true && <Tab value="trackSwitch">{tr('printer.controls.tab-track-switch')}</Tab>}
             {hasFanControls && <Tab value="fans">{tr('printer.controls.tab-fans')}</Tab>}
             <Tab value="motion">{tr('printer.controls.tab-motion')}</Tab>
@@ -403,10 +401,6 @@ export function PrinterControlsDialog({
                 </DialogSection>
               )}
 
-              {activeTab === 'nozzles' && status.nozzleRack != null && (
-                <NozzleRackSection status={status} submitting={submitting} onSubmit={onSubmit} />
-              )}
-
               {activeTab === 'trackSwitch' && status.filamentTrackSwitch?.installed === true && (
                 <FilamentTrackSwitchSection status={status} />
               )}
@@ -482,7 +476,7 @@ export function PrinterControlsDialog({
               {activeTab === 'motion' && (
                 <DialogSection
                   title={tr('printer.controls.motion-title')}
-                  description={tr('printer.controls.current-stage', { stage: formatStageLabel(status) })}
+                  summary={tr('printer.controls.current-stage', { stage: formatStageLabel(status) })}
                   wrapInSheet={false}
                 >
                   <Sheet variant="soft" sx={{ p: 1.25, borderRadius: 'md' }}>

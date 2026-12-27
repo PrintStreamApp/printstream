@@ -7,6 +7,7 @@ import type { SceneEdit } from '../slicing.js'
 import { isProcessSettingKey } from '../process-settings.js'
 import { threeMfPartSubtypeCarriesFilament } from '../three-mf-part-subtype.js'
 import { serializeTextInfo, type TextInfo } from './text-info.js'
+import { meshSourceMetadata, type MeshSource } from './mesh-source.js'
 import {
   serializeBambuStudioShape,
   serializeSvgPartRecord,
@@ -130,7 +131,8 @@ export function applyAddedParts(
       modelSettingsXml, hostObjectId, partObjectId, part.subtype, part.name, part.settings, extruder,
       { ...(part.textInfo ? { textInfo: part.textInfo } : {}),
         ...(part.svgPart ? { svgPart: part.svgPart } : {}),
-        ...(part.bambuShape ? { bambuShape: part.bambuShape } : {}) }
+        ...(part.bambuShape ? { bambuShape: part.bambuShape } : {}),
+        ...(part.meshSource ? { meshSource: part.meshSource } : {}) }
     )
   }
   return { modelXml, modelSettingsXml }
@@ -149,6 +151,8 @@ interface ModelSettingsPartSidecars {
   textInfo?: TextInfo
   svgPart?: SvgPartRecord
   bambuShape?: BambuStudioShape
+  /** Not an authoring record: which file the mesh was loaded from, for lining up a revised one. */
+  meshSource?: MeshSource
 }
 
 /**
@@ -173,6 +177,7 @@ function addModelSettingsPartEntry(
     `    <part id="${partObjectId}" subtype="${escapeXmlAttribute(subtype)}">`,
     `      <metadata key="name" value="${escapeXmlAttribute(name)}"/>`,
     ...(extruder != null ? [`      <metadata key="extruder" value="${extruder}"/>`] : []),
+    ...meshSourceMetadata(sidecars?.meshSource).map((line) => `      ${line}`),
     ...settingsXml,
     // Each authoring record lives inside the <part> and is keyed to the VOLUME, which is why these
     // are authored here rather than alongside the object's own metadata. Studio's own writer emits

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  availableGcodeViewModes,
   emptyValueRange,
+  gcodeObjectColor,
   gcodeViewModeInfo,
   gcodeViewModeMetric,
   hasRangeSamples,
@@ -151,7 +153,48 @@ test('every offered mode has a metric except the categorical one, and none repea
 test('an unknown stored preference is rejected and falls back to the feature view', () => {
   // The preference is persisted per device, so a build that drops a mode must not restore into it.
   assert.equal(isGcodeViewMode('speed'), true)
-  assert.equal(isGcodeViewMode('layerTime'), false, 'a mode we do not offer is not accepted')
+  assert.equal(isGcodeViewMode('thermalIndex'), false, 'a mode we do not offer is not accepted')
   assert.equal(isGcodeViewMode(undefined), false)
-  assert.equal(gcodeViewModeInfo('layerTime' as never).mode, 'feature')
+  assert.equal(gcodeViewModeInfo('thermalIndex' as never).mode, 'feature')
+})
+
+test('the object, auxiliary fan and layer time views are offered only when they have something to show', () => {
+  const offered = (objectCount: number, fanPercents: number[], layerSeconds: number[] = []) => {
+    const auxFanSpeed = emptyValueRange()
+    for (const percent of fanPercents) updateValueRange(auxFanSpeed, percent)
+    const layerTime = emptyValueRange()
+    for (const seconds of layerSeconds) updateValueRange(layerTime, seconds)
+    return availableGcodeViewModes({ objectCount, auxFanSpeed, layerTime }).map((entry) => entry.mode)
+  }
+  const plain = offered(1, [0, 0])
+  assert.ok(plain.includes('filament'))
+  assert.equal(plain.includes('object') || plain.includes('auxFanSpeed') || plain.includes('layerTime'), false)
+  assert.ok(offered(1, [], [12, 40]).includes('layerTime'))
+  assert.ok(offered(2, []).includes('object'))
+  assert.ok(offered(1, [0, 70]).includes('auxFanSpeed'))
+})
+
+test('every object on a plate gets a colour of its own', () => {
+  for (const count of [1, 2, 7]) {
+    const colors = Array.from({ length: count }, (_, index) => gcodeObjectColor(index, count))
+    assert.equal(new Set(colors).size, count)
+    assert.equal(colors.includes(GCODE_RANGE_OUT_OF_RANGE_COLOR), false)
+  }
+})
+
+test('a logarithmic range gives equal ratios equal steps, in its colours and in its labels', () => {
+  const range = { ...emptyValueRange(), log: true }
+  for (const seconds of [1, 10, 100, 1000]) updateValueRange(range, seconds)
+  // 10 is a third of the way from 1 to 1000 in ratio, so it sits on stop 3 of 9.
+  assert.equal(rangeColorAt(range, 10), GCODE_RANGE_COLORS[3])
+  assert.equal(rangeColorAt(range, 100), GCODE_RANGE_COLORS[6])
+  assert.equal(rangeColorAt(range, 1), GCODE_RANGE_COLORS[0])
+  assert.equal(rangeColorAt(range, 1000), GCODE_RANGE_COLORS[9])
+  assert.ok(Math.abs(rangeValueAtStep(range, 3) - 10) < 1e-9)
+  assert.ok(Math.abs(rangeValueAtStep(range, 6) - 100) < 1e-9)
+  // The labels are the values that take each stop's colour.
+  for (const row of rangeLegendRows(range)) assert.equal(rangeColorAt(range, row.value * 1.0000001), row.color)
+  // A uniform scale, as the legend applies to estimated times, moves no colour.
+  const scaled = { ...range, min: range.min * 3, max: range.max * 3 }
+  assert.equal(rangeColorAt(scaled, 30), rangeColorAt(range, 10))
 })

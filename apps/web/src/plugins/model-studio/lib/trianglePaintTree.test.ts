@@ -9,6 +9,7 @@ import {
   remapColorPaintCode,
   remapColorPaintMap,
   isPaintTreeEmpty,
+  paintLeafCodeLength,
   paintTreeWithBrush,
   splitChildTriangles,
   walkPaintTree,
@@ -29,6 +30,24 @@ test('whole-triangle leaf codes match the Bambu nibble encoding', () => {
   assert.equal(encodePaintTree({ kind: 'leaf', state: 4 }), '1C')
   assert.deepEqual(decodePaintTree('8'), { kind: 'leaf', state: 2 })
   assert.deepEqual(decodePaintTree('1C'), { kind: 'leaf', state: 4 })
+})
+
+test('a leaf takes as many characters as its length says, and reads back, in every material', () => {
+  for (let state = 0; state <= 96; state += 1) {
+    const code = encodePaintTree({ kind: 'leaf', state })
+    assert.equal(code.length, paintLeafCodeLength(state), `material ${state}`)
+    assert.deepEqual(decodePaintTree(code), { kind: 'leaf', state })
+    assert.deepEqual(decodePaintTree(code.toLowerCase()), { kind: 'leaf', state })
+  }
+})
+
+test('a code that is cut short, is not hex, or nests without end is refused, not thrown on', () => {
+  assert.equal(decodePaintTree(''), null)
+  assert.equal(decodePaintTree('4G'), null)
+  assert.equal(decodePaintTree('C'), null, 'a material with its number missing')
+  assert.equal(decodePaintTree('43'), null, 'a four-way split with one child')
+  // Nothing but splits: each digit opens another level, which used to overflow the stack.
+  assert.equal(decodePaintTree('1'.repeat(100_000)), null)
 })
 
 test('split trees round-trip through encode/decode', () => {

@@ -345,6 +345,32 @@ export class SlicerClient {
   }
 
   /**
+   * Bambu's measured filament mixes from this target's resources, as raw JSON text. Null when no
+   * slicer answers or the engine has none: the browser then predicts colours with its own model.
+   */
+  async measuredMixes(targetId: string | null | undefined): Promise<string | null> {
+    for (const baseUrl of this.baseUrls) {
+      try {
+        const params = new URLSearchParams()
+        if (targetId?.trim()) params.set('targetId', targetId.trim())
+        const response = await fetch(`${baseUrl}/measured-mixes?${params.toString()}`, {
+          headers: this.headers(),
+          signal: AbortSignal.timeout(Math.min(env.SLICING_REQUEST_TIMEOUT_MS, 10_000))
+        })
+        if (!response.ok) {
+          console.warn('[slicer] measuredMixes failed', `slicer service at ${baseUrl} returned ${response.status}`)
+          continue
+        }
+        const body = await response.json() as { recipes?: unknown }
+        return typeof body.recipes === 'string' ? body.recipes : null
+      } catch (error) {
+        console.warn('[slicer] measuredMixes failed', `${baseUrl}: ${(error as Error).message}`)
+      }
+    }
+    return null
+  }
+
+  /**
    * BambuStudio's OWN computed flush matrix plus the settings it derived it from, so the browser
    * can check our port against the engine that will actually slice (`evaluateFlushCalibration`).
    *

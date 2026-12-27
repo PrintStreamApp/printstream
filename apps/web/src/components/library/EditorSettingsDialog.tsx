@@ -22,7 +22,7 @@ import { Button, DialogActions, ModalClose, Stack, Typography } from '@mui/joy'
 import type { EditorSidebarSideSetting } from '@printstream/shared'
 import { BackAwareModal } from '../BackAwareModal'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../ScrollableDialog'
-import { BuildPlateSettingCard, PanelPositionSettingCard } from '../settings/EditorViewportSettingsCards'
+import { ArrangeSettingCard, BuildPlateSettingCard, PanelPositionSettingCard, PointerSettingCard } from '../settings/EditorViewportSettingsCards'
 import { SlicerDeveloperModeCard } from '../settings/SlicerDeveloperModeCard'
 import { useViewportSettingsDeviceOnly } from '../../lib/editorViewportSettings'
 import { useTr } from '../../localization/i18n'
@@ -48,6 +48,8 @@ export function EditorSettingsDialog({ open, onClose }: {
           <Stack spacing={1.5}>
             <BuildPlateSettingCard />
             <PanelPositionSettingCard />
+            <ArrangeSettingCard />
+            <PointerSettingCard />
             {!deviceOnly && <SlicerDeveloperModeCard />}
           </Stack>
         </ScrollableDialogBody>

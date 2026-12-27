@@ -38,6 +38,14 @@ export class ModelFetchStallError extends Error {
   }
 }
 
+/** The server answered, but not with the file. */
+export class ModelFetchStatusError extends Error {
+  constructor(readonly status: number) {
+    super(tr('editor.import.request-failed', { status }))
+    this.name = 'ModelFetchStatusError'
+  }
+}
+
 export interface ModelFetchProgress {
   loadedBytes: number
   totalBytes: number | null
@@ -114,7 +122,7 @@ async function fetchModelBytesOnce(
   try {
     arm(headersMs, 'headers')
     const response = await fetch(url, { ...init, signal: controller.signal })
-    if (!response.ok) throw new Error(tr('editor.import.request-failed', { status: response.status }))
+    if (!response.ok) throw new ModelFetchStatusError(response.status)
     const declaredTotal = Number.parseInt(response.headers.get('x-uncompressed-content-length') ?? '', 10)
     const totalBytes = Number.isFinite(declaredTotal) && declaredTotal >= 0 ? declaredTotal : null
     onProgress?.({ loadedBytes: 0, totalBytes })

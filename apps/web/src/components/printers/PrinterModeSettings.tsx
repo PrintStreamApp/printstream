@@ -53,6 +53,13 @@ export function PrinterModeSettings({ settings, submitting, onSubmit }: PrinterM
                   <Option value="off">{tr('printer.mode.off')}</Option>
                   <Option value="notify">{tr('printer.mode.open-door-notify')}</Option>
                   <Option value="pause">{tr('printer.mode.open-door-pause')}</Option>
+                  {/* Offered only where the printer reports it. A printer already set to it from
+                      its own screen still needs the option, or the Select shows nothing. */}
+                  {(settings.openDoorDetection.slowDownSupported === true || settings.openDoorDetection.current === 'slow') && (
+                    <Option value="slow" disabled={settings.openDoorDetection.slowDownSupported !== true}>
+                      {tr('printer.mode.open-door-slow')}
+                    </Option>
+                  )}
                 </Select>
               </ModeSetting>
             )}

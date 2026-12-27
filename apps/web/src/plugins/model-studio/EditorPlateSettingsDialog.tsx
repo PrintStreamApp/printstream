@@ -7,6 +7,7 @@ import type { MutableRefObject } from 'react'
 import type { ProcessSettingOverrides } from '@printstream/shared'
 import type { ProcessConfigResolver } from '../../components/ProcessSettingsDialog'
 import type { SliceSettingsController } from '../../components/library/SliceSettingsPanel'
+import { resolveSliceDialogTargetPrinterModel } from '../../lib/slicingPresetMatching'
 import { PlateSettingsDialog, type PlateSettingsDraft } from './PlateSettingsDialog'
 import type { EditorState } from './lib/editorModel'
 import { assessEditorPlateByObjectLinkedCopies, selectedSliceEngine } from './lib/editorByObjectLinkedCopies'
@@ -47,6 +48,7 @@ export function EditorPlateSettingsDialog(props: EditorPlateSettingsDialogProps)
       // Use the target printer's supported beds so a plate cannot be pinned to an absent surface.
       plateTypeOptions={sliceConfig?.plateTypeOptions ?? []}
       globalPlateType={sliceConfig?.plateType.trim() || null}
+      printerModel={sliceConfig ? resolveSliceDialogTargetPrinterModel(sliceConfig.selectedPrinterModel, sliceConfig.selectedMachineProfile) : null}
       // With no process context the skirt warning stays silent instead of guessing.
       processContext={perObject ? {
         slicerTargetId: perObject.slicerTargetId,

@@ -17,7 +17,7 @@ function plate(objects: Array<{ id: number; feature?: string; points: Array<[num
     const [first, ...rest] = object.points
     lines.push(`G1 X${first![0]} Y${first![1]} F30000`)
     for (const [x, y] of rest) lines.push(`G1 X${x} Y${y} E0.5`)
-    lines.push('M625')
+    lines.push(`; stop printing object, unique label id: ${object.id}`, 'M625')
   }
   return lines.join('\n')
 }
@@ -120,9 +120,9 @@ test('the LOWEST conflicting layer is reported, not whichever is found first', (
     // Layers 1 and 2 conflict; layer 0 does not.
     const conflicting = index > 0
     lines.push('; start printing object, unique label id: 1', '; FEATURE: Outer wall')
-    lines.push(`G1 X0 Y10 Z${z} F30000`, `G1 X20 Y10 Z${z} E0.5`, 'M625')
+    lines.push(`G1 X0 Y10 Z${z} F30000`, `G1 X20 Y10 Z${z} E0.5`, '; stop printing object', 'M625')
     lines.push('; start printing object, unique label id: 2', '; FEATURE: Outer wall')
-    lines.push(`G1 X10 Y${conflicting ? 0 : 40} Z${z} F30000`, `G1 X10 Y${conflicting ? 20 : 60} Z${z} E0.5`, 'M625')
+    lines.push(`G1 X10 Y${conflicting ? 0 : 40} Z${z} F30000`, `G1 X10 Y${conflicting ? 20 : 60} Z${z} E0.5`, '; stop printing object', 'M625')
   }
   const conflict = findGcodeToolpathConflict(parseGcodeLayers(lines.join('\n')))
   assert.ok(conflict)

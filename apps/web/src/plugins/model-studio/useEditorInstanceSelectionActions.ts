@@ -5,7 +5,7 @@
  * printability changes use the same selection boundary as Delete and Paste.
  */
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
-import { findFreePlatePosition, placeInstanceAt, type EditorInstance, type EditorPlate } from './lib/editorModel'
+import { findFreePlatePosition, instancePlacedAt, placeInstanceAt, type EditorInstance, type EditorPlate } from './lib/editorModel'
 import type { PartRef, PartSelection } from './lib/selectionModel'
 
 interface InstanceSelectionActionOptions {
@@ -60,10 +60,7 @@ export function useEditorInstanceSelectionActions({
       let nextTarget = target
       for (const instance of moving) {
         const spot = findFreePlatePosition(nextTarget)
-        const moved: EditorInstance = { ...instance, position: instance.position.clone() }
-        moved.position.x = spot.x
-        moved.position.y = spot.y
-        nextTarget = { ...nextTarget, instances: [...nextTarget.instances, moved] }
+        nextTarget = { ...nextTarget, instances: [...nextTarget.instances, instancePlacedAt(instance, spot.x, spot.y)] }
       }
 
       return plates.map((plate) => {

@@ -63,6 +63,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from 'react-rout
 import { apiFetch } from '../lib/apiClient'
 import { prefetchSlicingPresets } from '../lib/slicingPresetsQuery'
 import { refreshSlicingJobs, seedSlicingJob } from '../lib/slicingJobsCache'
+import { abandonCancelledSliceJob } from '../lib/sliceJobSubmission'
 import {
   browserSliceResultIdentity,
   canReuseBrowserSliceResult,
@@ -603,6 +604,7 @@ export function LibraryView() {
       versionId?: string | null
       action: SliceFileSubmitAction
       keepDialogOpen?: boolean
+      signal?: AbortSignal
     } & SliceFileSubmitInput) => {
       const body = buildCreateSlicingJobBody(input, {
         sourceFileId: input.file.id,
@@ -615,6 +617,7 @@ export function LibraryView() {
       return await apiFetch<SlicingJobResponse>('/api/slicing/jobs', { method: 'POST', body })
     },
     onSuccess: (response, variables) => {
+      if (abandonCancelledSliceJob(queryClient, response.job, variables.signal)) return
       // Keep the slice dialog mounted underneath the print flow so its "Back" returns
       // to slice settings: the editor flow already keeps the editor open (keepDialogOpen),
       // and the slim "prepare for print" flow now stays mounted too. Other actions close
@@ -1671,6 +1674,7 @@ export function LibraryView() {
               versionId: options?.sourceFile ? null : sliceVersionId,
               action,
               keepDialogOpen: options?.keepDialogOpen,
+              signal: options?.signal,
               ...input
             }
             const cached = cachedSliceResultRef.current
@@ -1690,6 +1694,8 @@ export function LibraryView() {
             // replacement; failure is harmless because the server's unreferenced-output sweep owns
             // eventual cleanup.
             discardCachedSliceResult()
+            // The editor waits for the job: this host opens the result dialog before the editor's
+            // slice progress closes, so the bare editor never shows between the two.
             if (options?.keepDialogOpen) {
               await startSlicingJob.mutateAsync(variables)
               return

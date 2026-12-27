@@ -53,3 +53,13 @@ test('a monitor refusal is stored as catalog text beside its English', async () 
   })
   assert.deepEqual(warnings, ['run-2: Printer disconnected during calibration. Run it again for a fresh result.'])
 })
+
+test('a cancelled last print does not keep a printer from calibrating, a running one does', () => {
+  const ready = (stage: string) => {
+    const transport = { getStatus: () => ({ online: true, stage }) } as unknown as AutomaticPaTransport
+    const runs = new AutomaticPaRuns({} as AnyPrismaClient, {} as CalibrationRunManagerDeps, transport, () => {})
+    return (runs as unknown as { requireReady(printerId: string): { stage: string } }).requireReady('printer-1').stage
+  }
+  for (const stage of ['idle', 'finished', 'failed']) assert.equal(ready(stage), stage)
+  assert.throws(() => ready('printing'), /online and idle/)
+})

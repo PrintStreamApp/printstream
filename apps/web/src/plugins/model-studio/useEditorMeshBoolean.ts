@@ -27,7 +27,11 @@ import { toast } from '../../lib/toast'
 import { RESTING_GIZMO_MODE, partGroupRef, type GizmoMode } from './editorGeometry'
 import {
   addedPartHostId,
+  isObjectMarkedForRepair,
+  addedPartPaintKey,
   effectiveAddedParts,
+  effectivePartFilamentId,
+  supportPaintKey,
   replaceInstanceGeometry,
   instanceFromStagedImport,
   withRemovedParts,
@@ -35,17 +39,21 @@ import {
   type EditorInstance,
   type EditorState
 } from './lib/editorModel'
+import { rebaseTriangleSoup, shiftTriangleSoup, triangleSoupToBinaryStl } from './lib/meshCut'
+import { withoutCollapsedTriangles } from './lib/clonePart'
+import { paintMapsAfterMeshReplacement } from './lib/meshReplacementPaint'
+import { hasPaintToReproject, type PaintByKey } from './lib/paintReproject'
 import {
-  collectWorldTriangles,
-  rebaseTriangleSoup,
-  shiftTriangleSoup,
-  triangleSoupToBinaryStl
-} from './lib/meshCut'
+  collectPaintSources,
+  instanceFilamentId,
+  joinSourceSoups,
+  withMeshPaint,
+  type FilamentResolver
+} from './lib/paintSources'
 import { toObjectLocalSoup } from './lib/meshBooleanCore'
 import {
   assignMeshBooleanList,
   EMPTY_MESH_BOOLEAN_LISTS,
-  evaluateMeshBoolean,
   MeshBooleanOpenOperandError,
   meshBooleanOperandParticipates,
   meshBooleanPartOperandKey,
@@ -53,15 +61,18 @@ import {
   parseMeshBooleanPartOperand,
   planMeshBooleanConsumption,
   pruneMeshBooleanLists,
+  runMeshBoolean,
   seedMeshBooleanLists,
   validateMeshBoolean,
   type MeshBooleanConsumptionPlan,
   type MeshBooleanLists,
   type MeshBooleanOperation,
+  type MeshBooleanProgress,
   type MeshBooleanTargetMode
 } from './lib/meshBoolean'
 import type { EditorImportStore } from './lib/editorImportStore'
 import type { PartRef } from './lib/selectionModel'
+import { useCancellableRun, type CancellableRunContext } from './useCancellableRun'
 import { joinSentences, tr } from '../../localization/i18n'
 
 /** "Applied the union.", one sentence per operation. */
@@ -85,6 +96,8 @@ export interface EditorMeshBooleanParams {
   setState: (updater: (current: EditorState | null) => EditorState | null) => void
   importStore: EditorImportStore
   recordHistoryRef: MutableRefObject<() => void>
+  /** Moves with every change to the project, so a result is not applied to one it was not made from. */
+  projectRevisionRef: MutableRefObject<number>
   collectHelperVolumesFor: (instance: EditorInstance, group: THREE.Group) => Array<{
     soup: Float32Array
     subtype: SceneEditPartSubtype
@@ -93,6 +106,8 @@ export interface EditorMeshBooleanParams {
   }>
   /** The instance group's rotation carrier; object space is its local space. */
   rotorOf: (group: THREE.Group) => THREE.Object3D
+  /** The editor's rule for which material an id prints in, so baked colours match the viewport. */
+  resolveFilamentIdRef: MutableRefObject<FilamentResolver>
   nextInstanceKey: () => string
   setSelectedKey: (key: string | null) => void
   setExtraSelectedKeys: (keys: string[]) => void
@@ -122,6 +137,10 @@ export interface EditorMeshBoolean {
   setSolidPartsOnly: (next: boolean) => void
   warning: string | null
   busy: boolean
+  /** Where a running apply has got to, or null when none is running. */
+  progress: MeshBooleanProgress | null
+  /** Stop the running apply; nothing is changed. */
+  cancel: () => void
   apply: () => void
 }
 
@@ -137,8 +156,10 @@ export function useEditorMeshBoolean({
   setState,
   importStore,
   recordHistoryRef,
+  projectRevisionRef,
   collectHelperVolumesFor,
   rotorOf,
+  resolveFilamentIdRef,
   nextInstanceKey,
   setSelectedKey,
   setExtraSelectedKeys,
@@ -164,7 +185,8 @@ export function useEditorMeshBoolean({
   // Studio's `entity_only`, same default: a helper volume is an AID, so the expected answer is that
   // it marks a region of the result rather than becoming part of its shape.
   const [booleanSolidPartsOnly, setBooleanSolidPartsOnly] = useState(true)
-  const [booleanBusy, setBooleanBusy] = useState(false)
+  const { busy: booleanBusy, progress: booleanProgress, start: startRun, cancel: cancelRun } =
+    useCancellableRun(gizmoMode === 'meshBoolean', projectRevisionRef)
   /** Mode + host as they were when the tool opened; null while it is closed. See `booleanTarget`. */
   const booleanEntryTargetRef = useRef<{ mode: MeshBooleanTargetMode; hostKey: string | null } | null>(null)
   /**
@@ -349,11 +371,17 @@ export function useEditorMeshBoolean({
    * slide the result off the geometry it was cut from.
    */
   const applyPartModeBoolean = useCallback(async ({
-    host, hostGroup, result, listA, plan, solidPartsOnly, excludedHelperOperands
+    host, hostGroup, result, resultPaint, coarsened, listA, plan, solidPartsOnly, excludedHelperOperands, assertCurrent
   }: {
+    /** Throws when the run may no longer be applied; checked once the result is staged, before anything changes. */
+    assertCurrent: CancellableRunContext['assertCurrent']
     host: EditorInstance
     hostGroup: THREE.Group
     result: Float32Array
+    /** The result's painting, by triangle number in `result`. */
+    resultPaint: PaintByKey
+    /** Whether some of the painting was too fine to carry over exactly, which the user is told. */
+    coarsened: boolean
     listA: ReadonlyArray<string>
     plan: MeshBooleanConsumptionPlan
     solidPartsOnly: boolean
@@ -366,7 +394,12 @@ export function useEditorMeshBoolean({
     // Stale until asked: the rotor's world matrix is only recomputed on render, and this runs after
     // an await.
     rotor.updateWorldMatrix(true, false)
-    const soup = toObjectLocalSoup(result, new THREE.Matrix4().copy(rotor.matrixWorld).invert())
+    // Collapsed triangles go last, on the exact triangles the file is written from: staging drops
+    // them, and the paint numbered after one would otherwise slide onto its neighbours.
+    const { soup, paint } = withoutCollapsedTriangles(
+      toObjectLocalSoup(result, new THREE.Matrix4().copy(rotor.matrixWorld).invert()),
+      resultPaint
+    )
     const sourceName = booleanNameFor(listA[0] ?? '')
     // Whether the object's OWN geometry was one of the shapes consumed. If it was, the result IS the
     // object's new body and replaces it, whichever side of the boolean the body was on: leaving the
@@ -420,6 +453,7 @@ export function useEditorMeshBoolean({
     // updater during a LATER render, so the read is of the value before it ran.
     const before = stateRef.current
     if (!before) return
+    assertCurrent()
     const survivingAdded = effectiveAddedParts(before, host)
       .filter((part) => !consumedAdded.has(part.key) && !isNonRenderableThreeMfPartSubtype(part.subtype))
       .length
@@ -452,11 +486,10 @@ export function useEditorMeshBoolean({
     /**
      * Commit onto the LIVE state, not the `before` snapshot the decisions were made from.
      *
-     * Everything above ran after two awaits -- the evaluate (which has a 60s-plus deadline of its
-     * own on a dense model) and the upload -- and the viewport stays interactive throughout, so a
-     * move, a rename, a plate change, an undo or a paint stroke can land in that window.
-     * Re-applying the removals to `current` composes with whatever arrived; committing
-     * `withRemovals` wholesale threw it away.
+     * `assertCurrent` has refused a project that was edited while the boolean ran, but not every
+     * write to the state is an edit (a plate's thumbnail, a model that finished loading), and React
+     * may have queued one. Re-applying the removals to `current` composes with whatever arrived;
+     * committing `withRemovals` wholesale would throw it away.
      */
     const commit = (current: EditorState | null): EditorState | null => {
       if (!current) return current
@@ -468,12 +501,15 @@ export function useEditorMeshBoolean({
       const nextSurvivors = (nextAddedParts[hostId] ?? []).filter((part) => !consumedAdded.has(part.key))
       if (!bodyConsumed) {
         nextAddedParts[hostId] = [...nextSurvivors, addedPart]
-        return { ...removed, addedParts: nextAddedParts }
+        return { ...withMeshPaint(removed, addedPartPaintKey(staged.importId), paint), addedParts: nextAddedParts }
       }
       if (nextSurvivors.length > 0) nextAddedParts[hostId] = nextSurvivors
       else delete nextAddedParts[hostId]
       return {
-        ...removed,
+        // The object keeps its identity, so everything painted on its old body is dropped first
+        // (a saved object's body is not always keyed as solid zero): left in place it would land
+        // on whichever new triangles took the old numbers.
+        ...withMeshPaint({ ...removed, ...paintMapsAfterMeshReplacement(removed, hostId) }, supportPaintKey(hostId, 0), paint),
         addedParts: nextAddedParts,
         plates: removed.plates.map((entry) => ({
           ...entry,
@@ -504,7 +540,8 @@ export function useEditorMeshBoolean({
       const keptHelperVolumes = solidPartsOnly ? excludedHelperOperands.length : 0
       toast.success(joinSentences([
         APPLIED_MESSAGES[booleanOperation](),
-        keptHelperVolumes > 0 && tr('editor.boolean.helpers-left-in-place', { count: keptHelperVolumes })
+        keptHelperVolumes > 0 && tr('editor.boolean.helpers-left-in-place', { count: keptHelperVolumes }),
+        coarsened && tr('editor.paint.carried-coarser')
       ]))
       return
     }
@@ -522,7 +559,8 @@ export function useEditorMeshBoolean({
     const keptHelpers = solidPartsOnly ? excludedHelperOperands.length : 0
     toast.success(joinSentences([
       APPLIED_MESSAGES[booleanOperation](),
-      keptHelpers > 0 && tr('editor.boolean.helpers-left-in-place', { count: keptHelpers })
+      keptHelpers > 0 && tr('editor.boolean.helpers-left-in-place', { count: keptHelpers }),
+      coarsened && tr('editor.paint.carried-coarser')
     ]))
   }, [booleanOperation, booleanNameFor, importStore, setPartSelection,
     setGizmoPart, nextInstanceKey, recordHistoryRef, regenerateActiveThumbnailRef, rotorOf,
@@ -547,8 +585,9 @@ export function useEditorMeshBoolean({
    * Which operands are consumed and whose volumes travel is `planMeshBooleanConsumption`.
    */
   const handleApplyMeshBoolean = useCallback(async () => {
-    const plate = stateRef.current?.plates.find((entry) => entry.index === activePlateIndex)
-    if (!plate) return
+    const sceneState = stateRef.current
+    const plate = sceneState?.plates.find((entry) => entry.index === activePlateIndex)
+    if (!sceneState || !plate) return
     const isPartMode = booleanTarget.mode === 'part'
     const host = isPartMode && booleanTarget.hostKey
       ? plate.instances.find((entry) => entry.key === booleanTarget.hostKey)
@@ -579,18 +618,21 @@ export function useEditorMeshBoolean({
       })
       return found
     }
-    const soupFor = (key: string) => {
+    const resolveFilament = resolveFilamentIdRef.current
+    /** One operand's printed meshes with their painting; laid end to end they are its geometry. */
+    const sourcesFor = (key: string) => {
       const node = nodeFor(key)
-      if (!node) return null
+      const owner = isPartMode ? host : plate.instances.find((entry) => entry.key === key)
+      if (!node || !owner) return null
       // With the toggle off a helper volume IS an operand solid, so it must reach the evaluator --
       // the default walk skips it, which is what makes the toggle mean anything. In part mode the
       // operand may BE a helper volume, so the same flag decides whether it contributes at all.
-      return collectWorldTriangles(node, {
+      return collectPaintSources(sceneState, owner, node, {
         includeModifierVolumes: !booleanSolidPartsOnly,
         // The body operand is collected from the whole rotor, so the added volumes sharing it have
         // to be left out or each would land on BOTH sides of the boolean at once.
         skipAddedParts: parseMeshBooleanPartOperand(key)?.kind === 'body'
-      })
+      }, resolveFilament)
     }
     // Studio's `filter_volumes`: with "solid parts only" on, a helper volume contributes nothing, so
     // it must leave the OPERAND set entirely rather than reaching the evaluator as an empty soup --
@@ -613,12 +655,14 @@ export function useEditorMeshBoolean({
       toast.error(tr('editor.boolean.shortfall-solid-only', { reason: shortfall }))
       return
     }
-    const soupsA = listA.map(soupFor)
-    const soupsB = listB.map(soupFor)
-    if (soupsA.some((soup) => !soup) || soupsB.some((soup) => !soup)) {
+    const sourcesA = listA.map(sourcesFor)
+    const sourcesB = listB.map(sourcesFor)
+    if (sourcesA.some((sources) => !sources) || sourcesB.some((sources) => !sources)) {
       toast.error(tr('editor.boolean.still-loading'))
       return
     }
+    const soupsA = sourcesA.map((sources) => joinSourceSoups(sources!))
+    const soupsB = sourcesB.map((sources) => joinSourceSoups(sources!))
     // An operand can be present and rendered yet contribute NO triangles: an object whose only
     // geometry is a helper volume (which the scene build now deliberately keeps on the plate) walks
     // to an empty soup once the helpers are skipped. That is not an open mesh, and the closed-solid
@@ -653,37 +697,70 @@ export function useEditorMeshBoolean({
       const group = groupFor(key)
       return total + (instance && group ? collectHelperVolumesFor(instance, group).length : 0)
     }, 0)
-    setBooleanBusy(true)
-    try {
-      const result = await evaluateMeshBoolean(
-        booleanOperation,
-        soupsA as Float32Array[],
-        soupsB as Float32Array[]
-      )
+    // With "keep the originals" a part-mode result becomes its own object, as in Studio 2.9:
+    // overlapping parts of one object merge when sliced, so kept beside them it would change nothing.
+    const landsAsPart = isPartMode && !booleanKeepOriginals
+    // The material the result's unpainted faces print in, which is the first source's, as before.
+    // Every operand in another material keeps it as colour paint.
+    const hostFilamentId = host ? instanceFilamentId(host, resolveFilament) : 1
+    const firstPart = parseMeshBooleanPartOperand(listA[0] ?? '')
+    const firstPartStored = host && firstPart?.kind === 'baked'
+      ? effectivePartFilamentId(host.parts.find((entry) => entry.partIndex === firstPart.partIndex) ?? {}, host.filamentId)
+      : host && firstPart?.kind === 'added'
+        ? effectivePartFilamentId(effectiveAddedParts(sceneState, host).find((entry) => entry.key === firstPart.key) ?? {}, host.filamentId)
+        : null
+    const firstPartFilamentId = firstPartStored == null ? hostFilamentId : resolveFilament(firstPartStored) ?? hostFilamentId
+    const firstObject = plate.instances.find((entry) => entry.key === listA[0])
+    const bodyBecomesResult = landsAsPart && plan.consumed.some((key) => parseMeshBooleanPartOperand(key)?.kind === 'body')
+    const resultFilamentId = isPartMode
+      ? (bodyBecomesResult ? hostFilamentId : firstPartFilamentId)
+      : firstObject ? instanceFilamentId(firstObject, resolveFilament) : 1
+    // Only what is being cut INTO or merged brings paint: Studio's rule that the subtracted
+    // solids of a difference leave none. A face they carve takes the nearest kept solid's material.
+    const paintSources = sourcesA.flatMap((sources) => sources!)
+    // An object marked for repair is repaired here too, so that combining it need not wait for a save.
+    const repaired = [...listA, ...listB].flatMap((key, index) => {
+      const owner = isPartMode ? host : plate.instances.find((entry) => entry.key === key)
+      const ownerId = owner ? addedPartHostId(owner) : null
+      return ownerId != null && isObjectMarkedForRepair(sceneState, ownerId) ? [index] : []
+    })
+    await startRun(async ({ signal, onProgress, assertCurrent }) => {
+      const { soup: result, paint: resultPaint, coarsened } = await runMeshBoolean(booleanOperation, soupsA, soupsB, {
+        // Sent only when there is something to keep: it is a second copy of every operand.
+        paint: hasPaintToReproject(paintSources, resultFilamentId) ? { sources: paintSources, resultFilamentId } : null,
+        repaired,
+        onProgress,
+        signal
+      })
+      // The engine's last step cannot be interrupted, so a cancel can arrive with the answer.
+      assertCurrent()
       if (result.length === 0) {
         // A real answer, not a failure: two shapes that do not touch have no intersection. Saying so
         // is the difference between "nothing happened" and "the tool broke".
         toast.warn(tr('editor.boolean.empty-result'))
         return
       }
-      if (isPartMode && host && hostGroup) {
+      if (landsAsPart && host && hostGroup) {
         await applyPartModeBoolean({
-          host, hostGroup, result, listA, plan,
+          host, hostGroup, result, resultPaint, coarsened, listA, plan, assertCurrent,
           solidPartsOnly: booleanSolidPartsOnly,
           excludedHelperOperands: booleanListsOrEmpty.working.filter((key) => !listA.includes(key) && !listB.includes(key))
         })
         return
       }
       const { offset } = rebaseTriangleSoup(result)
-      const sourceKey = listA[0]!
-      const source = plate.instances.find((entry) => entry.key === sourceKey)
-      const stl = triangleSoupToBinaryStl(result)
-      // Studio names the result after its first source object, and inherits that object's config.
-      const file = new File([stl], `${source?.name ?? 'Boolean'}_Boolean.stl`, { type: 'application/octet-stream' })
+      // In part mode the parts' object stands in for the first source: it is what the result came from.
+      const source = isPartMode ? host : firstObject
+      // Last, on the exact triangles the file is written from (see `applyPartModeBoolean`).
+      const compact = withoutCollapsedTriangles(result, resultPaint)
+      const stl = triangleSoupToBinaryStl(compact.soup)
+      // Studio names the result after its first source, and inherits that source's config.
+      const sourceName = isPartMode ? booleanNameFor(listA[0] ?? '') : source?.name
+      const file = new File([stl], `${sourceName ?? 'Boolean'}_Boolean.stl`, { type: 'application/octet-stream' })
       const staged = await importStore.stageFile(file, 'object')
       const next = instanceFromStagedImport(staged, importStore.meshUrl)
       next.position.set(offset.x, offset.y, 0)
-      next.filamentId = source?.filamentId ?? null
+      next.filamentId = isPartMode ? resultFilamentId : source?.filamentId ?? null
       next.printable = source?.printable ?? true
       // Each carried volume is staged as `part`, at IDENTITY: its world triangles are already baked
       // into the soup and shifted by the RESULT's own rebase, so it lands back on the geometry it
@@ -716,6 +793,8 @@ export function useEditorMeshBoolean({
         scale: new THREE.Vector3(1, 1, 1),
         soup
       }))
+      // Cancel stays live while the result uploads; this is the last point nothing has changed.
+      assertCurrent()
       // Hand-rolled rather than `updatePlates` for the reason the cut is: the carried volumes live
       // beside `plates` on the state root, and both must land in ONE commit or a single undo leaves
       // the volumes orphaned on a host that is gone. One `recordHistory` for the whole apply --
@@ -726,7 +805,7 @@ export function useEditorMeshBoolean({
         const addedParts = { ...(current.addedParts ?? {}) }
         if (hostId != null && carriedParts.length > 0) addedParts[hostId] = carriedParts
         return {
-          ...current,
+          ...(hostId != null ? withMeshPaint(current, supportPaintKey(hostId, 0), compact.paint) : current),
           addedParts,
           plates: current.plates.map((entry) => entry.index === activePlateIndex
             ? { ...entry, instances: [...entry.instances.filter((item) => !consumed.has(item.key)), next] }
@@ -746,26 +825,26 @@ export function useEditorMeshBoolean({
       toast.success(joinSentences([
         APPLIED_MESSAGES[booleanOperation](),
         carried.length > 0 && tr('editor.boolean.helpers-kept', { count: carried.length }),
-        droppedCount > 0 && tr('editor.boolean.helpers-dropped', { count: droppedCount })
+        droppedCount > 0 && tr('editor.boolean.helpers-dropped', { count: droppedCount }),
+        coarsened && tr('editor.paint.carried-coarser')
       ]))
-    } catch (error) {
+    }, (error) => {
       // THE closed-solid gate's refusal, raised inside the evaluation (on the worker thread when
       // there is one) because it costs about a second on a dense operand. It knows the operand's
-      // POSITION only, so naming it happens here, along with the repair that fixes it.
+      // POSITION only, so naming it happens here, along with whether Repair mesh would help.
       if (error instanceof MeshBooleanOpenOperandError) {
         const key = [...listA, ...listB][error.operandIndex]
-        toast.error(key
-          ? tr('editor.boolean.not-closed-named', { name: booleanNameFor(key) })
-          : tr('editor.boolean.not-closed'))
+        const name = key ? booleanNameFor(key) : tr('editor.boolean.unnamed-operand')
+        toast.error(error.isRepairable
+          ? tr('editor.boolean.not-closed-repairable', { name })
+          : tr('editor.boolean.not-closed-holes', { name }))
         return
       }
       toast.error(error instanceof Error ? error.message : tr('editor.boolean.failed'))
-    } finally {
-      setBooleanBusy(false)
-    }
-  }, [activePlateIndex, booleanOperation, booleanListsOrEmpty, booleanKeepOriginals, booleanSolidPartsOnly,
+    })
+  }, [startRun, activePlateIndex, booleanOperation, booleanListsOrEmpty, booleanKeepOriginals, booleanSolidPartsOnly,
     booleanNameFor, booleanPartSubtype, booleanTarget, applyPartModeBoolean, collectHelperVolumesFor,
-    importStore, groupByKeyRef, nextInstanceKey, recordHistoryRef, rotorOf, setAddedPartMeshVersion,
+    importStore, groupByKeyRef, nextInstanceKey, recordHistoryRef, resolveFilamentIdRef, rotorOf, setAddedPartMeshVersion,
     setExtraSelectedKeys, setGizmoMode, setRebuildToken, setSelectedKey, setState, stateRef])
   return {
     operation: booleanOperation,
@@ -781,6 +860,8 @@ export function useEditorMeshBoolean({
     setSolidPartsOnly: setBooleanSolidPartsOnly,
     warning: booleanWarning,
     busy: booleanBusy,
+    progress: booleanProgress,
+    cancel: cancelRun,
     apply: () => { void handleApplyMeshBoolean() }
   }
 }

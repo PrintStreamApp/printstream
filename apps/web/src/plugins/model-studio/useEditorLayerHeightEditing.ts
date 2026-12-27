@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
 import type * as THREE from 'three'
+import { printedBottom } from './lib/bedRest'
 import { editorLayerHeightBounds } from './lib/editorLayerHeightSettings'
 import { syncLayerHeightVisuals } from './lib/layerHeightOverlay'
 import {
@@ -78,7 +79,7 @@ export function useEditorLayerHeightEditing({
       .find((entry) => entry.key === target.key)
     if (!instance) return
     const box = printableMeshBox(group)
-    if (!(box.max.z - box.min.z > 0)) return
+    if (!(box.max.z - printedBottom(box) > 0)) return
     // Idempotent: state changes after rebuild, undo, or a plate switch repaint the overlay.
     syncLayerHeightVisuals(group, {
       box,

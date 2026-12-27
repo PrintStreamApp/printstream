@@ -54,3 +54,15 @@ export function applyEditorObjectProcessOverrides(
   }
   return next
 }
+
+/**
+ * The settings of an object made from others: the first object's, filled up with what only the later
+ * ones state, as BambuStudio merges them (`ObjectList::merge`).
+ */
+export function joinedObjectProcessOverrides(
+  current: EditorObjectProcessOverrides,
+  sourceObjectIds: readonly number[]
+): ProcessSettingOverrides {
+  return sourceObjectIds.reduceRight<ProcessSettingOverrides>(
+    (joined, id) => ({ ...joined, ...current[String(id)] }), {})
+}

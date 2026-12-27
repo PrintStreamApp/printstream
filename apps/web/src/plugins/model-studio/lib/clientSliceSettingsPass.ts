@@ -29,6 +29,8 @@ import {
   applyGlobalProcessOverrides,
   applyManualFilamentMapToModelSettings,
   applyNozzleAssignmentToProjectSettings,
+  applyNozzleFlowsToProjectSettings,
+  applyNozzleSizesToProjectSettings,
   buildManualNozzleAssignment,
   clearManualFilamentMapFromModelSettings,
   clearManualFilamentMapFromProjectSettings,
@@ -107,6 +109,9 @@ export async function applyClientSliceSettings(
   )
   settings = await applyFilamentTarget(settings, edit, pass)
 
+  // After the machine overrides, which can change the extruders; before the purge volumes below.
+  settings = applyNozzleFlowsToProjectSettings(settings, pass.target.toolheads)
+
   const plateType = canonicalCurrBedType(pass.target.plateType ?? null)
   if (plateType) settings.curr_bed_type = plateType
 
@@ -114,6 +119,7 @@ export async function applyClientSliceSettings(
   // Re-apply the final assignment now, against the target machine's physical-extruder map.
   const targetFilaments = filamentsWithTargetNozzles(edit, pass.target.filamentMappings ?? [])
   settings = parseSettings(applyNozzleAssignmentToProjectSettings(JSON.stringify(settings), targetFilaments))
+  settings = applyNozzleSizesToProjectSettings(settings, targetFilaments.map((filament) => filament.nozzleDiameter))
   const manualNozzle = buildManualNozzleAssignment(settings, pass.target.filamentMappings ?? [])
   const modelSettings = output[THREE_MF_MODEL_SETTINGS_ENTRY]
   if (manualNozzle) {

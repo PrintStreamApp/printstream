@@ -23,6 +23,21 @@
  */
 import * as THREE from 'three'
 import { SVGLoader } from 'three-stdlib'
+import { isClosedSoup } from './meshBooleanCore'
+import { extrudePlanarTriangles } from './planarExtrude'
+import {
+  disjointPieces,
+  piecesToFlatTriangles,
+  planarClipBudget,
+  PlanarClipBudgetError,
+  trianglePiece,
+  type ConvexPiece,
+  type PlanarClipBudget
+} from './planarTriangleClip'
+import { prepareSvgClipMarkup, readSvgClips, shapesToPieces, type SvgClips } from './svgClipPaths'
+import { svgPathColor, type SvgColorLoop } from './svgColorRegions'
+
+export { extrudePlanarTriangles }
 
 /** Matches the text tool, so curved artwork and curved glyphs are tessellated alike. */
 const CURVE_SEGMENTS = 12
@@ -37,17 +52,25 @@ const CURVE_SEGMENTS = 12
  * volume.
  */
 export interface SvgPiece {
-  /** Fillable outlines from this element, holes already nested. Empty for a stroked piece. */
+  /**
+   * 1-based number of this piece in the FILE, in paint order, which a saved part is matched by when
+   * its artwork is updated. Pieces left out of the import still use up theirs: a clip path's own
+   * shape, which the importer used to draw, and a shape its clip leaves nothing of.
+   */
+  index: number
+  /** Fillable outlines from this element, holes already nested. Empty for a flat piece. */
   shapes: THREE.Shape[]
   /**
-   * A STROKED element, already tessellated flat by the loader (triples of x,y,z at z = 0).
+   * A piece already tessellated flat (triples of x,y,z at z = 0, counter-clockwise): a STROKED
+   * element, or anything a clip path trimmed.
    *
    * Strokes cannot be expressed as outlines to extrude: a stroke is a ribbon of a given width around
    * a path, with joins and caps, and turning that back into a closed outline is a polygon-offset
    * problem. The loader already solves the hard half by triangulating the ribbon, so this carries
-   * those triangles and {@link extrudePlanarTriangles} gives them thickness.
+   * those triangles and {@link extrudePlanarTriangles} gives them thickness. Trimmed artwork comes
+   * out of `planarTriangleClip.ts` as triangles for the same reason: no outline is ever rebuilt.
    */
-  strokeTriangles: Float32Array | null
+  flatTriangles: Float32Array | Float64Array | null
   /** Bounds of this piece alone, source units, for naming and for ordering by size. */
   width: number
   height: number
@@ -60,6 +83,28 @@ export interface ParsedSvg {
   /** Source bounding box over ALL pieces, for scaling and for the panel's height readout. */
   width: number
   height: number
+  /**
+   * Each path's enclosed area with the colour it was drawn in, in paint order, for importing the
+   * artwork as coloured regions (`svgColorRegions.ts`). Empty when no path has a plain colour.
+   */
+  colorLoops: SvgColorLoop[]
+  /**
+   * How many elements sit under a clip path that could not be applied, and so came in whole. The
+   * panel says so, because the artwork will not match the file.
+   */
+  clipsLeftWhole: number
+  /** Whether the file has clip paths and the pieces are trimmed by them, for `SvgPartRecord`. */
+  clipsApplied: boolean
+}
+
+/** How to read artwork. */
+export interface SvgParseOptions {
+  /**
+   * Read clip paths the way the importer did before it knew them: nothing is trimmed, and the shapes
+   * of a clip path outside `<defs>` are drawn. For reopening artwork saved by such a version, whose
+   * parts would otherwise change shape and size, and one of them vanish, on an unchanged update.
+   */
+  ignoreClips?: boolean
 }
 
 /**
@@ -72,54 +117,195 @@ export interface ParsedSvg {
  * Each `<path>` contributes its own shapes with its own holes. Fills that overlap ACROSS paths are
  * not unioned, so they extrude as overlapping solids: the slicer resolves that into one body, which
  * is what BambuStudio's own SVG import does too.
+ *
+ * Clip paths are honoured (see `svgClipPaths.ts`): artwork under one is trimmed to it and the clip's
+ * own shapes are left out. Everything measured here is measured AFTER trimming, so the width a
+ * person asks for is the width of what they will get.
  */
-export function parseSvgShapes(markup: string): ParsedSvg {
-  const parsed = new SVGLoader().parse(markup)
+export function parseSvgShapes(markup: string, { ignoreClips = false }: SvgParseOptions = {}): ParsedSvg {
+  const hasClips = markup.includes('clipPath')
+  const clipsApplied = hasClips && !ignoreClips
+  const parsed = new SVGLoader().parse(clipsApplied ? prepareSvgClipMarkup(markup) : markup)
+  const budget = planarClipBudget()
+  const clips = clipsApplied ? readSvgClips(parsed.paths, CURVE_SEGMENTS, budget) : NO_CLIPS
   const pieces: SvgPiece[] = []
-  const whole = emptyBox()
+  const colorLoops: SvgColorLoop[] = []
+  const skipped = new Set<unknown>()
+  /** How many pieces the file has had so far, drawn or not. */
+  let lastIndex = 0
+
   for (const path of parsed.paths) {
+    if (clips.isClipShape(path)) {
+      if (!clips.isAddedCopy(path)) lastIndex += pieceCountOf(path)
+      continue
+    }
     const style = path.userData?.style
+    const clipped = clips.appliesTo(path)
+    if (clips.isSkipped(path)) skipped.add(path.userData?.node)
+
+    // `createShapes` is what nests a path's subpaths into holes, following the fill rule the loader
+    // read off the element. Doing it per path rather than over the whole document keeps one path's
+    // counters out of another path's outline.
+    //
+    // Cast because three-stdlib's own types disagree with themselves: `SVGResultPaths` (what
+    // `parse` returns) re-declares `userData` as OPTIONAL, while three's `ShapePath` -- which it
+    // extends, and which `createShapes` asks for -- declares it required. So the loader's output
+    // does not satisfy the loader's own input. It reads `subPaths`, never `userData`.
+    const shapes = SVGLoader.createShapes(path as THREE.ShapePath)
+
+    // The enclosed area in the path's colour, for importing as coloured regions. Wanted whether or
+    // not the file fills the path, which is why it is not tied to the fill piece below.
+    const color = svgPathColor(style)
+    let enclosed: ConvexPiece[] | null = null
+    if (shapes.length > 0 && (color != null || clipped)) {
+      enclosed = trimmedOrNull(() => clips.trim(path, shapesToPieces(shapes, CURVE_SEGMENTS, budget)).pieces)
+      if (enclosed == null && clipped) skipped.add(path.userData?.node)
+    }
+    if (color != null && enclosed != null && enclosed.length > 0) colorLoops.push({ color, pieces: enclosed })
+
     // A path can carry BOTH a fill and a stroke, and they are different solids: BambuStudio splits
     // them the same way (one `unique_id` per fill and per stroke). Extruding only the fill loses the
     // outline of a line-art drawing entirely, which is what "this file has no filled shapes" used to
     // mean for anything drawn as strokes.
-    if (isFilled(style)) {
-      // `createShapes` is what nests a path's subpaths into holes, following the fill rule the loader
-      // read off the element. Doing it per path rather than over the whole document keeps one path's
-      // counters out of another path's outline.
-      //
-      // Cast because three-stdlib's own types disagree with themselves: `SVGResultPaths` (what
-      // `parse` returns) re-declares `userData` as OPTIONAL, while three's `ShapePath` -- which it
-      // extends, and which `createShapes` asks for -- declares it required. So the loader's output
-      // does not satisfy the loader's own input. It reads `subPaths`, never `userData`.
-      const shapes = SVGLoader.createShapes(path as THREE.ShapePath)
-      if (shapes.length > 0) {
-        const box = emptyBox()
-        for (const shape of shapes) {
-          // Measured in SOURCE coordinates (Y still down). The rotation that corrects that happens
-          // on the extruded solid, so the axes keep the same extent and scaling is unaffected.
-          expandByShape(box, shape)
-          expandByShape(whole, shape)
-        }
-        const size = box.getSize(new THREE.Vector2())
-        pieces.push({ shapes, strokeTriangles: null, width: size.x, height: size.y })
-      }
+    if (isFilled(style) && shapes.length > 0) {
+      lastIndex += 1
+      const fill = clipped
+        ? trimmedFill(lastIndex, shapes, enclosed)
+        : { piece: outlinePiece(lastIndex, shapes), leftWhole: false }
+      if (fill.piece) pieces.push(fill.piece)
+      if (fill.leftWhole) skipped.add(path.userData?.node)
     }
+
     const stroked = strokeTrianglesFor(path)
     if (stroked) {
-      const box = emptyBox()
-      const point = new THREE.Vector2()
-      for (let i = 0; i < stroked.length; i += 3) {
-        box.expandByPoint(point.set(stroked[i]!, stroked[i + 1]!))
-        whole.expandByPoint(point)
-      }
-      const size = box.getSize(new THREE.Vector2())
-      pieces.push({ shapes: [], strokeTriangles: stroked, width: size.x, height: size.y })
+      lastIndex += 1
+      const trimmed = clipped ? trimmedStroke(stroked, path, clips, budget) : stroked
+      if (trimmed == null) skipped.add(path.userData?.node)
+      const kept = trimmed ?? stroked
+      if (kept.length > 0) pieces.push(flatPiece(lastIndex, kept))
     }
   }
-  if (pieces.length === 0) return { pieces, width: 0, height: 0 }
-  const size = whole.getSize(new THREE.Vector2())
-  return { pieces, width: size.x, height: size.y }
+
+  const whole = emptyBox()
+  for (const piece of pieces) expandByPiece(whole, piece)
+  const size = pieces.length === 0 ? new THREE.Vector2() : whole.getSize(new THREE.Vector2())
+  return {
+    pieces,
+    width: size.x,
+    height: size.y,
+    colorLoops,
+    clipsLeftWhole: hasClips && ignoreClips ? clippedElementCount(markup) : skipped.size,
+    clipsApplied
+  }
+}
+
+/** The clips of a document read without any. */
+const NO_CLIPS: SvgClips = {
+  isClipShape: () => false,
+  isAddedCopy: () => false,
+  appliesTo: () => false,
+  isSkipped: () => false,
+  trim: (_path, pieces) => ({ pieces: [...pieces], trimmed: false })
+}
+
+/** How many elements of a document a clip path should have trimmed, for a reading that trims none. */
+function clippedElementCount(markup: string): number {
+  const { paths } = new SVGLoader().parse(prepareSvgClipMarkup(markup))
+  const clips = readSvgClips(paths, CURVE_SEGMENTS, planarClipBudget())
+  return paths.filter((path) => !clips.isClipShape(path) && (clips.appliesTo(path) || clips.isSkipped(path))).length
+}
+
+/** How many pieces a path makes when it is drawn: its fill and its stroke, as each is painted. */
+function pieceCountOf(path: LoadedPath): number {
+  const isFillDrawn = isFilled(path.userData?.style) && SVGLoader.createShapes(path as THREE.ShapePath).length > 0
+  return (isFillDrawn ? 1 : 0) + (strokeTrianglesFor(path) ? 1 : 0)
+}
+
+/** One path as the loader reports it. */
+type LoadedPath = ReturnType<SVGLoader['parse']>['paths'][number]
+
+/** Run a trim, giving null when the artwork is too intricate for it, so the shape is left whole. */
+function trimmedOrNull<T>(trim: () => T): T | null {
+  try {
+    return trim()
+  } catch (error) {
+    if (error instanceof PlanarClipBudgetError) return null
+    throw error
+  }
+}
+
+/**
+ * Trimmed pieces as flat triangles, or null unless they extrude to a closed solid.
+ *
+ * Trimming works to a tolerance. A result with a crack in it would slice wrongly with nothing to
+ * show why, so it is checked here and the caller keeps the untrimmed shape instead.
+ */
+function soundFlatTriangles(pieces: readonly ConvexPiece[]): Float64Array | null {
+  if (pieces.length === 0) return null
+  const triangles = piecesToFlatTriangles(pieces)
+  return isClosedSoup(extrudePlanarTriangles(triangles, 1)) ? triangles : null
+}
+
+/**
+ * The fill of a clipped path: trimmed, absent when the clip leaves nothing of it, or the whole
+ * outline (and `leftWhole`) when the trim could not be done or did not come out sound.
+ */
+function trimmedFill(index: number, shapes: THREE.Shape[], enclosed: ConvexPiece[] | null): { piece: SvgPiece | null; leftWhole: boolean } {
+  if (enclosed != null && enclosed.length === 0) return { piece: null, leftWhole: false }
+  const trimmed = enclosed == null ? null : soundFlatTriangles(enclosed)
+  return trimmed == null
+    ? { piece: outlinePiece(index, shapes), leftWhole: true }
+    : { piece: flatPiece(index, trimmed), leftWhole: false }
+}
+
+/** A stroke ribbon trimmed by the path's clips: empty when nothing survives, null when left whole. */
+function trimmedStroke(
+  stroked: Float32Array,
+  path: Parameters<SvgClips['trim']>[0],
+  clips: SvgClips,
+  budget: PlanarClipBudget
+): Float64Array | null {
+  const ribbon: ConvexPiece[] = []
+  for (let i = 0; i < stroked.length; i += 9) {
+    const piece = trianglePiece(
+      stroked[i]!, stroked[i + 1]!, stroked[i + 3]!, stroked[i + 4]!, stroked[i + 6]!, stroked[i + 7]!
+    )
+    if (piece) ribbon.push(piece)
+  }
+  // A ribbon overlaps itself at joins and where the line crosses itself, and the overlap must be
+  // counted once before it can be trimmed.
+  const kept = trimmedOrNull(() => clips.trim(path, disjointPieces(ribbon.map((piece) => [piece]), budget)).pieces)
+  if (kept == null) return null
+  if (kept.length === 0) return new Float64Array(0)
+  return soundFlatTriangles(kept)
+}
+
+/** A piece still held as outlines, measured in SOURCE coordinates (Y still down). */
+function outlinePiece(index: number, shapes: THREE.Shape[]): SvgPiece {
+  const box = emptyBox()
+  // The rotation that corrects Y happens on the extruded solid, so the axes keep the same extent
+  // and scaling is unaffected.
+  for (const shape of shapes) expandByShape(box, shape)
+  const size = box.getSize(new THREE.Vector2())
+  return { index, shapes, flatTriangles: null, width: size.x, height: size.y }
+}
+
+/** A piece that is already flat triangles: a stroke, or anything a clip path trimmed. */
+function flatPiece(index: number, triangles: Float32Array | Float64Array): SvgPiece {
+  const piece: SvgPiece = { index, shapes: [], flatTriangles: triangles, width: 0, height: 0 }
+  const box = emptyBox()
+  expandByPiece(box, piece)
+  const size = box.getSize(new THREE.Vector2())
+  return { ...piece, width: size.x, height: size.y }
+}
+
+/** Grow a box to cover one piece, whichever form it is held in. */
+function expandByPiece(box: THREE.Box2, piece: SvgPiece): void {
+  for (const shape of piece.shapes) expandByShape(box, shape)
+  const flat = piece.flatTriangles
+  if (!flat) return
+  const point = new THREE.Vector2()
+  for (let i = 0; i < flat.length; i += 3) box.expandByPoint(point.set(flat[i]!, flat[i + 1]!))
 }
 
 function emptyBox(): THREE.Box2 {
@@ -188,7 +374,7 @@ function planarGeometry(soup: Float32Array): THREE.BufferGeometry {
 /** One extruded piece, with the name its part will carry. */
 export interface SvgPieceSoup {
   soup: Float32Array
-  /** 1-based, in paint order, so the parts read in the order the artwork was drawn. */
+  /** The piece's number in the file ({@link SvgPiece.index}), so the parts read in the order the artwork was drawn. */
   index: number
   /** Fraction of the whole artwork's area this piece's bounds cover, for spotting a background. */
   coverage: number
@@ -206,31 +392,23 @@ export function buildSvgPieceSoups(parsed: ParsedSvg, options: SvgSoupOptions): 
   const scale = options.widthMm / parsed.width
   // The whole artwork's centre, measured once in source units and applied to every piece.
   //
-  // STROKES COUNT. A stroke piece carries no `shapes` -- it arrives already tessellated -- so a
+  // FLAT PIECES COUNT. A stroke piece carries no `shapes` -- it arrives already tessellated -- so a
   // fills-only sweep here measured a different artwork from the one `parsed.width` scaled, and the
   // two disagreeing is exactly the offset the user sees. Stroke-only art left this box EMPTY, whose
   // centre is the origin, so it was not centred at all: it kept whatever position the viewBox gave
   // it, tens of millimetres from the drop point.
   const whole = emptyBox()
-  const point = new THREE.Vector2()
-  for (const piece of parsed.pieces) {
-    for (const shape of piece.shapes) expandByShape(whole, shape)
-    const stroked = piece.strokeTriangles
-    if (!stroked) continue
-    for (let i = 0; i < stroked.length; i += 3) {
-      whole.expandByPoint(point.set(stroked[i]!, stroked[i + 1]!))
-    }
-  }
+  for (const piece of parsed.pieces) expandByPiece(whole, piece)
   const centre = whole.getCenter(new THREE.Vector2())
   const wholeArea = Math.max(1e-9, parsed.width * parsed.height)
 
   const out: SvgPieceSoup[] = []
-  parsed.pieces.forEach((piece, index) => {
+  parsed.pieces.forEach((piece) => {
     // A stroked piece arrives already tessellated flat, so it is thickened rather than extruded from
     // outlines. Both then go through the SAME frame below, which is what keeps a drawing's fills and
     // its outlines registered with each other.
-    const geometry = piece.strokeTriangles
-      ? planarGeometry(extrudePlanarTriangles(piece.strokeTriangles, options.thickness))
+    const geometry = piece.flatTriangles
+      ? planarGeometry(extrudePlanarTriangles(piece.flatTriangles, options.thickness))
       : new THREE.ExtrudeGeometry(piece.shapes, {
         depth: options.thickness,
         bevelEnabled: false,
@@ -242,7 +420,7 @@ export function buildSvgPieceSoups(parsed: ParsedSvg, options: SvgSoupOptions): 
     // thickness depend on how large the drawing happens to be.
     geometry.scale(scale, scale, 1)
     // `ExtrudeGeometry` runs 0..thickness; the thickened stroke is already centred on zero.
-    if (!piece.strokeTriangles) geometry.translate(0, 0, -options.thickness / 2)
+    if (!piece.flatTriangles) geometry.translate(0, 0, -options.thickness / 2)
     // Turn the artwork the right way up WITHOUT mirroring: a 180-degree turn about X negates Y (the
     // correction SVG needs) and Z (harmless, the extrusion is symmetric about zero) while preserving
     // orientation, so every face still points outward. See the module header.
@@ -257,7 +435,7 @@ export function buildSvgPieceSoups(parsed: ParsedSvg, options: SvgSoupOptions): 
     geometry.dispose()
     if (nonIndexed !== geometry) nonIndexed.dispose()
     if (soup.length > 0) {
-      out.push({ soup, index: index + 1, coverage: (piece.width * piece.height) / wholeArea })
+      out.push({ soup, index: piece.index, coverage: (piece.width * piece.height) / wholeArea })
     }
   })
   return out
@@ -316,7 +494,7 @@ const BACKGROUND_COVERAGE = 0.85
  * Bounding box rather than filled area, on purpose: a backdrop is defined by REACH, and plenty of
  * real ones are a frame or a torn edge that inks well under half of what they span.
  *
- * Returns the piece's index, or null when nothing spans enough to qualify. A tie cannot happen: only
+ * Returns the piece's number ({@link SvgPiece.index}), or null when nothing spans enough to qualify. A tie cannot happen: only
  * the single largest candidate is returned, so a tiled design keeps everything except its outermost
  * layer, and the rest stay deletable parts.
  */
@@ -325,10 +503,10 @@ export function detectSvgBackgroundPiece(parsed: ParsedSvg): number | null {
   const whole = parsed.width * parsed.height
   let best: number | null = null
   let bestArea = 0
-  parsed.pieces.forEach((piece, index) => {
+  parsed.pieces.forEach((piece) => {
     const area = piece.width * piece.height
     if (area / whole < BACKGROUND_COVERAGE || area <= bestArea) return
-    best = index
+    best = piece.index
     bestArea = area
   })
   return best
@@ -376,175 +554,4 @@ function strokeTrianglesFor(path: { subPaths: THREE.Path[]; userData?: { style?:
     geometry.dispose()
   }
   return collected.length > 0 ? new Float32Array(collected) : null
-}
-
-/** Quantised edge key, so two triangles sharing an edge agree on it despite float noise. */
-function edgeKey(ax: number, ay: number, bx: number, by: number): string {
-  const a = `${Math.round(ax * 1e4)},${Math.round(ay * 1e4)}`
-  const b = `${Math.round(bx * 1e4)},${Math.round(by * 1e4)}`
-  return a < b ? `${a}|${b}` : `${b}|${a}`
-}
-
-/**
- * Re-triangulate so no vertex sits in the middle of another triangle's edge.
- *
- * T-JUNCTIONS are what this removes, and they are not an edge-counting quirk: they are a hole in the
- * SURFACE. `pointsToStroke` draws a round cap or join as a fan whose centre vertex lands ON the
- * ribbon's end edge, so the ribbon triangle spans an edge that the fan covers with two shorter ones
- * and shares with neither. The cap is already not a closed surface there, whatever the walls do.
- *
- * Counting raw edges, all three of those read as used once, i.e. as boundary, so the long one grew a
- * wall THROUGH the ribbon with material on both sides -- an internal partition the slicer prints.
- * Splitting the offending triangle instead makes the cap conform, after which the ordinary
- * "used once" rule is exactly right and the solid closes.
- *
- * One split per pass, re-examining the pieces, because a triangle can carry several T-junctions and
- * each split can expose the next. Every split point is an EXISTING vertex, so the vertex set never
- * grows and the pass terminates.
- */
-function conformTriangles(triangles: Float32Array): Float32Array {
-  if (triangles.length === 0) return triangles
-  // Every distinct corner, bucketed by cell so a triangle only tests the vertices near it. Without
-  // the grid this is every vertex against every edge, which on real artwork is millions of tests.
-  let extent = 0
-  for (let i = 0; i < triangles.length; i += 3) {
-    extent = Math.max(extent, Math.abs(triangles[i]!), Math.abs(triangles[i + 1]!))
-  }
-  const cellSize = extent > 0 ? extent / 128 : 1
-  const cells = new Map<string, Array<readonly [number, number]>>()
-  const seen = new Set<string>()
-  for (let i = 0; i < triangles.length; i += 3) {
-    const x = triangles[i]!
-    const y = triangles[i + 1]!
-    const vertex = `${Math.round(x * 1e4)},${Math.round(y * 1e4)}`
-    if (seen.has(vertex)) continue
-    seen.add(vertex)
-    const key = `${Math.floor(x / cellSize)},${Math.floor(y / cellSize)}`
-    let bucket = cells.get(key)
-    if (!bucket) { bucket = []; cells.set(key, bucket) }
-    bucket.push([x, y])
-  }
-
-  /** The vertex sitting on `p`->`q`, nearest to `p`, or null when the edge is clean. */
-  const splitPoint = (ax: number, ay: number, bx: number, by: number): readonly [number, number] | null => {
-    const dx = bx - ax
-    const dy = by - ay
-    const length2 = dx * dx + dy * dy
-    if (length2 === 0) return null
-    let best: readonly [number, number] | null = null
-    let bestT = Infinity
-    const minX = Math.floor(Math.min(ax, bx) / cellSize) - 1
-    const maxX = Math.floor(Math.max(ax, bx) / cellSize) + 1
-    const minY = Math.floor(Math.min(ay, by) / cellSize) - 1
-    const maxY = Math.floor(Math.max(ay, by) / cellSize) + 1
-    for (let cx = minX; cx <= maxX; cx++) {
-      for (let cy = minY; cy <= maxY; cy++) {
-        for (const [vx, vy] of cells.get(`${cx},${cy}`) ?? []) {
-          // Strictly between the ends, measured in the segment's own parameter so the margin scales
-          // with the edge rather than assuming artwork units...
-          const t = ((vx - ax) * dx + (vy - ay) * dy) / length2
-          if (!(t > 1e-9 && t < 1 - 1e-9) || t >= bestT) continue
-          // ...and ON it, or a vertex merely near the edge would split it and invent geometry.
-          const offsetX = ax + t * dx - vx
-          const offsetY = ay + t * dy - vy
-          if (offsetX * offsetX + offsetY * offsetY > 1e-10) continue
-          bestT = t
-          best = [vx, vy]
-        }
-      }
-    }
-    return best
-  }
-
-  const out: number[] = []
-  const pending: number[][] = []
-  for (let i = 0; i < triangles.length; i += 9) {
-    pending.push([
-      triangles[i]!, triangles[i + 1]!,
-      triangles[i + 3]!, triangles[i + 4]!,
-      triangles[i + 6]!, triangles[i + 7]!
-    ])
-  }
-  // A split replaces one triangle with two, so the work is bounded by the number of T-junctions.
-  // The cap is a backstop against a pathological input rather than an expected limit.
-  const limit = pending.length * 64 + 1024
-  let processed = 0
-  while (pending.length > 0 && processed < limit) {
-    processed += 1
-    const [ax, ay, bx, by, cx, cy] = pending.pop() as [number, number, number, number, number, number]
-    const corners = [[ax, ay], [bx, by], [cx, cy]] as const
-    let split: { edge: number; point: readonly [number, number] } | null = null
-    for (let e = 0; e < 3 && !split; e++) {
-      const [px, py] = corners[e]!
-      const [qx, qy] = corners[(e + 1) % 3]!
-      const point = splitPoint(px, py, qx, qy)
-      if (point) split = { edge: e, point }
-    }
-    if (!split) {
-      out.push(ax, ay, bx, by, cx, cy)
-      continue
-    }
-    // Fan from the corner OPPOSITE the split edge, which keeps both halves wound as the original was.
-    const [px, py] = corners[split.edge]!
-    const [qx, qy] = corners[(split.edge + 1) % 3]!
-    const [rx, ry] = corners[(split.edge + 2) % 3]!
-    const [sx, sy] = split.point
-    pending.push([px, py, sx, sy, rx, ry])
-    pending.push([sx, sy, qx, qy, rx, ry])
-  }
-  // Anything still pending on the backstop is emitted unsplit: a worse solid than a conformed one,
-  // but the same one this produced before, rather than dropped geometry.
-  for (const [ax, ay, bx, by, cx, cy] of pending) out.push(ax!, ay!, bx!, by!, cx!, cy!)
-
-  const conformed = new Float32Array(out.length / 6 * 9)
-  for (let t = 0; t < out.length / 6; t++) {
-    for (let corner = 0; corner < 3; corner++) {
-      conformed[t * 9 + corner * 3] = out[t * 6 + corner * 2]!
-      conformed[t * 9 + corner * 3 + 1] = out[t * 6 + corner * 2 + 1]!
-    }
-  }
-  return conformed
-}
-
-export function extrudePlanarTriangles(source: Float32Array, thickness: number): Float32Array {
-  if (source.length === 0) return new Float32Array(0)
-  // Conform FIRST. Boundary detection is "an edge used by exactly one triangle", which is only a
-  // meaningful question once no vertex sits in the middle of another triangle's edge.
-  const triangles = conformTriangles(source)
-  const half = thickness / 2
-  const out: number[] = []
-  const edgeUse = new Map<string, number>()
-
-  for (let i = 0; i < triangles.length; i += 9) {
-    const ax = triangles[i]!, ay = triangles[i + 1]!
-    const bx = triangles[i + 3]!, by = triangles[i + 4]!
-    const cx = triangles[i + 6]!, cy = triangles[i + 7]!
-    // Skip degenerate triangles: they contribute no surface and would leave phantom boundary edges.
-    if (Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) < 1e-9) continue
-    // Top cap keeps the source winding; the bottom is reversed so it faces the other way.
-    out.push(ax, ay, half, bx, by, half, cx, cy, half)
-    out.push(ax, ay, -half, cx, cy, -half, bx, by, -half)
-    for (const [p, q] of [[[ax, ay], [bx, by]], [[bx, by], [cx, cy]], [[cx, cy], [ax, ay]]] as const) {
-      const key = edgeKey(p[0], p[1], q[0], q[1])
-      edgeUse.set(key, (edgeUse.get(key) ?? 0) + 1)
-    }
-  }
-
-  for (let i = 0; i < triangles.length; i += 9) {
-    const v = [
-      [triangles[i]!, triangles[i + 1]!],
-      [triangles[i + 3]!, triangles[i + 4]!],
-      [triangles[i + 6]!, triangles[i + 7]!]
-    ] as const
-    for (let e = 0; e < 3; e++) {
-      const [px, py] = v[e]!
-      const [qx, qy] = v[(e + 1) % 3]!
-      if ((edgeUse.get(edgeKey(px, py, qx, qy)) ?? 0) !== 1) continue
-      // Wound to match the caps: walking the boundary in the top cap's direction, the wall's outward
-      // face follows from taking the edge bottom-first.
-      out.push(px, py, -half, qx, qy, -half, qx, qy, half)
-      out.push(px, py, -half, qx, qy, half, px, py, half)
-    }
-  }
-  return new Float32Array(out)
 }

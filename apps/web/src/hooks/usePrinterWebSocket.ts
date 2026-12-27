@@ -22,6 +22,11 @@ export function usePrinterWebSocket(enabled = true, scopeKey = 'default'): void 
   useEffect(() => {
     if (!enabled) return
 
+    // Only the socket writes these, and the server sends nothing while a printer's status stays the
+    // same. React Query drops a cache nobody has watched for five minutes, so on a page without a
+    // printer list (the library) an idle printer would then read as offline until it next changed.
+    queryClient.setQueryDefaults(workspaceQueryKeys.printerStatus(scopeKey), { gcTime: Infinity })
+
     let seenSocketOpen = false
     const removeOpenListener = wsClient.onOpen(() => {
       clearPrinterFtpActivity()
@@ -101,6 +106,8 @@ export function usePrinterWebSocket(enabled = true, scopeKey = 'default'): void 
           // bridge re-index) must refresh the grid but NOT refetch an open editor's scene,
           // which would rebuild the 3D view mid-edit. The editor refreshes on its own save.
           void invalidateLibraryListQueries(queryClient)
+          // A queued print says so when its file has been replaced or removed since.
+          void queryClient.invalidateQueries({ queryKey: ['print-queue'] })
         }
         if (event.resource === 'printer.storage') {
           const storageKey = event.printerId ? ['printer-storage', event.printerId] : ['printer-storage']

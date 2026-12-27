@@ -10,7 +10,7 @@ import { PRINTS_DISPATCH_PERMISSION, printFromLibrarySchema, text } from '@print
 import { annotateRequestAuditLog, printOverrideAuditMetadata } from '../lib/audit-logs.js'
 import { requireRequestPermission } from '../lib/authorization.js'
 import { notFound } from '../lib/http-error.js'
-import { enqueueLibraryPrintSource } from '../lib/library-printing.js'
+import { enqueueLibraryPrintSource, toLibraryVersionPrintSource } from '../lib/library-printing.js'
 import { prisma } from '../lib/prisma.js'
 import { requireRouteParam } from '../lib/request-helpers.js'
 import { broadcastPrintDispatchChanged } from '../lib/ws-resource-events.js'
@@ -29,22 +29,7 @@ export function registerLibraryVersionPrintRoute(router: Router): void {
     const job = await enqueueLibraryPrintSource({
       fileId: version.libraryFileId,
       ...parsed.data
-    }, {
-      fileId: version.libraryFileId,
-      id: version.id,
-      workspaceId: version.workspaceId,
-      name: version.name,
-      ownerBridgeId: version.ownerBridgeId,
-      storedPath: version.storedPath,
-      sizeBytes: version.sizeBytes,
-      kind: version.kind,
-      snapshotKey: null,
-      // An archived version has no preserved project of its own: the re-slice link is
-      // recorded per sliced output, and this dispatches historical bytes instead.
-      sourceTagSnapshotJson: version.sourceTagSnapshotJson ?? null,
-      sourceProjectFileId: null,
-      sliceSettingsJson: null
-    })
+    }, toLibraryVersionPrintSource(version))
     annotateRequestAuditLog(request, {
       action: 'start-print-version',
       resource: 'print job',

@@ -1,5 +1,4 @@
-import type { OrderTemplate, OrderTemplateVariantInput } from '@printstream/shared'
-import { randomUUID } from '../../lib/randomId'
+import { randomUUID, type OrderTemplate, type OrderTemplateVariantInput } from '@printstream/shared'
 import { tr } from '../../localization/i18n'
 
 /**

@@ -16,6 +16,13 @@ const staged: StagedImport = {
   parts: [{ name: 'Source', triangleCount: 12, bounds, subtype: null }]
 }
 
+/** What every piece of the test artwork says about itself. */
+const ARTWORK = {
+  operation: 'normal_part' as const,
+  record: { entryPath: '3D/logo.svg', fileName: 'logo.svg',
+    pieceIndex: 0, widthMm: 40, thickness: 2, includeBackground: true }
+}
+
 function hostState() {
   const state = seedEmptyEditorState()
   const host = instanceFromStagedImport(staged)
@@ -28,7 +35,7 @@ function hostState() {
 test('a nonprinting SVG replacement cannot remove the only baked printed part', () => {
   const { state, hostId } = hostState()
   const plan = {
-    replace: [{ survivor: { kind: 'baked' as const, partIndex: 0, pieceIndex: 0,
+    replace: [{ survivor: { ...ARTWORK, kind: 'baked' as const, partIndex: 0, pieceIndex: 0,
       transform: [], subtype: 'normal_part', filamentId: null } }],
     add: [], remove: []
   }
@@ -52,15 +59,15 @@ test('the safety check counts retained parts after retyping and removal', () => 
       { key: 'orphan', subtype: 'normal_part' } as EditorAddedPart
     ]
   }
-  const baked = { kind: 'baked' as const, partIndex: 0, pieceIndex: 0,
+  const baked = { ...ARTWORK, kind: 'baked' as const, partIndex: 0, pieceIndex: 0,
     transform: [], subtype: 'normal_part', filamentId: null }
   const plan = {
     replace: [
       { survivor: baked },
-      { survivor: { kind: 'added' as const, key: 'retained', pieceIndex: 1 } }
+      { survivor: { ...ARTWORK, kind: 'added' as const, key: 'retained', pieceIndex: 1 } }
     ],
     add: [],
-    remove: [{ kind: 'added' as const, key: 'orphan', pieceIndex: 2 }]
+    remove: [{ ...ARTWORK, kind: 'added' as const, key: 'orphan', pieceIndex: 2 }]
   }
 
   const result = prepareSvgReextrudeSafety(state, hostId, 'negative_part', plan)

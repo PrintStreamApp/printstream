@@ -27,7 +27,9 @@
  * Vanilla 3MFs (no Bambu `Metadata/model_settings.config`) fall back to a root-model parse: every
  * build item is extracted with its build transform, named from the `<object name>` attribute.
  * Meshes keep their source indexing (3MF is already an indexed format), so no weld pass is needed:
- * unlike STL/STEP parsing.
+ * unlike STL/STEP parsing. A vanilla file's triangle colours come along as the corner-colour
+ * sidecar (`mesh-3mf-colors.ts`), so the editor can map them to materials like an OBJ's; a Bambu
+ * project's colours are its materials and paint, which a geometry import drops on purpose.
  *
  * Counterparts: `apps/api/src/lib/three-mf-mesh-extract.ts` (Node ZIP I/O) and
  * `apps/web/src/plugins/model-studio/lib/localImportStore.ts` (in-tab archive).
@@ -38,7 +40,9 @@ import { MAX_IMPORT_TRIANGLES } from './mesh-stl.js'
 import { composeThreeMfTransforms, parseRootBuildItemTransforms, parseRootModelComponents } from './scene-parser.js'
 import type { ThreeMfScene } from './scene-parser.js'
 import type { ImportedMesh, ImportedMeshPart } from './imported-mesh.js'
+import type { MeshPoint } from './mesh-source.js'
 import { threeMfModelUnitFactor } from './model-unit.js'
+import { hasThreeMfColors, parseThreeMfColorGroups, readThreeMfMeshColors, type ThreeMfColorGroups } from './mesh-3mf-colors.js'
 
 /** Guards against a malicious/degenerate component graph (self-referential objects). */
 const MAX_COMPONENT_DEPTH = 8
@@ -82,6 +86,8 @@ interface ExtractedPartSource {
   name: string | null
   /** Raw 3MF subtype for a helper volume; null for printed geometry. */
   subtype: string | null
+  /** Coordinates of the component mesh's origin in the file it was first loaded from, or null. */
+  sourceOffset: MeshPoint | null
 }
 
 /**
@@ -91,9 +97,13 @@ interface ExtractedPartSource {
  */
 export async function extractThreeMfImportMesh(
   source: ThreeMfImportSource,
-  options?: { objectId?: number }
+  options?: {
+    objectId?: number
+    /** False for a caller that only wants the shape (a preview): the colours are then never read. */
+    sourceColors?: boolean
+  }
 ): Promise<ImportedMesh> {
-  const sources = await resolvePartSources(source, options?.objectId)
+  const { sources, isVanilla } = await resolvePartSources(source, options?.objectId)
   if (sources.length === 0) {
     throw new ThreeMfImportError(options?.objectId != null
       ? text('editor.import.three-mf-object-not-found')
@@ -108,11 +118,15 @@ export async function extractThreeMfImportMesh(
   const unitFactor = threeMfModelUnitFactor(await source.readEntryText('3D/3dmodel.model') ?? '')
 
   const entryXmlCache = new Map<string, string>()
+  const colorGroups = isVanilla && options?.sourceColors !== false
+    ? await readVanillaColorGroups(source, sources, entryXmlCache)
+    : null
+  const context: MeshExtractContext = { source, entryXmlCache, colorGroups, hasColor: false }
   const parts: ImportedMeshPart[] = []
   const nameCounts = new Map<string, number>()
   let totalTriangles = 0
   for (const partSource of sources) {
-    const mesh = await extractComponentMesh(source, entryXmlCache, partSource.entryPath, partSource.objectId, partSource.transform, 0)
+    const mesh = await extractComponentMesh(context, partSource.entryPath, partSource.objectId, partSource.transform, 0)
     if (!mesh || mesh.indices.length === 0) continue
     totalTriangles += mesh.indices.length / 3
     if (totalTriangles > MAX_IMPORT_TRIANGLES) {
@@ -121,12 +135,37 @@ export async function extractThreeMfImportMesh(
     const base = partSource.name?.trim() || `Part ${parts.length + 1}`
     const count = (nameCounts.get(base) ?? 0) + 1
     nameCounts.set(base, count)
+    mesh.sourceOffset = extractedMeshOffset(partSource, unitFactor)
     parts.push({ name: count === 1 ? base : `${base} (${count})`, mesh, subtype: partSource.subtype })
   }
   if (parts.length === 0) {
     throw new ThreeMfImportError(text('editor.import.three-mf-no-geometry'))
   }
-  return mergeParts(recentreParts(scaleParts(parts, unitFactor)))
+  // Colour groups that no face uses are not colours of this model: BambuStudio offers its colour
+  // dialog only when a face resolves to one (`standard_3mf_to_textured_meshes`), and so do we.
+  const placed = recentreParts(scaleParts(parts, unitFactor))
+  return mergeParts(colorGroups && !context.hasColor ? placed.map(withoutSourceColors) : placed)
+}
+
+/** A part as plain geometry, for a file whose colour resources nothing refers to. */
+function withoutSourceColors(part: ImportedMeshPart): ImportedMeshPart {
+  const { triangleCornerColors: _colors, sourceColorMode: _mode, ...mesh } = part.mesh
+  return { ...part, mesh }
+}
+
+/**
+ * Where the shared space's origin was in the file a component's mesh came from, in mm. Null when that
+ * file is not known, and when the part is turned or scaled in the 3MF: its vertices no longer run
+ * along the file's axes then, so no single offset describes them.
+ */
+function extractedMeshOffset({ sourceOffset, transform }: ExtractedPartSource, unitFactor: number): MeshPoint | null {
+  const isMovedOnly = IDENTITY_TRANSFORM.slice(0, 9).every((value, index) => Math.abs((transform[index] ?? 0) - value) < 1e-6)
+  if (!sourceOffset || !isMovedOnly) return null
+  return {
+    x: sourceOffset.x - (transform[9] ?? 0) * unitFactor,
+    y: sourceOffset.y - (transform[10] ?? 0) * unitFactor,
+    z: sourceOffset.z - (transform[11] ?? 0) * unitFactor
+  }
 }
 
 /** Convert every part's positions to millimetres; a no-op at the 1.0 every Bambu project declares. */
@@ -172,7 +211,9 @@ function recentreParts(parts: ImportedMeshPart[]): ImportedMeshPart[] {
       positions[i + 1]! -= offsetY
       positions[i + 2]! -= offsetZ
     }
-    return { ...part, mesh: { ...part.mesh, bounds: computeBounds(positions) } }
+    const known = part.mesh.sourceOffset
+    const sourceOffset = known ? { x: known.x + offsetX, y: known.y + offsetY, z: known.z + offsetZ } : null
+    return { ...part, mesh: { ...part.mesh, bounds: computeBounds(positions), sourceOffset } }
   })
 }
 
@@ -181,16 +222,42 @@ function recentreParts(parts: ImportedMeshPart[]): ImportedMeshPart[] {
  * scene parse (plate assignment + part subtypes); falls back to a plain root-model build parse for
  * vanilla 3MFs without Bambu metadata.
  */
-async function resolvePartSources(source: ThreeMfImportSource, objectId?: number): Promise<ExtractedPartSource[]> {
+async function resolvePartSources(
+  source: ThreeMfImportSource,
+  objectId?: number
+): Promise<{ sources: ExtractedPartSource[]; isVanilla: boolean }> {
   try {
-    return await resolveSceneSources(source, objectId)
+    return { sources: await resolveSceneSources(source, objectId), isVanilla: false }
   } catch {
     // Missing/foreign Metadata (a vanilla 3MF): fall back to the root model's own build items.
     // A real read failure (corrupt ZIP) resurfaces from the fallback's own read, which is why a
     // source must throw for those and reserve `null` for a genuinely ABSENT entry. Swallowing them
     // into null reports a broken archive as "no importable model geometry".
-    return resolveVanillaSources(source, objectId)
+    return { sources: await resolveVanillaSources(source, objectId), isVanilla: true }
   }
+}
+
+/**
+ * The colour groups of a vanilla 3MF, or null when it has no colours to map.
+ *
+ * A file that already carries Bambu-style colour paint (an OrcaSlicer export, for one) is left
+ * alone as BambuStudio leaves it: its colours are paint that a geometry import does not take over.
+ */
+async function readVanillaColorGroups(
+  source: ThreeMfImportSource,
+  sources: readonly ExtractedPartSource[],
+  entryXmlCache: Map<string, string>
+): Promise<ThreeMfColorGroups | null> {
+  const xmls: string[] = []
+  for (const entryPath of new Set(['3D/3dmodel.model', ...sources.map((part) => part.entryPath)])) {
+    const xml = entryXmlCache.get(entryPath) ?? await source.readEntryText(entryPath)
+    if (xml == null) continue
+    entryXmlCache.set(entryPath, xml)
+    xmls.push(xml)
+  }
+  if (xmls.some((xml) => /\spaint_color="/.test(xml))) return null
+  const groups = parseThreeMfColorGroups(xmls)
+  return hasThreeMfColors(groups) ? groups : null
 }
 
 async function resolveSceneSources(source: ThreeMfImportSource, objectId?: number): Promise<ExtractedPartSource[]> {
@@ -207,7 +274,8 @@ async function resolveSceneSources(source: ThreeMfImportSource, objectId?: numbe
         objectId: part.componentObjectId,
         transform: part.transform,
         name: instance.name,
-        subtype: part.subtype
+        subtype: part.subtype,
+        sourceOffset: part.meshSource?.offset ?? null
       }))
     }
     // Whole-file: the first plate that has PRINTABLE parts, at plate-local placements. Helper
@@ -218,7 +286,8 @@ async function resolveSceneSources(source: ThreeMfImportSource, objectId?: numbe
       objectId: part.objectId,
       transform: part.transform,
       name: part.name,
-      subtype: part.subtype
+      subtype: part.subtype,
+      sourceOffset: part.meshSource?.offset ?? null
     }))
     if (parts.some((part) => !isNonRenderableThreeMfPartSubtype(part.subtype))) return parts
   }
@@ -241,7 +310,9 @@ async function resolveVanillaSources(source: ThreeMfImportSource, objectId?: num
         transform: placement ? composeThreeMfTransforms(placement, component.transform) : component.transform,
         name: namesByObjectId.get(rootObjectId) ?? null,
         // A vanilla (non-Bambu) 3MF has no volume types at all, everything is printed geometry.
-        subtype: null
+        subtype: null,
+        // Its meshes have the coordinates their own file gave them.
+        sourceOffset: { x: 0, y: 0, z: 0 }
       })
     }
   }
@@ -282,6 +353,15 @@ function decodeXmlEntities(value: string): string {
     .replace(/&amp;/g, '&')
 }
 
+interface MeshExtractContext {
+  source: ThreeMfImportSource
+  entryXmlCache: Map<string, string>
+  /** Set for a vanilla file with colours; every mesh then carries its triangle-corner colours. */
+  colorGroups: ThreeMfColorGroups | null
+  /** Set once any face of any mesh resolves to a colour of the file rather than the grey default. */
+  hasColor: boolean
+}
+
 /**
  * Read one object's mesh from a model entry, recursing through `<component>` references (a sub-entry
  * object may itself be an assembly) and baking `transform` into the vertices. Returns null when the
@@ -289,13 +369,13 @@ function decodeXmlEntities(value: string): string {
  * the scene renderer tolerates dangling references.
  */
 async function extractComponentMesh(
-  source: ThreeMfImportSource,
-  entryXmlCache: Map<string, string>,
+  context: MeshExtractContext,
   entryPath: string,
   objectId: number,
   transform: readonly number[],
   depth: number
 ): Promise<ImportedMesh | null> {
+  const { source, entryXmlCache, colorGroups } = context
   if (depth > MAX_COMPONENT_DEPTH) return null
   let xml = entryXmlCache.get(entryPath)
   if (xml == null) {
@@ -304,11 +384,16 @@ async function extractComponentMesh(
     xml = entryText
     entryXmlCache.set(entryPath, xml)
   }
-  const block = findObjectBlock(xml, objectId)
-  if (!block) return null
+  const found = findObjectBlock(xml, objectId)
+  if (!found) return null
+  const { block } = found
 
   const meshXml = /<mesh\b[^>]*>[\s\S]*?<\/mesh>/.exec(block)?.[0]
-  if (meshXml) return parseMeshXml(meshXml, transform)
+  if (meshXml) {
+    const mesh = parseMeshXml(meshXml, transform, colorGroups ? { groups: colorGroups, objectAttrs: found.attrs } : null)
+    if (mesh?.hasColor) context.hasColor = true
+    return mesh?.mesh ?? null
+  }
 
   // No inline mesh: resolve the object's own components (nested assembly).
   const collected: ImportedMesh[] = []
@@ -320,7 +405,7 @@ async function extractComponentMesh(
     const childTransformAttr = /\btransform="([^"]*)"/.exec(attrs)?.[1]
     const childTransform = childTransformAttr ? parseTransformNumbers(childTransformAttr) : null
     const composed = childTransform ? composeThreeMfTransforms(transform, childTransform) : [...transform]
-    const child = await extractComponentMesh(source, entryXmlCache, childEntry, childId, composed, depth + 1)
+    const child = await extractComponentMesh(context, childEntry, childId, composed, depth + 1)
     if (child) collected.push(child)
   }
   if (collected.length === 0) return null
@@ -329,10 +414,10 @@ async function extractComponentMesh(
 }
 
 /** Locate the `<object id="N">…</object>` block for exactly `objectId`. */
-function findObjectBlock(xml: string, objectId: number): string | null {
+function findObjectBlock(xml: string, objectId: number): { attrs: string; block: string } | null {
   for (const match of xml.matchAll(/<object\b([^>]*)>[\s\S]*?<\/object>/g)) {
     const id = Number.parseInt(/\bid="(\d+)"/.exec(match[1] ?? '')?.[1] ?? '', 10)
-    if (id === objectId) return match[0]
+    if (id === objectId) return { attrs: match[1] ?? '', block: match[0] }
   }
   return null
 }
@@ -346,8 +431,16 @@ function parseTransformNumbers(value: string): number[] | null {
 const VERTEX_TAG_PATTERN = /<vertex\s+x="([^"]*)"\s+y="([^"]*)"\s+z="([^"]*)"\s*\/>/g
 const TRIANGLE_TAG_PATTERN = /<triangle\b([^>]*)\/>/g
 
-/** Parse a `<mesh>` block's vertices/triangles, baking `transform` into the positions. */
-function parseMeshXml(meshXml: string, transform: readonly number[]): ImportedMesh | null {
+/**
+ * Parse a `<mesh>` block's vertices/triangles, baking `transform` into the positions.
+ *
+ * @param colors When set, each kept triangle's corner colours are read into the sidecar.
+ */
+function parseMeshXml(
+  meshXml: string,
+  transform: readonly number[],
+  colors: { groups: ThreeMfColorGroups; objectAttrs: string } | null
+): { mesh: ImportedMesh; hasColor: boolean } | null {
   const verticesXml = /<vertices>([\s\S]*?)<\/vertices>/.exec(meshXml)?.[1]
   const trianglesXml = /<triangles>([\s\S]*?)<\/triangles>/.exec(meshXml)?.[1]
   if (verticesXml == null || trianglesXml == null) return null
@@ -377,6 +470,9 @@ function parseMeshXml(meshXml: string, transform: readonly number[]): ImportedMe
   if (vertexCount === 0) return null
 
   const indices: number[] = []
+  // Only a mesh whose triangles name properties needs their attribute text kept for the colours.
+  const hasTriangleProperties = colors !== null && /\sp(?:id|1)="/.test(trianglesXml)
+  const coloredAttrs: string[] = []
   TRIANGLE_TAG_PATTERN.lastIndex = 0
   let triangleMatch: RegExpExecArray | null
   while ((triangleMatch = TRIANGLE_TAG_PATTERN.exec(trianglesXml)) !== null) {
@@ -386,9 +482,19 @@ function parseMeshXml(meshXml: string, transform: readonly number[]): ImportedMe
     const v3 = Number.parseInt(/\bv3="(\d+)"/.exec(attrs)?.[1] ?? '', 10)
     if (![v1, v2, v3].every((index) => Number.isInteger(index) && index >= 0 && index < vertexCount)) continue
     indices.push(v1, v2, v3)
+    if (hasTriangleProperties) coloredAttrs.push(attrs)
   }
   if (indices.length === 0) return null
-  return { positions, indices, bounds: computeBounds(positions) }
+  const geometry = { positions, indices, bounds: computeBounds(positions) }
+  if (!colors) return { mesh: geometry, hasColor: false }
+
+  const meshColors = readThreeMfMeshColors(
+    colors.groups, indices.length / 3, hasTriangleProperties ? coloredAttrs : null, colors.objectAttrs
+  )
+  return {
+    mesh: { ...geometry, triangleCornerColors: meshColors.bytes, sourceColorMode: 'material' as const },
+    hasColor: meshColors.hasColor
+  }
 }
 
 function computeBounds(positions: number[]): ImportedMesh['bounds'] {
@@ -411,13 +517,22 @@ function computeBounds(positions: number[]): ImportedMesh['bounds'] {
 function mergeMeshes(meshes: ImportedMesh[]): ImportedMesh {
   const positions: number[] = []
   const indices: number[] = []
+  // Colours are read for every mesh of a file or for none, so one mesh answers for them all.
+  const isColored = meshes[0]?.triangleCornerColors != null
+  const triangleCornerColors = new Uint8Array(isColored ? meshes.reduce((sum, mesh) => sum + mesh.indices.length, 0) * 4 : 0)
   for (const mesh of meshes) {
     const offset = positions.length / 3
+    if (mesh.triangleCornerColors) triangleCornerColors.set(mesh.triangleCornerColors, indices.length * 4)
     // Element-wise (not spread): spreading a multi-million-entry array overflows the stack.
     for (const position of mesh.positions) positions.push(position)
     for (const index of mesh.indices) indices.push(index + offset)
   }
-  return { positions, indices, bounds: computeBounds(positions) }
+  return {
+    positions,
+    indices,
+    bounds: computeBounds(positions),
+    ...(isColored ? { triangleCornerColors, sourceColorMode: 'material' as const } : {})
+  }
 }
 
 /**
@@ -434,5 +549,6 @@ function mergeParts(parts: ImportedMeshPart[]): ImportedMesh {
   const printed = parts.filter((part) => !isNonRenderableThreeMfPartSubtype(part.subtype ?? null))
   const measured = printed.length > 0 ? printed : parts
   const merged = measured.length === 1 ? measured[0]!.mesh : mergeMeshes(measured.map((part) => part.mesh))
-  return { ...merged, parts }
+  // Several meshes from several places in their files have no one offset; each part states its own.
+  return { ...merged, parts, sourceOffset: measured.length === 1 ? merged.sourceOffset : null }
 }

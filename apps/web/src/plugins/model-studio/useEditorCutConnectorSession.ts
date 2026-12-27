@@ -100,9 +100,10 @@ export function useEditorCutConnectorSession(options: CutConnectorSessionOptions
   const editCutConnectorsRef = useRef(editCutConnectors)
   editCutConnectorsRef.current = editCutConnectors
 
-  const applyConnectorSettings = useCallback((next: ConnectorSettings) => {
-    setConnectorSettings(next)
-    setCutConnectors((current) => current.map((connector) => ({ ...connector, ...next })))
+  /** Change the settings and every connector placed so far, which all share them. */
+  const applyConnectorSettings = useCallback((update: (current: ConnectorSettings) => ConnectorSettings) => {
+    setConnectorSettings(update)
+    setCutConnectors((current) => current.map((connector) => ({ ...connector, ...update(connector) })))
   }, [])
   const clearCutConnectors = useCallback(() => setCutConnectors([]), [])
 

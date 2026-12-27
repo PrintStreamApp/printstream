@@ -39,3 +39,14 @@ export function parseTrayColors(value: unknown, fallbackColor: string | null = n
   if (unique.length > 0) return unique
   return fallbackColor ? [fallbackColor] : []
 }
+
+/**
+ * How solid a tray's colour is, from the last pair of `RRGGBBAA`. Undefined for an opaque colour, and
+ * for a fully clear one, which {@link parseTrayColor} reads as no colour at all.
+ */
+export function parseTrayOpacity(value: unknown): number | undefined {
+  if (parseTrayColor(value) === null) return undefined
+  const alpha = Number.parseInt(String(value).trim().slice(6, 8), 16)
+  // Never 0, which would read as no colour at all.
+  return alpha > 0 && alpha < 255 ? Math.max(0.01, Number((alpha / 255).toFixed(2))) : undefined
+}

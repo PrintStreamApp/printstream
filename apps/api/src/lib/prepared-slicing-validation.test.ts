@@ -137,6 +137,111 @@ test('rejects an inherited manual map when the frozen target uses automatic rout
   }
 })
 
+test('rejects a Nozzle Manual grouping left in a prepared project', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'prepared-validation-nozzle-manual-'))
+  try {
+    const automaticTarget: SlicingTarget = {
+      ...target,
+      filamentMappings: target.filamentMappings?.map((mapping) => ({ ...mapping, toolheadId: null }))
+    }
+    const onPlate = await writeProject(dir, {
+      fileName: 'plate.3mf',
+      projectSettings: JSON.stringify(validSettings()),
+      modelSettings: '<config><plate><metadata key="plater_id" value="1"/><metadata key="filament_map_mode" value="Nozzle Manual"/></plate></config>'
+    })
+    await assert.rejects(validatePreparedSlicingProject({ projectPath: onPlate, target: automaticTarget }), /manual nozzle assignment that was not selected/)
+
+    const onProject = await writeProject(dir, {
+      fileName: 'project.3mf',
+      projectSettings: JSON.stringify({ ...validSettings(), filament_map_mode: 'Nozzle Manual' })
+    })
+    await assert.rejects(validatePreparedSlicingProject({ projectPath: onProject, target: automaticTarget }), /manual nozzle assignment that was not selected/)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+// The browser refuses a hand-made grouping onto a nozzle that cannot print the material, by
+// disabling its Slice button. The same request sent straight to the API used to be sliced.
+test('rejects a hand-made grouping onto a nozzle that cannot print the material', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'prepared-validation-unprintable-'))
+  try {
+    // Runtime nozzle 0 is the right one: the second extruder of this machine.
+    const twoNozzles = (rightFlow: string) => ({
+      ...validSettings(),
+      physical_extruder_map: ['1', '0'],
+      nozzle_volume_type: ['Standard', rightFlow],
+      filament_vendor: ['Bambu Lab'],
+      filament_extruder_variant: ['Direct Drive Standard'],
+      filament_self_index: ['1'],
+      filament_map_mode: 'Manual',
+      filament_map: ['2']
+    })
+    const plates = '<config><plate><metadata key="plater_id" value="1"/><metadata key="filament_map_mode" value="Manual"/><metadata key="filament_maps" value="2"/></plate></config>'
+
+    const refused = await writeProject(dir, { fileName: 'high.3mf', projectSettings: JSON.stringify(twoNozzles('High Flow')), modelSettings: plates })
+    await assert.rejects(validatePreparedSlicingProject({ projectPath: refused, target }), /Material 1 is grouped onto a nozzle that cannot print it/)
+
+    const accepted = await writeProject(dir, { fileName: 'standard.3mf', projectSettings: JSON.stringify(twoNozzles('Standard')), modelSettings: plates })
+    await validatePreparedSlicingProject({ projectPath: accepted, target })
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('rejects a project that was not prepared for the selected nozzle flow', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'prepared-validation-flow-'))
+  try {
+    const prepared = (flow: string) => writeProject(dir, { fileName: `${flow}.3mf`, projectSettings: JSON.stringify({
+      ...validSettings(), nozzle_diameter: ['0.4'], physical_extruder_map: ['0'], printer_extruder_id: ['1', '1'],
+      printer_extruder_variant: ['Direct Drive Standard', 'Direct Drive High Flow'], nozzle_volume_type: [flow]
+    }) })
+    const high: SlicingTarget = { ...target, toolheads: [{ id: 'primary', label: 'Nozzle', nozzleFlow: 'high' }] }
+    await assert.rejects(validatePreparedSlicingProject({ projectPath: await prepared('Standard'), target: high }), /selected nozzle flow/)
+    await validatePreparedSlicingProject({ projectPath: await prepared('High Flow'), target: high })
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('two nozzles of different flows are each checked on their own side', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'prepared-validation-two-flows-'))
+  try {
+    // The preset lists the left nozzle (runtime 1) first.
+    const prepared = (left: string, right: string) => writeProject(dir, { fileName: `${left}-${right}.3mf`, projectSettings: JSON.stringify({
+      ...validSettings(), nozzle_diameter: ['0.4', '0.4'], physical_extruder_map: ['1', '0'], printer_extruder_id: ['1', '1', '2', '2'],
+      printer_extruder_variant: ['Direct Drive Standard', 'Direct Drive High Flow', 'Direct Drive Standard', 'Direct Drive High Flow'],
+      nozzle_volume_type: [left, right]
+    }) })
+    const chosen: SlicingTarget = {
+      ...target,
+      filamentMappings: target.filamentMappings?.map((mapping) => ({ ...mapping, toolheadId: null })),
+      toolheads: [{ id: 'nozzle-1', label: 'Left', nozzleFlow: 'high' }, { id: 'nozzle-0', label: 'Right', nozzleFlow: 'standard' }]
+    }
+    await validatePreparedSlicingProject({ projectPath: await prepared('High Flow', 'Standard'), target: chosen })
+    for (const [left, right] of [['Standard', 'High Flow'], ['High Flow', 'High Flow']] as const) {
+      await assert.rejects(validatePreparedSlicingProject({ projectPath: await prepared(left, right), target: chosen }), /selected nozzle flow/)
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('a support material is recognised by the type it is picked by, and free text is not a type', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'prepared-validation-type-'))
+  try {
+    const projectPath = await writeProject(dir, { projectSettings: JSON.stringify({ ...validSettings(), filament_is_support: ['1'] }) })
+    const as = (materialType: string): SlicingTarget => ({
+      ...target, filamentMappings: target.filamentMappings?.map((mapping) => ({ ...mapping, materialType }))
+    })
+    await validatePreparedSlicingProject({ projectPath, target: as('PLA-S') })
+    await validatePreparedSlicingProject({ projectPath, target: as('PLA') })
+    await assert.rejects(validatePreparedSlicingProject({ projectPath, target: as('PLA Basic') }), /PLA Basic was selected/)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('validates slot-two overrides after a non-uniform 2+3 variant block', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'prepared-validation-variant-rows-'))
   try {

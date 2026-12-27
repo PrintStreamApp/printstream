@@ -15,6 +15,7 @@
  * `invalidateSlicerTargetRegistry()` after any write here or the change is
  * invisible until a restart.
  */
+import { compareBambuVersions as compareVersions } from '@printstream/shared'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { env } from '../env.js'
@@ -82,16 +83,7 @@ export function chooseDefaultTargetId(targets: ManifestEngine[]): string | null 
   return [...pool].sort((a, b) => compareVersions(a.version, b.version)).at(-1)?.id ?? null
 }
 
-/** Numeric per segment: "2.10.0" is newer than "2.9.0", which a string sort gets wrong. */
-export function compareVersions(a: string, b: string): number {
-  const left = a.split('.').map((part) => Number.parseInt(part, 10) || 0)
-  const right = b.split('.').map((part) => Number.parseInt(part, 10) || 0)
-  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
-    const difference = (left[index] ?? 0) - (right[index] ?? 0)
-    if (difference !== 0) return difference
-  }
-  return 0
-}
+export { compareVersions }
 
 /**
  * Add or replace one engine, then re-pick the default.

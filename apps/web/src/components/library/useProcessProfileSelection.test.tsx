@@ -26,6 +26,9 @@ function machine(defaultProcessProfile?: string): SlicingPresetSummary {
   return { id: 'm:1', source: 'builtin', kind: 'machine', name: 'X1C', defaultProcessProfile } as SlicingPresetSummary
 }
 
+/** A project's own changes to its preset; one object, as the hosts keep the reference stable. */
+const PROJECT_EDITS = { wall_loops: '4' }
+
 /** Render the hook and report the id it settles on. */
 function selectionFor(input: Parameters<typeof useProcessProfileSelection>[0]): string {
   let settled = ''
@@ -282,4 +285,48 @@ test('it does not latch a built-in while the project preset is still loading', (
     projectPresetsReady: true
   })
   assert.equal(afterLoad, projectPreset.id, "the project's own preset must win once it is available")
+})
+
+test('switching the nozzle away and back returns to the project preset, its own edits part of it again', async () => {
+  const project = processProfile('0.20mm Standard @BBL H3C', { id: 'project:process:0.20mm%20Standard%20%40BBL%20H3C' })
+  const coarse = processProfile('0.40mm Standard @BBL H3C 0.8 nozzle')
+  const coarser = processProfile('0.30mm Standard @BBL H3C 0.6 nozzle')
+  // What the old fallback landed on: another preset that fits the first nozzle.
+  const other = processProfile('0.24mm Draft @BBL H3C')
+  const all = [project, coarse, coarser, other]
+  const offered: Record<string, SlicingPresetSummary[]> = { '0.4': [other, project], '0.6': [coarser], '0.8': [coarse] }
+
+  let selection: ReturnType<typeof useProcessProfileSelection> | null = null
+  function Probe({ size }: { size: number }) {
+    selection = useProcessProfileSelection({
+      ...base, selectedPrinterModel: 'H3C', selectedNozzleDiameters: [size], bakedProcessProfileName: project.name,
+      processProfiles: all, printerCompatibleProcessProfiles: offered[String(size)]!, selectedMachineProfile: machine(undefined),
+      carryOverridesOnRepick: PROJECT_EDITS
+    })
+    return null
+  }
+  const view = render(React.createElement(Probe, { size: 0.4 }))
+  await act(async () => {})
+  const to = async (size: number) => { view.rerender(React.createElement(Probe, { size })); await act(async () => {}) }
+  assert.equal(selection!.processProfileId, project.id)
+  assert.equal(selection!.replacedProcessProfileName, null)
+
+  await to(0.8)
+  assert.equal(selection!.processProfileId, coarse.id)
+  assert.equal(selection!.replacedProcessProfileName, project.name, 'the change can be seen')
+  assert.deepEqual(selection!.processSettingOverrides, { wall_loops: '4' })
+  await act(async () => { selection!.setProcessSettingOverrides({ wall_loops: '4', brim_width: '8' }) })
+
+  await to(0.6)
+  assert.equal(selection!.replacedProcessProfileName, project.name, 'still the first one, not the stand-in before')
+  await to(0.4)
+  assert.equal(selection!.processProfileId, project.id)
+  assert.equal(selection!.replacedProcessProfileName, null)
+  assert.deepEqual(selection!.processSettingOverrides, { brim_width: '8' }, 'an edit made meanwhile is kept')
+
+  // A preset somebody chose is not taken away again.
+  await to(0.8)
+  await act(async () => { selection!.setProcessProfileId(other.id) })
+  await to(0.4)
+  assert.equal(selection!.processProfileId, other.id)
 })

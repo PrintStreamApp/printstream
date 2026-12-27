@@ -7,8 +7,10 @@ import { tr } from '../../../localization/i18n'
 import * as THREE from 'three'
 import { createBedModelObject } from './bedModel'
 import { createPreviewPlateSurface, disposeObject3D } from './threeMfScene'
-import { nextPaint, restObjectOnBed, setObjectPrintedStyle } from '../editorGeometry'
+import { nextPaint, setObjectPrintedStyle } from '../editorGeometry'
+import { settleBuiltObject } from './bedRest'
 import type { EditorInstance, EditorPlate } from './editorModel'
+import { holdsExactShape } from './editorObjectPose'
 
 export interface PlateBedSurfaceInput {
   bed: EditorPlate['bed']
@@ -115,9 +117,13 @@ export async function buildPlateInstances(context: BuildInstanceContext): Promis
         return null
       }
       if (group) {
-        // Rest the visible geometry and persist its corrected height into the source instance.
-        restObjectOnBed(group)
-        instance.position.z = group.position.z
+        // Drop a model that floats, unless it was saved like that, and persist its corrected height into the source instance; one
+        // that was saved sunk into the bed stays sunk. An exact matrix is saved as it was opened,
+        // so opening a project does not correct its height.
+        if (!holdsExactShape(group)) {
+          settleBuiltObject(group, instance.source.kind === 'object')
+          instance.position.z = group.position.z
+        }
         setObjectPrintedStyle(group, context.isInstancePrinted(instance))
         context.target.add(group)
         builtGroups.set(instance.key, group)

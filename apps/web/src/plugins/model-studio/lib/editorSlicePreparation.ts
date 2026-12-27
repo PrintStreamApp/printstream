@@ -49,6 +49,8 @@ interface SlicePreparationOptions {
   setRecoveryMessage: (message: string | null) => void
   setProgress: (progress: ChunkedLibraryUploadProgress | null) => void
   setPreparing: (value: boolean) => void
+  /** True once the host holds the staged snapshot and is starting its job; reset per attempt. */
+  setHandingOff?: (value: boolean) => void
   waitForPaint?: () => Promise<void>
   reportError?: (error: unknown) => void
 }
@@ -95,6 +97,7 @@ export function startEditorSlicePreparation(
   options.recoveryStopRef.current = null
   options.setRecoveryMessage(null)
   options.setProgress(null)
+  options.setHandingOff?.(false)
   options.setPreparing(true)
 
   const isCurrent = () => options.abortRef.current === abort
@@ -126,12 +129,18 @@ export function startEditorSlicePreparation(
       })
       abort.signal.throwIfAborted()
 
+      const stageSnapshot = options.makeStageSnapshot(sceneEdit, callbacks)
       await hostSlice({
         plate,
         sceneEdit,
         contentBase: options.contentBase,
         ...(options.sourceFile ? { sourceFile: options.sourceFile } : {}),
-        stageSnapshot: options.makeStageSnapshot(sceneEdit, callbacks),
+        stageSnapshot: async (target, slicerTargetId, signal) => {
+          const staged = await stageSnapshot(target, slicerTargetId, signal)
+          // The upload is over: whatever the host does next (create its job) is the hand-off step.
+          if (staged !== null && isCurrent()) options.setHandingOff?.(true)
+          return staged
+        },
         signal: abort.signal
       })
       // A cached result starts no create-job mutation, so the host may never clear this flag.

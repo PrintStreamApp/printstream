@@ -561,3 +561,71 @@ test('slicer client carries every schema field through, including the support fl
     await closeEphemeralServer(server)
   }
 })
+
+test('slicer client reads a result whose headers carry full progress lines and the largest warning list', async () => {
+  const sourceDir = await mkdtemp(path.join(tmpdir(), 'printstream-slicer-client-test-'))
+  cleanupPaths.add(sourceDir)
+  const sourcePath = path.join(sourceDir, 'input.3mf')
+  await writeFile(sourcePath, Buffer.from('input-bytes'))
+
+  // The slicer caps its progress-lines header at 8 KiB encoded and sizes its engine warnings so
+  // the metadata stays within 5,000 bytes of JSON (`apps/slicer/src/engine-warnings.ts`). Both
+  // at their limit must fit the header size this client's HTTP stack accepts (16 KiB in all), or
+  // a slice that only warned would fail as a transport error.
+  const progressLines = [{ stream: 'system', text: 'x'.repeat(6_000), createdAt: new Date().toISOString() }]
+  const progressHeader = Buffer.from(JSON.stringify(progressLines), 'utf8').toString('base64url')
+  assert.ok(progressHeader.length > 8_000 && progressHeader.length <= 8_192)
+
+  const engineWarnings = Array.from({ length: 10 }, (_, index) => ({
+    plate: index + 1,
+    text: `Engine warning ${index} ${'w'.repeat(280)}`
+  }))
+  assert.ok(Buffer.byteLength(JSON.stringify(engineWarnings), 'utf8') > 3_100)
+  const metadata = {
+    estimatedPrintTimeSeconds: 3_600,
+    plates: Array.from({ length: 20 }, (_, index) => ({ index: index + 1, estimatedPrintTimeSeconds: 120, estimatedFilamentWeightGrams: 12.5 })),
+    warnings: ['Cube: its 3 linked copies will print together.'],
+    engineWarnings,
+    engineWarningsOmitted: 4
+  }
+  const metadataJson = JSON.stringify(metadata)
+  const metadataBytes = Buffer.byteLength(metadataJson, 'utf8')
+  assert.ok(metadataBytes > 4_900 && metadataBytes <= 5_000, `the fixture must sit at the slicer's metadata budget, got ${metadataBytes}`)
+
+  const server = createServer((request, response) => {
+    request.resume()
+    request.on('end', () => {
+      response.statusCode = 200
+      response.setHeader('Content-Type', 'application/octet-stream')
+      response.setHeader('Content-Length', '8')
+      response.setHeader('X-PrintStream-Output-File-Name', encodeURIComponent('result.gcode.3mf'))
+      response.setHeader('X-PrintStream-Output-Lines', progressHeader)
+      response.setHeader('X-PrintStream-Metadata', Buffer.from(metadataJson, 'utf8').toString('base64url'))
+      response.end(Buffer.from('artifact'))
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
+
+  try {
+    const address = server.address()
+    assert.ok(address && typeof address === 'object')
+    const client = new SlicerClient(`http://127.0.0.1:${address.port}`)
+    const result = await client.run({
+      jobId: 'job-warnings',
+      sourceFileName: 'input.3mf',
+      sourcePath,
+      request: makeRequest(),
+      signal: new AbortController().signal
+    })
+    cleanupPaths.add(path.dirname(result.artifactPath))
+
+    // A slice that warns is a successful slice: the artifact, the estimates and both warning lists.
+    assert.equal(await readFile(result.artifactPath, 'utf8'), 'artifact')
+    assert.equal(result.metadata?.estimatedPrintTimeSeconds, 3_600)
+    assert.deepEqual(result.metadata?.warnings, metadata.warnings)
+    assert.deepEqual(result.metadata?.engineWarnings, engineWarnings)
+    assert.equal(result.metadata?.engineWarningsOmitted, 4)
+  } finally {
+    await closeEphemeralServer(server)
+  }
+})

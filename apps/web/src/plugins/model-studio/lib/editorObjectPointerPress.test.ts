@@ -20,6 +20,7 @@ function fixture(mode: GizmoMode = 'select') {
     setMode: (next: GizmoMode) => { mode = next; calls.push(`mode:${next}`) },
     beginEmptyClick: () => { calls.push('empty') },
     beginCollapseClick: () => { calls.push('collapse') },
+    beginToggleClick: () => { calls.push('toggle on release') },
     toggleAdditiveSelection: () => { calls.push('toggle') },
     selectExclusive: () => { calls.push('select') },
     raycaster,
@@ -44,6 +45,27 @@ test('empty and additive presses stop before object or tool handling', () => {
   additive.options.event = { pointerId: 7, ctrlKey: true } as PointerEvent
   assert.equal(handleEditorObjectPointerPress(additive.options), true)
   assert.deepEqual(additive.calls, ['toggle'])
+})
+
+test('selecting by tapping adds without a modifier key, and a tap beside the objects loses nothing', () => {
+  const tapped = fixture('translate')
+  assert.equal(handleEditorObjectPointerPress({ ...tapped.options, isAdding: () => true }), true)
+  assert.deepEqual(tapped.calls, ['toggle on release'], 'the finger may be starting an orbit')
+
+  const modified = fixture('translate')
+  modified.options.event = { pointerId: 7, ctrlKey: true } as PointerEvent
+  handleEditorObjectPointerPress({ ...modified.options, isAdding: () => true })
+  assert.deepEqual(modified.calls, ['toggle'])
+
+  const beside = fixture()
+  assert.equal(handleEditorObjectPointerPress({ ...beside.options, group: null, isAdding: () => true }), true)
+  assert.deepEqual(beside.calls, [])
+})
+
+test('a press that misses everything keeps the brim ear tool and its object', () => {
+  const missed = fixture('brimEars')
+  assert.equal(handleEditorObjectPointerPress({ ...missed.options, group: null }), true)
+  assert.deepEqual(missed.calls, [])
 })
 
 test('a new object drags only in Move, and a picking tool resets before drag', () => {

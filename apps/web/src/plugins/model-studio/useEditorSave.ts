@@ -10,12 +10,15 @@
  *
  * The scene-output producers (`buildSceneEditOut`, `captureAllPlateThumbnails`) stay in the
  * component because the slice flow shares them; they are passed in here. Marking the project
- * clean after a successful save goes through `markSaved` (from useEditorHistory).
+ * clean after a successful save goes through `markSaved` (from useEditorHistory), with the save
+ * point taken when the project was read: work that runs in the background (Arrange all plates,
+ * Auto-orient) can change the project while the file is being written, and that is not in the file.
  */
 import { useCallback, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction, useMemo } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   extractErrorMessage,
+  sceneEditImportIds,
   type ExportArrangedThreeMf,
   type LibraryCurrentVersionResponse,
   type SaveArrangedThreeMf,
@@ -30,6 +33,9 @@ import { invalidateLibraryQueries } from '../../lib/libraryQueryInvalidation'
 import { type ConfirmDialogOptions } from '../../components/PromptDialogProvider'
 import { type SliceSettingsController } from '../../components/library/SliceSettingsPanel'
 import { buildSessionFilamentIdRemap, buildSingleObjectExportState, type EditorState } from './lib/editorModel'
+import { assertAddedPartLimit } from './lib/addedPartLimit'
+import type { EditorImportStore } from './lib/editorImportStore'
+import { partWithTooMuchPaintToSend } from './lib/paintSendLimit'
 import { objectIdsAcceptingOverrides, selectObjectProcessOverridesForSave } from './lib/sceneEditIdentity'
 import type { EditorPersistenceLifecycle, EditorSavedFile, EditorSaveTarget } from './lib/editorSaveTarget'
 import type { ChunkedLibraryUploadProgress } from '../../lib/chunkedLibraryUpload'
@@ -41,6 +47,7 @@ import {
 } from './lib/preparedSliceStageCache'
 import { currentSlicingPresetRevision } from '../../lib/slicingPresetRevision'
 import { tr } from '../../localization/i18n'
+import type { EditorSavePoint } from './useEditorHistory'
 
 type PlateThumbnail = { plateIndex: number; png: string }
 
@@ -48,8 +55,10 @@ export interface EditorSaveParams {
   stateRef: MutableRefObject<EditorState | null>
   sliceConfigRef: MutableRefObject<SliceSettingsController | undefined>
   dirtyRef: MutableRefObject<boolean>
-  /** Adopt the current state as the saved baseline (from useEditorHistory). */
-  markSaved: () => void
+  /** Name the project as it is now (from useEditorHistory). Taken where a save reads the project. */
+  captureSavePoint: () => EditorSavePoint
+  /** Adopt the written state as the saved baseline (from useEditorHistory). */
+  markSaved: (point: EditorSavePoint) => void
   buildSceneEditOut: (current: EditorState, options?: { thumbnails?: PlateThumbnail[] }) => SceneEdit
   /**
    * Fills in each filament slot's resolved preset config before the edit is persisted, so the saved
@@ -92,6 +101,7 @@ export interface EditorSaveParams {
   confirm: (options: ConfirmDialogOptions) => Promise<boolean>
   /** Where a save goes. Defaults to the library-backed api target. */
   saveTarget: EditorSaveTarget
+  importStore: Pick<EditorImportStore, 'ensureStaged'>
   /**
    * Whether the project has a material yet: BambuStudio parity, a project must have one before it
    * can be saved. Defaults to reading the slice controller; a host without one (the public editor)
@@ -181,6 +191,7 @@ export function useEditorSave({
   stateRef,
   sliceConfigRef,
   dirtyRef,
+  captureSavePoint,
   markSaved,
   buildSceneEditOut,
   authorFilamentConfigs,
@@ -197,6 +208,7 @@ export function useEditorSave({
   onClose,
   confirm,
   saveTarget,
+  importStore,
   hasMaterials,
   onFilamentsRenumbered,
   onFilamentSourcesRemapped
@@ -310,15 +322,16 @@ export function useEditorSave({
 
   // Persist the arrangement as a 3MF. Staged imports are already on the server,
   // so the SceneEdit's importId references are all the backend needs to bake them.
-  // `asProject: false` (the single-object export) still saves through the same
-  // endpoint but must NOT adopt the result as the editor's saved state: the source
-  // project's unsaved edits were not persisted to ITS file, so the dirty flag stays,
-  // and the host is not told its file was saved.
+  // `projectAt` is the save point of the project this payload was read from. The single-object
+  // export passes null: it still saves through the same endpoint but must NOT adopt the result as
+  // the editor's saved state. The source project's unsaved edits were not persisted to ITS file, so
+  // the dirty flag stays, and the host is not told its file was saved.
   const runSave = useCallback(
     async (
       payload: SaveArrangedThreeMf,
       successMessage: string,
-      options?: EditorPersistenceLifecycle & { asProject?: boolean }
+      projectAt: EditorSavePoint | null,
+      options?: EditorPersistenceLifecycle
     ): Promise<EditorSavedFile | null> => {
       // BambuStudio parity: a project must have a material before it can be saved.
       const materialsPresent = hasMaterials
@@ -330,7 +343,6 @@ export function useEditorSave({
         else toast.error(message)
         return null
       }
-      const asProject = options?.asProject !== false
       setSaving(true)
       try {
           const file = await saveTarget.persist(payload, options)
@@ -338,11 +350,11 @@ export function useEditorSave({
           // project dirty and say nothing, rather than reporting a save that did not happen.
           if (!file) return null
           // Before anything else: the bytes we authored from now live at an archived id. Pinning is
-          // not conditional on `asProject`, a single-object export writes a real version too, and
+          // not conditional on `projectAt`, a single-object export writes a real version too, and
           // leaving the pin on a head that has moved would silently re-chain the next save.
           adoptArchivedVersion(file.id, file.archivedVersionId)
-          if (asProject) {
-            markSaved()
+          if (projectAt) {
+            markSaved(projectAt)
             // The save renumbered the session's filament ids to the desired list's 1..N (the
             // emit-side translation in buildSceneEditOut); the live editor state must follow: see
             // onFilamentsRenumbered. Computed HERE, from the same controller list the bake used,
@@ -373,7 +385,7 @@ export function useEditorSave({
             })
           }
           toast.success(successMessage)
-          if (asProject) onSaved?.(file)
+          if (projectAt) onSaved?.(file)
           // Keep the editor open after saving so the user can keep arranging/printing.
           return file
         } catch (error) {
@@ -416,10 +428,10 @@ export function useEditorSave({
       let discard: boolean
       try {
         discard = await confirm({
-          title: tr('editor.save.discard-title'),
+          title: tr('dialogs.unsaved.title'),
           description: tr('editor.save.discard-description'),
-          confirmLabel: tr('editor.save.discard-confirm'),
-          cancelLabel: tr('editor.save.keep-editing'),
+          confirmLabel: tr('dialogs.unsaved.discard'),
+          cancelLabel: tr('dialogs.unsaved.keep-editing'),
           color: 'danger'
         })
       } finally {
@@ -548,8 +560,16 @@ export function useEditorSave({
     void (async () => {
       try {
           await afterNextPaint()
+          assertAddedPartLimit(current)
           const thumbnails = await captureAllPlateThumbnails(current)
           const edit = buildSceneEditOut(current, { thumbnails })
+          const tooPainted = partWithTooMuchPaintToSend(current, edit)
+          if (tooPainted !== null) {
+            toast.error(tr('editor.save.paint-too-detailed', { name: tooPainted }))
+            return
+          }
+          // The server reads the meshes of this edit itself, and may have dropped some since.
+          await importStore.ensureStaged(sceneEditImportIds(edit))
           // Apply only transfers the editor state back to the host. The exact slice target is not
           // frozen until that host submits, so staging here would bake save semantics or a stale
           // target into bytes later presented as engine-ready.
@@ -562,7 +582,7 @@ export function useEditorSave({
         setSaving(false)
       }
     })()
-  }, [onApply, buildSceneEditOut, captureAllPlateThumbnails, stateRef, pinnedContentBase])
+  }, [onApply, buildSceneEditOut, captureAllPlateThumbnails, importStore, stateRef, pinnedContentBase])
 
   const handleSaveVersion = useCallback((lifecycle: EditorPersistenceLifecycle = {}) => {
     const signal = lifecycle.signal
@@ -571,6 +591,7 @@ export function useEditorSave({
     // A library save needs a file to version. A local one does not have (or need) an id at all:
     // requiring one here made Save a no-op for a project opened from disk.
     if (saveTarget.isLibraryBacked && effectiveBaseFileId === null) return
+    const projectAt = captureSavePoint()
     // Busy from the click, not from `runSave`: the concurrent-save check is a network read and the
     // thumbnail capture is seconds of main-thread work, all of it BEFORE `runSave` would have shown
     // anything. See `afterNextPaint` for why the yield is needed for the spinner to paint.
@@ -601,6 +622,7 @@ export function useEditorSave({
             slicerTargetId: retarget ? sliceConfigRef.current?.selectedSlicerTargetId : undefined
           },
           retarget ? tr('editor.save.saved-version-for', { printer: retarget.printerModel }) : tr('editor.save.saved-version'),
+          projectAt,
           lifecycle
         )
       } catch (error) {
@@ -613,7 +635,7 @@ export function useEditorSave({
         setSaving(false)
       }
     })()
-  }, [baseBakeFields, effectiveBaseFileId, editorBorn, runSave, buildSceneEditOut, authorEdit, captureAllPlateThumbnails, collectObjectProcessOverrides, collectProcessSettingOverrides, collectMachineSettingOverrides, collectFilamentSettingOverrides, stateRef, sliceConfigRef, saveTarget, confirmOverwritingConcurrentSave])
+  }, [baseBakeFields, effectiveBaseFileId, editorBorn, captureSavePoint, runSave, buildSceneEditOut, authorEdit, captureAllPlateThumbnails, collectObjectProcessOverrides, collectProcessSettingOverrides, collectMachineSettingOverrides, collectFilamentSettingOverrides, stateRef, sliceConfigRef, saveTarget, confirmOverwritingConcurrentSave])
 
   const handleSaveAs = useCallback((
     name: string,
@@ -623,6 +645,7 @@ export function useEditorSave({
     const signal = lifecycle.signal
     const current = stateRef.current
     if (!current) return
+    const projectAt = captureSavePoint()
     setSaveAsOpen(false)
     // Busy before the capture: same reason as `handleSaveVersion`.
     setSaving(true)
@@ -655,6 +678,7 @@ export function useEditorSave({
             slicerTargetId: retarget ? sliceConfigRef.current?.selectedSlicerTargetId : undefined
           },
           tr('editor.save.saved-name', { name }),
+          projectAt,
           lifecycle
         )
         if (!saved) return
@@ -669,6 +693,15 @@ export function useEditorSave({
         // editor on the old project would silently send further edits to the wrong file. Re-open
         // on the new one, and re-reading it is also what turns this session's staged imports into
         // in-project objects, which an adopted project deliberately skips.
+        // The new file does not have what changed while it was being written, and re-opening drops
+        // it, so that is asked first. Refusing stays on this project, where the change is unsaved.
+        if (dirtyRef.current && onSavedAs && !await confirm({
+          title: tr('editor.save.changed-meanwhile-title'),
+          description: tr('editor.save.changed-meanwhile-description', { name }),
+          confirmLabel: tr('dialogs.unsaved.discard'),
+          cancelLabel: tr('dialogs.unsaved.keep-editing'),
+          color: 'warning'
+        })) return
         onSavedAs?.(saved)
       } catch (error) {
         if (!(error instanceof Error && error.name === 'AbortError')) {
@@ -680,7 +713,7 @@ export function useEditorSave({
         setSaving(false)
       }
     })()
-  }, [baseBakeFields, editorBorn, savedFile, saveAsBridgeId, runSave, buildSceneEditOut, authorEdit, captureAllPlateThumbnails, collectObjectProcessOverrides, collectProcessSettingOverrides, collectMachineSettingOverrides, collectFilamentSettingOverrides, stateRef, sliceConfigRef, onSavedAs])
+  }, [baseBakeFields, editorBorn, savedFile, saveAsBridgeId, captureSavePoint, confirm, dirtyRef, runSave, buildSceneEditOut, authorEdit, captureAllPlateThumbnails, collectObjectProcessOverrides, collectProcessSettingOverrides, collectMachineSettingOverrides, collectFilamentSettingOverrides, stateRef, sliceConfigRef, onSavedAs])
 
   /**
    * "Export object as 3MF": bake ONLY the given object into a new single-plate 3MF library
@@ -717,7 +750,7 @@ export function useEditorSave({
             objectExport: true
           },
           tr('editor.save.exported-name', { name }),
-          { asProject: false }
+          null
         )
       } finally {
         setSaving(false)

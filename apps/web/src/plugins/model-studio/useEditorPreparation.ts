@@ -46,6 +46,7 @@ export function useEditorPreparation({
   const [preparingSlice, setPreparingSlice] = useState(false)
   const [slicePreparationError, setSlicePreparationError] = useState<string | null>(null)
   const [slicePreparationPhase, setSlicePreparationPhase] = useState<SlicePreparationPhase>('collecting')
+  const [sliceHandingOff, setSliceHandingOff] = useState(false)
   const [preparingSave, setPreparingSave] = useState(false)
   const [savePreparationPhase, setSavePreparationPhase] = useState<SavePreparationPhase>('checking')
   const [savePreparationError, setSavePreparationError] = useState<string | null>(null)
@@ -70,14 +71,16 @@ export function useEditorPreparation({
   }, [])
 
   const slicing = slicingProp || preparingSlice
+  // The host has started its slicing job. Keep the preparation dialog up: a host that awaits the
+  // job request opens its own result dialog before `onSlice` resolves, and closing here instead
+  // left the bare editor on screen for the whole request. The attempt itself clears
+  // `preparingSlice` once `onSlice` settles.
   useEffect(() => {
     if (slicingProp) {
       setSlicePreparationError(null)
-      setTransferProgress(null)
       preparationRecoveryRetryRef.current = null
       preparationRecoveryStopRef.current = null
       setPreparationRecoveryMessage(null)
-      setPreparingSlice(false)
     }
   }, [slicingProp])
 
@@ -149,7 +152,8 @@ export function useEditorPreparation({
       setPhase: setSlicePreparationPhase,
       setRecoveryMessage: setPreparationRecoveryMessage,
       setProgress: setTransferProgress,
-      setPreparing: setPreparingSlice
+      setPreparing: setPreparingSlice,
+      setHandingOff: setSliceHandingOff
     })
   }, [onSlice, buildSceneEdit, authorFilamentConfigs, stateRef, contentBase,
     savedFile, stageSnapshotFor])
@@ -185,7 +189,8 @@ export function useEditorPreparation({
       savePreparation.dismissError()
       return
     }
-    if (preparingSlice && !slicingProp) {
+    // Also while the host creates its job: the aborted signal tells the host to cancel that job.
+    if (preparingSlice) {
       cancelEditorSlicePreparation({
         abortRef: slicePreparationAbortRef,
         recoveryRetryRef: preparationRecoveryRetryRef,
@@ -197,17 +202,17 @@ export function useEditorPreparation({
       return
     }
     if (preparingSave) savePreparation.cancelPending()
-  }, [preparingSave, preparingSlice, savePreparationError, slicePreparationError, slicingProp, savePreparation])
+  }, [preparingSave, preparingSlice, savePreparationError, slicePreparationError, savePreparation])
 
   const dialogState = editorPreparationDialogState({
     slicePreparationError,
     preparingSlice,
-    slicing: slicingProp,
     savePreparationError,
     preparingSave,
     recoveryMessage: preparationRecoveryMessage,
     savePreparationReconciling,
-    slicePreparationPhase
+    slicePreparationPhase,
+    sliceHandingOff
   })
   let retryPreparation: (() => void) | undefined
   if (slicePreparationError) {
@@ -224,6 +229,7 @@ export function useEditorPreparation({
       slicePhase: dialogState.slicePhase,
       finalizing: savePreparationFinalizing,
       transferProgress,
+      handingOff: dialogState.handingOff,
       recoveryMessage: preparationRecoveryMessage,
       error: slicePreparationError ?? savePreparationError,
       onCancel: cancelEditorPreparation,

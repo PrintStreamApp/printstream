@@ -3,20 +3,23 @@
  *
  * Browser-prepared projects are already authoritative and pass through byte-for-byte. Legacy
  * projects may need machine retargeting, embedded profile overrides, stale nozzle-group removal,
- * preview invalidation, and a larger-bed recenter before the CLI reads them. The entrypoint owns
+ * preview invalidation, and a move onto the new bed before the CLI reads them. The entrypoint owns
  * request bounds, cancellation, and response framing; this module owns project authoring.
  */
 import { readFile, rename } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
-import { isProjectSlicingPresetId, sliceEnvelopeSchema, text, type SlicingOutputLine, type SlicingPresetFile } from '@printstream/shared'
+import { findUnprintableManualGrouping, isProjectSlicingPresetId, sliceEnvelopeSchema, text, type SliceNotice, type SlicingOutputLine, type SlicingPresetFile } from '@printstream/shared'
+import { applyNozzleFlowsToProjectSettings, applyNozzleSizesToProjectSettings, bedMoveForPrinterChange, recenterBuildItemsXml, recenterPrimeTowers, resolveNozzleManualGrouping } from '@printstream/shared/three-mf'
+import { requestedNozzleSizes } from './mixed-nozzle-args.js'
+import { materialName, readFilamentPresetProfiles } from './installed-nozzle-checks.js'
 import { SliceFailure } from './slice-failure.js'
 import { assertSupportedEmbeddedMachineSwitch, shouldRetargetEmbeddedMachine } from './machine-switch-guard.js'
 import { mergeInheritedMachineProfile, retargetProjectSettingsToMachine } from './machine-switch-repair.js'
 import { applyManualFilamentMapToModelSettings, buildManualNozzleAssignment, clearManualFilamentMapFromModelSettings, buildSlicedArtifactMetadata, isPlatePreviewEntry, metadataChangesFilamentColours, readAuthoredManualFilamentMap, rewriteProjectSettingsMetadata } from './output-metadata.js'
 import { sanitizeProfileFileName } from './profile-file-name.js'
-import { bedSizeFromPrintableArea, buildObjectPlateIndex, recenterBuildItemsXml } from './recenter-plates.js'
 import { appendDiagnosticLine, appendStatusLine } from './slice-output.js'
+import { appendNotice } from './slice-notices.js'
 import { slicerInputPolicy } from './prepared-input-policy.js'
 import { sliceInfoCarriesNozzleGroupIds, stripSliceInfoNozzleGroupIds } from './stale-slice-info.js'
 import { readThreeMfProjectSettings } from './three-mf-project-settings.js'
@@ -26,46 +29,26 @@ import { type RuntimeSlicerTarget } from './slicer-targets.js'
 
 const FALLBACK_MANUAL_MACHINE_PROFILE_ID = '__printstream-fallback-manual-machine__'
 
-/** Context for the post-retarget bed re-center: where the merged machine profile lives + the log sink. */
-interface MachineSwitchRecenterInput {
-  slicerTarget: RuntimeSlicerTarget
-  machineSwitchProfileName: string
-  outputLines: SlicingOutputLine[]
-}
-
 /**
- * After a machine retarget, shift each plate's objects onto the (larger) target bed so a
- * multi-plate project's non-first plates don't fall outside their plate region (CLI exit 206 /
- * CLI_NO_SUITABLE_OBJECTS). The retargeted project already targets the new machine but keeps the source
- * layout, because BambuStudio's CLI only re-centers on a switch it treats as "forced" (an
- * incompatible process), not the normal compatible-process switch this flow performs. We apply
- * BambuStudio's own `translate_models` shift ourselves (see {@link recenterBuildItemsXml}), reading
- * the source bed from the original upload and the target bed from the merged machine profile. A no-op
- * for a same/smaller target bed.
+ * Move a project this service converted to another printer onto that printer's bed: see
+ * `recenter-plates.ts` in the shared package. The API converts projects before they get here and
+ * makes the same move; this covers one it could not convert.
  */
-async function recenterRepairedProjectForLargerBed(repairedPath: string, sourcePath: string, input: MachineSwitchRecenterInput): Promise<void> {
-  const sourceSettings = await readThreeMfProjectSettings(sourcePath).catch(() => null)
-  const sourceBed = sourceSettings ? bedSizeFromPrintableArea(sourceSettings.printable_area) : null
-  const machineProfile = await readMergedMachineProfile(input.slicerTarget.profileDir, input.machineSwitchProfileName).catch(() => null)
-  const targetBed = machineProfile ? bedSizeFromPrintableArea(machineProfile.printable_area) : null
-  if (!sourceBed || !targetBed) return
-  // Only onto a larger bed (source smaller in at least one dim, not smaller in either): BambuStudio's
-  // `shrink_to_new_bed==1` centering. A smaller target is a different case (objects may not fit) we leave alone.
-  const larger = targetBed.width > sourceBed.width || targetBed.depth > sourceBed.depth
-  const notSmaller = targetBed.width >= sourceBed.width && targetBed.depth >= sourceBed.depth
-  if (!larger || !notSmaller) return
-  const settingsXml = await readZipEntryText(repairedPath, 'Metadata/model_settings.config').catch(() => '')
-  const { objectPlateIndex, plateCount } = buildObjectPlateIndex(settingsXml)
-  if (objectPlateIndex.size === 0) return
-  const recenteredPath = `${repairedPath}.recenter`
+async function recenterConvertedProject(convertedPath: string, sourcePath: string, outputLines: SlicingOutputLine[]): Promise<void> {
+  const before = await readThreeMfProjectSettings(sourcePath).catch(() => null)
+  const after = await readThreeMfProjectSettings(convertedPath).catch(() => null)
+  const move = before && after ? bedMoveForPrinterChange(before, after) : null
+  if (!move) return
+  const modelSettingsXml = await readZipEntryText(convertedPath, 'Metadata/model_settings.config').catch(() => '')
+  const recenteredPath = `${convertedPath}.recenter`
   await rewriteThreeMfProjectSettings(
-    repairedPath,
+    convertedPath,
     recenteredPath,
-    (settings) => settings,
-    { model3dTransform: (modelXml) => recenterBuildItemsXml(modelXml, objectPlateIndex, plateCount, sourceBed, targetBed) }
+    (settings) => recenterPrimeTowers(settings, move),
+    { model3dTransform: (modelXml) => recenterBuildItemsXml(modelXml, modelSettingsXml, move) }
   )
-  await rename(recenteredPath, repairedPath)
-  appendStatusLine(input.outputLines, text('slicing.progress.recentered', { width: targetBed.width, depth: targetBed.depth }))
+  await rename(recenteredPath, convertedPath)
+  appendStatusLine(outputLines, text('slicing.progress.recentered', { width: move.target.width, depth: move.target.depth }))
 }
 
 export async function prepareInputThreeMf(input: {
@@ -77,6 +60,8 @@ export async function prepareInputThreeMf(input: {
   stripEmbeddedProfileRefs: boolean
   processSettingOverrides: Record<string, string | string[]>
   outputLines: SlicingOutputLine[]
+  /** Collects what the result has to say about how it was sliced. */
+  notices?: SliceNotice[]
 }): Promise<{
   inputPath: string
   rewroteProjectSettings: boolean
@@ -95,6 +80,7 @@ export async function prepareInputThreeMf(input: {
     // into the CLI arguments without changing the project. The browser already wrote the matching
     // per-plate mode and removed previous-slice nozzle groups before staging these bytes.
     const manualFilamentMap = readAuthoredManualFilamentMap(projectSettings)
+    await assertManualGroupingPrints(projectSettings, manualFilamentMap, input)
     return {
       inputPath: input.inputPath,
       rewroteProjectSettings: false,
@@ -149,8 +135,11 @@ export async function prepareInputThreeMf(input: {
   // untouched. The distinction is load-bearing: `rewroteProjectSettings` drops the machine profile
   // from `--load-settings` (`cli-profile-selection.ts`), correct only when the copy carries a
   // retargeted/identity-stamped machine of its own.
-  const rewritesProjectSettings = Boolean(metadata) || Boolean(machineSwitchProfile)
-    || input.stripEmbeddedProfileRefs || applyEmbeddedProcessOverrides
+  // BambuStudio's hotend-level "Nozzle Manual" grouping, which the engine refuses as it stands.
+  const nozzleManual = await resolveSourceNozzleManualGrouping(input.inputPath, projectSettings, Boolean(machineSwitchProfile))
+  const nozzleSizes = requestedNozzleSizes(input.request.target.filamentMappings)
+  const rewritesProjectSettings = Boolean(metadata) || nozzleSizes !== null || Boolean(machineSwitchProfile)
+    || input.stripEmbeddedProfileRefs || applyEmbeddedProcessOverrides || nozzleManual !== null
 
   if (!rewritesProjectSettings && !hasStaleNozzleGroups) {
     return {
@@ -171,16 +160,28 @@ export async function prepareInputThreeMf(input: {
   const nozzleAssignmentSettings = projectSettings && machineSwitchProfile
     ? { ...projectSettings, physical_extruder_map: machineSwitchProfile.physical_extruder_map }
     : projectSettings
-  const manualNozzle = metadata && nozzleAssignmentSettings
+  const requestedNozzle = metadata && nozzleAssignmentSettings
     ? buildManualNozzleAssignment(nozzleAssignmentSettings, metadata.filamentByProjectId)
     : null
+  // A request that names nozzles wins. Otherwise a "Nozzle Manual" source keeps each material on
+  // its extruder where the machine has two, and is handed to the engine where it has one.
+  const keptNozzleManual = !requestedNozzle && nozzleManual && 'keptByExtruder' in nozzleManual
+    ? { filament_map_mode: 'Manual' as const, filament_map: nozzleManual.keptByExtruder }
+    : null
+  const nozzleManualHandedOver = !requestedNozzle && nozzleManual !== null && keptNozzleManual === null
+  const manualNozzle = requestedNozzle ?? keptNozzleManual
   // A switch to a single-nozzle machine clears a dual-nozzle source's per-plate Manual map: the
   // shared retarget clears the project's half, and the CLI reads the mode from the plates.
   const switchesToSingleNozzle = Boolean(machineSwitchProfile)
     && (!Array.isArray(machineSwitchProfile?.physical_extruder_map) || machineSwitchProfile.physical_extruder_map.length <= 1)
+  // When the user left the grouping to the engine, a mode the source's plates still carry must go
+  // too: a leftover Manual would be sliced with no map on the command line, and a leftover
+  // Convenience against spools the engine invents. A caller that says nothing about nozzles leaves
+  // the source's own grouping standing (`groupingLeftToEngine`).
+  const requestLeavesGroupingToEngine = Boolean(projectSettings && metadata?.groupingLeftToEngine)
   const modelSettingsTransform = manualNozzle
     ? (xml: string) => applyManualFilamentMapToModelSettings(xml, manualNozzle.filament_map.join(' '))
-    : switchesToSingleNozzle
+    : switchesToSingleNozzle || requestLeavesGroupingToEngine || nozzleManualHandedOver
       ? clearManualFilamentMapFromModelSettings
       : undefined
   // A colour change makes the source's embedded plate previews stale (they were rendered
@@ -190,6 +191,7 @@ export async function prepareInputThreeMf(input: {
   // (see bambu-studio-cli.sh), and one that cannot render leaves them missing for
   // `backfillPlateThumbnails` to restore from the ORIGINAL input, today's behaviour.
   const stripStalePlatePreviews = Boolean(metadata && projectSettings && metadataChangesFilamentColours(projectSettings, metadata))
+  let authoredSettings: Record<string, unknown> | null = null
   const hasEmbeddedProjectSettings = await rewriteThreeMfProjectSettings(input.inputPath, input.outputPath, (settings) => {
     let rewrittenSettings = settings
     if (machineSwitchProfile && machineSwitchProfileName) {
@@ -199,8 +201,13 @@ export async function prepareInputThreeMf(input: {
       })
     }
     if (metadata) rewrittenSettings = rewriteProjectSettingsMetadata(rewrittenSettings, metadata)
+    // The project's own half of the "Nozzle Manual" outcome; the plates' half is the transform above.
+    if (keptNozzleManual) rewrittenSettings = { ...rewrittenSettings, ...keptNozzleManual }
+    if (nozzleManualHandedOver) rewrittenSettings = clearGroupingMode(rewrittenSettings)
     if (input.stripEmbeddedProfileRefs) rewrittenSettings = stripEmbeddedProfileRefs(rewrittenSettings)
+    if (nozzleSizes) rewrittenSettings = applyNozzleSizesToProjectSettings(rewrittenSettings, nozzleSizes)
     if (applyEmbeddedProcessOverrides) rewrittenSettings = mergeProcessOverridesIntoProjectSettings(rewrittenSettings, input.processSettingOverrides)
+    authoredSettings = rewrittenSettings
     return rewrittenSettings
   }, {
     modelSettingsTransform,
@@ -214,6 +221,8 @@ export async function prepareInputThreeMf(input: {
     appendDiagnosticLine(input.outputLines, 'Filament colours changed; dropped the source\'s plate previews so fresh ones can be rendered')
   }
   if (!hasEmbeddedProjectSettings) {
+    // Nowhere to record them, and the engine prints one size without saying so.
+    if (nozzleSizes) throw new SliceFailure(text('slicer.error.mixed-nozzles-need-project'))
     // No embedded settings means the Manual mode this assignment depends on was never written:
     // passing the map on the CLI would pin an assignment the plate never asked for. Keep the
     // rewritten copy anyway when it carries the stale-nozzle-group fix, which is what stands
@@ -224,21 +233,69 @@ export async function prepareInputThreeMf(input: {
       manualFilamentMap: null
     }
   }
+  if (keptNozzleManual) appendNotice(input.outputLines, input.notices ?? [], text('slicing.progress.hotend-grouping-kept-by-nozzle'))
+  if (nozzleManualHandedOver) appendNotice(input.outputLines, input.notices ?? [], text('slicing.progress.hotend-grouping-handed-over'))
+  // Judged with the flows it will be sliced at, which are written once the settings are complete.
+  await assertManualGroupingPrints(
+    authoredSettings && applyNozzleFlowsToProjectSettings(authoredSettings, input.request.target.toolheads),
+    manualNozzle?.filament_map ?? null,
+    input
+  )
   if (machineSwitchProfile && machineSwitchProfileName) {
     appendStatusLine(input.outputLines, text('slicing.progress.retargeted', { profile: machineSwitchProfileName }))
-    // The retarget preserves the source layout; shift plates onto a larger target bed
-    // so multi-plate projects don't land outside their plate regions (CLI exit 206).
-    await recenterRepairedProjectForLargerBed(input.outputPath, input.inputPath, {
-      slicerTarget: input.slicerTarget,
-      machineSwitchProfileName,
-      outputLines: input.outputLines
-    })
+    await recenterConvertedProject(input.outputPath, input.inputPath, input.outputLines)
   }
   return {
     inputPath: input.outputPath,
     rewroteProjectSettings: rewritesProjectSettings,
     manualFilamentMap: manualNozzle?.filament_map ?? null
   }
+}
+
+/**
+ * What becomes of a source project's "Nozzle Manual" grouping (see `resolveNozzleManualGrouping`);
+ * null for any other project. A project being moved to another printer keeps none of it: the map
+ * counts the old machine's extruders.
+ */
+async function resolveSourceNozzleManualGrouping(
+  inputPath: string,
+  projectSettings: Record<string, unknown> | null,
+  switchesMachine: boolean
+): Promise<ReturnType<typeof resolveNozzleManualGrouping>> {
+  if (!projectSettings) return null
+  const modelSettingsXml = await readZipEntryText(inputPath, 'Metadata/model_settings.config').catch(() => null)
+  const grouping = resolveNozzleManualGrouping(projectSettings, modelSettingsXml)
+  return grouping && switchesMachine ? { handedToSlicer: true } : grouping
+}
+
+/** Drop the project's grouping mode so the engine groups by its default; the map keeps its length. */
+function clearGroupingMode(settings: Record<string, unknown>): Record<string, unknown> {
+  const next = { ...settings }
+  delete next.filament_map_mode
+  return next
+}
+
+/**
+ * Refuse a hand-made grouping that puts a material on a nozzle that cannot print it. The engine's
+ * command line tests only the `filament_printable` bits there, so a material sent to a nozzle of a
+ * flow it has no profile for is sliced with the wrong one and reported as a success. The web
+ * refuses the same grouping before the request is sent; this is the rule for every other caller.
+ */
+async function assertManualGroupingPrints(
+  settings: Record<string, unknown> | null,
+  filamentMap: readonly string[] | null,
+  input: Pick<Parameters<typeof prepareInputThreeMf>[0], 'slicerTarget' | 'profileFiles' | 'request'>
+): Promise<void> {
+  if (!settings || !filamentMap) return
+  const presets = await readFilamentPresetProfiles({
+    settings,
+    profileDir: input.slicerTarget.profileDir,
+    profileFiles: input.profileFiles,
+    filaments: input.request.target.filamentMappings ?? []
+  })
+  const [slot] = findUnprintableManualGrouping(settings, filamentMap, presets)
+  if (slot === undefined) return
+  throw new SliceFailure(text('slicer.error.grouping-unprintable', { number: slot, material: materialName(settings, slot) }))
 }
 
 /** First non-empty string from a BambuStudio profile value (string or string array). */

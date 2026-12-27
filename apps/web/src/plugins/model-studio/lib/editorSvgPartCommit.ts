@@ -4,12 +4,12 @@
  * and source bytes cannot drift. The caller stages geometry and records history first.
  */
 import { threeMfPartSubtypeCarriesFilament, type SceneEditPartSubtype } from '@printstream/shared'
-import * as THREE from 'three'
 import { nextInstanceKey, type EditorState } from './editorModel'
 import { stageAddedPartGeometry, type StagedAddedPartGeometry } from './addedParts'
 import type { EditorImportStore } from './editorImportStore'
 import type { prepareSvgArtwork } from './svgArtworkPreparation'
 import type { SvgPieceSoup } from './svgGeometry'
+import type { PartPlacement } from './threeMfPartTransform'
 
 type PreparedSvgArtwork = NonNullable<ReturnType<typeof prepareSvgArtwork>>
 
@@ -45,12 +45,13 @@ interface AppendSvgPartsOptions {
   stagedPieces: readonly StagedSvgPiece[]
   operation: SceneEditPartSubtype
   filamentId: number | null
-  position: THREE.Vector3
+  /** The transform every piece takes, in the host's own space. */
+  placement: PartPlacement
 }
 
 /** Append every piece at one artwork origin, preserving offsets inside each staged soup. */
 export function appendEditorSvgParts({
-  state, hostId, prepared, stagedPieces, operation, filamentId, position
+  state, hostId, prepared, stagedPieces, operation, filamentId, placement
 }: AppendSvgPartsOptions): void {
   storeEditorSvgSource(state, prepared)
   const parts = ((state.addedParts ??= {})[hostId] ??= [])
@@ -64,9 +65,9 @@ export function appendEditorSvgParts({
       subtype: operation,
       name: prepared.partName(piece.index),
       ...(threeMfPartSubtypeCarriesFilament(operation) ? { filamentId } : {}),
-      position: position.clone(),
-      rotation: new THREE.Euler(),
-      scale: new THREE.Vector3(1, 1, 1),
+      position: placement.position.clone(),
+      rotation: placement.rotation.clone(),
+      scale: placement.scale.clone(),
       soup: staged.soup,
       ...(record ? { svgPart: record } : {}),
       ...(shape ? { bambuShape: shape } : {})

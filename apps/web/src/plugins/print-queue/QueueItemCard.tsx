@@ -3,6 +3,7 @@
  * copies count-down, required-filament swatches, target, a live eligibility badge,
  * and the per-item actions. All state + handlers come from {@link QueueSection}.
  */
+import type { ReactNode } from 'react'
 import { Box, Card, Chip, IconButton, Stack, Tooltip, Typography } from '@mui/joy'
 import PlayArrowRounded from '@mui/icons-material/PlayArrowRounded'
 import PauseRounded from '@mui/icons-material/PauseRounded'
@@ -14,7 +15,7 @@ import DeleteOutlineRounded from '@mui/icons-material/DeleteOutlineRounded'
 import KeyboardArrowUpRounded from '@mui/icons-material/KeyboardArrowUpRounded'
 import KeyboardArrowDownRounded from '@mui/icons-material/KeyboardArrowDownRounded'
 import WarningAmberRounded from '@mui/icons-material/WarningAmberRounded'
-import { normalizeHexColor, type QueueItem, type QueueItemEligibilitySummary, type QueueRequiredFilament } from '@printstream/shared'
+import { normalizeHexColor, type QueueItem, type QueueItemEligibilitySummary, type QueueRequiredFilament, plainFilamentType } from '@printstream/shared'
 import { filamentColorDisplayName, humanizeFilamentColorsInText, resolveProjectFilamentColorName } from '../../lib/filamentColor'
 import { tr, trText, useTr } from '../../localization/i18n'
 import { RichText } from '../../localization/RichText'
@@ -49,6 +50,25 @@ interface QueueItemCardProps {
   onMoveDown: () => void
 }
 
+/** One of the row's icon buttons: its tooltip, and the same words as its name for a screen reader. */
+function ItemAction({ label, children, ...button }: {
+  label: string
+  variant?: 'plain' | 'solid'
+  color?: 'danger' | 'primary'
+  disabled: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <Tooltip title={label}>
+      {/* The span keeps the tooltip on a disabled button, which sends no mouse events itself. */}
+      <span>
+        <IconButton size="sm" variant="plain" aria-label={label} {...button}>{children}</IconButton>
+      </span>
+    </Tooltip>
+  )
+}
+
 export function QueueItemCard(props: QueueItemCardProps) {
   const { tr } = useTr()
   const { item, summary, canManage, busy } = props
@@ -78,6 +98,9 @@ export function QueueItemCard(props: QueueItemCardProps) {
           {sourceLine ? (
             <Typography level="body-xs" textColor="text.tertiary" noWrap>{sourceLine}</Typography>
           ) : null}
+          {item.libraryFileVersionId ? (
+            <Typography level="body-xs" textColor="text.tertiary">{tr('queue.earlier-version')}</Typography>
+          ) : null}
         </Box>
         <Stack direction="row" spacing={0.5}>
           {item.pinned ? <Chip size="sm" variant="soft" color="primary">{tr('queue.card.pinned')}</Chip> : null}
@@ -105,86 +128,50 @@ export function QueueItemCard(props: QueueItemCardProps) {
           <Stack direction="row" spacing={0.5} alignItems="center">
             {reorderable ? (
               <>
-                <Tooltip title={tr('queue.card.move-up')}>
-                  <span>
-                    <IconButton size="sm" variant="plain" disabled={props.isFirst || busy} onClick={props.onMoveUp}>
-                      <KeyboardArrowUpRounded />
-                    </IconButton>
-                  </span>
-                </Tooltip>
-                <Tooltip title={tr('queue.card.move-down')}>
-                  <span>
-                    <IconButton size="sm" variant="plain" disabled={props.isLast || busy} onClick={props.onMoveDown}>
-                      <KeyboardArrowDownRounded />
-                    </IconButton>
-                  </span>
-                </Tooltip>
+                <ItemAction label={tr('queue.card.move-up')} disabled={props.isFirst || busy} onClick={props.onMoveUp}>
+                  <KeyboardArrowUpRounded />
+                </ItemAction>
+                <ItemAction label={tr('queue.card.move-down')} disabled={props.isLast || busy} onClick={props.onMoveDown}>
+                  <KeyboardArrowDownRounded />
+                </ItemAction>
               </>
             ) : null}
 
-            <Tooltip title={tr('common.remove')}>
-              <span>
-                <IconButton size="sm" variant="plain" color="danger" disabled={busy} onClick={props.onRemove}>
-                  <DeleteOutlineRounded />
-                </IconButton>
-              </span>
-            </Tooltip>
+            <ItemAction label={tr('common.remove')} color="danger" disabled={busy} onClick={props.onRemove}>
+              <DeleteOutlineRounded />
+            </ItemAction>
 
             {item.status === 'queued' ? (
-              <Tooltip title={tr('queue.card.hold')}>
-                <span>
-                  <IconButton size="sm" variant="plain" disabled={busy} onClick={props.onHold}>
-                    <PauseRounded />
-                  </IconButton>
-                </span>
-              </Tooltip>
+              <ItemAction label={tr('queue.card.hold')} disabled={busy} onClick={props.onHold}>
+                <PauseRounded />
+              </ItemAction>
             ) : null}
             {item.status === 'held' ? (
-              <Tooltip title={tr('queue.card.resume')}>
-                <span>
-                  <IconButton size="sm" variant="plain" disabled={busy} onClick={props.onResume}>
-                    <PlayArrowRounded />
-                  </IconButton>
-                </span>
-              </Tooltip>
+              <ItemAction label={tr('queue.card.resume')} disabled={busy} onClick={props.onResume}>
+                <PlayArrowRounded />
+              </ItemAction>
             ) : null}
             {item.status === 'failed' ? (
-              <Tooltip title={tr('queue.card.requeue')}>
-                <span>
-                  <IconButton size="sm" variant="plain" disabled={busy} onClick={props.onRequeue}>
-                    <ReplayRounded />
-                  </IconButton>
-                </span>
-              </Tooltip>
+              <ItemAction label={tr('queue.card.requeue')} disabled={busy} onClick={props.onRequeue}>
+                <ReplayRounded />
+              </ItemAction>
             ) : null}
 
             {editable ? (
-              <Tooltip title={tr('common.edit')}>
-                <span>
-                  <IconButton size="sm" variant="plain" disabled={busy} onClick={props.onEdit}>
-                    <EditRounded />
-                  </IconButton>
-                </span>
-              </Tooltip>
+              <ItemAction label={tr('common.edit')} disabled={busy} onClick={props.onEdit}>
+                <EditRounded />
+              </ItemAction>
             ) : null}
 
             {checkable ? (
-              <Tooltip title={tr('queue.card.check')}>
-                <span>
-                  <IconButton size="sm" variant="plain" color="neutral" disabled={busy} onClick={props.onCheck}>
-                    <FactCheckRounded />
-                  </IconButton>
-                </span>
-              </Tooltip>
+              <ItemAction label={tr('queue.card.check')} disabled={busy} onClick={props.onCheck}>
+                <FactCheckRounded />
+              </ItemAction>
             ) : null}
 
-            <Tooltip title={dispatchable ? tr('queue.card.start') : tr('queue.card.start-unavailable')}>
-              <span>
-                <IconButton size="sm" variant="solid" color="primary" disabled={!dispatchable || busy} onClick={props.onStart}>
-                  <SendRounded />
-                </IconButton>
-              </span>
-            </Tooltip>
+            <ItemAction label={dispatchable ? tr('queue.card.start') : tr('queue.card.start-unavailable')} variant="solid" color="primary" disabled={!dispatchable || busy} onClick={props.onStart}>
+              <SendRounded />
+            </ItemAction>
           </Stack>
         ) : null}
       </Stack>
@@ -203,7 +190,7 @@ function stripPrintFileExtension(name: string): string {
  */
 function describeMissingIdentity(filament: QueueRequiredFilament): string {
   const brand = (filament.filamentName ?? '').trim()
-  const type = (filament.filamentType ?? '').trim()
+  const type = plainFilamentType((filament.filamentType ?? '').trim())
   const brandType = brand
     ? (type && brand.toLowerCase().includes(type.toLowerCase()) ? brand : [brand, type].filter(Boolean).join(' '))
     : type
@@ -220,7 +207,7 @@ function FilamentSwatches({ item }: { item: QueueItem }) {
         <Tooltip
           key={filament.id}
           title={[
-            filament.filamentType ?? tr('queue.card.filament-fallback'),
+            filament.filamentType ? plainFilamentType(filament.filamentType) : tr('queue.card.filament-fallback'),
             filamentColorDisplayName(resolveProjectFilamentColorName({ color: filament.color, filamentName: filament.filamentName, filamentType: filament.filamentType })) ?? normalizeHexColor(filament.color)
           ].filter(Boolean).join(' · ')}
         >

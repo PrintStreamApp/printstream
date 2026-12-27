@@ -34,6 +34,21 @@ export function parseBambuMajorMinor(version: string | null | undefined): { majo
   return { major, minor }
 }
 
+/**
+ * Order two versions by every part, numerically, so "2.10.0" is newer than "2.9.0": negative when `a`
+ * is older. For what a given engine can do. Whether it OPENS a project is a different question, with
+ * its own rule: {@link isProjectNewerThanSlicer}. A part that is not a number counts as zero.
+ */
+export function compareBambuVersions(a: string, b: string): number {
+  const left = a.split('.').map((part) => Number.parseInt(part, 10) || 0)
+  const right = b.split('.').map((part) => Number.parseInt(part, 10) || 0)
+  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
+    const difference = (left[index] ?? 0) - (right[index] ?? 0)
+    if (difference !== 0) return difference
+  }
+  return 0
+}
+
 /** `02.08.00.50` -> `2.8.0.50`, for display next to our plain-form target versions. */
 export function formatBambuVersion(version: string | null | undefined): string | null {
   if (!version) return null

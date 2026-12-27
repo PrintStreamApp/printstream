@@ -243,3 +243,143 @@ test('surface advances kern exactly as the flat layout does', async () => {
   const kerned = a && v ? font.getKerningValue(a.index, v.index) : 0
   assert.equal(kerned, 0, 'a bundled face gained a kern table; this test can now discriminate')
 })
+
+/** Bounding box of a soup, per axis. */
+function soupBox(soup: Float32Array): { min: number[]; max: number[] } {
+  const min = [Infinity, Infinity, Infinity]
+  const max = [-Infinity, -Infinity, -Infinity]
+  for (let i = 0; i < soup.length; i += 1) {
+    min[i % 3] = Math.min(min[i % 3]!, soup[i]!)
+    max[i % 3] = Math.max(max[i % 3]!, soup[i]!)
+  }
+  return { min, max }
+}
+
+test('single-line text builds exactly what it built before lines and alignment existed', async () => {
+  // Measured on the code this replaced. A saved part is rebuilt on its first edit and keeps its
+  // position, so any drift here would move every existing text by that much.
+  const font = await loadFont()
+  const options = { text: 'Hello, Wg', fontSize: 10, thickness: 2, textGap: 0.5, rotateAngle: 0 }
+  const near = (actual: number[], expected: number[]): void => {
+    actual.forEach((value, index) => assert.ok(Math.abs(value - expected[index]!) < 1e-4, `${actual} vs ${expected}`))
+  }
+
+  const flat = buildTextSoup(font, options)
+  assert.equal(flat.length, 13644)
+  near(soupBox(flat).min, [-25.0249, -4.83887, -1])
+  near(soupBox(flat).max, [25.0249, 4.83887, 1])
+
+  const turned = soupBox(buildTextSoup(font, { ...options, rotateAngle: 30 }))
+  near(turned.min, [-23.59595, -14.88049, -1])
+  near(turned.max, [23.59595, 14.88049, 1])
+
+  const advances = glyphAdvances(font, options)
+  near(advances, [8.01953, 6.65234, 3.27832, 3.27832, 6.61816, 3.67871, 3.67871, 10.3877, 6.84766])
+  let travelled = 0
+  const frames = advances.map((advance) => {
+    const frame = {
+      position: { x: travelled + advance / 2, y: 0, z: 0 },
+      normal: { x: 0, y: 0, z: 1 },
+      tangent: { x: 1, y: 0, z: 0 }
+    }
+    travelled += advance
+    return frame
+  })
+  const seated = soupBox(buildSurfaceTextSoup(font, options, frames))
+  near(seated.min, [1.23145, -4.83887, -1])
+  near(seated.max, [51.45947, 4.83887, 1])
+})
+
+test('a second line adds one line height to the block, and the line gap adds to that', async () => {
+  const font = await loadFont()
+  const height = (text: string, lineGap = 0): number => {
+    const box = soupBox(buildTextSoup(font, { ...OPTIONS, text, lineGap }))
+    return box.max[1]! - box.min[1]!
+  }
+  const lineHeight = (2384 * 10) / 2048
+  assert.ok(Math.abs(height('H\nH') - height('H') - lineHeight) < 1e-3)
+  assert.ok(Math.abs(height('H\nH', 3) - height('H') - lineHeight - 3) < 1e-3)
+  assert.ok(Math.abs(height('H\nH\nH') - height('H') - 2 * lineHeight) < 1e-3)
+})
+
+test('a line break at either end counts as a line, flat as on a surface', async () => {
+  const font = await loadFont()
+  const lineHeight = (2384 * 10) / 2048
+  const middle = (text: string, horizontalAlign?: 'left'): number => {
+    const box = soupBox(buildTextSoup(font, { ...OPTIONS, text, horizontalAlign }))
+    return (box.min[1]! + box.max[1]!) / 2
+  }
+  // One line is centred on its anchor. With an empty line after it the two lines straddle the
+  // anchor, so the text sits half a line height above it; with one before it, half a line below.
+  // Centring the block's ink instead put all three in the same place when flat, while a surface
+  // placement and BambuStudio moved them, so switching Placement shifted the text.
+  assert.ok(Math.abs(middle('Text')) < 1e-3)
+  assert.ok(Math.abs(middle('Text\n') - lineHeight / 2) < 1e-3)
+  assert.ok(Math.abs(middle('\nText') + lineHeight / 2) < 1e-3)
+  assert.ok(Math.abs(middle('Text\n', 'left') - lineHeight / 2) < 1e-3)
+
+  // Lines of different ink (a descender above, none below) hang from their baselines, one line
+  // height apart about the anchor, rather than being centred as one block of ink.
+  const mixed = soupBox(buildTextSoup(font, { ...OPTIONS, text: 'Ag\nxx' }))
+  const run = soupBox(buildTextSoup(font, { ...OPTIONS, text: 'Agxx' }))
+  const runMiddle = (run.max[1]! + run.min[1]!) / 2
+  assert.ok(Math.abs(mixed.max[1]! - (run.max[1]! - runMiddle + lineHeight / 2)) < 1e-3)
+})
+
+test('alignment moves the anchor to the named edge, and each line keeps to it', async () => {
+  const font = await loadFont()
+  const options = { ...OPTIONS, text: 'HHHH\nH' }
+  const left = soupBox(buildTextSoup(font, { ...options, horizontalAlign: 'left' }))
+  const right = soupBox(buildTextSoup(font, { ...options, horizontalAlign: 'right' }))
+  const centre = soupBox(buildTextSoup(font, options))
+  assert.ok(Math.abs(left.min[0]!) < 1e-3, 'the left edge is not on the anchor')
+  assert.ok(Math.abs(right.max[0]!) < 1e-3, 'the right edge is not on the anchor')
+  assert.ok(Math.abs(centre.min[0]! + centre.max[0]!) < 1e-3)
+
+  // The SHORT line follows the alignment by itself: find the second line's own extent.
+  const shortLine = (horizontalAlign: 'left' | 'center' | 'right'): { min: number; max: number } => {
+    const soup = buildTextSoup(font, { ...options, horizontalAlign, verticalAlign: 'top' })
+    let min = Infinity
+    let max = -Infinity
+    // Top alignment hangs the first line's ascent on the anchor, so the second line is the low one.
+    for (let i = 0; i < soup.length; i += 3) {
+      if (soup[i + 1]! > -12) continue
+      min = Math.min(min, soup[i]!)
+      max = Math.max(max, soup[i]!)
+    }
+    return { min, max }
+  }
+  assert.ok(Math.abs(shortLine('left').min) < 1e-3)
+  assert.ok(Math.abs(shortLine('right').max) < 1e-3)
+  assert.ok(Math.abs(shortLine('center').min + shortLine('center').max) < 1e-3)
+})
+
+test('top and bottom alignment hang the block from the anchor or stand it on it', async () => {
+  const font = await loadFont()
+  const options = { ...OPTIONS, text: 'H\nH' }
+  const top = soupBox(buildTextSoup(font, { ...options, verticalAlign: 'top' }))
+  const bottom = soupBox(buildTextSoup(font, { ...options, verticalAlign: 'bottom' }))
+  assert.ok(top.max[1]! <= 1e-6, 'top-aligned text rose above its anchor')
+  // The last baseline is on the anchor, and an H has nothing below its baseline.
+  assert.ok(Math.abs(bottom.min[1]!) < 1e-3)
+})
+
+test('an aligned edge stays on the anchor when the text is turned', async () => {
+  const font = await loadFont()
+  // Turned a quarter, a left-aligned line runs UP from the anchor: its start is still at the origin.
+  const box = soupBox(buildTextSoup(font, { ...OPTIONS, text: 'HHHH', horizontalAlign: 'left', rotateAngle: 90 }))
+  assert.ok(Math.abs(box.min[1]!) < 1e-3)
+  assert.ok(box.max[1]! > 20)
+})
+
+test('surface frames follow the layout glyphs, so a line break does not shift them', async () => {
+  const font = await loadFont()
+  const options = { ...OPTIONS, text: 'I\nI', thickness: 1 }
+  assert.equal(glyphAdvances(font, options).length, 2, 'the line break took a frame')
+  const frames = [
+    { position: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 0, z: 1 }, tangent: { x: 1, y: 0, z: 0 } },
+    { position: { x: 50, y: 0, z: 0 }, normal: { x: 0, y: 0, z: 1 }, tangent: { x: 1, y: 0, z: 0 } }
+  ]
+  const box = soupBox(buildSurfaceTextSoup(font, options, frames))
+  assert.ok(box.min[0]! < 1 && box.max[0]! > 49, 'the second I did not reach its own frame')
+})

@@ -31,7 +31,7 @@ test('Cut connectors share settings, reseat with the plane, and pause in Dovetai
   assert.equal(view.result.current.cutConnectors.length, 1)
   assert.equal(view.result.current.cutConnectors[0]!.radius, CONNECTOR_DEFAULTS.radius)
 
-  act(() => view.result.current.applyConnectorSettings({ ...CONNECTOR_DEFAULTS, radius: 2 }))
+  act(() => view.result.current.applyConnectorSettings((current) => ({ ...current, radius: 2 })))
   assert.equal(view.result.current.cutConnectors[0]!.radius, 2)
 
   view.rerender({ axis: 'z', offset: 14, mode: 'plane' })

@@ -157,3 +157,18 @@ test('a SPLIT import carries our record but NOT Studio\'s', () => {
   assert.ok(part.includes('<printstream_svg'), 'our own record should still be written')
   assert.ok(!part.includes('<BambuStudioShape'), 'a split part must not claim to be the whole artwork')
 })
+
+test('Studio\'s record is read back as it was written, and left out when it could not be saved again', () => {
+  const shape = {
+    filePath: 'logo.svg', filePathIn3mf: '3D/logo.svg', scale: 0.001, unhealed: true, depth: 2, useSurface: true,
+    fixTransform: studioShapeFixTransform(2)
+  }
+  const xml = bake({ svgPart: { ...RECORD, pieceIndex: 0 }, bambuShape: shape }).modelSettings
+  assert.deepEqual(partsOf(xml)[0]?.bambuShape, shape)
+  // A file of Studio's own, without our record beside it.
+  const studio = xml.replace(/<printstream_svg[^>]*\/>/, '')
+  assert.deepEqual([partsOf(studio)[0]?.bambuShape, partsOf(studio)[0]?.svgPart?.entryPath], [shape, '3D/logo.svg'])
+
+  const withoutScale = partsOf(studio.replace('scale="0.001"', ''))[0]
+  assert.deepEqual([withoutScale?.bambuShape, withoutScale?.svgPart?.entryPath], [undefined, '3D/logo.svg'])
+})

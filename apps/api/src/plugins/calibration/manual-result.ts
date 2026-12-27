@@ -1,10 +1,18 @@
 /** Saves calibration values independently of run history, without issuing printer commands. */
-import type { ManualCalibrationResult } from '@printstream/shared'
+import type { ManualCalibrationResult, PrinterNozzleFlow } from '@printstream/shared'
 import type { AnyPrismaClient } from '../../lib/prisma.js'
 import { badRequest } from '../../lib/http-error.js'
 import { saveResult } from './store.js'
 import { validateCalibrationPrinterTarget } from './printer-target.js'
 import { text } from '@printstream/shared'
+
+/**
+ * An edit of a saved value, keeping the flow type it is for when the client did not state one. A
+ * client that only changes the number must not turn a High Flow value into one for any nozzle.
+ */
+export function keepSavedNozzleFlow(input: ManualCalibrationResult, saved: PrinterNozzleFlow | null | undefined): ManualCalibrationResult {
+  return input.nozzleFlow === undefined ? { ...input, nozzleFlow: saved ?? null } : input
+}
 
 /** Validate targets before saving. An optional source run is provenance only and is never modified. */
 export async function saveManualResult(db: AnyPrismaClient, workspaceId: string, input: ManualCalibrationResult, runId: string | null = null) {
@@ -32,6 +40,7 @@ export async function saveManualResult(db: AnyPrismaClient, workspaceId: string,
       printerModel: input.printerModel,
       printerTarget,
       nozzleDiameter: input.nozzleDiameter,
+      nozzleFlow: input.nozzleFlow ?? null,
       scope: target.scope,
       spoolId,
       runId,

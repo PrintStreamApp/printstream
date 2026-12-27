@@ -4,6 +4,9 @@
  * hardware. Separate from the public demo (its own workspace + bridge). The bridge
  * simulator builds each printer's status from its `scenario` tag
  * (see apps/bridge/src/test-fleet-states.ts); the API bootstrap seeds the DB rows.
+ *
+ * Most printers show one fixed state. The `interactive` ones at the end of the roster start in a state
+ * and then answer commands, so features for hardware nobody here owns can be tried by hand.
  */
 import type { Printer } from './printer-contracts.js'
 import type { PrinterNozzleDiameterSelection } from './print-compatibility.js'
@@ -39,6 +42,18 @@ export type TestFleetScenario =
   | 'ams-drying'
   | 'a1-work-light'
   | 'chamber-duct'
+  | 'h3c-idle'
+  | 'p3c-idle'
+  | 'h3c-runout'
+  | 'h3c-tool-detached'
+  | 'h3c-not-calibrated'
+  | 'h3c-position-not-calibrated'
+  | 'h2c-rack'
+  | 'h2d-high-flow'
+  | 'p2s-high-flow'
+  | 'a1-idle'
+  | 'h3c-service-due'
+  | 'x1c-idle'
 
 export interface TestFleetSeed {
   name: string
@@ -52,6 +67,8 @@ export interface TestFleetSeed {
   scenario: TestFleetScenario
   /** When true the simulator advances this printer's progress every tick. */
   live?: boolean
+  /** When true the simulator carries out the commands sent to this printer (test-fleet-machine.ts). */
+  interactive?: boolean
 }
 
 const SINGLE_NOZZLE: PrinterNozzleDiameterSelection[] = [{ extruderId: 0, diameter: '0.4' }]
@@ -108,7 +125,21 @@ export const TEST_FLEET_SEEDS: TestFleetSeed[] = [
   seed('ams-dual-units', 'AMS: dual units', 'P1S'),
   seed('ams-drying', 'AMS: drying', 'X1C'),
   seed('chamber-duct', 'Chamber + duct', 'H2D'),
-  seed('a1-work-light', 'A1: work light', 'A1')
+  seed('a1-work-light', 'A1: work light', 'A1'),
+  // Append only: a serial contains its place in this list, so an insert would rename the printers after it.
+  seed('h3c-idle', 'H3C: idle', 'H3C', { interactive: true }),
+  seed('p3c-idle', 'P3C: idle, drying module', 'P3C', { interactive: true }),
+  seed('h3c-runout', 'H3C: paused on a runout', 'H3C', { interactive: true }),
+  seed('h3c-tool-detached', 'H3C: tool off its holder', 'H3C', { interactive: true }),
+  seed('h3c-not-calibrated', 'H3C: rack not calibrated', 'H3C', { interactive: true }),
+  seed('h2c-rack', 'H2C: A/B rack', 'H2C', { interactive: true }),
+  seed('h2d-high-flow', 'H2D: High Flow right', 'H2D', { interactive: true }),
+  seed('p2s-high-flow', 'P2S: High Flow', 'P2S', { interactive: true }),
+  seed('a1-idle', 'A1: idle, moving bed', 'A1', { interactive: true }),
+  seed('h3c-position-not-calibrated', 'H3C: position 1 not calibrated', 'H3C', { interactive: true }),
+  // Bambu's error texts go by the serial's first three characters: without an H3C's, its reminders have no text.
+  seed('h3c-service-due', 'H3C: asks for service', 'H3C', { interactive: true, serial: '331-TEST-H3C-SERVICE-DUE' }),
+  seed('x1c-idle', 'X1C: idle, Micro Lidar', 'X1C', { interactive: true })
 ]
 
 const SCENARIO_BY_SERIAL = new Map(TEST_FLEET_SEEDS.map((entry) => [entry.serial, entry]))

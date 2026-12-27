@@ -7,7 +7,10 @@
 import * as THREE from 'three'
 import type { TransformControls } from 'three-stdlib'
 import { createEditorMultiSelectionDrag } from './editorMultiSelectionDrag'
-import { partGroupRef, restObjectOnBed, rotorOf, type GizmoMode } from '../editorGeometry'
+import { partGroupRef, rotorOf, type GizmoMode } from '../editorGeometry'
+import { isSunken, settleMovedObject, settleReshapedObject } from './bedRest'
+import type { ScaleCoordinates } from './editorObjectPose'
+import type { PartChange } from './partHostRest'
 import type { MultiTransformMode } from './multiSelectionTransform'
 
 /** Custom events dispatched by three-stdlib but absent from its Object3D event map. */
@@ -26,21 +29,26 @@ export interface EditorTransformInteractionOptions {
   getSelectedKeys: () => string[]
   groupFor: (key: string) => THREE.Group | null
   getMode: () => GizmoMode
-  bakeExactMatrix: (group: THREE.Object3D) => void
   writeBackGroupTransform: (group: THREE.Object3D) => void
   writeBackPartMesh: (part: THREE.Object3D) => void
+  /** Called at the press; what it returns puts the part's object back on the bed (`partHostRest.ts`). */
+  watchPartHost: (part: THREE.Object3D, change: PartChange) => () => void
   syncSelectedTransform: (group: THREE.Object3D) => void
   setRotationReadout: (degrees: number | null) => void
   regenerateActiveThumbnail: () => void
   recordHistory: () => void
   setInteractionActive: (active: boolean) => void
+  /** Along which axes the Scale tool stretches one object. The bed's when left out. */
+  getScaleCoordinates?: () => ScaleCoordinates
+  /** Whether a scale keeps the opposite side in place right now. */
+  isSingleSidedScale?: () => boolean
 }
 
 /** Install drag/object-change callbacks and return the live status and matching cleanup. */
 export function createEditorTransformInteraction(options: EditorTransformInteractionOptions) {
   const {
     transform, orbit, multiPivot, snapGuides, getSelectedKey, getSelectedKeys,
-    groupFor, getMode, bakeExactMatrix, writeBackGroupTransform, writeBackPartMesh,
+    groupFor, getMode, writeBackGroupTransform, writeBackPartMesh, watchPartHost,
     syncSelectedTransform, setRotationReadout, regenerateActiveThumbnail,
     recordHistory, setInteractionActive
   } = options
@@ -60,6 +68,13 @@ export function createEditorTransformInteraction(options: EditorTransformInterac
   // viewport's body- and tower-drag state, it lets the validation loop skip its expensive
   // placement-warning recompute mid-drag and run it once when the drag finishes.
   let gizmoDragging = false
+  // Whether this drag has changed anything. The undo step is recorded with the first change, so a
+  // press on a handle that never moves is no edit: nothing is recorded, rested or written back.
+  let hasChanged = false
+  // Whether the object was sunk into the bed at the press, for a gizmo that holds it directly.
+  let outerWasSunken = false
+  // Puts the object of the part being dragged back on the bed, on release only.
+  let settlePartHost: (() => void) | null = null
   // Did the drag that just ended change the object's ORIENTATION (rotate/scale)? It decides which
   // way the drop frame pays: a rotate/scale takes the per-vertex walk there and then, while a pure
   // move takes the cheap transformed-AABB and lets the delayed upgrade tighten it. Not because a
@@ -84,8 +99,9 @@ export function createEditorTransformInteraction(options: EditorTransformInterac
     proxy: multiPivot,
     selectedKeys: () => getSelectedKeys(),
     groupFor: (key) => groupFor(key) ?? null,
-    bakeExactMatrix: (group) => bakeExactMatrix(group),
-    writeBack: writeBackGroupTransform
+    writeBack: writeBackGroupTransform,
+    scaleCoordinates: options.getScaleCoordinates,
+    isSingleSided: options.isSingleSidedScale
   })
 
   const attachedToMultiPivot = (): boolean =>
@@ -106,15 +122,17 @@ export function createEditorTransformInteraction(options: EditorTransformInterac
     // Snapshot once at drag start (onObjectChange fires per-frame, so not there).
     if (dragging) {
       panelSyncTick = 0
-      recordHistory()
-      if (attachedToMultiPivot()) {
-        multiDrag.begin()
-      } else {
-        // Snap a shearing object to editable T·S·R before the drag (it rendered an exact matrix
-        // with matrixAutoUpdate off, which the gizmo can't move).
-        const outerForBake = selectedOuterGroup()
-        if (outerForBake) bakeExactMatrix(outerForBake)
-      }
+      hasChanged = false
+      const outer = selectedOuterGroup()
+      const part = attachedPartMesh()
+      settlePartHost = part && watchPartHost(part, getMode() === 'translate' ? 'move' : 'reshape')
+      outerWasSunken = !part && outer !== null && isSunken(outer)
+      if (attachedToMultiPivot()) multiDrag.begin()
+    } else if (!hasChanged) {
+      multiDrag.reset()
+      snapGuides.visible = false
+      setRotationReadout(null)
+      return
     }
     // Multi-selection drag via the pivot proxy: guides/readout track the PIVOT (where the
     // rotation actually happens), and the end-of-drag choreography runs per member.
@@ -138,14 +156,15 @@ export function createEditorTransformInteraction(options: EditorTransformInterac
       }
       return
     }
-    // Added part volumes transform freely inside their object: no bed rest, no
-    // group write-back, just persist the part's object-local placement.
+    // A part transforms freely inside its object while it is dragged: only its own placement is
+    // written. The object goes back on the bed when the drag ends, as in BambuStudio.
     const partMesh = attachedPartMesh()
     if (partMesh) {
       snapGuides.visible = false
       setRotationReadout(null)
       if (!dragging) {
         writeBackPartMesh(partMesh)
+        settlePartHost?.()
         // Push the exact final placement to the manual panel (mid-drag syncs are throttled).
         syncSelectedTransform(partMesh)
         regenerateActiveThumbnail()
@@ -163,10 +182,10 @@ export function createEditorTransformInteraction(options: EditorTransformInterac
       setRotationReadout(null)
       if (!dragging) {
         if (outer) {
-          // Always re-rest on drag end: scaling/rotating can move the lowest point, so
-          // pin the object's bottom back to the bed (no float). Scale also rests every
-          // frame (see onObjectChange) so this is a no-op for scale, no release jump.
-          restObjectOnBed(outer)
+          // Scaling/rotating can move the lowest point, so put the object back on the bed. Scale
+          // also does it every frame (see onObjectChange), so there is no jump on release.
+          if (getMode() === 'translate') settleMovedObject(outer)
+          else settleReshapedObject(outer, outerWasSunken)
           writeBackGroupTransform(outer)
           syncSelectedTransform(outer)
         }
@@ -176,11 +195,17 @@ export function createEditorTransformInteraction(options: EditorTransformInterac
   }
   transformEvents.addEventListener('dragging-changed', onDraggingChanged)
   // Write the live transform back into state and the manual-input panel as the user
-  // drags. Scaling rests the object on the bed every frame so it grows UPWARD from the
-  // bed (the bottom never leaves z=0), regardless of which handle (uniform white or a
+  // drags. Scaling keeps the object on the bed every frame so it grows UPWARD from there
+  // (unless it was sunk into the bed, see `bedRest.ts`), regardless of which handle (uniform white or a
   // single coloured axis) is used: TransformControls computes scale from the pointer
   // delta, not the object's position, so adjusting z here doesn't perturb the drag.
   const onObjectChange = () => {
+    if (!hasChanged) {
+      if (multiDrag.isUnmoved()) return
+      // Before anything is written into the project, which the live objects are not yet part of.
+      recordHistory()
+      hasChanged = true
+    }
     // Multi-selection: the gizmo drives the pivot proxy; apply its delta rigid-body to every
     // member, offsets orbit/scale about the pivot while each member's own orientation/scale
     // composes (Studio's transform_instance_relative). Recomputed from the drag-start
@@ -203,7 +228,7 @@ export function createEditorTransformInteraction(options: EditorTransformInterac
     }
     const outer = selectedOuterGroup()
     if (!outer) return
-    if (getMode() === 'scale') restObjectOnBed(outer)
+    if (getMode() === 'scale') settleReshapedObject(outer, outerWasSunken)
     writeBackGroupTransform(outer)
     throttledPanelSync(outer)
     if (getMode() === 'rotate' && snapGuides.visible) {

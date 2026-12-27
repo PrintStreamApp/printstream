@@ -12,6 +12,7 @@
  */
 import * as THREE from 'three'
 import { isAddedPartMesh, isViewportAidMesh } from '../editorGeometry'
+import { trianglesOverlap, type FlatTriangle } from './flatTriangles'
 import { healTriangleSoupTJunctions } from './meshTJunctions'
 
 export interface CutHalves {
@@ -19,6 +20,19 @@ export interface CutHalves {
   upper: Float32Array
   /** Triangle soup at or below the plane. Empty when nothing is below. */
   lower: Float32Array
+  /**
+   * How many triangles at the END of each half are the new cut face. The model can have faces of its
+   * own in the plane (a ledge at the cut's height), which look the same and are not. Null when not
+   * known.
+   */
+  upperCapCount: number | null
+  lowerCapCount: number | null
+}
+
+/** One half of a cut, with {@link CutHalves}' count of the triangles that are its new cut face. */
+export interface CutHalf {
+  soup: Float32Array
+  capCount: number | null
 }
 
 /**
@@ -198,11 +212,37 @@ function writtenPlaneToleranceAt(magnitude: number): number {
  */
 export function collectWorldTriangles(
   root: THREE.Object3D,
-  options?: { includeModifierVolumes?: boolean; skipAddedParts?: boolean }
+  options?: WorldTriangleOptions
 ): Float32Array {
-  root.updateWorldMatrix(true, true)
   const chunks: Float32Array[] = []
   let total = 0
+  forEachWorldTriangleMesh(root, options, (_mesh, chunk) => {
+    chunks.push(chunk)
+    total += chunk.length
+  })
+  const soup = new Float32Array(total)
+  let offset = 0
+  for (const chunk of chunks) { soup.set(chunk, offset); offset += chunk.length }
+  return soup
+}
+
+/** Which meshes {@link collectWorldTriangles} walks; see its own doc for each flag. */
+export interface WorldTriangleOptions {
+  includeModifierVolumes?: boolean
+  skipAddedParts?: boolean
+}
+
+/**
+ * Visit each mesh {@link collectWorldTriangles} collects, with that mesh's own world-space
+ * triangles, in the same order. The one walk for both the geometry and anything read per mesh
+ * beside it (its paint, its material), so the two cannot disagree about which meshes took part.
+ */
+export function forEachWorldTriangleMesh(
+  root: THREE.Object3D,
+  options: WorldTriangleOptions | undefined,
+  visit: (mesh: THREE.Mesh, soup: Float32Array) => void
+): void {
+  root.updateWorldMatrix(true, true)
   const vertex = new THREE.Vector3()
   root.traverse((node) => {
     const mesh = node as THREE.Mesh
@@ -222,13 +262,8 @@ export function collectWorldTriangles(
       vertex.set(position.getX(v), position.getY(v), position.getZ(v)).applyMatrix4(mesh.matrixWorld)
       out[i * 3] = vertex.x; out[i * 3 + 1] = vertex.y; out[i * 3 + 2] = vertex.z
     }
-    chunks.push(out)
-    total += out.length
+    visit(mesh, out)
   })
-  const soup = new Float32Array(total)
-  let offset = 0
-  for (const chunk of chunks) { soup.set(chunk, offset); offset += chunk.length }
-  return soup
 }
 
 /** Axis a cut plane is perpendicular to. */
@@ -248,9 +283,9 @@ export type CutMode = 'plane' | 'dovetail'
  */
 export function cutTriangleSoup(soup: Float32Array, axis: CutAxis, value: number): CutHalves {
   if (axis === 'z') return cutTriangleSoupAtZ(soup, value)
-  const { upper, lower } = cutTriangleSoupAtZ(cycleAxes(soup, axis === 'x' ? 1 : 2), value)
+  const halves = cutTriangleSoupAtZ(cycleAxes(soup, axis === 'x' ? 1 : 2), value)
   const back = axis === 'x' ? 2 : 1
-  return { upper: cycleAxes(upper, back), lower: cycleAxes(lower, back) }
+  return { ...halves, upper: cycleAxes(halves.upper, back), lower: cycleAxes(halves.lower, back) }
 }
 
 /**
@@ -341,12 +376,14 @@ export function cutTriangleSoupByPlane(soup: Float32Array, plane: CutPlane): Cut
     // `upper` means the +normal side. For a negative axis normal that is the axis cut's LOWER half,
     // so the two are exchanged rather than the cut being re-derived.
     const halves = cutTriangleSoup(soup, axisAligned.axis, axisAligned.value)
-    return axisAligned.flipped ? { upper: halves.lower, lower: halves.upper } : halves
+    return axisAligned.flipped
+      ? { upper: halves.lower, lower: halves.upper, upperCapCount: halves.lowerCapCount, lowerCapCount: halves.upperCapCount }
+      : halves
   }
 
   const normal = plane.normal.clone()
   if (normal.lengthSq() < MIN_NORMAL_LENGTH * MIN_NORMAL_LENGTH) {
-    return { upper: new Float32Array(0), lower: new Float32Array(0) }
+    return { upper: new Float32Array(0), lower: new Float32Array(0), upperCapCount: 0, lowerCapCount: 0 }
   }
   normal.normalize()
 
@@ -361,8 +398,8 @@ export function cutTriangleSoupByPlane(soup: Float32Array, plane: CutPlane): Cut
   // keeps them consistent to the same rounding.
   const rotatedOrigin = plane.origin.clone().applyQuaternion(toZ)
 
-  const { upper, lower } = cutTriangleSoupAtZ(rotateSoup(soup, toZ), rotatedOrigin.z)
-  return { upper: rotateSoup(upper, backFromZ), lower: rotateSoup(lower, backFromZ) }
+  const halves = cutTriangleSoupAtZ(rotateSoup(soup, toZ), rotatedOrigin.z)
+  return { ...halves, upper: rotateSoup(halves.upper, backFromZ), lower: rotateSoup(halves.lower, backFromZ) }
 }
 
 const UNIT_Z = new THREE.Vector3(0, 0, 1)
@@ -453,6 +490,31 @@ export function cutTriangleSoupAtZ(soup: Float32Array, cutZ: number): CutHalves 
     return a < b ? `${a}|${b}` : `${b}|${a}`
   }
 
+  /**
+   * ONE position per chaining cell for every point this cut puts on the plane: the crossings it
+   * computes and the source vertices it classifies as lying there.
+   *
+   * The cap is chained at `CHAIN_QUANTUM`, so it has always had one position per cell. The walls
+   * did not: they kept each point's own floats, and a closed-solid check compares corners bit for
+   * bit. So wherever two plane points shared a cell (stacked vertices, or a chord shorter than a
+   * cell beside a vertex the plane only just misses), and wherever an on-plane vertex sat a hair
+   * off `cutZ`, the cap and the walls named different points and the cut face had open edges. On a
+   * dense mesh that was a few cuts in every thousand at arbitrary offsets. Looking both up here is
+   * the same remedy as BambuStudio's (`TriangleMeshSlicer.cpp`, one position table for both).
+   *
+   * A triangle whose corners merge is still emitted, with no area: the closed-solid check ignores
+   * it, and dropping it would shift every triangle after it in the output.
+   */
+  const planePoints = new Map<string, readonly [number, number, number]>()
+  const planePoint = (x: number, y: number): readonly [number, number, number] => {
+    const key = `${Math.round(x / CHAIN_QUANTUM)},${Math.round(y / CHAIN_QUANTUM)}`
+    const seen = planePoints.get(key)
+    if (seen) return seen
+    const created = [x, y, cutZ] as const
+    planePoints.set(key, created)
+    return created
+  }
+
   // Scale-aware, taken from the coordinates actually present rather than from a guess about the
   // model. `cutZ` is included because the plane can sit beyond the mesh's own extent.
   const planeEpsilon = planeEpsilonAt(coordinateMagnitude(cutZ, [soup]))
@@ -465,6 +527,11 @@ export function cutTriangleSoupAtZ(soup: Float32Array, cutZ: number): CutHalves 
       [soup[o + 6]!, soup[o + 7]!, soup[o + 8]!]
     ]
     const dist = verts.map((v) => v[2] - cutZ)
+    // Every branch below emits `verts`, so a corner on the plane is replaced once, here, and the
+    // triangles on both sides of it agree with each other and with the cap.
+    for (let i = 0; i < 3; i++) {
+      if (Math.abs(dist[i]!) <= planeEpsilon) verts[i] = planePoint(verts[i]![0], verts[i]![1])
+    }
     if (dist.every((d) => Math.abs(d) <= planeEpsilon)) {
       // A face lying exactly ON the plane. It adds no volume, but it IS the closing face on
       // whichever side the solid sits, and dropping it punched a hole in that half: a box resting
@@ -482,8 +549,11 @@ export function cutTriangleSoupAtZ(soup: Float32Array, cutZ: number): CutHalves 
       // A single shared tally does not work either, and was tried: the resting box's coplanar rim
       // edges border nothing and grow a phantom loop. Which region still needs covering DIFFERS
       // between the halves, so each keeps its own tally and `outlineFor` builds its own outline.
-      const nz = (verts[1]![0] - verts[0]![0]) * (verts[2]![1] - verts[0]![1])
-        - (verts[1]![1] - verts[0]![1]) * (verts[2]![0] - verts[0]![0])
+      //
+      // Read from the soup's own corners, not the plane points: a thin face whose corners share a
+      // cell still says which half it closes, and is still emitted there.
+      const nz = (soup[o + 3]! - soup[o]!) * (soup[o + 7]! - soup[o + 1]!)
+        - (soup[o + 4]! - soup[o + 1]!) * (soup[o + 6]! - soup[o]!)
       // A zero-area sliver bounds nothing and is dropped, as before.
       if (nz < 0) { countCoplanarEdges(upperOnPlane, verts); pushTriangle(upper, verts[0]!, verts[1]!, verts[2]!) }
       else if (nz > 0) { countCoplanarEdges(lowerOnPlane, verts); pushTriangle(lower, verts[0]!, verts[1]!, verts[2]!) }
@@ -521,8 +591,7 @@ export function cutTriangleSoupAtZ(soup: Float32Array, cutZ: number): CutHalves 
       } else if (da > 0) up.push(a)
       else lo.push(a)
       if (Math.abs(da) > planeEpsilon && Math.abs(db) > planeEpsilon && (da > 0) !== (db > 0)) {
-        const f = da / (da - db)
-        const p = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, cutZ] as const
+        const p = da < 0 ? planeCrossing(a, b, da, db, planePoint) : planeCrossing(b, a, db, da, planePoint)
         up.push(p); lo.push(p); cross.push(p)
       }
     }
@@ -544,21 +613,46 @@ export function cutTriangleSoupAtZ(soup: Float32Array, cutZ: number): CutHalves 
   }
 
   // Cap each closed cross-section loop, normal +Z on the lower half's top face and -Z on the upper
-  // half's bottom face. Each half is capped from its OWN outline.
-  for (const cap of triangulateCrossSection(outlineFor(lowerOnPlane))) {
+  // half's bottom face. Each half is capped from its OWN outline, after everything else in it.
+  const lowerCaps = triangulateCrossSection(outlineFor(lowerOnPlane))
+  const upperCaps = triangulateCrossSection(outlineFor(upperOnPlane))
+  for (const cap of lowerCaps) {
     const [a, b, c] = cap
     const area2 = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
     const ccw = area2 >= 0 ? [a, b, c] : [a, c, b]
     pushTriangle(lower, [ccw[0]!.x, ccw[0]!.y, cutZ], [ccw[1]!.x, ccw[1]!.y, cutZ], [ccw[2]!.x, ccw[2]!.y, cutZ])
   }
-  for (const cap of triangulateCrossSection(outlineFor(upperOnPlane))) {
+  for (const cap of upperCaps) {
     const [a, b, c] = cap
     const area2 = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
     const ccw = area2 >= 0 ? [a, b, c] : [a, c, b]
     pushTriangle(upper, [ccw[0]!.x, ccw[0]!.y, cutZ], [ccw[2]!.x, ccw[2]!.y, cutZ], [ccw[1]!.x, ccw[1]!.y, cutZ])
   }
 
-  return { upper: new Float32Array(upper), lower: new Float32Array(lower) }
+  return {
+    upper: new Float32Array(upper),
+    lower: new Float32Array(lower),
+    upperCapCount: upperCaps.length,
+    lowerCapCount: lowerCaps.length
+  }
+}
+
+/**
+ * Where the edge from `below` to `above` meets the plane, as the plane's own point for that spot.
+ *
+ * Always worked out from the lower end, whichever way the triangle walks the edge. The two
+ * triangles sharing an edge walk it in opposite directions, and interpolating from each one's own
+ * start gives two answers a rounding step apart for what must be a single point.
+ */
+function planeCrossing(
+  below: readonly [number, number, number],
+  above: readonly [number, number, number],
+  belowDistance: number,
+  aboveDistance: number,
+  planePoint: (x: number, y: number) => readonly [number, number, number]
+): readonly [number, number, number] {
+  const f = belowDistance / (belowDistance - aboveDistance)
+  return planePoint(below[0] + (above[0] - below[0]) * f, below[1] + (above[1] - below[1]) * f)
 }
 
 function pushTriangle(
@@ -753,12 +847,19 @@ export function triangleSoupToBinaryStl(soup: Float32Array): ArrayBuffer {
   return buffer
 }
 
+/** The named triangles of a soup, in the order given. */
+export function trianglesOfSoup(soup: Float32Array, triangles: readonly number[]): Float32Array {
+  const picked = new Float32Array(triangles.length * 9)
+  triangles.forEach((triangle, index) => picked.set(soup.subarray(triangle * 9, triangle * 9 + 9), index * 9))
+  return picked
+}
+
 /**
- * Split a triangle soup into its connected components (Bambu's "split to objects"):
- * triangles that share a vertex position belong to the same component. Components
- * come back largest-first. A watertight single shell returns one entry.
+ * The triangle numbers of each connected component, largest first (BambuStudio's split): triangles
+ * that share a vertex position belong together. Numbers rather than meshes, because painting is kept
+ * by them. A watertight single shell returns one entry.
  */
-export function splitTriangleSoup(soup: Float32Array): Float32Array[] {
+export function connectedTriangleGroups(soup: Float32Array): number[][] {
   const triCount = Math.floor(soup.length / 9)
   if (triCount === 0) return []
   // Vertex ids by exact float32 position (soups come from a shared mesh, so shared
@@ -803,13 +904,7 @@ export function splitTriangleSoup(soup: Float32Array): Float32Array[] {
     if (list) list.push(t)
     else byRoot.set(root, [t])
   }
-  return [...byRoot.values()]
-    .sort((a, b) => b.length - a.length)
-    .map((triangles) => {
-      const part = new Float32Array(triangles.length * 9)
-      triangles.forEach((t, index) => part.set(soup.subarray(t * 9, t * 9 + 9), index * 9))
-      return part
-    })
+  return [...byRoot.values()].sort((a, b) => b.length - a.length)
 }
 
 /**
@@ -836,23 +931,31 @@ export function splitTriangleSoup(soup: Float32Array): Float32Array[] {
  * neighbours drill normally, and the caller has to know WHICH: it drops the negative volume of every
  * hole that became real geometry, so one boolean for the whole half dropped the volume describing a
  * hole nobody cut, leaving that connector's peg with nothing to mate with and nothing logged.
+ *
+ * Only the new cut face is rebuilt: `capCount` says how many triangles at the end of the half that
+ * is. The model's own faces in the plane are left exactly as they are, because their painting is
+ * found by where each triangle lies on the uncut model and a re-triangulated face lies on many. A
+ * bore that opens onto one of those is skipped, so its negative volume stays. Without a `capCount`
+ * every face in the plane counts as the cut face.
  */
 export function drillBoresIntoHalf(
   half: Float32Array,
   bores: readonly Float32Array[],
   axis: CutAxis,
   value: number,
-  side: 'upper' | 'lower'
+  side: 'upper' | 'lower',
+  capCount: number | null = null
 ): DrilledHalf {
   if (bores.length === 0 || half.length === 0) return { soup: half, drilled: bores.map(() => false) }
-  if (axis === 'z') return drillBoresAtZ(half, bores, value, side)
+  if (axis === 'z') return drillBoresAtZ(half, bores, value, side, capCount)
   const forward = axis === 'x' ? 1 : 2
   const back = axis === 'x' ? 2 : 1
   const drilled = drillBoresAtZ(
     cycleAxes(half, forward),
     bores.map((bore) => cycleAxes(bore, forward)),
     value,
-    side
+    side,
+    capCount
   )
   // Rotated back only when something changed: `cycleAxes` copies, and an undrilled half must come
   // back IDENTICAL so `triangleSoupsEqual`-style identity checks upstream still hold.
@@ -872,7 +975,8 @@ function drillBoresAtZ(
   half: Float32Array,
   bores: readonly Float32Array[],
   planeZ: number,
-  side: 'upper' | 'lower'
+  side: 'upper' | 'lower',
+  capCount: number | null
 ): DrilledHalf {
   const nothingDrilled = (): DrilledHalf => ({ soup: half, drilled: bores.map(() => false) })
   // Measured over the half AND the bores, because the bores are clipped by `cutTriangleSoupAtZ`
@@ -888,9 +992,13 @@ function drillBoresAtZ(
   const capSegments: number[] = []
   let capFacing = 0
   const capEdges = new Map<string, { count: number; x1: number; y1: number; x2: number; y2: number }>()
+  const capStart = capCount === null ? 0 : half.length - capCount * 9
+  /** The model's own faces in the plane, which a bore must not open onto. */
+  const ownFaces: FlatTriangle[] = []
   for (let o = 0; o + 8 < half.length; o += 9) {
-    if (!atPlane(half, o)) {
+    if (!atPlane(half, o) || o < capStart) {
       for (let i = 0; i < 9; i++) body.push(half[o + i]!)
+      if (atPlane(half, o)) ownFaces.push(flatTriangleAt(half, o))
       continue
     }
     // Which way the cap faces has to be preserved: the lower half's is its top (+Z), the upper
@@ -916,8 +1024,11 @@ function drillBoresAtZ(
     if (clipped.length === 0) return
     const mouthEdges = new Map<string, { count: number; x1: number; y1: number; x2: number; y2: number }>()
     const walls: number[] = []
+    let opensOntoOwnFace = false
     for (let o = 0; o + 8 < clipped.length; o += 9) {
       if (atPlane(clipped, o)) {
+        const opening = flatTriangleAt(clipped, o)
+        opensOntoOwnFace ||= ownFaces.some((face) => trianglesOverlap(opening, face))
         // The mouth is where the hole opens; it becomes a loop in the cap rather than a surface.
         accumulateBoundaryEdge(mouthEdges, clipped, o)
         continue
@@ -942,7 +1053,7 @@ function drillBoresAtZ(
     // either: inward-facing geometry with no mouth to reach it is a sealed inverted shell floating
     // inside solid material. Skipping the bore WHOLE is what leaves its negative volume as the
     // honest description of the hole.
-    if (mouth.length === 0) return
+    if (mouth.length === 0 || opensOntoOwnFace) return
     drilled[index] = true
     for (const value of walls) wallTriangles.push(value)
     for (const value of mouth) holeSegments.push(value)
@@ -968,6 +1079,12 @@ function drillBoresAtZ(
   // spans that midpoint in one edge leaves a T-junction the walls cannot pair with. That is exactly
   // what the heal is for, and it is cheap here because it only touches deficient edges.
   return { soup: healTriangleSoupTJunctions(new Float32Array(out)), drilled }
+}
+
+/** A triangle lying in a plane of constant z, as that plane sees it. */
+function flatTriangleAt(soup: Float32Array, o: number): FlatTriangle {
+  const corner = (index: number) => ({ x: soup[o + index * 3]!, y: soup[o + index * 3 + 1]!, z: 0 })
+  return [corner(0), corner(1), corner(2)]
 }
 
 /** Pull a coordinate onto the plane when it is already there to within rounding. */
@@ -1008,9 +1125,11 @@ export function cutHalfForSide(
   axis: CutAxis,
   value: number,
   side: 'upper' | 'lower'
-): Float32Array {
+): CutHalf {
   const halves = cutTriangleSoup(soup, axis, value)
-  return side === 'upper' ? halves.upper : halves.lower
+  return side === 'upper'
+    ? { soup: halves.upper, capCount: halves.upperCapCount }
+    : { soup: halves.lower, capCount: halves.lowerCapCount }
 }
 
 /**
@@ -1033,13 +1152,13 @@ export function cutHalfForSide(
  * the cut will ACTUALLY produce rather than an undrilled one with pegs floating on top of it.
  */
 export function capSoupForHalf(
-  half: Float32Array,
+  half: CutHalf,
   axis: CutAxis,
   value: number,
   side: 'upper' | 'lower',
   bores?: readonly Float32Array[]
 ): Float32Array {
-  const lower = bores?.length ? drillBoresIntoHalf(half, bores, axis, value, side).soup : half
+  const lower = bores?.length ? drillBoresIntoHalf(half.soup, bores, axis, value, side, half.capCount).soup : half.soup
   const component = axis === 'x' ? 0 : axis === 'y' ? 1 : 2
   // Generous next to PLANE_EPSILON: these vertices were WRITTEN at the plane, so the only spread is
   // float32 rounding at the model's own magnitude.
@@ -1258,25 +1377,18 @@ export function grooveCutPieces(
  * a 20mm cube with a 4mm-deep, 8mm-wide groove, concatenation gives closed halves of 140 and 96
  * triangles where the union gives OPEN ones of 295 and 140.
  *
- * **KNOWN DEFECT: a grooved half can come back with a boundary, and it DOES reach the defaults.**
- * Measured over model sizes 10-200mm, each at the origin and at a plate centre, using the tool's own
- * `grooveDefaultsForSize` values: 7 of 42 (size x placement x axis) produce a half `isClosedSoup`
- * rejects. Across a realistic band around those defaults it is ~9%. An earlier note here claimed the
- * defaults were safe; that came from testing ONE 40mm cube at the origin, and testing larger and
- * plate-placed models is what showed otherwise.
+ * **A grooved half used to come back with a boundary, and it reached the defaults.** Measured over
+ * model sizes 10-200mm, each at the origin and at a plate centre, using the tool's own
+ * `grooveDefaultsForSize` values, 7 of 42 (size x placement x axis) produced a half `isClosedSoup`
+ * rejects: nearly all the UPPER half (the tongue) on the Y axis, with placement mattering
+ * independently of size. The cause was in the plane cut underneath, not in the groove: the cap took
+ * one position per chaining cell while the walls kept each point's own floats (see `planePoint` in
+ * {@link cutTriangleSoupAtZ}). With both looked up in one table all 42 are closed, which
+ * `meshCut.test.ts` pins.
  *
- * What the failures have in common is narrow: nearly all are the UPPER half (the tongue) on the Y
- * axis, and placement matters independently of size -- a 10mm cube at the origin is fine while the
- * same cube at a plate centre is not. Three plausible causes were investigated and are NOT it:
- * groove-to-model ratio (failures rise with model size, not with the ratio), corner positions
- * disagreeing between the chainer and the bit-exact closedness test (fixed here, small improvement),
- * and an absolute plane tolerance competing with float32's relative precision (fixed here, no
- * measurable improvement on this defect).
- *
- * Until the cause is found, `EditorView` REFUSES a dovetail whose halves fail the check rather than
- * handing over geometry that slices oddly and is later refused as a boolean operand with no hint of
- * where it came from. That guard is the reason this is not user-visible corruption; it is still a
- * cut the user cannot make.
+ * `EditorView` still REFUSES a dovetail whose halves fail the check, rather than handing over
+ * geometry that slices oddly and is later refused as a boolean operand with no hint of where it
+ * came from. Only those 42 cases were measured, so the guard stays.
  *
  * Note that this is no longer the old argument that the evaluator cannot produce a closed mesh at
  * all. It can, since `meshTJunctions.ts` heals its output, and two overlapping cubes now union to
@@ -1294,7 +1406,8 @@ export function cutTriangleSoupWithGroove(
   groove: GrooveCut
 ): CutHalves {
   const { upperParts, lowerParts } = grooveCutPieces(soup, axis, value, groove)
-  return { upper: concatSoups(upperParts), lower: concatSoups(lowerParts) }
+  // Seven cuts' faces lie among the pieces, so no count at the end describes them.
+  return { upper: concatSoups(upperParts), lower: concatSoups(lowerParts), upperCapCount: null, lowerCapCount: null }
 }
 
 /** Centre of a soup's bounding box. */

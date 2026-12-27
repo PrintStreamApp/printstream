@@ -53,6 +53,19 @@ test('slice cache keys ignore placement identity but cover every engine-affectin
       ...base,
       request: { ...base.request, plate: 2 }
     }), initial)
+    const atFlow = (nozzleFlow: 'standard' | 'high') => buildSliceCacheKey({
+      ...base,
+      request: { ...base.request, target: { ...base.request.target, toolheads: [{ id: 'nozzle-0', label: 'Nozzle', nozzleFlow }] } }
+    })
+    assert.notEqual(await atFlow('high'), await atFlow('standard'), 'the nozzle flow decides the speeds')
+    const atFlows = (left: 'standard' | 'high', right: 'standard' | 'high') => buildSliceCacheKey({
+      ...base,
+      request: { ...base.request, target: { ...base.request.target, toolheads: [
+        { id: 'nozzle-1', label: 'Left', nozzleFlow: left }, { id: 'nozzle-0', label: 'Right', nozzleFlow: right }
+      ] } }
+    })
+    const keys = await Promise.all([atFlows('high', 'standard'), atFlows('standard', 'high'), atFlows('high', 'high'), atFlows('standard', 'standard')])
+    assert.equal(new Set(keys).size, 4, 'each nozzle counts, and which side it is on')
 
     await writeFile(sourcePath, Buffer.from('project bytes v2'))
     assert.notEqual(await buildSliceCacheKey(base), initial)

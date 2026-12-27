@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PrinterStatus } from '@printstream/shared'
 import { slotFilamentResolvers } from './slot-filament-registry.js'
-import { assertAutomaticPrintCompatibility, assertLibraryPrintCompatibilityForIndex, InsufficientFilamentError } from './print-filament-compatibility.js'
+import { assertAutomaticPrintCompatibility, assertLibraryPrintCompatibilityForIndex, assertPrintTraysUsable, InsufficientFilamentError } from './print-filament-compatibility.js'
 import type { ThreeMfIndex } from './three-mf.js'
 
 /**
@@ -695,4 +695,52 @@ test('a unit behind a Track Switch is not refused for a stale left-nozzle bindin
   // A file that binds its filament to the right nozzle is not refused that unit either.
   const bound = buildIndex({ projectExtruderCount: 2, compatiblePrinterModels: ['H2D'], filaments: [{ id: 1, nozzleId: 0 }] })
   await assert.doesNotReject(assertLibraryPrintCompatibilityForIndex(bound, { ...input, amsMapping: [0] }))
+})
+
+/** An idle H3C: hotends 1 and 2 fitted, position 3 reported empty, a pen in 4. */
+function rackPrinterStatus(): PrinterStatus {
+  const tool = (address: number, over: Record<string, unknown> = {}) => ({
+    nozzleId: address, onRack: true, address, present: true, presenceReported: true, health: 'normal', infoReliable: true, diameter: '0.4', flow: 'standard', ...over
+  })
+  return {
+    ...buildStatus(), online: true,
+    ams: [{ unitId: 32, type: 'ams-3h', nozzleId: null, slots: [0, 1, 2, 3].map((slot) => ({ slot, filamentType: 'PLA', colors: [] })) }],
+    externalSpools: [{ amsId: 255, filamentType: 'PLA', colors: [] }],
+    nozzleRack: { layout: 'direct', status: 'idle', nozzles: [tool(0), tool(1), tool(2, { present: false }), tool(3, { tool: 'pen' })] }
+  } as unknown as PrinterStatus
+}
+
+const EVERY_CONSENT = {
+  allowIncompatibleFilament: true, allowPlateTypeMismatch: true, allowPrinterModelMismatch: true,
+  allowFilamentTrackSwitchMismatch: true, allowInsufficientFilament: true, allowBlacklistedFilament: true
+}
+
+test('a rack print without a usable slot is refused from every entry point, whatever is consented to', async () => {
+  const cases: Array<[number[] | undefined, RegExp]> = [
+    [[30], /Hotend 3 is not in the printer/], [[31], /Position 4 of the rack/], [undefined, /Filament 1 has no slot/], [[250], /does not report the slot/]
+  ]
+  for (const [amsMapping, sentence] of cases) {
+    const input = { ...SCOPE, plate: 1, printerModel: 'H3C' as const, printerStatus: rackPrinterStatus(), amsMapping, ...EVERY_CONSENT }
+    await assert.rejects(assertLibraryPrintCompatibilityForIndex(buildIndex(), input), sentence)
+    await assert.rejects(assertAutomaticPrintCompatibility({ ...input, index: buildIndex(), useAms: true }), sentence)
+  }
+  const good = { ...SCOPE, plate: 1, printerModel: 'H3C' as const, printerStatus: rackPrinterStatus(), amsMapping: [28] }
+  await assert.doesNotReject(assertLibraryPrintCompatibilityForIndex(buildIndex(), good))
+  await assert.doesNotReject(assertAutomaticPrintCompatibility({ ...good, index: buildIndex(), useAms: true }))
+})
+
+test('an older printer keeps every slot it accepted, and refuses only one that exists on a rack alone', async () => {
+  const print = (amsMapping: number[] | undefined) => assertLibraryPrintCompatibilityForIndex(buildIndex(), {
+    ...SCOPE, plate: 1, printerModel: 'P1S', printerStatus: { ...buildStatus(), online: true }, amsMapping, ...EVERY_CONSENT
+  })
+  for (const amsMapping of [undefined, [0], [5], [24], [128], [254], [255], [-1]]) await assert.doesNotReject(print(amsMapping), JSON.stringify(amsMapping))
+  await assert.rejects(print([250]), /does not report the slot/)
+})
+
+test('plain G-code needs no slot, but a slot sent with it must exist', () => {
+  const check = (printerModel: 'H3C' | 'X1C', amsMapping: number[] | undefined) => () =>
+    assertPrintTraysUsable(null, { plate: 1, printerModel, printerStatus: rackPrinterStatus(), amsMapping, isProject: false })
+  assert.doesNotThrow(check('H3C', undefined))
+  assert.doesNotThrow(check('H3C', [28]))
+  assert.throws(check('H3C', [250]), /does not report one of the chosen slots/)
 })

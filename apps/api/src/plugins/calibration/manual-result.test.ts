@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { manualCalibrationResultSchema } from '@printstream/shared'
 import type { AnyPrismaClient } from '../../lib/prisma.js'
-import { saveManualResult } from './manual-result.js'
+import { keepSavedNozzleFlow, saveManualResult } from './manual-result.js'
 
 test('manual K values persist their mode and unmarked values remain native', async () => {
   const created: Array<Record<string, unknown>> = []
@@ -62,4 +62,13 @@ test('a checked blank identity field rejects saving even when another match is f
   })
   // No database delegate is supplied: validation must reject before any write.
   await assert.rejects(saveManualResult({} as AnyPrismaClient, 'workspace-one', input), /every checked filament detail/)
+})
+
+test('editing a value without naming a flow type keeps the one it was saved for', () => {
+  const edit = manualCalibrationResultSchema.parse({
+    calibration: { kind: 'flowRatio', value: 1 }, printerModel: 'H2D', nozzleDiameter: '0.4', target: { scope: 'spool', spoolIds: ['one'] }
+  })
+  assert.equal(keepSavedNozzleFlow(edit, 'high').nozzleFlow, 'high')
+  assert.equal(keepSavedNozzleFlow(edit, null).nozzleFlow, null)
+  assert.equal(keepSavedNozzleFlow({ ...edit, nozzleFlow: null }, 'high').nozzleFlow, null)
 })

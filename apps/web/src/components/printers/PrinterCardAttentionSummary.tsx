@@ -4,7 +4,7 @@
  * Extracted from PrinterCard to keep the card body render-focused.
  */
 import { type RefObject } from 'react'
-import { IconButton, Stack } from '@mui/joy'
+import { IconButton, Stack, Typography } from '@mui/joy'
 import { OverflowTooltipText } from '../OverflowTooltipText'
 import type { PrinterAttentionSummary } from '../../lib/printerProgressSummary'
 import { useTr } from '../../localization/i18n'
@@ -55,4 +55,14 @@ export function PrinterCardAttentionSummary({
       )}
     </Stack>
   )
+}
+
+/**
+ * What to do about a spool that ran out on a printer that takes no load during a pause (H3C, P3C),
+ * where every other printer's card offers Load filament. Its own line, wrapped in full: the summary
+ * above is cut to one line, and a phone has no tooltip to read the rest of it.
+ */
+export function SpoolChangeAtPrinterNote() {
+  const { tr } = useTr()
+  return <Typography level="body-xs" textColor="text.secondary">{tr('printer.card.runout-change-at-printer')}</Typography>
 }

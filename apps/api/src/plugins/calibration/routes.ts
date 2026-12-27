@@ -23,7 +23,7 @@ import { requireRequestWorkspaceId, requireRouteParam } from '../../lib/request-
 import { toCalibrationResultDto, toCalibrationRunDto, toCalibrationRunParameters } from './dto.js'
 import { deleteResult, deleteRun, getRun, listResults, listRuns } from './store.js'
 import { printRun, saveRunResult, startRun, submitMeasurement, syncSliceStatus, type CalibrationRunManagerDeps } from './run-manager.js'
-import { saveManualResult } from './manual-result.js'
+import { keepSavedNozzleFlow, saveManualResult } from './manual-result.js'
 import type { AnyPrismaClient } from '../../lib/prisma.js'
 import type { AutomaticPaRuns } from './automatic-pa.js'
 import { invalidRequest } from '../../lib/validation-error.js'
@@ -164,7 +164,8 @@ export function registerCalibrationRoutes(context: ApiPluginContext, deps: Calib
         input.calibration.pressureAdvanceMode = requestedMode
       }
       await transaction.calibrationResult.deleteMany({ where: { id, workspaceId } })
-      return saveManualResult(transaction as AnyPrismaClient, workspaceId, input, existing.runId)
+      const edited = keepSavedNozzleFlow(input, toCalibrationResultDto(existing).nozzleFlow)
+      return saveManualResult(transaction as AnyPrismaClient, workspaceId, edited, existing.runId)
     })
     annotateRequestAuditLog(request, {
       action: 'edit-calibration', resource: 'calibration result',

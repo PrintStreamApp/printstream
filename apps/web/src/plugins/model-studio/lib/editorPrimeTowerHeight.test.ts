@@ -78,3 +78,18 @@ test('baked support material follows source plate identity after a live reorder'
   assert.equal(computeEditorPrimeTowerHeight(state, groups, 1, bakedPlates), 0)
   assert.equal(computeEditorPrimeTowerHeight(state, new Map(), 2, bakedPlates), 0)
 })
+
+test('paint saved in the file counts, so a reopened model keeps the tower it was saved with', () => {
+  const state = seedEmptyEditorState()
+  const instance = instanceFromStagedImport(staged)
+  instance.filamentId = 1
+  instance.source = { kind: 'object', objectId: 4 } as typeof instance.source
+  instance.objectId = 4
+  instance.parts = [{ ...instance.parts[0]!, entryPath: '/3D/Objects/a.model', componentObjectId: 5, subtype: null }]
+  state.plates[0]!.instances.push(instance)
+  const groups = new Map([[instance.key, modelAtHeight(60)]])
+
+  assert.equal(computeEditorPrimeTowerHeight(state, groups, 1), 0)
+  const saved = new Map([['/3D/Objects/a.model:5', new Set([1, 2])]])
+  assert.equal(computeEditorPrimeTowerHeight(state, groups, 1, [], saved), 60)
+})

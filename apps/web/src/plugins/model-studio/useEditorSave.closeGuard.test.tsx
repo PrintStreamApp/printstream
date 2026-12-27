@@ -56,6 +56,7 @@ function mountCloseGuard(dirty: boolean) {
     const save = useEditorSave({
       stateRef: { current: null } as React.MutableRefObject<EditorState | null>,
       sliceConfigRef: { current: undefined },
+      importStore: { ensureStaged: async () => {} },
       dirtyRef: { current: dirty },
       // Required now that the target is not defaulted: the bake runs in the tab, so a target needs
       // the archive and import store only a host can supply. This guard never saves.
@@ -64,6 +65,7 @@ function mountCloseGuard(dirty: boolean) {
         persist: async () => null,
         exportBytes: async () => new Uint8Array()
       },
+      captureSavePoint: () => ({ version: 0, revision: 0, retargetSignature: null }),
       markSaved: () => {},
       buildSceneEditOut: () => ({} as SceneEdit),
       captureAllPlateThumbnails: async () => [],

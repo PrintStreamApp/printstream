@@ -84,3 +84,30 @@ test('hintOnline marks bridged offline printers online immediately when the brid
   assert.equal(printerManager.getStatus(bridged.id)?.online, true)
   assert.equal(reconnect.mock.callCount(), 0)
 })
+test('a rack\'s activity is unknown after the printer drops offline, even once it is seen again', () => {
+  const racked = { ...makePrinter('printer-rack', 'SERIAL-RACK'), model: 'H3C' as const }
+  const hotend = { nozzleId: 1, onRack: true, address: 1, present: true, presenceReported: true, toolConnected: true, health: 'normal' }
+  printerManagerState.managed.set(racked.id, {
+    printer: racked,
+    status: {
+      online: true, stage: 'idle', ams: [], externalSpools: [],
+      filamentChange: { currentStepIndex: 1, currentStepLabel: 'Cut filament', steps: ['Heat the nozzle', 'Cut filament'] },
+      nozzleRack: { layout: 'direct', status: 'idle', readingCount: 0, job: 0, dockingCalibratedPositions: [], nozzles: [hotend] }
+    } as never
+  })
+  printerManagerState.bridgeIds.set(racked.id, 'bridge-1')
+  mock.method(bridgeSessionManager, 'isConnected', () => true)
+  mock.method(printerManagerPrototype, 'reconnect', () => false)
+
+  printerManager.markBridgePrinterOffline(racked.id, 'bridge-1')
+  // A discovery sighting marks it online again without any new report from the printer.
+  assert.equal(printerManager.hintOnline('SERIAL-RACK', 'bridge-1'), true)
+
+  const rack = printerManager.getStatus(racked.id)?.nozzleRack
+  assert.equal(printerManager.getStatus(racked.id)?.online, true)
+  assert.deepEqual([rack?.status, rack?.readingCount, rack?.job], ['unknown', null, null], 'nothing vouches for what the rack is doing')
+  assert.equal(rack?.nozzles.length, 1, 'the hotends stay listed')
+  assert.equal(rack?.dockingCalibratedPositions, null, 'it may have been calibrated meanwhile')
+  const change = printerManager.getStatus(racked.id)?.filamentChange
+  assert.deepEqual([change?.currentStepLabel, change?.currentStepIndex], [null, null], 'no step is left to stop')
+})

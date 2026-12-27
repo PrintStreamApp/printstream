@@ -12,15 +12,17 @@
  * `MaterialEditDialog`. State stays owned by the caller; only values/setters flow
  * through the controller.
  */
+import type { MaterialNozzleSizes } from '../../lib/mixedNozzleSizes'
+import { MaterialNozzleSizeSelect } from './MaterialNozzleSizeSelect'
 import { ProcessPresetPicker } from './ProcessPresetPicker'
 import { memo } from 'react'
 import type React from 'react'
 import type { ReactNode } from 'react'
-import { lazy, useCallback, useMemo, useState } from 'react'
+import { lazy, useCallback, useEffect, useMemo, useState } from 'react'
 import { RemoveMaterialDialog } from './RemoveMaterialDialog'
 import {
-  Alert, Badge, Box, Button, ButtonGroup, Chip, CircularProgress, Dropdown, FormControl, FormLabel, IconButton, Input,
-  List, ListItem, Menu, MenuButton, Option, Select, Sheet, Stack, Switch, Tooltip, Typography
+  Alert, Badge, Box, Button, ButtonGroup, Chip, CircularProgress, Dropdown, FormControl, FormHelperText, FormLabel, IconButton, Input,
+  Link, List, ListItem, Menu, MenuButton, Option, Select, Sheet, Stack, Switch, Tooltip, Typography
 } from '@mui/joy'
 import AddRoundedIcon from '@mui/icons-material/AddRounded'
 import InventoryRoundedIcon from '@mui/icons-material/Inventory2Rounded'
@@ -36,6 +38,7 @@ import SearchRoundedIcon from '@mui/icons-material/SearchRounded'
 import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded'
 import RestoreRoundedIcon from '@mui/icons-material/RestoreRounded'
 import VisibilityRoundedIcon from '@mui/icons-material/VisibilityRounded'
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
 import type {
   LibraryFile,
@@ -51,20 +54,26 @@ import type {
   SlicingPresetSummary,
   ThreeMfIndex
 } from '@printstream/shared'
-import { calcFlushVolumeFromColor, canonicalBambuModelKey, formatNozzleDiameterLabel, isProcessOptionVisibleInMode, machineSettingsCatalog, suggestProjectFlushVolumes } from '@printstream/shared'
+import { type ProcessConfig, type ProcessVisibilityContext, calcFlushVolumeFromColor, canonicalBambuModelKey, formatNozzleDiameterLabel, isProcessOptionVisibleInMode, machineSettingsCatalog, MAX_MIXED_FILAMENTS, MAX_PHYSICAL_FILAMENTS, suggestProjectFlushVolumes } from '@printstream/shared'
 import { useNavigate } from 'react-router-dom'
 import { prioritizeLoadedMaterialOptionsForFilament } from '../../lib/sliceLoadedMaterialOptions'
 import type { PrinterTrayOption } from '../../lib/libraryViewHelpers'
+import { hotendsDecideNozzleFlow, nozzleFlowFields, type MachineNozzleFlowOptions } from '../../lib/nozzleFlowOptions'
+import { NozzleFlowSelect } from './NozzleFlowSelect'
 import { filamentColorDisplayName, resolveProjectFilamentColorName } from '../../lib/filamentColor'
 import {
   buildSliceDialogProjectFilaments,
   buildSliceDialogToolheads,
+  buildSliceToolheadId,
+  resolveMaterialToolheadId,
   plateTypeDisplayLabel,
+  plateTypeRejectedWarning,
   formatPrinterModelLabel,
   groupSliceMaterialOptionsByGroup,
   narrowMaterialOptions,
   normalizeSliceFilamentColor,
   resolveMaterialTypeOptions,
+  resolveSliceDialogTargetPrinterModel,
   type SliceMaterialOption
 } from '../../lib/slicingPresetMatching'
 import type { MachineTargetConflict, MachineTargetIntent } from '../../lib/machineTargetResolution'
@@ -80,7 +89,7 @@ const MachineSettingsDialog = lazy(() => import('../settings/MachineSettingsDial
 // every slice dialog and in both editor hosts, including the public one) for a dialog most sessions
 // never open.
 const SettingsSearchDialog = lazy(() => import('../settings/SettingsSearchDialog'))
-import type { AddedMaterialChoice, MixedMaterialChoice, SessionFilamentSlot } from './useMaterialSlots'
+import type { AddedMaterialChoice, MaterialSyncEntry, MixedMaterialChoice, SessionFilamentSlot } from './useMaterialSlots'
 import { machineOverridesSetAsideWarning, machineTargetConflictWarnings } from '../../lib/machineSwitchWarnings'
 import { MaterialEditDialog } from './MaterialEditDialog'
 import { MaterialSwatchButton } from './MaterialSwatchButton'
@@ -91,9 +100,12 @@ import type { SettingsCatalogKind } from '../settings/settingsSearch'
 import { PlateFilamentChangesSection, PlatePausesSection, type FilamentOption } from './PlateGcodeSections'
 import { StickySectionHeader } from './StickySectionHeader'
 import type { EmbeddedProjectPreset } from '@printstream/shared/three-mf'
+import type { SettingFilamentChoice } from '../settings/SettingValueField'
 import { ProjectPresetsDialog } from './ProjectPresetsDialog'
 import { FlushVolumesDialog } from './FlushVolumesDialog'
-import { FilamentGroupingDialog, type GroupingFilament, type GroupingToolhead } from './FilamentGroupingDialog'
+import { FilamentGroupingDialog } from './FilamentGroupingDialog'
+import { useGroupingFilamentConfigs, type GroupingFilament } from './useGroupingFilamentConfigs'
+import { findUnprintableGrouping, type GroupingToolhead } from '../../lib/filamentGroupingRules'
 import type { FlushGridFilament } from './FlushVolumesGrid'
 import type { FlushDatasets } from '../../lib/flushVolumesModel'
 import { useFilamentChangedCount, useProcessChangedCount } from './useBakedPresetChanges'
@@ -103,12 +115,27 @@ import { LibraryPlateCardPicker } from '../LibraryPlateSelect'
 import { useEffectiveSlicerDeveloperMode } from '../../lib/slicerDeveloperMode'
 import { useSingleListReorderDrag } from '../../hooks/useListReorderDrag'
 import { ListReorderCaret } from '../ListReorderCaret'
-import { MixedFilamentDialog, type MixedFilamentComponentOption } from './MixedFilamentDialog'
-import { ConfirmActionDialog } from '../ConfirmActionDialog'
+import { SyncAmsDialog } from './SyncAmsDialog'
+import { productOf, type MappableMaterial } from './amsMaterialMapping'
+import { MixedFilamentDialog } from './MixedFilamentDialog'
+import { buildMixedFilamentComponentOptions, findBrokenMixes, mixStopsSlice, NO_MIX_IN_USE, type BrokenMix, type IsMixInUse } from './mixedMaterialOptions'
+import { describeMixProblem, mixMaterialType, type MixedFilamentComponentOption } from '../../lib/mixedFilamentDraft'
+import { findPalettePreset } from '../../lib/paletteKit'
 import { tr, useTr } from '../../localization/i18n'
 
 /** A translator, as `useTr` returns, for helpers called from the panel's render. */
-type Translate = ReturnType<typeof useTr>['tr']
+
+/** The nozzle size menu's entry for choosing a size per material instead. */
+const MIXED_NOZZLE_SIZES = 'mixed'
+
+/**
+ * What a mix is called in the list: the material type of its parts. The name stored with a mix
+ * differs between one just made (its type) and one read from a file (its preset).
+ */
+function mixTypeLabel(componentIds: readonly number[], materials: readonly MixedFilamentComponentOption[]): string | undefined {
+  return mixMaterialType(materials.filter((material) => componentIds.includes(material.id)))
+}
+const NO_REPORTED_FLOWS: readonly number[] = []
 
 /**
  * Stateful bridge from `SliceFileModal` to the shared `SliceSettingsPanel`.
@@ -205,8 +232,15 @@ export interface SliceSettingsController {
   nozzleDiameter: string
   setNozzleDiameter: React.Dispatch<React.SetStateAction<string>>
   nozzleDiameterOptions: string[]
-  nozzleFlow: PrinterNozzleFlow
-  setNozzleFlow: React.Dispatch<React.SetStateAction<PrinterNozzleFlow>>
+  /** The nozzle size per material; null or absent when this printer or engine cannot mix sizes. */
+  materialNozzleSizes?: MaterialNozzleSizes | null
+  /** The toolheads being sliced for, with the flow each one is sliced at. */
+  toolheads: ReturnType<typeof buildSliceDialogToolheads>
+  /** The flows each nozzle of the chosen printer preset is made in; undefined when no preset says. */
+  nozzleFlowOptions?: MachineNozzleFlowOptions
+  /** The extruders whose fitted flow the printer reports, so there is none to pick for them. */
+  reportedFlowExtruders?: readonly number[]
+  setNozzleFlow: (extruderId: number, flow: PrinterNozzleFlow) => void
   plateType: string
   setPlateType: React.Dispatch<React.SetStateAction<string>>
   plateTypeOptions: string[]
@@ -236,6 +270,8 @@ export interface SliceSettingsController {
   compatibleProcessProfiles: SlicingPresetSummary[]
   selectedProcessProfile: SlicingPresetSummary | null
   currentProcessProfileId?: string
+  /** The preset the selected one replaced when the printer or nozzle changed, or null. */
+  replacedProcessProfileName?: string | null
   processProfileModified: boolean
   setProcessProfileId: React.Dispatch<React.SetStateAction<string>>
   setProcessSettingOverrides: React.Dispatch<React.SetStateAction<Record<string, string | string[]>>>
@@ -302,7 +338,11 @@ export interface SliceSettingsController {
     processProfileId: string
     sourceFileId: string | null
     globalOverrides: Record<string, string | string[]>
-    visibilityContext: { printerModel: string }
+    /** The process the project prints with, before `globalOverrides`; undefined until it is loaded. */
+    readProjectConfig?: () => ProcessConfig | undefined
+    visibilityContext: Partial<ProcessVisibilityContext>
+    /** The project's materials, for settings that name one. */
+    filamentChoices: SettingFilamentChoice[]
     value: Record<string, Record<string, string | string[]>>
     onChange: (next: Record<string, Record<string, string | string[]>>) => void
     printSelection: Set<number>
@@ -325,6 +365,19 @@ export interface SliceSettingsController {
   setFilamentMaterialTypeFilters: React.Dispatch<React.SetStateAction<Record<number, string>>>
   filamentToolheadIds: Record<number, string>
   setFilamentToolheadIds: React.Dispatch<React.SetStateAction<Record<number, string>>>
+  /** Whether the user grouped the materials onto nozzles; false leaves the grouping to the slicer. */
+  filamentGroupingByHand: boolean
+  /** The nozzle every material prints with because no other has the print's size; null when there is a choice. */
+  forcedToolheadId: string | null
+  /** Leave the nozzle grouping to the slicer, and keep it there when the file is read again. */
+  handFilamentGroupingToSlicer: () => void
+  /**
+   * The file groups its materials onto a nozzle rack's hotends by hand (BambuStudio's "Nozzle
+   * Manual") and the target is a one-extruder rack printer, where that grouping cannot be kept.
+   */
+  hotendGroupingHandedOver?: boolean
+  /** Told whenever a hand-made grouping starts or stops holding a material its nozzle cannot print. */
+  onUnprintableGroupingChange?: (unprintable: boolean) => void
   filamentColors: Record<number, string>
   setFilamentColors: React.Dispatch<React.SetStateAction<Record<number, string>>>
   /** Per-material filament setting overrides keyed by projectFilamentId (material "tune" dialog). */
@@ -359,9 +412,25 @@ export interface SliceSettingsController {
   /** Preparation errors leave slots and undo history untouched. */
   materialChangeError?: string | null
   // beforeCommit checkpoints scene/config only after asynchronous process preparation succeeds.
-  onAddFilament: (choice: AddedMaterialChoice) => void
-  onSyncFilaments: (choices: AddedMaterialChoice[], beforeCommit?: () => void) => void
+  onAddFilament: (choice: AddedMaterialChoice | readonly AddedMaterialChoice[]) => void
+  onSyncFilaments: (entries: readonly MaterialSyncEntry[], beforeCommit?: () => void) => void
   onUpsertMixedFilament: (choice: MixedMaterialChoice) => void
+  /**
+   * The id the next added material or mix gets (see `materialIds.ts`). For a caller that has to
+   * name new materials before they exist, such as an import that paints with them.
+   */
+  nextMaterialId?: number
+  /** The material type the file records per material id, for one whose preset is not resolved. */
+  fileMaterialTypes?: Readonly<Record<number, string | null>>
+  /** How solid the file says each see-through material is, 0 to 1, per material id. */
+  fileMaterialOpacities?: Readonly<Record<number, number>>
+  /**
+   * Add a mix in place of a material: the material goes and whatever used it uses the mix, as one
+   * edit and one undo step. `beforeCommit` gets the mix's new id just before anything changes.
+   */
+  onReplaceWithMixedFilament: (choice: MixedMaterialChoice, replacedMaterialId: number, beforeCommit?: (mixId: number) => void) => void
+  /** Where Bambu's measured mixes are read from, when not the workspace's own route. */
+  measuredMixesPath?: string
   onRemoveFilament: (projectFilamentId: number, replacementId?: number, beforeCommit?: () => void) => void
   /**
    * Drag-reorder a material to an insertion gap (0..N, between-rows semantics: same conversion
@@ -369,12 +438,18 @@ export interface SliceSettingsController {
    * the reorder is persisted by the next save renumbering the slots; session ids stay stable
    * meanwhile and row numbers are derived from position. Editor mode only, like add/remove.
    */
-  onReorderFilament: (fromIndex: number, insertAt: number, beforeCommit?: () => void) => void
+  /** `beforeCommit` gets each material's old and new 1-based position, and is not called when nothing moves. */
+  onReorderFilament: (fromIndex: number, insertAt: number, beforeCommit?: (remap: ReadonlyMap<number, number>) => void) => void
   /**
    * Whether a material is assigned to any object/part (the 3D editor supplies live usage).
    * When true, removal asks for a replacement. Absent means no known scene usage.
    */
   filamentInUse?: (projectFilamentId: number) => boolean
+  /**
+   * Whether what is being sliced prints with a mix: from the live scene in the 3D editor, painted
+   * areas included, and from the file's own record in the slice dialog.
+   */
+  mixInUse?: IsMixInUse
   /** Includes unverified source paint; does not imply actual usage for tower or badge decisions. */
   filamentRemovalNeedsReplacement?: (projectFilamentId: number) => boolean
   /**
@@ -567,21 +642,23 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
     printers, selectedPrinter, lockedPreferredPrinter, targetMode, selectPrinter,
     selectedMachineProfile, selectableMachineProfiles, selectPrinterProfile,
     selectedPrinterModel, selectPrinterModel, printerModelOptions, targetConflicts,
-    nozzleDiameter, setNozzleDiameter, nozzleDiameterOptions, nozzleFlow, setNozzleFlow,
+    nozzleDiameter, setNozzleDiameter, nozzleDiameterOptions, materialNozzleSizes, toolheads, nozzleFlowOptions, reportedFlowExtruders = NO_REPORTED_FLOWS, setNozzleFlow,
     plateType, setPlateType, plateTypeOptions,
     plateMode, setPlateMode, sceneEdit, setSceneEdit, plateNumber, setPlateNumber, slicePlateOptions, setPreviewFileId,
-    compatibleProcessProfiles, selectedProcessProfile, currentProcessProfileId, setProcessProfileId, setProcessSettingOverrides,
+    compatibleProcessProfiles, selectedProcessProfile, currentProcessProfileId, replacedProcessProfileName, setProcessProfileId, setProcessSettingOverrides,
     processProfileSelectionTouchedRef, selectedSlicerTargetIdForGuards, processSettingOverrides, setProcessSettingsDialogOpen, settingsEditListenerRef, resolveConfig, resolveFilamentConfig,
     settingsSearchKey, setSettingsSearchKey,
     machineSettingOverrides, setMachineSettingOverrides, machineOverridesSetAside,
     hasPlateObjects, selectedSliceObjectIds, plateObjects, onToggleSliceObject, openSliceObjectSettings, plateGcode, perObjectSettings,
     projectFilaments, materialOptions, loadedMaterialOptions, printerTrayMap, materialToolheadOptions, filamentTrackSwitchReady,
     filamentMaterialOptionIds, filamentMaterialTypeFilters, setFilamentMaterialTypeFilters,
-    filamentToolheadIds, setFilamentToolheadIds, filamentColors, setFilamentColors,
+    filamentToolheadIds, setFilamentToolheadIds, filamentGroupingByHand, forcedToolheadId, handFilamentGroupingToSlicer, hotendGroupingHandedOver, onUnprintableGroupingChange, filamentColors, setFilamentColors,
     filamentSettingOverridesById, openFilamentSettings, renderMaterialStatus,
     handleMaterialOptionChange,
-    onAddFilament, onSyncFilaments, onUpsertMixedFilament, onRemoveFilament, onReorderFilament, filamentInUse, filamentRemovalNeedsReplacement, filamentSupportOnly, flushVolumes
+    onAddFilament, onSyncFilaments, onUpsertMixedFilament, fileMaterialTypes, fileMaterialOpacities, onReplaceWithMixedFilament, onRemoveFilament, onReorderFilament, filamentInUse, mixInUse, filamentRemovalNeedsReplacement, filamentSupportOnly, flushVolumes
   } = controller
+  const hotendsDecide = hotendsDecideNozzleFlow(selectedPrinterModel)
+  const flowFields = nozzleFlowFields(toolheads, nozzleFlowOptions, reportedFlowExtruders, hotendsDecide)
   // Local, unlike the process/material dialogs whose open-state rides the controller: this one
   // edits a stored preset and emits nothing, so no host or controller has a stake in it.
   const [printerPresetDialogOpen, setPrinterPresetDialogOpen] = useState(false)
@@ -695,6 +772,8 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
   // that names none, until the catalogue arrives and a default is chosen). Nothing guesses in the
   // meantime, so the control waits instead of offering a value nobody picked.
   const modelResolved = selectedPrinterModel !== 'unknown'
+  // A project can name a plate the target printer does not take. It stays selected, with this beside it.
+  const plateTypeWarning = plateTypeRejectedWarning(plateType, resolveSliceDialogTargetPrinterModel(selectedPrinterModel, selectedMachineProfile))
   // Which material's expanded type/preset/color dialog is open (opened by clicking the
   // compact swatch row). Panel-local: both surfaces render their own panel instance.
   const [materialDialogFilamentId, setMaterialDialogFilamentId] = useState<number | null>(null)
@@ -713,10 +792,29 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
       materialOptions,
       materialOptionIds: filamentMaterialOptionIds,
       materialTypeFilters: filamentMaterialTypeFilters,
-      colors: filamentColors
+      colors: filamentColors,
+      nozzleSizes: materialNozzleSizes?.byId ?? null,
+      fileTypes: fileMaterialTypes,
+      fileOpacities: fileMaterialOpacities
     }),
-    [filamentColors, filamentMaterialOptionIds, filamentMaterialTypeFilters, materialOptions, projectFilaments]
+    [fileMaterialOpacities, fileMaterialTypes, filamentColors, filamentMaterialOptionIds, filamentMaterialTypeFilters, materialNozzleSizes, materialOptions, projectFilaments]
   )
+
+  /** Mixes with something wrong with them, each with what in words and whether it stops this slice. */
+  const brokenMixes = useMemo(() => findBrokenMixes(projectFilaments, mixedComponentOptions).map((broken) => ({
+    ...broken,
+    text: describeMixProblem(broken.problem),
+    stopsThisSlice: mixStopsSlice(broken, mixInUse ?? NO_MIX_IN_USE)
+  })), [mixInUse, mixedComponentOptions, projectFilaments])
+  const brokenMixById = useMemo(() => new Map(brokenMixes.map((broken) => [broken.projectFilamentId, broken])), [brokenMixes])
+
+  const palettePresetOffer = useMemo(() => {
+    const mixCount = projectFilaments.filter((filament) => filament.mixedFilament).length
+    return { preset: findPalettePreset(materialOptions), physicalCount: projectFilaments.length - mixCount, mixCount }
+  }, [materialOptions, projectFilaments])
+
+  const materialLimitReached = projectFilaments.filter((filament) => !filament.mixedFilament).length >= MAX_PHYSICAL_FILAMENTS
+  const mixLimitReached = projectFilaments.filter((filament) => filament.mixedFilament).length >= MAX_MIXED_FILAMENTS
 
   const editingMixedFilament = useMemo(
     () => resolveEditingMixedMaterial({
@@ -756,6 +854,69 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
     [materialToolheadOptions, selectedPrinterModel]
   )
 
+  // The nozzle each material is grouped onto, by the same rule the slice request uses. Empty while
+  // the slicer does the grouping.
+  const groupedToolheadIds = useMemo(() => {
+    const offered = new Set(materialToolheadOptions.map((toolhead) => toolhead.id))
+    return Object.fromEntries(projectFilaments.flatMap((filament) => {
+      const option = materialOptions.find((entry) => entry.id === filamentMaterialOptionIds[filament.projectFilamentId]) ?? null
+      const picks = forcedToolheadId ? { [filament.projectFilamentId]: forcedToolheadId } : filamentToolheadIds
+      const toolheadId = filament.mixedFilament
+        ? undefined
+        : resolveMaterialToolheadId(filament, option, picks, offered, filamentGroupingByHand)
+      return toolheadId ? [[filament.projectFilamentId, toolheadId] as const] : []
+    }))
+  }, [filamentGroupingByHand, filamentMaterialOptionIds, filamentToolheadIds, forcedToolheadId, materialOptions, materialToolheadOptions, projectFilaments])
+
+  // Profiles are only resolved while they are needed: for a grouping made by hand, which is checked
+  // before slicing, and while the dialog is open.
+  const groupingProfiles = useGroupingFilamentConfigs({
+    enabled: groupingToolheads !== null && (filamentGroupingByHand || filamentGroupingOpen),
+    filaments: groupingFilaments,
+    resolveConfig: resolveFilamentConfig,
+    slicerTargetId: selectedSlicerTargetIdForGuards,
+    sourceFileId: file.id
+  })
+  const unprintableGrouping = useMemo(
+    () => (groupingToolheads && filamentGroupingByHand
+      ? findUnprintableGrouping(groupingFilaments, groupedToolheadIds, groupingProfiles.configs, groupingToolheads)
+      : []),
+    [filamentGroupingByHand, groupedToolheadIds, groupingFilaments, groupingProfiles.configs, groupingToolheads]
+  )
+  const hasUnprintableGrouping = unprintableGrouping.length > 0
+  // Until the profiles are in, a hand-made grouping has not been checked, so the slice waits.
+  const groupingUnchecked = groupingToolheads !== null && filamentGroupingByHand && groupingProfiles.loading
+  useEffect(() => {
+    onUnprintableGroupingChange?.(hasUnprintableGrouping || groupingUnchecked)
+    // A panel that goes away takes its finding with it, or the host stays blocked by nothing.
+    return () => onUnprintableGroupingChange?.(false)
+  }, [groupingUnchecked, hasUnprintableGrouping, onUnprintableGroupingChange])
+  const forcedToolhead = materialToolheadOptions.find((toolhead) => toolhead.id === forcedToolheadId) ?? null
+
+  /**
+   * The nozzle the file last recorded for each material, among the ones offered now. While the slicer
+   * chooses, the list outlines these, so that the first pick, which fixes them, moves nothing on screen.
+   */
+  const recordedToolheadIds = useMemo((): Record<number, string> => {
+    const offered = new Set(materialToolheadOptions.map((toolhead) => toolhead.id))
+    return Object.fromEntries(projectFilaments.flatMap((filament) => {
+      const id = filament.nozzleId != null ? buildSliceToolheadId(filament.nozzleId) : null
+      return id && offered.has(id) && !filament.mixedFilament ? [[filament.projectFilamentId, id] as const] : []
+    }))
+  }, [materialToolheadOptions, projectFilaments])
+
+  /**
+   * Pick a material's nozzle. The first pick turns the slicer's grouping into the user's own, as in
+   * BambuStudio, where choosing by hand fixes every material: the others keep the nozzle the file last
+   * recorded for them, which the list already outlined.
+   */
+  const pickFilamentToolhead = (projectFilamentId: number, toolheadId: string) => {
+    setFilamentToolheadIds((current) => {
+      const picked = Object.fromEntries(Object.entries(current).filter(([, id]) => Boolean(id)))
+      return { ...(filamentGroupingByHand ? {} : recordedToolheadIds), ...picked, [projectFilamentId]: toolheadId }
+    })
+  }
+
   const groupingFlushMatrix = useMemo(
     () => buildGroupingFlushMatrix({
       groupingFilaments,
@@ -768,8 +929,31 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
   const amsSyncOptions = useMemo(() => loadedMaterialOptions
     .filter((option) => option.source === 'ams' && option.trayId != null)
     .sort((left, right) => (left.trayId ?? 0) - (right.trayId ?? 0)), [loadedMaterialOptions])
-  const syncWouldOrphanObject = projectFilaments.slice(amsSyncOptions.length)
-    .some((filament) => filamentInUse?.(filament.projectFilamentId) ?? false)
+  /** The project's own materials as the sync dialog matches them; a mix is made of these and follows them. */
+  const syncMaterials = useMemo(() => projectFilaments.flatMap((filament, index): MappableMaterial[] => {
+    if (filament.mixedFilament) return []
+    const id = filament.projectFilamentId
+    const option = materialOptions.find((candidate) => candidate.id === filamentMaterialOptionIds[id])
+    return [{
+      projectFilamentId: id,
+      number: index + 1,
+      type: option?.materialType || filamentMaterialTypeFilters[id] || fileMaterialTypes?.[id] || filament.label,
+      color: normalizeSliceFilamentColor(filamentColors[id] ?? filament.color),
+      presetName: option?.presetLabel ?? option?.material ?? null,
+      product: option ? productOf(option) : null
+    }]
+  }), [fileMaterialTypes, filamentColors, filamentMaterialOptionIds, filamentMaterialTypeFilters, materialOptions, projectFilaments])
+  /** Materials nothing prints with, which Mapping drops as BambuStudio does. None where use is not known. */
+  const syncUnusedIds = useMemo(() => {
+    const inMixes = new Set(projectFilaments.flatMap((filament) => filament.mixedFilament?.componentIds ?? []))
+    const unused = syncMaterials.map((material) => material.projectFilamentId).filter((id) =>
+      filamentInUse !== undefined && !filamentInUse(id) && !inMixes.has(id)
+      && !filamentSupportOnly?.(id) && !filamentRemovalNeedsReplacement?.(id))
+    // Something has to be left to print with.
+    return new Set(unused.length < syncMaterials.length ? unused : [])
+  }, [filamentInUse, filamentRemovalNeedsReplacement, filamentSupportOnly, projectFilaments, syncMaterials])
+  const syncWouldOrphanObject = syncMaterials.slice(amsSyncOptions.length)
+    .some((material) => filamentInUse?.(material.projectFilamentId) ?? false)
   // Whether the Materials header carries the project-presets action, which decides where the
   // `ml: 'auto'` push lives: with two actions it belongs on the FIRST of them, or both claim it and
   // the pair splits across the header.
@@ -806,7 +990,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
     sourceFileId: file.id,
     overrides: processSettingOverrides,
     resolveConfig,
-    visibilityContext: { printerModel: selectedPrinterModel },
+    visibilityContext: { printerModel: selectedPrinterModel, engineVersion: slicerTargets.find((target) => target.id === selectedSlicerTargetId)?.version, nozzleDiameter, mixesNozzleSizes: materialNozzleSizes?.isMixed ?? false },
     developerMode: showDeveloperOptions
   })
   return (
@@ -918,7 +1102,10 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
             display: 'grid',
             gap: 1,
             gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-            gridTemplateAreas: '"model plateType" "nozzleDiameter nozzleFlow" "printerPreset printerPreset"'
+            // Two nozzles of their own flow take a row, left one on the left.
+            gridTemplateAreas: flowFields.length > 1
+              ? '"model plateType" "nozzleDiameter nozzleDiameter" "nozzleFlow1 nozzleFlow0" "printerPreset printerPreset"'
+              : '"model plateType" "nozzleDiameter nozzleFlow" "printerPreset printerPreset"'
           }}
         >
             <FormControl sx={{ gridArea: 'model', minWidth: 0 }}>
@@ -941,20 +1128,40 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
             </FormControl>
             <FormControl sx={{ gridArea: 'nozzleDiameter', minWidth: 0 }}>
               <FormLabel>{tr('library.slice.nozzle-diameter')}</FormLabel>
-              <Select<string> value={nozzleDiameter} disabled={Boolean(lockedPreferredPrinter)} onChange={(_event, value) => setNozzleDiameter(value ?? '')}>
+              <Select<string>
+                value={materialNozzleSizes?.byId ? MIXED_NOZZLE_SIZES : nozzleDiameter}
+                disabled={Boolean(lockedPreferredPrinter)}
+                onChange={(_event, value) => {
+                  if (value === MIXED_NOZZLE_SIZES) {
+                    if (!materialNozzleSizes?.byId) materialNozzleSizes?.setMixed(true)
+                    return
+                  }
+                  if (materialNozzleSizes?.byId) materialNozzleSizes.setMixed(false)
+                  if (value !== nozzleDiameter) setNozzleDiameter(value ?? '')
+                }}
+              >
                 {nozzleDiameterOptions.map((option) => (
                   <Option key={option} value={option}>{formatNozzleDiameterLabel(option) ?? `${option} mm`}</Option>
                 ))}
+                {/* Only where it means something: one material has nothing to mix. */}
+                {materialNozzleSizes && (projectFilaments.length > 1 || materialNozzleSizes.byId) && (
+                  <Option value={MIXED_NOZZLE_SIZES}>{tr('library.slice.nozzle-mixed')}</Option>
+                )}
               </Select>
             </FormControl>
-            <FormControl sx={{ gridArea: 'nozzleFlow', minWidth: 0 }}>
-              <FormLabel>{tr('library.slice.nozzle-flow')}</FormLabel>
-              <Select<PrinterNozzleFlow> value={nozzleFlow} disabled={Boolean(lockedPreferredPrinter)} onChange={(_event, value) => setNozzleFlow(value ?? 'standard')}>
-                <Option value="standard">{tr('library.slice.nozzle-flow-standard')}</Option>
-                <Option value="high">{tr('library.slice.nozzle-flow-high')}</Option>
-                <Option value="tpu-high">{tr('library.slice.nozzle-flow-tpu-high')}</Option>
-              </Select>
-            </FormControl>
+            {flowFields.map((field) => (
+              <NozzleFlowSelect
+                key={field.extruderId}
+                flows={field.flows}
+                options={field.options}
+                nozzleLabel={field.nozzleLabel}
+                gridArea={flowFields.length > 1 ? `nozzleFlow${field.extruderId}` : 'nozzleFlow'}
+                hotendsDecide={hotendsDecide}
+                // Not for a dialog tied to one printer: an X1 or P1 does not say which flow is fitted.
+                fixed={field.fixed}
+                onPick={(flow) => setNozzleFlow(field.extruderId, flow)}
+              />
+            ))}
             <FormControl sx={{ gridArea: 'plateType', minWidth: 0 }}>
               <FormLabel>{tr('library.slice.plate-type')}</FormLabel>
               <Select<string> value={plateType} disabled={Boolean(lockedPreferredPrinter)} onChange={(_event, value) => setPlateType(value ?? '')}>
@@ -962,6 +1169,9 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                   <Option key={option} value={option}>{plateTypeDisplayLabel(option)}</Option>
                 ))}
               </Select>
+              {plateTypeWarning && (
+                <FormHelperText sx={{ color: 'warning.plainColor' }}>{plateTypeWarning}</FormHelperText>
+              )}
             </FormControl>
             {/*
               Which machine preset the four controls above resolved to, the way into its settings,
@@ -1031,8 +1241,14 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
         {/* A pick this target cannot represent. Sits with the controls it is about, and stays
             visible while the conflict lasts, a toast would vanish while the wrong value remains
             on screen. The pick itself is kept, so switching back restores it. */}
-        {(machineOverridesNotice || (targetConflicts && targetConflicts.length > 0)) && (
+        {(materialNozzleSizes?.byId || machineOverridesNotice || (targetConflicts && targetConflicts.length > 0)) && (
           <Stack spacing={0.5} sx={{ mt: 1 }}>
+            {/* Bambu Studio gives the same caution where it lists the nozzles of a mixed print. */}
+            {materialNozzleSizes?.byId && (
+              <Alert size="sm" color="neutral" variant="soft" startDecorator={<InfoOutlinedIcon fontSize="small" />}>
+                {tr('library.slice.nozzle-mixed-caution')}
+              </Alert>
+            )}
             {machineOverridesNotice && (
               <Alert key={machineOverridesNotice.key} size="sm" color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
                 {machineOverridesNotice.message}
@@ -1200,6 +1416,9 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                 </span>
               </Tooltip>
             </Stack>
+            {replacedProcessProfileName && (
+              <FormHelperText>{tr('library.slice.process-replaced', { name: replacedProcessProfileName })}</FormHelperText>
+            )}
           </FormControl>
         </Stack>
       </Sheet>
@@ -1238,25 +1457,20 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
               </Tooltip>
             )}
             {showMaterialEditing && targetMode === 'realPrinter' && amsSyncOptions.length > 0 && (
-              <Tooltip title={syncWouldOrphanObject
-                ? tr('library.materials.sync-would-orphan')
-                : tr('library.materials.sync-tooltip')}>
-                <span>
-                  <IconButton
-                    type="button"
-                    size="sm"
-                    variant="plain"
-                    color="neutral"
-                    aria-label={tr('library.materials.sync-with-ams')}
-                    disabled={syncWouldOrphanObject}
-                    onClick={() => setSyncAmsOpen(true)}
-                  >
-                    <SyncRoundedIcon />
-                  </IconButton>
-                </span>
+              <Tooltip title={tr('library.materials.sync-with-ams')}>
+                <IconButton
+                  type="button"
+                  size="sm"
+                  variant="plain"
+                  color="neutral"
+                  aria-label={tr('library.materials.sync-with-ams')}
+                  onClick={() => setSyncAmsOpen(true)}
+                >
+                  <SyncRoundedIcon />
+                </IconButton>
               </Tooltip>
             )}
-            {groupingToolheads && groupingFilaments.length > 1 && (
+            {groupingToolheads && !forcedToolheadId && groupingFilaments.length > 1 && (
               <Tooltip title={tr('library.materials.group-tooltip')}>
                 <IconButton
                   type="button"
@@ -1289,14 +1503,16 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
               </Tooltip>
             )}
             {showMaterialEditing && mixedComponentOptions.length >= 2 && (
-              <Tooltip title={tr('library.materials.add-mixed')}>
+              <Tooltip title={mixLimitReached ? tr('library.materials.mixed-limit', { max: MAX_MIXED_FILAMENTS }) : tr('library.materials.add-mixed')}>
                 <IconButton
                   type="button"
                   size="sm"
                   variant="plain"
                   color="neutral"
+                  // Stays focusable, so the reason it is unavailable can still be read.
+                  aria-disabled={mixLimitReached}
                   aria-label={tr('library.materials.add-mixed')}
-                  onClick={() => setMixedFilamentTarget(null)}
+                  onClick={() => { if (!mixLimitReached) setMixedFilamentTarget(null) }}
                 >
                   <GradientRoundedIcon />
                 </IconButton>
@@ -1309,7 +1525,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
               <Dropdown>
                 {/* `color` is explicit: Joy's Button defaults to primary but MenuButton to neutral,
                     so without it the same button changed tone the moment a printer was selected. */}
-                <MenuButton size="sm" variant="soft" color="primary" startDecorator={<AddRoundedIcon />}>
+                <MenuButton size="sm" variant="soft" color="primary" disabled={materialLimitReached} startDecorator={<AddRoundedIcon />}>
                   {tr('common.add')}
                 </MenuButton>
                 <Menu
@@ -1328,7 +1544,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                 </Menu>
               </Dropdown>
             ) : (
-              <Button type="button" size="sm" variant="soft" startDecorator={<AddRoundedIcon />} onClick={() => setAddingMaterial(true)}>
+              <Button type="button" size="sm" variant="soft" disabled={materialLimitReached} startDecorator={<AddRoundedIcon />} onClick={() => setAddingMaterial(true)}>
                 {tr('common.add')}
               </Button>
             ))}
@@ -1339,6 +1555,58 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
               {projectFilaments.length === 0 && showMaterialEditing && (
                 <Typography level="body-sm" textColor="text.tertiary">{tr('library.materials.empty')}</Typography>
               )}
+              {hasUnprintableGrouping && (
+                <Alert
+                  color="danger"
+                  variant="soft"
+                  size="sm"
+                  // With one nozzle of the print's size there is no other grouping to offer.
+                  endDecorator={forcedToolhead ? undefined : (
+                    <Button type="button" size="sm" variant="soft" color="danger" onClick={() => setFilamentGroupingOpen(true)}>
+                      {tr('library.materials.grouping-regroup')}
+                    </Button>
+                  )}
+                >
+                  <Stack spacing={0.25}>
+                    {unprintableGrouping.map((issue) => (
+                      <span key={issue.filamentId}>
+                        {tr('library.materials.grouping-cannot-print', { nozzle: issue.toolheadLabel, material: issue.filamentLabel })}
+                      </span>
+                    ))}
+                  </Stack>
+                </Alert>
+              )}
+              {brokenMixes.some((broken) => broken.stopsThisSlice) && (
+                // Said in the list itself, because a mix that stops the slice has to explain
+                // itself, and a tooltip on its row cannot be read on a touch screen.
+                <Alert color="danger" variant="soft" size="sm">
+                  <Stack spacing={0.25}>
+                    {brokenMixes.filter((broken) => broken.stopsThisSlice).map((broken) => (
+                      <span key={broken.projectFilamentId}>
+                        {tr('slicing.disabled.broken-mix', { number: broken.number, problem: broken.text })}
+                      </span>
+                    ))}
+                  </Stack>
+                </Alert>
+              )}
+              {hotendGroupingHandedOver && (
+                <Typography level="body-xs" textColor="text.tertiary">{tr('slicing.progress.hotend-grouping-handed-over')}</Typography>
+              )}
+              {forcedToolhead && (
+                <Typography level="body-xs" textColor="text.tertiary">
+                  {tr('library.materials.grouping-single-nozzle', { nozzle: forcedToolhead.label, size: nozzleDiameter })}
+                </Typography>
+              )}
+              {groupingToolheads && !forcedToolhead && groupingFilaments.length > 1 && (filamentGroupingByHand ? (
+                <Typography level="body-xs" textColor="text.tertiary">
+                  {tr('library.materials.grouping-by-hand-caption')}{' '}
+                  <Link component="button" type="button" level="body-xs" onClick={handFilamentGroupingToSlicer}>
+                    {tr('library.materials.grouping-let-slicer-choose')}
+                  </Link>
+                </Typography>
+              ) : (
+                <Typography level="body-xs" textColor="text.tertiary">{tr('library.materials.grouping-automatic-caption')}</Typography>
+              ))}
               {projectFilaments.map((filament, filamentIndex) => {
                 const chosenOptionId = filamentMaterialOptionIds[filament.projectFilamentId]
                 const selectedOption = materialOptions.find((option) => option.id === chosenOptionId) ?? null
@@ -1346,7 +1614,9 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                   ? null
                   : chosenOptionId ? 'unavailable' : 'unselected'
                 const typeFilter = filamentMaterialTypeFilters[filament.projectFilamentId] ?? selectedOption?.materialType ?? ''
-                const selectedToolheadId = filamentToolheadIds[filament.projectFilamentId] ?? ''
+                const selectedToolheadId = groupedToolheadIds[filament.projectFilamentId] ?? ''
+                // While the slicer chooses, where the file last put this material: drawn as an outline.
+                const recordedToolheadId = filamentGroupingByHand ? '' : recordedToolheadIds[filament.projectFilamentId] ?? ''
                 const useToolheadButtonSet = materialToolheadOptions.length === 2
                 const normalizedColor = normalizeSliceFilamentColor(filamentColors[filament.projectFilamentId] ?? filament.color)
                 // Same family derivation as the color picker, so the swatch's colour NAME
@@ -1405,19 +1675,34 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                       </Box>
                     )}
                     {filament.mixedFilament ? (
+                      <Tooltip
+                        title={describeBrokenMix(brokenMixById.get(filament.projectFilamentId))}
+                      >
                       <Button
                         type="button"
                         size="sm"
                         variant="soft"
-                        color="neutral"
+                        // A mix with something wrong stands out, and says what on hover or focus:
+                        // red when it stops this slice, amber when it is only worth knowing.
+                        color={brokenMixColor(brokenMixById.get(filament.projectFilamentId))}
                         startDecorator={(
                           <Box sx={{ width: 18, height: 18, borderRadius: '50%', bgcolor: normalizedColor, border: '1px solid', borderColor: 'divider' }} />
                         )}
                         onClick={() => setMixedFilamentTarget(filament.projectFilamentId)}
-                        sx={{ justifyContent: 'flex-start', minWidth: 0 }}
+                        // As wide, as tall and in the same text size as the material rows (`MaterialSwatchButton`).
+                        sx={{ flex: '1 1 140px', justifyContent: 'flex-start', minWidth: 0, height: 'var(--Input-minHeight, 2.25rem)', minHeight: 0, px: 1, fontSize: 'xs' }}
                       >
-                        {tr('library.materials.mixed-label', { label: filament.label })}
+                        {/* Its number is how the objects name it, and its parts tell two mixes apart. */}
+                        <Box component="span" sx={{ mr: 0.75 }}>{filamentIndex + 1}</Box>
+                        {tr('library.materials.mixed-label', { label: mixTypeLabel(filament.mixedFilament.componentIds, mixedComponentOptions) ?? filament.label })}
+                        <Box component="span" sx={{ ml: 0.75, fontWeight: 'normal', whiteSpace: 'nowrap' }}>
+                          {filament.mixedFilament.componentIds
+                            .map((id) => projectFilaments.findIndex((entry) => entry.projectFilamentId === id) + 1)
+                            .map((number) => number > 0 ? number : '?')
+                            .join(' + ')}
+                        </Box>
                       </Button>
+                      </Tooltip>
                     ) : (
                       <MaterialSwatchButton
                         filamentIndex={filamentIndex}
@@ -1440,7 +1725,9 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                         onOpenMaterialDialog={() => setMaterialDialogFilamentId(filament.projectFilamentId)}
                       />
                     )}
-                    {!filament.mixedFilament && materialToolheadOptions.length > 0 && (useToolheadButtonSet ? (
+                    {/* A mix has no settings of its own; the gap keeps its row in line with the others. */}
+                    {filament.mixedFilament && <Box aria-hidden sx={{ width: '2rem', flexShrink: 0 }} />}
+                    {!filament.mixedFilament && materialToolheadOptions.length > 0 && !forcedToolheadId && (useToolheadButtonSet ? (
                       <ButtonGroup
                         size="sm"
                         // Soft group with a solid selected button (the GizmoToolbar pattern).
@@ -1468,15 +1755,19 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                               ? 'R'
                               : toolhead.label
                           const selected = selectedToolheadId === toolhead.id
+                          const recorded = !selected && recordedToolheadId === toolhead.id
                           return (
                             <Button
                               key={toolhead.id}
                               type="button"
                               variant={selected ? 'solid' : 'soft'}
                               color={selected ? 'primary' : 'neutral'}
+                              // Only a ring, on the unpicked colours, so it cannot be taken for a pick. An
+                              // inset ring rather than the outlined variant, so the button keeps its size.
+                              sx={recorded ? { boxShadow: 'inset 0 0 0 1px var(--joy-palette-primary-400)' } : undefined}
                               aria-pressed={selected}
                               aria-label={toolhead.label}
-                              onClick={() => setFilamentToolheadIds((current) => ({ ...current, [filament.projectFilamentId]: toolhead.id }))}
+                              onClick={() => pickFilamentToolhead(filament.projectFilamentId, toolhead.id)}
                               title={toolhead.label}
                             >
                               {buttonLabel}
@@ -1491,18 +1782,28 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                         placeholder={tr('library.materials.nozzle')}
                         slotProps={{ button: { 'aria-label': tr('library.materials.nozzle-for', { number: filamentIndex + 1 }) } }}
                         sx={{ flexShrink: 0, minWidth: 96 }}
-                        onChange={(_event, value) => setFilamentToolheadIds((current) => ({ ...current, [filament.projectFilamentId]: value ?? '' }))}
+                        onChange={(_event, value) => {
+                          if (value) pickFilamentToolhead(filament.projectFilamentId, value)
+                        }}
                       >
                         {materialToolheadOptions.map((toolhead) => (
                           <Option key={toolhead.id} value={toolhead.id}>{toolhead.label}</Option>
                         ))}
                       </Select>
                     ))}
+                    {!filament.mixedFilament && materialNozzleSizes?.byId && (
+                      <MaterialNozzleSizeSelect
+                        filamentIndex={filamentIndex}
+                        projectFilamentId={filament.projectFilamentId}
+                        option={selectedOption}
+                        nozzleSizes={materialNozzleSizes}
+                      />
+                    )}
                     {!filament.mixedFilament && (
                       <FilamentTuneButton
                         filamentIndex={filamentIndex}
                         projectFilamentId={filament.projectFilamentId}
-                        selectedOption={selectedOption}
+                        selectedOption={materialNozzleSizes?.sizedOption(filament.projectFilamentId, selectedOption) ?? selectedOption}
                         slicerTargetId={selectedSlicerTargetIdForGuards}
                         sourceFileId={file.id}
                         resolveConfig={resolveFilamentConfig}
@@ -1609,6 +1910,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
           {/* A single material has nothing to change to; pauses apply regardless. */}
           {plateGcode.filamentOptions.length > 1 && (
             <PlateFilamentChangesSection
+              isIgnored={materialNozzleSizes?.isMixed}
               changes={plateGcode.filamentChanges}
               filamentOptions={plateGcode.filamentOptions}
               onChange={plateGcode.onFilamentChangesChange}
@@ -1722,25 +2024,17 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
           open
           filaments={groupingFilaments}
           toolheads={groupingToolheads}
-          initialAssignments={filamentToolheadIds}
+          initialAssignments={groupedToolheadIds}
+          groupedByHand={filamentGroupingByHand}
+          profiles={groupingProfiles}
           flushVolumes={groupingFlushMatrix}
-          slicerTargetId={selectedSlicerTargetIdForGuards}
-          sourceFileId={file.id}
-          resolveConfig={resolveFilamentConfig}
           qualityAvailable={groupingToolheads[0].extruderType !== groupingToolheads[1].extruderType}
           matchAvailable={!filamentTrackSwitchReady && groupingFilaments.some((filament) => Boolean(filament.loadedToolheadId))}
-          dynamicMapping={String(machineSettingOverrides.enable_filament_dynamic_map ?? '0') === '1'}
           onClose={() => setFilamentGroupingOpen(false)}
-          onApply={(nextAssignments, dynamicMapping) => {
+          onApply={(nextAssignments) => {
             settingsEditListenerRef.current?.()
-            setFilamentToolheadIds((current) => ({ ...current, ...nextAssignments }))
-            const existingDynamicMapping = String(machineSettingOverrides.enable_filament_dynamic_map ?? '0') === '1'
-            if (dynamicMapping !== existingDynamicMapping) {
-              setMachineSettingOverrides((current) => ({
-                ...current,
-                enable_filament_dynamic_map: dynamicMapping ? '1' : '0'
-              }))
-            }
+            if (nextAssignments) setFilamentToolheadIds(nextAssignments)
+            else handFilamentGroupingToSlicer()
             setFilamentGroupingOpen(false)
           }}
         />
@@ -1751,32 +2045,48 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
           open
           components={mixedComponentOptions}
           editing={editingMixedFilament}
+          slicerTargetId={selectedSlicerTargetIdForGuards || null}
+          measuredMixesPath={controller.measuredMixesPath}
+          paletteKit={showMaterialEditing ? palettePresetOffer : undefined}
+          onAddMaterials={onAddFilament}
           onClose={() => setMixedFilamentTarget(undefined)}
-          onApply={(choice) => {
-            onUpsertMixedFilament(choice)
+          onApply={(choice, replacedMaterialId) => {
             // The engine's mixed-gradient path is gated by this process option. Enabling the
             // visible gradient is the user's explicit choice, so author the matching process
             // setting in the same undo step instead of saving a gradient the slicer ignores.
-            if (choice.mixedFilament.gradient) {
-              setProcessSettingOverrides((current) => ({ ...current, enable_mixed_color_sublayer: '1' }))
+            const enableGradient = () => {
+              if (choice.mixedFilament.gradient) {
+                setProcessSettingOverrides((current) => ({ ...current, enable_mixed_color_sublayer: '1' }))
+              }
+            }
+            if (replacedMaterialId === null) {
+              onUpsertMixedFilament(choice)
+              enableGradient()
+            } else {
+              // "Use the mix instead of this material": the mix is added and the material removed
+              // in one edit. The gradient setting waits for that edit, because a process change
+              // made first would cancel it while the process settings are still loading.
+              onReplaceWithMixedFilament(choice, replacedMaterialId, enableGradient)
             }
             setMixedFilamentTarget(undefined)
           }}
         />
       )}
-      <ConfirmActionDialog
-        open={syncAmsOpen}
-        title={tr('library.materials.sync-confirm-title')}
-        description={describeAmsSync(tr, projectFilaments.length, amsSyncOptions.length)}
-        confirmLabel={tr('library.materials.sync-confirm')}
-        color="primary"
-        confirmDecorator={<SyncRoundedIcon />}
-        onClose={() => setSyncAmsOpen(false)}
-        onConfirm={() => {
-          onSyncFilaments(amsSyncOptions.map(addedChoiceFromOption))
-          setSyncAmsOpen(false)
-        }}
-      />
+      {syncAmsOpen && (
+        <SyncAmsDialog
+          printerModel={selectedPrinterModel}
+          materials={syncMaterials}
+          unusedIds={syncUnusedIds}
+          options={amsSyncOptions}
+          choiceOf={addedChoiceFromOption}
+          overrideBlocked={syncWouldOrphanObject}
+          onClose={() => setSyncAmsOpen(false)}
+          onSync={(entries) => {
+            onSyncFilaments(entries)
+            setSyncAmsOpen(false)
+          }}
+        />
+      )}
       {hasProjectPresets && (
         <ProjectPresetsDialog
           open={projectPresetsOpen}
@@ -1838,15 +2148,20 @@ function FilamentTuneButton(props: {
 }
 
 type ProjectFilament = SliceSettingsController['projectFilaments'][number]
-type FlushVolumeController = SliceSettingsController['flushVolumes']
+type ShownBrokenMix = BrokenMix & { text: string; stopsThisSlice: boolean }
 
-interface MixedComponentOptionInputs {
-  projectFilaments: ProjectFilament[]
-  materialOptions: SliceMaterialOption[]
-  materialOptionIds: Record<number, string>
-  materialTypeFilters: Record<number, string>
-  colors: Record<number, string>
+/** What a mix's row says on hover or focus when something is wrong with it. */
+function describeBrokenMix(broken: ShownBrokenMix | undefined): string {
+  if (!broken) return ''
+  // A problem that never stops a slice is said as it is, not as "cannot be printed".
+  return broken.stopsSlice === 'never' ? broken.text : tr('library.materials.mixed-broken', { problem: broken.text })
 }
+
+function brokenMixColor(broken: ShownBrokenMix | undefined): 'danger' | 'warning' | 'neutral' {
+  if (!broken) return 'neutral'
+  return broken.stopsThisSlice ? 'danger' : 'warning'
+}
+type FlushVolumeController = SliceSettingsController['flushVolumes']
 
 interface EditingMixedMaterialInputs {
   targetId: number | null | undefined
@@ -1879,49 +2194,6 @@ function resolveEditingMixedMaterial(
     type: inputs.materialTypeFilters[filament.projectFilamentId] ?? filament.label,
     mixedFilament: filament.mixedFilament
   }
-}
-
-/** Describes the destructive scope of replacing the project palette from the AMS. */
-function describeAmsSync(tr: Translate, projectCount: number, amsCount: number): string {
-  return tr('library.materials.sync-confirm-description', {
-    materials: tr('library.materials.sync-project-materials', { count: projectCount }),
-    slots: tr('library.materials.sync-ams-slots', { count: amsCount })
-  })
-}
-
-/**
- * Presents physical project filaments as candidates for a virtual mixed slot.
- * Existing virtual slots are excluded because the slicer format only supports
- * physical filaments as mixture components.
- */
-function buildMixedFilamentComponentOptions(
-  inputs: MixedComponentOptionInputs
-): MixedFilamentComponentOption[] {
-  const options: MixedFilamentComponentOption[] = []
-
-  inputs.projectFilaments.forEach((filament, index) => {
-    if (filament.mixedFilament) {
-      return
-    }
-
-    const selectedOption = inputs.materialOptions.find(
-      (option) => option.id === inputs.materialOptionIds[filament.projectFilamentId]
-    )
-    const materialType = selectedOption?.materialType
-      ?? inputs.materialTypeFilters[filament.projectFilamentId]
-      ?? filament.label
-
-    options.push({
-      id: filament.projectFilamentId,
-      label: tr('editor.material.row-with-label', { number: index + 1, label: selectedOption?.materialType ?? filament.label }),
-      type: materialType,
-      color: normalizeSliceFilamentColor(
-        inputs.colors[filament.projectFilamentId] ?? filament.color
-      )
-    })
-  })
-
-  return options
 }
 
 interface GroupingFilamentInputs {
@@ -1961,6 +2233,7 @@ function buildGroupingFilaments(inputs: GroupingFilamentInputs): GroupingFilamen
       ),
       profileId: selectedOption?.profileId ?? null,
       loadedToolheadId: findLoadedToolheadId(selectedOption, inputs.loadedMaterialOptions),
+      spoolToolheadId: selectedOption?.toolheadId ?? null,
       supportOnly: inputs.filamentSupportOnly?.(filament.projectFilamentId)
         ?? inputs.flushVolumes?.context.filamentIsSupport[index]
         ?? false,

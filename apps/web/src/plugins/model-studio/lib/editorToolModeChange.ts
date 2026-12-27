@@ -10,23 +10,47 @@ import type { GizmoMode } from '../editorGeometry'
 import type { EditorAddedPart, EditorPlate } from './editorModel'
 import type { BakedAuthoredPart } from './editorAuthoredPartLookup'
 import { resolveEditorTextSession } from './editorTextSession'
+import type { StandaloneArtwork } from './standaloneArtwork'
 import type { TextToolValue } from './textToolValue'
 
-export interface ToolModeChangeOptions {
-  mode: GizmoMode
+/**
+ * The saved text part a session will replace on its first rebuild.
+ *
+ * `transform` is the placement the replacement takes, with any gizmo scale already taken out.
+ * `studioAngle` is set for a text BambuStudio made: the angle it opened at, which is the angle its
+ * matrix already carries.
+ */
+export interface BakedTextPromotion {
+  hostId: number
+  partIndex: number
+  transform: number[]
+  studioAngle?: number | null
+}
+
+/** What a tool opens on: the selection, or the part a menu was opened from. */
+export interface ToolModePartTarget {
   selectedKey: string | null
   selectedBakedPart: { objectId: number; partIndex: number } | null
   selectedAddedPartKey: string | null
+}
+
+export interface ToolModeChangeOptions extends ToolModePartTarget {
+  mode: GizmoMode
   activePlateRef: { current: EditorPlate | null | undefined }
-  reeditBakedPartRef: { current: { hostId: number; partIndex: number; transform: number[] } | null }
+  reeditBakedPartRef: { current: BakedTextPromotion | null }
   editingTextSurfaceRef: { current: { point: Vector3; normal: Vector3 } | null }
   textApplyLoadedRef: { current: TextToolValue | null }
   textTool: TextToolValue
   openLayerHeightFor: (key: string) => void
   findBakedAuthoredPart: (objectId: number, partIndex: number) => BakedAuthoredPart | null
   findAddedSvgPart: (key: string) => { part: EditorAddedPart; hostId: number } | null
+  /** The artwork the selected object consists of, for opening it without picking a part. */
+  findStandaloneArtwork: (selectedKey: string) => StandaloneArtwork | null
   findAddedTextPart: (key: string) => { part: EditorAddedPart; hostInstanceKey: string } | null
-  reopenSvgArtwork: (record: SvgPartRecord, hostId: number, operation: SceneEditPartSubtype) => Promise<void>
+  /** `savedPartIndex` is the saved part to measure when its record does not say how wide it is. */
+  reopenSvgArtwork: (
+    record: SvgPartRecord, hostId: number, operation: SceneEditPartSubtype, savedPartIndex: number | null
+  ) => Promise<void>
   clearSvgReedit: () => void
   recordHistory: () => void
   setTextTool: (value: TextToolValue) => void
@@ -63,7 +87,13 @@ export function changeEditorToolMode(options: ToolModeChangeOptions): void {
       // Looking at saved settings changes nothing. The later SVG commit owns its history step.
       void options.reopenSvgArtwork(record, hostId, canonicalThreeMfPartSubtype(
         bakedSvg?.part.subtype ?? addedSvg?.part.subtype ?? null
-      ))
+      ), bakedSvg?.partIndex ?? null)
+      options.setGizmoMode(mode)
+      return
+    }
+    const whole = selectedKey ? options.findStandaloneArtwork(selectedKey) : null
+    if (whole) {
+      void options.reopenSvgArtwork(whole.record, whole.hostId, 'normal_part', whole.savedPartIndex)
       options.setGizmoMode(mode)
       return
     }
@@ -71,8 +101,6 @@ export function changeEditorToolMode(options: ToolModeChangeOptions): void {
   }
 
   if (mode === 'text') {
-    // One checkpoint covers the live rebuild session, not one step per text keystroke.
-    options.recordHistory()
     const selectedInstance = selectedKey
       ? activePlateRef.current?.instances.find((entry) => entry.key === selectedKey) ?? null
       : null
@@ -80,7 +108,13 @@ export function changeEditorToolMode(options: ToolModeChangeOptions): void {
       ? options.findBakedAuthoredPart(selectedBakedPart.objectId, selectedBakedPart.partIndex)
       : null
     const added = selectedAddedPartKey ? options.findAddedTextPart(selectedAddedPartKey) : null
-    const session = resolveEditorTextSession({ current: textTool, selectedInstance, baked, added })
+    const session = resolveEditorTextSession({
+      current: textTool, selectedInstance, baked, added,
+      hostInstances: activePlateRef.current?.instances
+    })
+    // Opening is never an edit, even when a gizmo scale was folded into the value: the panel then
+    // shows the size the text already has, so every branch below records the value as LOADED and
+    // nothing rebuilds until the user changes something.
 
     if (session.kind === 'standalone') {
       options.setTextTool(session.value)
@@ -101,7 +135,8 @@ export function changeEditorToolMode(options: ToolModeChangeOptions): void {
       reeditBakedPartRef.current = {
         hostId: session.hostId,
         partIndex: session.partIndex,
-        transform: session.transform
+        transform: session.transform,
+        studioAngle: session.studioAngle
       }
       options.setEditingTextObject(null)
       options.setGizmoMode(mode)
@@ -115,6 +150,9 @@ export function changeEditorToolMode(options: ToolModeChangeOptions): void {
       // The saved surface hit can be stale after moving the part or rotating its host.
       editingTextSurfaceRef.current = null
     } else {
+      // The step that takes the new text away again. Opening an existing text changes nothing, so it
+      // records none: each change to it records its own as it lands.
+      options.recordHistory()
       options.setEditingTextPartKey(null)
       options.setTextTool(session.value)
       options.setEditingTextHost(null)

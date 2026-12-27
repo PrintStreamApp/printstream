@@ -64,6 +64,7 @@ import {
   onBridgeBackupStatusChange,
 } from './backup-manager.js'
 import { handleLibraryRpc } from './library-rpc.js'
+import { isBridgeLocalRpcMethod } from './local-rpc-methods.js'
 import { handleStorageRpc } from './storage-rpc.js'
 import { handleFirmwareRpc } from './firmware-rpc.js'
 import { handleBackupRpc } from './backup-rpc.js'
@@ -631,6 +632,11 @@ export class BridgeRuntimeClient {
     try {
       if (this.simulator?.handleRpcRequest(request)) {
         return
+      }
+      // A simulated printer has no hardware behind it, so what its simulator does not answer must not
+      // reach a handler that would look for some, nor the internet.
+      if (this.simulator && !isBridgeLocalRpcMethod(request.method)) {
+        throw new Error(`The simulated bridge does not support ${request.method}`)
       }
 
       if (request.method === 'camera.snapshot') {

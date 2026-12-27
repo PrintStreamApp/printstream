@@ -826,3 +826,97 @@ test('settings export leaves a complete machine + process pair untouched', async
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('a completed project gets a purge table for every material and no one-nozzle leftovers', async () => {
+  // The engine's export knows neither the project's materials nor its nozzles: without colours its
+  // purge table is for one material, and it lists one installed nozzle for a two-extruder machine.
+  const dir = await mkdtemp(path.join(tmpdir(), 'ps-fallback-'))
+  try {
+    const fakeCli = path.join(dir, 'fake-cli.sh')
+    const exported = {
+      printable_area: ['0x0'], layer_height: '0.2', nozzle_temperature: ['220', '220'],
+      filament_settings_id: ['PLA', 'PLA'], filament_map: ['1'], filament_map_2: ['1'],
+      nozzle_diameter: ['0.4', '0.4'], extruder_nozzle_count: ['1'], extruder_nozzle_volume_type: ['Standard'],
+      extruder_nozzle_diameter: ['0.4'], extruder_nozzle_slot: [], extruder_nozzle_stats: []
+    }
+    await writeFile(
+      fakeCli,
+      `#!/bin/sh\nprintf '%s\\n' "$@" > '${path.join(dir, 'args.txt')}'\nfor last; do :; done\nprintf %s '${JSON.stringify(exported)}' > "$last"\n`,
+      { mode: 0o755 }
+    )
+    const complete = async (settings: Record<string, unknown>, filaments: string) => {
+      const input = await writeThreeMf(dir, 'fresh.3mf', {
+        '3D/3dmodel.model': '<model/>',
+        'Metadata/project_settings.config': JSON.stringify(settings)
+      })
+      const result = await ensureEmbeddedProjectSettings({
+        inputPath: input, cliPath: fakeCli, appDir: null,
+        profileArgs: ['--load-settings', 'a.json;b.json', '--load-filaments', filaments],
+        workDir: dir, env: {}, log: () => {}
+      })
+      const args = (await readFile(path.join(dir, 'args.txt'), 'utf8')).trim().split('\n')
+      const flag = args.indexOf('--filament-colour')
+      return {
+        colours: flag < 0 ? null : args[flag + 1],
+        settings: JSON.parse(await readZipEntryText(result, 'Metadata/project_settings.config') ?? '{}') as Record<string, unknown>
+      }
+    }
+
+    const two = await complete({ filament_colour: ['#00AE42', 'green'] }, 'p.json;p.json')
+    assert.equal(two.colours, '#00AE42;#FFFFFF', 'a colour the engine would refuse is replaced')
+    for (const key of ['extruder_nozzle_count', 'extruder_nozzle_volume_type', 'extruder_nozzle_diameter', 'extruder_nozzle_slot', 'extruder_nozzle_stats', 'filament_map', 'filament_map_2']) {
+      assert.equal(key in two.settings, false, key)
+    }
+    assert.deepEqual(two.settings.nozzle_diameter, ['0.4', '0.4'])
+    assert.deepEqual((await complete({ filament_map: ['2', '1'] }, 'p.json;p.json')).settings.filament_map, ['2', '1'], "the project's own map stays")
+    assert.deepEqual((await complete({ extruder_nozzle_stats: ['Standard#1', 'High Flow#1'] }, 'p.json;p.json')).settings.extruder_nozzle_stats, ['Standard#1', 'High Flow#1'], "the project's own counts stay")
+    assert.equal((await complete({}, 'p.json')).colours, null, 'one material needs no table')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+/** Complete a partial H3C project over what the engine exports for a PLA preset with two nozzle variants. */
+async function completeH3cProject(embedded: Record<string, unknown>, filamentCount = 1): Promise<Record<string, unknown>> {
+  const each = (values: string[]) => Array.from({ length: filamentCount }, () => values).flat()
+  const exported = {
+    printable_area: ['0x0'], layer_height: '0.2', filament_settings_id: each(['Bambu PLA Basic @BBL H3C']), filament_colour: each(['#FFFFFF']),
+    filament_extruder_variant: each(['Direct Drive Standard', 'Direct Drive High Flow']),
+    filament_self_index: Array.from({ length: filamentCount }, (_unused, slot) => [String(slot + 1), String(slot + 1)]).flat(),
+    nozzle_temperature: Array.from({ length: filamentCount }, (_unused, slot) => [`${slot + 1}20`, `${slot + 1}30`]).flat(),
+    inherits_group: ['', ...each(['']), '']
+  }
+  const dir = await mkdtemp(path.join(tmpdir(), 'ps-fallback-'))
+  try {
+    const fakeCli = path.join(dir, 'fake-cli.sh')
+    await writeFile(fakeCli, `#!/bin/sh\nfor last; do :; done\nprintf %s '${JSON.stringify(exported)}' > "$last"\n`, { mode: 0o755 })
+    const input = await writeThreeMf(dir, 'partial.3mf', { '3D/3dmodel.model': '<model/>', 'Metadata/project_settings.config': JSON.stringify(embedded) })
+    const result = await ensureEmbeddedProjectSettings({
+      inputPath: input, cliPath: fakeCli, appDir: null, profileArgs: ['--load-settings', 'a.json;b.json'], workDir: dir, env: {}, log: () => {}
+    })
+    return JSON.parse(await readZipEntryText(result, 'Metadata/project_settings.config') ?? '{}') as Record<string, unknown>
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
+const H3C_VARIANTS = ['Direct Drive Standard', 'Direct Drive High Flow', 'Direct Drive TPU285']
+
+test('a calibration project gets a lineage entry for its filament, and the nozzles its preset is made for', async () => {
+  // The API writes the machine before there is a filament, so it can only list every nozzle of the H3C.
+  const merged = await completeH3cProject({
+    filament_settings_id: ['My own PLA'], filament_extruder_variant: H3C_VARIANTS, filament_self_index: ['1', '1', '1'], inherits_group: ['', 'Machine base']
+  })
+  // Process, filament, machine. With two entries the engine crashes while loading the project.
+  assert.deepEqual(merged.inherits_group, ['', '', 'Machine base'])
+  assert.deepEqual(merged.filament_settings_id, ['My own PLA'])
+  assert.deepEqual(merged.filament_extruder_variant, ['Direct Drive Standard', 'Direct Drive High Flow'])
+  assert.deepEqual(merged.filament_self_index, ['1', '1'])
+})
+
+test('a project that names its materials gets each one\'s values in its own rows', async () => {
+  const merged = await completeH3cProject({
+    filament_type: ['PLA', 'PLA'], filament_extruder_variant: [...H3C_VARIANTS, ...H3C_VARIANTS], filament_self_index: ['1', '1', '1', '2', '2', '2']
+  }, 2)
+  assert.deepEqual(merged.nozzle_temperature, ['120', '130', '120', '220', '230', '220'])
+})

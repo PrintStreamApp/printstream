@@ -11,9 +11,10 @@ import {
   AMS_TRAY_UNMAPPED,
   amsSlotBadge,
   amsUnitCode,
-  isAmsHtUnitId
+  isAmsHtUnitId,
+  isExternalTrayIndex
 } from './ams-tray-index.js'
-import { amsSlotLabelText, amsUnitNameText } from './print-compatibility.js'
+import { amsSlotLabelText, amsUnitNameText, externalSpoolLabelText } from './print-compatibility.js'
 import { formatAmsDryingRiskLabel } from './ams-drying.js'
 import { renderText } from './messages/catalogs.js'
 import { amsMappingEntrySchema, printerTrayMappingSchema } from './printer-contracts.js'
@@ -25,6 +26,8 @@ test('amsUnitTypeFromCode maps DevAmsType codes', () => {
   assert.equal(amsUnitTypeFromCode(3), 'ams-2-pro')
   assert.equal(amsUnitTypeFromCode(4), 'ams-ht')
   assert.equal(amsUnitTypeFromCode(5), 'ams-lite-mixed')
+  assert.equal(amsUnitTypeFromCode(6), 'ams-3h')
+  assert.equal(amsUnitTypeFromCode(7), 'ams-3p')
   assert.equal(amsUnitTypeFromCode(null), 'unknown')
   assert.equal(amsUnitTypeFromCode(99), 'unknown')
 })
@@ -144,5 +147,31 @@ test('an AMS HT is named HT-A, as BambuStudio labels it, never AMS A', () => {
   assert.equal(renderText('en-US', amsSlotLabelText(129, 0)), 'HT-B')
   assert.equal(renderText('en-US', amsUnitNameText(128)), amsUnitCode(128))
   // The drying warning names the slot the same way.
-  assert.match(renderText('en-US', formatAmsDryingRiskLabel(128, { slot: 0, filamentType: 'PLA', maxSafeTemperature: 45 } as never)), /^HT-A /)
+  assert.equal(renderText('en-US', formatAmsDryingRiskLabel(128, { slot: 0, filamentType: 'PLA', maxSafeTemperature: 45 })), 'HT-A, PLA: safe up to 45 °C')
+})
+
+test('rack-built AMS slots use their own index bands and round-trip', () => {
+  // BambuStudio `DevFilaSystem::GetTrayIndexMap`: ZMULTI_A = 28 + slot, ZMULTI_B = 37 + slot.
+  for (let slot = 0; slot < 9; slot += 1) {
+    assert.equal(amsTrayIndex('ams-3h', 32, slot), 28 + slot)
+    assert.deepEqual(trayIndexToAmsSlot(28 + slot), { amsId: 32, slotId: slot })
+  }
+  for (let slot = 0; slot < 7; slot += 1) {
+    assert.equal(amsTrayIndex('ams-3p', 33, slot), 37 + slot)
+    assert.deepEqual(trayIndexToAmsSlot(37 + slot), { amsId: 33, slotId: slot })
+  }
+  assert.equal(renderText('en-US', amsUnitNameText(32)), 'AMS-3H')
+  assert.equal(renderText('en-US', amsSlotLabelText(33, 2)), 'AMS-3P slot 3')
+  assert.equal(amsSlotBadge(32, 8), '9')
+})
+
+test('a nozzle rack has one external spool per hotend, numbered down from 255', () => {
+  assert.deepEqual([246, 247, 253, 255, 256].map(isExternalTrayIndex), [false, true, true, true, false])
+  assert.deepEqual(trayIndexToAmsSlot(247), { amsId: 247, slotId: null })
+  assert.equal(printerTrayMappingSchema.safeParse(247).success, true)
+  assert.equal(printerTrayMappingSchema.safeParse(246).success, false)
+  assert.equal(renderText('en-US', externalSpoolLabelText(253, 9)), 'Ext-3')
+  assert.equal(renderText('en-US', externalSpoolLabelText(254, 2)), 'Ext-L')
+  assert.equal(mappingNeedsExternalSpoolChangeAssist([255, 254, 253]), false)
+  assert.equal(mappingNeedsExternalSpoolChangeAssist([253, 253]), true)
 })

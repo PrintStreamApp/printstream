@@ -57,9 +57,13 @@ export function extractPlateIdsFromModelSettingsXml(xml: string): number[] {
   return [...plateIds].sort((left, right) => left - right)
 }
 
-export async function readPlateIdsFromModelSettings(filePath: string): Promise<number[]> {
+/** The project's plates, and those of them that hold a model. The engine refuses to slice an empty plate. */
+export async function readPlateIds(filePath: string): Promise<{ all: number[]; filled: number[] }> {
   const xml = await readZipEntryText(filePath, 'Metadata/model_settings.config').catch(() => null)
-  return xml ? extractPlateIdsFromModelSettingsXml(xml) : []
+  if (!xml) return { all: [], filled: [] }
+
+  const filledBlocks = (xml.match(/<plate\b[^>]*>[\s\S]*?<\/plate>/g) ?? []).filter((block) => block.includes('<model_instance'))
+  return { all: extractPlateIdsFromModelSettingsXml(xml), filled: extractPlateIdsFromModelSettingsXml(filledBlocks.join('\n')) }
 }
 
 export function mergeSliceInfoXml(baseXml: string, plateBlocks: Map<number, string>): string {

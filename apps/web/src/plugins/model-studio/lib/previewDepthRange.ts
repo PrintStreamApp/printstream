@@ -20,6 +20,7 @@
  * Counterpart: `PreviewView.tsx`, which owns the camera and calls this before each draw. The
  * ORTHOGRAPHIC (3MF) branch does not need it, orthographic depth is uniform across the range.
  */
+import * as THREE from 'three'
 
 /** Never let the near plane reach zero, whatever the content: the projection divides by it. */
 const ABSOLUTE_NEAR_FLOOR = 0.05
@@ -48,29 +49,52 @@ const NEAR_FLOOR_RADIUS_FRACTION = 0.005
 const NEAR_FLOOR_DISTANCE_FRACTION = 0.02
 
 /**
- * Planes that bracket a sphere of `radius` centred on the origin, given the camera's distance from
- * that centre. Both inputs are in scene units (mm).
+ * How far in front of the camera the centre of the content lies, measured along the view direction
+ * (in mm; negative once the centre is behind the camera). The previews centre their content on the
+ * scene origin.
  *
- * Clamped rather than exact: a camera inside the sphere would otherwise ask for a negative near,
- * and content can extend slightly past the cached radius between loads, so `far` keeps a whole
- * radius of slack behind the centre.
+ * This is NOT the distance to the orbit target. Orbiting seats that target on the build plate and
+ * panning moves it anywhere, so on a tall print it sits well past the centre, and planes fitted
+ * around it cut the nearest top corner off the model.
  */
-export function fitPerspectiveDepthRange(distance: number, radius: number): { near: number; far: number } {
+export function contentCentreDepth(camera: THREE.Camera): number {
+  return -camera.position.dot(camera.getWorldDirection(viewDirection))
+}
+
+const viewDirection = new THREE.Vector3()
+
+/**
+ * Planes that bracket a sphere of content. All inputs are in scene units (mm).
+ *
+ * `centreDepth` is the sphere centre's depth along the view direction (see
+ * {@link contentCentreDepth}), because the planes are measured along that direction too.
+ * `focusDistance` is the camera's distance to its orbit target, which is what shrinks as the user
+ * zooms in; it only matters once the camera is inside the sphere.
+ *
+ * Clamped rather than exact: a camera inside the sphere would otherwise ask for a negative near.
+ */
+export function fitPerspectiveDepthRange(
+  centreDepth: number,
+  radius: number,
+  focusDistance: number
+): { near: number; far: number } {
   // Non-finite inputs are coerced, not trusted: `Math.max(NaN, x)` is NaN, and a NaN plane makes
   // the projection matrix singular: the canvas renders nothing, with no error anywhere.
   const safeRadius = Number.isFinite(radius) ? Math.max(radius, 1) : 1
-  const safeDistance = Number.isFinite(distance) ? Math.max(distance, 0) : 0
+  const safeDepth = Number.isFinite(centreDepth) ? centreDepth : 0
+  const safeFocusDistance = Number.isFinite(focusDistance) ? Math.max(focusDistance, 0) : 0
   // The floor is the tighter of the two: content-sized while the camera is far enough away for it
   // to be the binding one, distance-sized once the camera is close (which is what keeps the near
   // plane in front of the camera instead of behind it).
   const insideFloor = Math.min(
     safeRadius * NEAR_FLOOR_RADIUS_FRACTION,
-    safeDistance * NEAR_FLOOR_DISTANCE_FRACTION
+    safeFocusDistance * NEAR_FLOOR_DISTANCE_FRACTION
   )
-  const near = Math.max(safeDistance - safeRadius, insideFloor, ABSOLUTE_NEAR_FLOOR)
-  // `near + safeRadius` only matters in the degenerate case where the distance is ~0; otherwise the
-  // back of the sphere dominates. Keep it tight, every unit of unused far range costs precision.
-  const far = Math.max(safeDistance + safeRadius, near + safeRadius)
+  const near = Math.max(safeDepth - safeRadius, insideFloor, ABSOLUTE_NEAR_FLOOR)
+  // `near + safeRadius` only matters once the centre is level with the camera or behind it;
+  // otherwise the back of the sphere dominates. Keep it tight, every unit of unused far range
+  // costs precision.
+  const far = Math.max(safeDepth + safeRadius, near + safeRadius)
   return { near, far }
 }
 

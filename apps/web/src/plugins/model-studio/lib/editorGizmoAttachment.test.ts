@@ -80,3 +80,25 @@ test('no selected group detaches the gizmo and clears the transform readout', ()
   assert.equal(detached, true)
   assert.equal(cleared, true)
 })
+
+test('an object with nothing to centre on is still turned through the pivot, never by its own rotor', () => {
+  const group = new THREE.Group()
+  const rotor = new THREE.Group()
+  group.userData.rotor = rotor
+  group.add(rotor)
+  group.position.set(3, 4, 0)
+  const proxy = new THREE.Object3D()
+  const attached: THREE.Object3D[] = []
+  for (const part of [null, { objectId: 1, member: { kind: 'added', key: 'not-mounted-yet' } }] as const) {
+    attachEditorGizmo({
+      transform: {
+        attach: (object: THREE.Object3D) => { attached.push(object) }, detach: () => {}, setMode: () => {}
+      } as unknown as TransformControls,
+      selectedKey: 'host', groups: new Map([['host', group]]), part, mode: 'rotate',
+      pivotProxy: proxy, allSelectedKeys: () => ['host'],
+      setSelectionHighlight: () => {}, computeSelectedTransform: () => readout, setSelectedTransform: () => {}
+    })
+  }
+  assert.ok(attached.length === 2 && attached.every((object) => object === proxy))
+  assert.deepEqual(proxy.position.toArray(), [3, 4, 0])
+})

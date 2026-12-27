@@ -14,7 +14,7 @@ import { Box, FormControl, FormLabel, IconButton, Stack, Tooltip } from '@mui/jo
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import RestartAltRoundedIcon from '@mui/icons-material/RestartAltRounded'
 import type { ProcessSettingsCatalog } from '@printstream/shared'
-import { SettingValueField, type SettingFilamentChoice } from './SettingValueField'
+import { FixedSettingValue, SettingValueField, type SettingFilamentChoice } from './SettingValueField'
 import { isFieldChanged, type SettingsCatalogAdapter } from './settingsCatalogAdapter'
 import { useTr } from '../../localization/i18n'
 
@@ -124,7 +124,7 @@ export function SettingsCatalogLineRow(props: SettingsCatalogLineRowProps): JSX.
                 sx={spansRow ? { flex: 1, minWidth: 0 } : { minWidth: 0, maxWidth: '100%' }}
               >
                 {column.prefix}
-                <SettingValueField
+                {column.fixedText ? <FixedSettingValue {...column.fixedText} /> : <SettingValueField
                   settingKey={column.settingKey}
                   option={option}
                   value={column.value}
@@ -135,12 +135,14 @@ export function SettingsCatalogLineRow(props: SettingsCatalogLineRowProps): JSX.
                   modified={adapter.isPresetOverride(column.settingKey)}
                   unsaved={isFieldChanged(adapter, column.settingKey)}
                   mixed={column.mixed}
+                  printerMax={column.printerMax}
                   original={adapter.originalOf(column.settingKey)}
                   filamentChoices={filamentChoices}
                   onScalarChange={(_key, value) => column.onChange(value)}
+                  onEditFinished={column.onEditFinished}
                   isCode={code}
-                />
-                {adapter.canReset(column.settingKey) && (
+                />}
+                {!column.fixedText && adapter.canReset(column.settingKey) && (
                   <Tooltip title={tr('settings.catalog.reset-preset-default')} variant="soft">
                     <IconButton
                       size="sm"

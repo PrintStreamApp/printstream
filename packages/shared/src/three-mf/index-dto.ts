@@ -31,12 +31,15 @@ export function toThreeMfIndexDto(index: BridgeLibraryThreeMfIndex): ThreeMfInde
       weight: plate.weight ?? null,
       filamentChanges: plate.filamentChanges,
       pauses: plate.pauses,
-      optimalAssignment: plate.optimalAssignment
+      optimalAssignment: plate.optimalAssignment,
+      timelapseIssues: plate.timelapseIssues
     })),
     projectFilaments: index.projectFilaments,
+    filamentGroupingByHand: index.filamentGroupingByHand,
     projectPlateType: index.projectPlateType,
     compatiblePrinterModels: index.compatiblePrinterModels,
     supportFilamentIds: index.supportFilamentIds,
+    featureFilamentIds: index.featureFilamentIds,
     printerProfileName: index.printerProfileName,
     printerProfileInherits: index.printerProfileInherits,
     processProfileName: index.processProfileName,
@@ -47,6 +50,8 @@ export function toThreeMfIndexDto(index: BridgeLibraryThreeMfIndex): ThreeMfInde
     needsSettingsRepair: index.needsSettingsRepair,
     settingsRepairReasons: index.settingsRepairReasons,
     // Restricts a single-nozzle file to the right nozzle of a dual-nozzle printer.
-    projectExtruderCount: index.projectExtruderCount ?? null
+    projectExtruderCount: index.projectExtruderCount ?? null,
+    // What the slice dialog starts from, as Bambu Studio keeps an opened project's nozzles.
+    projectNozzleFlows: index.projectNozzleFlows
   }
 }

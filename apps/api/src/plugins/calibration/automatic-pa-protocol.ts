@@ -4,19 +4,20 @@
  * zero means success (it is an error code, not a confidence percentage).
  */
 import { z } from 'zod'
-import { automaticPaSetupSchema, type CalibrationParameters, text } from '@printstream/shared'
+import { LocalizedError, automaticPaSetupSchema, canonicalCurrBedType, type CalibrationParameters, text } from '@printstream/shared'
 import { badRequest } from '../../lib/http-error.js'
 
 export type AutomaticPaSetup = NonNullable<Extract<CalibrationParameters, { kind: 'pressureAdvance' }>['automaticSetup']>
 
+/** The filament preset's temperature setting for each plate, by the name BambuStudio writes. */
 const BED_KEYS: Record<string, string> = {
   'Cool Plate': 'cool_plate_temp',
   'Engineering Plate': 'eng_plate_temp',
   'High Temp Plate': 'hot_plate_temp',
+  // The printer form offers the two halves of Studio's "Smooth PEI Plate / High Temp Plate" separately.
   'Smooth PEI Plate': 'hot_plate_temp',
   'Textured PEI Plate': 'textured_plate_temp',
-  'SuperTack Plate': 'supertack_plate_temp',
-  'Cool Plate SuperTack': 'supertack_plate_temp'
+  'Supertack Plate': 'supertack_plate_temp'
 }
 
 /** Freeze the selected filament preset's temperatures; never invent a thermal default. */
@@ -25,7 +26,7 @@ export function automaticPaSetup(config: Record<string, string | string[]>, plat
     const value = config[key]
     return (Array.isArray(value) ? value[0] : value) ?? ''
   }
-  const bedKey = plate ? BED_KEYS[plate] : undefined
+  const bedKey = BED_KEYS[canonicalCurrBedType(plate) ?? '']
   if (!bedKey) throw badRequest(text('error.calibration.choose-supported-build-plate'))
   const parsed = automaticPaSetupSchema.safeParse({
     nozzleTemperature: Number(scalar('nozzle_temperature')),
@@ -69,9 +70,9 @@ export function automaticPaResult(reply: Record<string, unknown>, setup: Automat
   )
   if (matching.length !== 1) return null
   const entry = matching[0]!
-  if (entry.confidence !== 0) throw new Error('Micro Lidar could not measure this filament reliably. Try a manual tower.')
-  const number = z.union([z.number(), z.string().trim().min(1)]).pipe(z.coerce.number().finite())
+  if (entry.confidence !== 0) throw new LocalizedError(text('error.calibration.automatic-unreliable'))
+  const number = z.union([z.number(), z.string().trim().min(1)]).pipe(z.coerce.number<string | number>())
   const parsed = z.object({ k: number.pipe(z.number().min(0).max(2)), n: number }).safeParse({ k: entry.k_value, n: entry.n_coef })
-  if (!parsed.success) throw new Error('The printer returned an invalid calibration measurement')
+  if (!parsed.success) throw new LocalizedError(text('error.calibration.automatic-invalid-measurement'))
   return parsed.data
 }

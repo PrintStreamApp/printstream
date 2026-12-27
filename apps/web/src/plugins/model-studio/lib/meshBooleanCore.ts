@@ -2,7 +2,7 @@
  * The CSG evaluation itself, with no DOM and no React: importable from a Web Worker.
  *
  * Split from `meshBoolean.ts` (which owns the RULES: validation, the operand lists, the consumption
- * plan) so the same evaluation can run in `meshBooleanWorker.ts` and, when that mechanism is
+ * plan) so the same evaluation can run in `meshToolWorker.ts` and, when that mechanism is
  * unavailable, on the main thread. Nothing here touches `window`, `document` or a three.js renderer
  * -- it builds geometry, evaluates, and hands back a plain triangle soup.
  *
@@ -12,14 +12,18 @@
  * carries an operand INDEX: the worker knows which operand failed, and only the caller knows what
  * the user calls it.
  *
- * Counterparts: `meshBooleanWorker.ts` (the wire contract) and `meshBooleanClient.ts` (the pool of
- * one, the deadline, and the fallback that keeps a worker-less environment working).
+ * Counterparts: `meshToolWorker.ts` (the wire contract), `meshBooleanClient.ts` (how the page asks
+ * for one) and `meshToolWorkerClient.ts` (the queue, the deadline, and the fallback that keeps a
+ * worker-less environment working).
  */
 import * as THREE from 'three'
+import { repairImportedMeshGeometry } from '@printstream/shared/three-mf'
 import type { Brush as BrushType } from 'three-bvh-csg'
 import type { MeshBooleanOperation } from './meshBoolean'
 import { healTriangleSoupTJunctions } from './meshTJunctions'
 import { analyzeSoupTopology } from './meshTopology'
+import { MeshToolDataError } from './meshToolErrors'
+import { reprojectPaint, type PaintReprojection, type PaintSource } from './paintReproject'
 
 /**
  * The CSG engine, fetched on FIRST USE rather than with the editor.
@@ -72,8 +76,8 @@ function resultSoupFrom(brush: BrushType): Float32Array {
 /**
  * Evaluate one operation over two groups of WORLD-space soups.
  *
- * `listB` is used by `difference` only, where the result is (everything in A) minus (everything in
- * B); union and intersection fold `listA` alone. Folding rather than a single n-ary call because the
+ * `operandsB` is used by `difference` only, where the result is (everything in A) minus (everything in
+ * B); union and intersection fold `operandsA` alone. Folding rather than a single n-ary call because the
  * evaluator is binary, and folding intersection is the only way to express "the volume common to all
  * of them" without special-casing the count.
  *
@@ -83,14 +87,19 @@ function resultSoupFrom(brush: BrushType): Float32Array {
  */
 export async function evaluateMeshBooleanSoups(
   operation: MeshBooleanOperation,
-  listA: Float32Array[],
-  listB: Float32Array[] = []
+  operandsA: Float32Array[],
+  operandsB: Float32Array[] = [],
+  onProgress?: MeshBooleanProgressListener,
+  /** Which operands, by place in `[...operandsA, ...operandsB]`, the user asked to have repaired. */
+  repaired: readonly number[] = []
 ): Promise<Float32Array> {
+  onProgress?.({ stage: 'preparing', fraction: null })
   // THE gate, run here rather than at the call site so it lands on whichever thread is doing the
   // work: it costs about a second on a 663k-triangle operand, which is precisely the main-thread
   // freeze the worker exists to avoid.
-  const open = findOpenOperand(listA, listB)
-  if (open !== null) throw new MeshBooleanOpenOperandError(open)
+  const operands = [...operandsA, ...operandsB].map((soup, index) => closedOperand(soup, index, repaired.includes(index)))
+  const listA = operands.slice(0, operandsA.length)
+  const listB = operands.slice(operandsA.length)
   const engine = await loadCsgEngine()
   const csgOperation = {
     union: engine.ADDITION,
@@ -105,12 +114,26 @@ export async function evaluateMeshBooleanSoups(
   // which never has texture coordinates -- rather than simply ignoring the missing one.
   evaluator.attributes = ['position', 'normal']
 
+  // The engine combines two solids at a time and reports nothing while it does, so progress is
+  // counted in those steps. With one step there is nothing to count and the bar shows no extent.
+  const steps = operation === 'difference'
+    ? Math.max(0, listA.length - 1) + Math.max(0, listB.length - 1) + (listB.length > 0 ? 1 : 0)
+    : Math.max(0, listA.length - 1)
+  let stepsDone = 0
+  const reportStep = () => onProgress?.({ stage: 'computing', fraction: steps > 1 ? stepsDone / steps : null })
+  reportStep()
+  const combine = (a: BrushType, b: BrushType, op: MeshBooleanOperation): BrushType => {
+    const combined = evaluator.evaluate(a, b, csgOperation[op])
+    stepsDone += 1
+    reportStep()
+    return combined
+  }
+
   const fold = (soups: Float32Array[], op: MeshBooleanOperation): BrushType | null => {
     if (soups.length === 0) return null
     let accumulated = brushFor(engine, soups[0]!)
     for (let i = 1; i < soups.length; i++) {
-      const next = brushFor(engine, soups[i]!)
-      accumulated = evaluator.evaluate(accumulated, next, csgOperation[op])
+      accumulated = combine(accumulated, brushFor(engine, soups[i]!), op)
     }
     return accumulated
   }
@@ -122,10 +145,49 @@ export async function evaluateMeshBooleanSoups(
     const b = fold(listB, 'union')
     if (!a) return new Float32Array(0)
     if (!b) return resultSoupFrom(a)
-    return resultSoupFrom(evaluator.evaluate(a, b, engine.SUBTRACTION))
+    return resultSoupFrom(combine(a, b, 'difference'))
   }
   const folded = fold(listA, operation)
   return folded ? resultSoupFrom(folded) : new Float32Array(0)
+}
+
+/** Where a running boolean has got to. `fraction` is null while the extent is not known. */
+export interface MeshBooleanProgress {
+  stage: 'preparing' | 'computing' | 'painting'
+  fraction: number | null
+}
+
+export type MeshBooleanProgressListener = (progress: MeshBooleanProgress) => void
+
+/** The operands' painting and materials, for a result that is to keep them. */
+export interface MeshBooleanPaintJob {
+  /** Every operand mesh, in the frame of the operand soups. */
+  sources: PaintSource[]
+  /** The material the result's unpainted faces will print in. */
+  resultFilamentId: number
+}
+
+/** A boolean's result: its triangles, and the painting carried onto them by triangle number. */
+export type MeshBooleanResult = PaintReprojection
+
+/**
+ * {@link evaluateMeshBooleanSoups}, then the operands' painting and materials carried onto the
+ * result. Both run here so that both land on whichever thread is doing the work.
+ */
+export async function evaluateMeshBooleanJob(
+  operation: MeshBooleanOperation,
+  listA: Float32Array[],
+  listB: Float32Array[],
+  paint: MeshBooleanPaintJob | null,
+  onProgress?: MeshBooleanProgressListener,
+  repaired: readonly number[] = []
+): Promise<MeshBooleanResult> {
+  const soup = await evaluateMeshBooleanSoups(operation, listA, listB, onProgress, repaired)
+  if (!paint || soup.length === 0) return { soup, paint: {}, coarsened: false }
+  onProgress?.({ stage: 'painting', fraction: 0 })
+  return reprojectPaint(soup, paint.sources, paint.resultFilamentId, (fraction) => {
+    onProgress?.({ stage: 'painting', fraction })
+  })
 }
 
 /**
@@ -172,7 +234,8 @@ export function toObjectLocalSoup(soup: Float32Array, worldToObject: THREE.Matri
  *  - **Do not weld.** `repairImportedMeshGeometry` merges at a tolerance scaled to the model's
  *    diagonal (0.063mm on that model), which is coarser than a dense mesh's real features: it merged
  *    599 vertices, dropped the 1,198 triangles that collapsed, and left 10 holes in a mesh that was
- *    watertight. A repair is a repair, not an oracle.
+ *    watertight. A repair is a repair, not an oracle: it is tried on a mesh already found open, and
+ *    its result goes through this same check.
  *  - **Do not reject over-shared edges.** That same model has 220 edges used by more than two
  *    triangles, as does any pair of solids meeting along an edge. Non-manifold is not open, and it
  *    is only openness that CSG cannot answer.
@@ -194,27 +257,46 @@ export function isClosedSoup(soup: Float32Array): boolean {
   return true
 }
 
-/** The first operand that is not a closed solid, as an index into `[...listA, ...listB]`, or null. */
-function findOpenOperand(listA: Float32Array[], listB: Float32Array[]): number | null {
-  const all = [...listA, ...listB]
-  for (let i = 0; i < all.length; i++) if (!isClosedSoup(all[i]!)) return i
-  return null
+/**
+ * A mesh with its hairline cracks closed by the repair a save runs, or null when it stays open.
+ *
+ * The repair only merges corners that nearly coincide (`repairImportedMeshGeometry`). A real hole is
+ * left as it is, and welding can open a dense mesh that was closed, so the answer is checked.
+ */
+function repairedClosedSoup(soup: Float32Array): Float32Array | null {
+  const positions = Array.from(soup)
+  const repaired = repairImportedMeshGeometry(positions, positions.slice(0, positions.length / 3).map((_, index) => index))
+  if (!repaired) return null
+  const closed = new Float32Array(repaired.indices.length * 3)
+  repaired.indices.forEach((vertex, corner) => {
+    for (let axis = 0; axis < 3; axis += 1) closed[corner * 3 + axis] = repaired.positions[vertex * 3 + axis]!
+  })
+  return isClosedSoup(closed) ? closed : null
 }
 
 /**
- * The GEOMETRY defeated the evaluator, as opposed to the mechanism failing. Surfaced to the user and
- * never retried: the worker and the main-thread fallback run the same code, so a retry buys the
- * identical message at the price of a frozen tab.
+ * One operand as a closed solid, repaired when the user asked for that object to be.
+ *
+ * @throws MeshBooleanOpenOperandError for an open one, saying whether the repair would close it.
  */
-export class MeshBooleanDataError extends Error {}
+function closedOperand(soup: Float32Array, index: number, isRepairWanted: boolean): Float32Array {
+  if (isClosedSoup(soup)) return soup
+  const repaired = repairedClosedSoup(soup)
+  if (!repaired || !isRepairWanted) throw new MeshBooleanOpenOperandError(index, repaired !== null)
+  return repaired
+}
 
 /**
  * An operand has a boundary, so it cannot be booleaned. Carries only the INDEX into the operands as
  * the evaluator received them (`listA` then `listB`) -- naming it is the caller's job, since only
  * the caller knows what the user called that object.
  */
-export class MeshBooleanOpenOperandError extends MeshBooleanDataError {
-  constructor(readonly operandIndex: number) {
+export class MeshBooleanOpenOperandError extends MeshToolDataError {
+  constructor(
+    readonly operandIndex: number,
+    /** Whether Repair mesh would close it: its only fault is corners that nearly meet. */
+    readonly isRepairable: boolean
+  ) {
     super('That operand is not a closed solid.')
   }
 }

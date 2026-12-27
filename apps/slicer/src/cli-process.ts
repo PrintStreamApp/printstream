@@ -17,8 +17,10 @@ import { terminateSlicerChild } from './terminate-child.js'
 import { outputSignalsSliceComplete } from './slice-progress.js'
 import { appendCappedTail, appendDiagnosticLine, appendOutput } from './slice-output.js'
 import { classifyCliFailure, formatRuntimeCompatibilityError } from './slice-error.js'
+import { failedOnItsPlate } from './plate-failure.js'
 import { SliceFailure } from './slice-failure.js'
 import { engineProcessEnvironment, engineProcessIdentity } from './engine-process-security.js'
+import type { EngineOutputChannel } from './engine-warnings.js'
 import type { RuntimeSlicerTarget } from './slicer-targets.js'
 
 const cliSupportedFlagsCache = new Map<string, Set<string>>()
@@ -83,6 +85,9 @@ export async function getSupportedCliFlags(
   return flags
 }
 
+/** What `formatSliceEngineCrashError` says: the engine died after slicing had started. */
+const ENGINE_CRASH_KEYS: ReadonlySet<string> = new Set(['slicer.error.engine-crash', 'slicer.error.engine-crash-at-stage'])
+
 export async function executeCli(input: {
   slicerTarget: RuntimeSlicerTarget
   args: string[]
@@ -98,6 +103,8 @@ export async function executeCli(input: {
   maxOutputBytes: number
   /** Aborted on client cancel; kills the CLI child so the slicer slot frees. */
   signal?: AbortSignal
+  /** Sees every chunk of engine output as it arrives, per channel (the warning collector). */
+  onOutput?: (channel: EngineOutputChannel, chunk: string) => void
 }): Promise<void> {
   const jobTempDir = input.jobTempDir
   let progressPipePath: string | null = null
@@ -130,6 +137,7 @@ export async function executeCli(input: {
         const text = String(chunk)
         appendOutput(input.outputLines, 'stdout', text)
         noteOutput(text)
+        input.onOutput?.('pipe', text)
       })
       progressPipeReader.on('error', (error) => {
         appendDiagnosticLine(input.outputLines, `Progress pipe read failed: ${error.message}`)
@@ -229,11 +237,13 @@ export async function executeCli(input: {
         stdoutCombined = appendCappedTail(stdoutCombined, chunk)
         appendOutput(input.outputLines, 'stdout', chunk)
         noteOutput(chunk)
+        input.onOutput?.('stdout', chunk)
       })
       child.stderr.on('data', (chunk: string) => {
         stderrCombined = appendCappedTail(stderrCombined, chunk)
         appendOutput(input.outputLines, 'stderr', chunk)
         noteOutput(chunk)
+        input.onOutput?.('stderr', chunk)
       })
       child.on('error', (error) => {
         clearTimers()
@@ -260,7 +270,9 @@ export async function executeCli(input: {
             stderrText: stderrCombined,
             exitCode: code
           })
-          reject(new SliceFailure(failure))
+          // An engine crash in the middle of a slice is about the model on that plate as well.
+          const isPlateFailure = failedOnItsPlate(`${stdoutCombined}\n${stderrCombined}`, code) || ENGINE_CRASH_KEYS.has(failure.key)
+          reject(new SliceFailure(failure, { isPlateFailure }))
         }
       })
     })

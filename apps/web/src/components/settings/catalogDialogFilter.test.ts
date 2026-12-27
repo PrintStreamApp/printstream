@@ -8,6 +8,7 @@ import {
   isKeyShown,
   pagesWithContent,
   pagesWithModified,
+  searchFindsHiddenSetting,
   type CatalogFilterContext
 } from './catalogDialogFilter'
 
@@ -54,6 +55,13 @@ test('the conditional engine can hide a key the tier would have shown', () => {
   const hidden = context({ isKeyVisible: (key) => key !== 'wall_loops' })
   assert.equal(isKeyShown('layer_height', hidden), true)
   assert.equal(isKeyShown('wall_loops', hidden), false)
+})
+
+test('a search tells a setting that is hidden for now from one that does not exist', () => {
+  const searching = (normalizedQuery: string) => context({ normalizedQuery, isKeyVisible: (key) => key !== 'wall_loops' })
+  assert.equal(searchFindsHiddenSetting(searching('wall')), true)
+  assert.equal(searchFindsHiddenSetting(searching('travel')), false)
+  assert.equal(searchFindsHiddenSetting(searching('secret')), false, 'developer settings are not hinted at')
 })
 
 test('search matches a label, a key or a tooltip', () => {

@@ -17,14 +17,15 @@ import {
   type AlignMember
 } from './lib/alignDistribute'
 import {
-  DOWN_VECTOR,
-  largestHullFaceNormal,
   printableMeshBox,
   restObjectOnBed,
-  rotorOf,
   scaleGroupAboutPoint
 } from './editorGeometry'
-import type { EditorState } from './lib/editorModel'
+import type { AutoOrientOptions } from './lib/autoOrient'
+import { isSunken, settleMovedObject, settleReshapedObject } from './lib/bedRest'
+import type { EditorInstance, EditorState } from './lib/editorModel'
+import { printableRectangle } from './lib/printVolumeFit'
+import { useEditorAutoOrient } from './useEditorAutoOrient'
 import { toast } from '../../lib/toast'
 
 interface ObjectPlacementOptions {
@@ -33,12 +34,22 @@ interface ObjectPlacementOptions {
   allSelectedKeysRef: MutableRefObject<() => string[]>
   activePlateIndex: number
   stateRef: MutableRefObject<EditorState | null>
+  /** Moves with every change to the project, for Auto-orient to drop an outdated answer. */
+  projectRevisionRef: MutableRefObject<number>
   groupByKeyRef: MutableRefObject<Map<string, THREE.Group>>
   recordHistory: () => void
-  bakeExactMatrix: (group: THREE.Object3D) => void
   writeBackGroupTransform: (group: THREE.Object3D) => void
   syncSelectedTransform: (group: THREE.Object3D) => void
   regenerateActivePlateThumbnail: () => void
+  /**
+   * The Auto-orient settings for one object (its overhang threshold, the printer's fan side).
+   * Omitted, BambuStudio's defaults apply. Must be stable.
+   */
+  autoOrientOptionsFor?: (key: string) => AutoOrientOptions
+  /** The nozzles a model prints with, for how far Scale to print volume may go. Must be stable. */
+  instanceNozzlesRef?: MutableRefObject<(instance: EditorInstance) => Set<number>>
+  /** How high every nozzle of the printer can print, where that is lower than the plate's height. */
+  nozzlePrintHeight?: number | null
 }
 
 /** Return the selected object and selection placement gestures for this mounted editor session. */
@@ -48,98 +59,50 @@ export function useEditorObjectPlacement({
   allSelectedKeysRef,
   activePlateIndex,
   stateRef,
+  projectRevisionRef,
   groupByKeyRef,
   recordHistory,
-  bakeExactMatrix,
   writeBackGroupTransform,
   syncSelectedTransform,
-  regenerateActivePlateThumbnail
+  regenerateActivePlateThumbnail,
+  autoOrientOptionsFor,
+  instanceNozzlesRef,
+  nozzlePrintHeight = null
 }: ObjectPlacementOptions) {
   const handleDropToBed = useCallback(() => {
     if (!selectedKey) return
     const group = groupByKeyRef.current.get(selectedKey)
     if (!group) return
     // Measured with `printableMeshBox`, like every other resting path (the gizmo drop, lay-flat,
-    // align, `mutateSelectedGroup`), NOT a raw `Box3.setFromObject`: that counted the viewport aids.
+    // align), NOT a raw `Box3.setFromObject`: that counted the viewport aids.
     // A brim-ear marker sits at world z=0, so its box floor was already 0 and Drop to bed did
     // nothing at all on any object carrying an ear; a helper volume hanging below the body made it
     // LIFT the object off the plate instead.
     if (printableMeshBox(group).isEmpty()) return
     recordHistory()
-    bakeExactMatrix(group)
     restObjectOnBed(group)
     writeBackGroupTransform(group)
     syncSelectedTransform(group)
     regenerateActivePlateThumbnail()
-  }, [selectedKey, groupByKeyRef, recordHistory, bakeExactMatrix, writeBackGroupTransform, syncSelectedTransform, regenerateActivePlateThumbnail])
+  }, [selectedKey, groupByKeyRef, recordHistory, writeBackGroupTransform, syncSelectedTransform, regenerateActivePlateThumbnail])
 
 
   /**
-   * Apply a mutation to the currently selected group, then write the result back
-   * into state, refresh the gizmo, the manual panel, and the plate thumbnail.
-   */
-  const mutateSelectedGroup = useCallback(
-    (mutate: (group: THREE.Group) => void) => {
-      const key = selectedKeyRef.current
-      if (!key) return
-      const group = groupByKeyRef.current.get(key)
-      if (!group) return
-      recordHistory()
-      bakeExactMatrix(group)
-      mutate(group)
-      restObjectOnBed(group)
-      writeBackGroupTransform(group)
-      syncSelectedTransform(group)
-      regenerateActivePlateThumbnail()
-    },
-    [selectedKeyRef, groupByKeyRef, recordHistory, bakeExactMatrix, writeBackGroupTransform, syncSelectedTransform, regenerateActivePlateThumbnail]
-  )
-
-  /** Auto-orient: rest the selected object on its largest hull face (most stable base). */
-  const handleAutoOrient = useCallback(() => {
-    if (!selectedKey) return
-    // BambuStudio refuses this on a locked plate with a notification of its own
-    // (`OrientJob.cpp:113-117`), and so must we: the lock's copy promises the plate's models stay
-    // where they are, and a lock that stops one of three automatic placement tools is worse than
-    // none, because the user has been told otherwise.
-    const activePlate = stateRef.current?.plates.find((entry) => entry.index === activePlateIndex)
-    if (activePlate?.locked) {
-      toast.error(tr('editor.arrange.plate-locked-orient'))
-      return
-    }
-    const group = groupByKeyRef.current.get(selectedKey)
-    if (!group) return
-    const normal = largestHullFaceNormal(group)
-    if (!normal) return
-    mutateSelectedGroup((target) => {
-      rotorOf(target).quaternion.premultiply(new THREE.Quaternion().setFromUnitVectors(normal, DOWN_VECTOR))
-    })
-  }, [activePlateIndex, selectedKey, stateRef, groupByKeyRef, mutateSelectedGroup])
-
-  /**
-   * Apply a mutation to EVERY selected object as ONE undo step.
+   * Apply a mutation to the objects with these keys as ONE undo step, in the order given.
    *
-   * The multi-selection sibling of {@link mutateSelectedGroup}, which reads `selectedKeyRef` alone
-   * and so silently ignores the rest of a multi-selection. Resting on the bed is the CALLER's
-   * choice here rather than automatic: an action that moves a body in Z deliberately (Align top,
-   * Align front-back centre) would be undone on the spot by a re-floor, which is exactly what
-   * routing such an action through `mutateSelectedGroup` does.
-   *
-   * `mutate` receives each group already baked to an exact matrix, and runs in selection order with
-   * the primary first. It must not add or remove instances: structural edits belong in
-   * `updatePlates`, which records its own history.
+   * The keyed form of {@link mutateSelection}, for an action that decided its objects earlier than
+   * it applies to them (Auto-orient scores in a worker, and the selection may have moved on).
    */
-  const mutateSelection = useCallback((
+  const mutateGroups = useCallback((
+    keys: ReadonlyArray<string>,
     mutate: (group: THREE.Group, key: string) => void,
     options: { restOnBed?: boolean } = {}
   ) => {
-    const keys = allSelectedKeysRef.current()
     if (keys.length === 0) return
     recordHistory()
     for (const key of keys) {
       const group = groupByKeyRef.current.get(key)
       if (!group) continue
-      bakeExactMatrix(group)
       mutate(group, key)
       if (options.restOnBed) restObjectOnBed(group)
       writeBackGroupTransform(group)
@@ -147,7 +110,56 @@ export function useEditorObjectPlacement({
     const primary = selectedKeyRef.current ? groupByKeyRef.current.get(selectedKeyRef.current) : null
     if (primary) syncSelectedTransform(primary)
     regenerateActivePlateThumbnail()
-  }, [allSelectedKeysRef, selectedKeyRef, groupByKeyRef, recordHistory, bakeExactMatrix, writeBackGroupTransform, syncSelectedTransform, regenerateActivePlateThumbnail])
+  }, [selectedKeyRef, groupByKeyRef, recordHistory, writeBackGroupTransform, syncSelectedTransform, regenerateActivePlateThumbnail])
+
+  /**
+   * Apply a mutation to EVERY selected object as ONE undo step.
+   *
+   * For an action that treats each object by itself; {@link changeSelection} changes them as one
+   * body. Resting on the bed is the CALLER's choice here rather than automatic: an action that
+   * moves a body in Z deliberately (Align top, Align front-back centre) would be undone on the
+   * spot by a re-floor, which is exactly what routing it through `changeSelection` would do.
+   *
+   * `mutate` receives each group as the scene holds it, and runs in selection order with
+   * the primary first. It must not add or remove instances: structural edits belong in
+   * `updatePlates`, which records its own history.
+   */
+  const mutateSelection = useCallback((
+    mutate: (group: THREE.Group, key: string) => void,
+    options: { restOnBed?: boolean } = {}
+  ) => {
+    mutateGroups(allSelectedKeysRef.current(), mutate, options)
+  }, [allSelectedKeysRef, mutateGroups])
+
+  /**
+   * Change the whole selection as one body and one undo step: `change` gets every selected group at
+   * once, the primary first. Afterwards each is put back on the bed where it has to be, which
+   * depends on what was done to it (`lib/bedRest.ts`).
+   */
+  const changeSelection = useCallback((kind: 'move' | 'reshape', change: (groups: THREE.Group[]) => void) => {
+    const groups = allSelectedKeysRef.current().flatMap((key) => groupByKeyRef.current.get(key) ?? [])
+    if (groups.length === 0) return
+    recordHistory()
+    const sunken = groups.map(isSunken)
+    change(groups)
+    for (const [index, group] of groups.entries()) {
+      if (kind === 'move') settleMovedObject(group)
+      else settleReshapedObject(group, sunken[index]!)
+      writeBackGroupTransform(group)
+    }
+    syncSelectedTransform(groups[0]!)
+    regenerateActivePlateThumbnail()
+  }, [allSelectedKeysRef, groupByKeyRef, recordHistory, writeBackGroupTransform, syncSelectedTransform, regenerateActivePlateThumbnail])
+
+  const handleAutoOrient = useEditorAutoOrient({
+    allSelectedKeysRef,
+    activePlateIndex,
+    stateRef,
+    projectRevisionRef,
+    groupByKeyRef,
+    mutateGroups,
+    autoOrientOptionsFor
+  })
 
   /**
    * BambuStudio's "Convert from inch" / "Convert from meter" (`ModelObject::convert_units`,
@@ -187,8 +199,8 @@ export function useEditorObjectPlacement({
    * by its local origin (which is wherever the file's exporter left it) or by a helper volume
    * hanging off its side.
    *
-   * Deliberately NOT routed through `mutateSelectedGroup`: that one is single-selection and
-   * re-rests every object on the bed, which would silently undo Align top and Align top-bottom
+   * Deliberately NOT routed through `changeSelection`: that drops every floating object back on
+   * the bed, which would silently undo Align top and Align top-bottom
    * centre the instant they ran. Z alignment lifts bodies off the plate on purpose here, exactly
    * as Studio's does; `Drop to bed` is how a user puts them back.
    */
@@ -223,8 +235,10 @@ export function useEditorObjectPlacement({
    * be written honestly. A bed that states no height REFUSES rather than fitting XY and calling it
    * done: the answer would be wrong in exactly the direction the user cannot see.
    *
-   * Applied about the plate centre, matching Studio's re-centre after the scale, and every member
-   * moves by the same factor about that one point so a multi-selection keeps its relative layout.
+   * The plate is not all usable: `lib/printVolumeFit.ts` leaves out an area the printer cannot
+   * print in and what the models' nozzles cannot reach. The selection is centred in what is left,
+   * matching Studio's re-centre after the scale, and every member moves by the same factor about
+   * that one point so a multi-selection keeps its relative layout.
    */
   const handleScaleToPrintVolume = useCallback(() => {
     const plate = stateRef.current?.plates.find((entry) => entry.index === activePlateIndex)
@@ -243,30 +257,33 @@ export function useEditorObjectPlacement({
     }
     if (box.isEmpty()) return
 
+    const room = printableRectangle(plate, plate.instances
+      .filter((instance) => keys.includes(instance.key))
+      .map((instance) => instanceNozzlesRef?.current(instance) ?? new Set<number>()))
     const size = box.getSize(new THREE.Vector3())
     // Studio's pad, and its axes: 1/100th of a mm on both XY sides, nothing on Z.
     const factor = Math.min(
-      (plate.bed.maxX - plate.bed.minX) / (size.x + 0.02),
-      (plate.bed.maxY - plate.bed.minY) / (size.y + 0.02),
-      plate.bed.maxZ / size.z
+      (room.maxX - room.minX) / (size.x + 0.02),
+      (room.maxY - room.minY) / (size.y + 0.02),
+      Math.min(plate.bed.maxZ, nozzlePrintHeight ?? Infinity) / size.z
     )
     // Studio aborts on `s <= 0.0 || s == 1.0` rather than writing a no-op transform.
     if (!Number.isFinite(factor) || factor <= 0 || factor === 1) return
 
     // Studio scales the selection JOINTLY about its own centre and then translates the whole thing
-    // onto the print volume's centre. So each member's new centre is the plate centre plus its own
+    // onto the print volume's centre. So each member's new centre is that centre plus its own
     // offset from the selection centre, scaled: pinning every member to one point instead would
     // stack a multi-selection into a single pile.
     const selectionCentre = box.getCenter(new THREE.Vector3())
-    const plateCentre = { x: (plate.bed.minX + plate.bed.maxX) / 2, y: (plate.bed.minY + plate.bed.maxY) / 2 }
+    const roomCentre = { x: (room.minX + room.maxX) / 2, y: (room.minY + room.maxY) / 2 }
     mutateSelection((group) => {
       const centre = printableMeshBox(group).getCenter(new THREE.Vector3())
       scaleGroupAboutPoint(group, factor, {
-        x: plateCentre.x + (centre.x - selectionCentre.x) * factor,
-        y: plateCentre.y + (centre.y - selectionCentre.y) * factor
+        x: roomCentre.x + (centre.x - selectionCentre.x) * factor,
+        y: roomCentre.y + (centre.y - selectionCentre.y) * factor
       })
     })
-  }, [activePlateIndex, stateRef, allSelectedKeysRef, groupByKeyRef, mutateSelection])
+  }, [activePlateIndex, stateRef, allSelectedKeysRef, groupByKeyRef, instanceNozzlesRef, mutateSelection, nozzlePrintHeight])
 
   /** Nudge every selected instance together on the bed (multi-select aware). */
   const nudgeSelection = useCallback((dx: number, dy: number) => {
@@ -308,7 +325,7 @@ export function useEditorObjectPlacement({
 
   return {
     handleDropToBed,
-    mutateSelectedGroup,
+    changeSelection,
     handleAutoOrient,
     handleConvertUnits,
     applyAlignDistribute,

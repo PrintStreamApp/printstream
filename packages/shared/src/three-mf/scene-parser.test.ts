@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildSceneManifest, parseBrimEarPoints, parseRootModelObjectIdOrder } from './scene-parser.js'
+import { parseBrimEarPoints } from './brim-ear-points.js'
+import { buildSceneManifest, parseRootModelObjectIdOrder } from './scene-parser.js'
 
 /**
  * These lock the contract the parser gained when it moved out of `apps/api` so the browser could
@@ -170,7 +171,7 @@ test('buildSceneManifest tolerates missing optional entries', () => {
 test('a project that names no prime-tower position defaults to a reachable spot, not the bed edge', () => {
   // Regression: the old 15/220 fallback sat inside an H2D's left-nozzle-only strip (its shared
   // area starts at x=25), so a project that never positioned its tower opened unprintable and a
-  // save baked the bad value in. BambuStudio uses mid-bed 165/250 (PartPlate.cpp).
+  // save baked the bad value in. BambuStudio uses 165/250 (PartPlate.cpp), pulled in from the edge.
   const scene = buildSceneManifest({
     rootModelXml: ROOT_MODEL_XML,
     modelSettingsXml: MODEL_SETTINGS_XML,
@@ -184,9 +185,23 @@ test('a project that names no prime-tower position defaults to a reachable spot,
   const tower = scene.primeTower
   assert.ok(tower, 'expected a prime tower')
   assert.equal(tower?.x, 165)
-  assert.equal(tower?.y, 250)
+  assert.equal(tower?.y, 245, 'the back of the bed, less the margin and the tower')
   // The whole tower must clear the left-nozzle-only strip (x < 25).
   assert.ok((tower?.x ?? 0) >= 25, 'default tower must start inside the shared reachable area')
+})
+
+test('a tower without a position is not left hanging off the back of a smaller bed', () => {
+  const towerOn = (settings: Record<string, unknown>) => buildSceneManifest({
+    rootModelXml: ROOT_MODEL_XML,
+    modelSettingsXml: MODEL_SETTINGS_XML,
+    projectSettingsJson: JSON.stringify({
+      enable_prime_tower: '1', prime_tower_width: '35', printable_area: ['0x0', '256x0', '256x256', '0x256'], ...settings
+    })
+  }, 1).primeTower
+
+  assert.equal(towerOn({})?.y, 256 - 15 - 35)
+  // A position the project states is the user's own, and is left alone wherever it is.
+  assert.equal(towerOn({ wipe_tower_x: ['165'], wipe_tower_y: ['250'] })?.y, 250)
 })
 
 test('vase mode is parsed onto the tower sizing, so the tower gate can match BambuStudio', () => {
@@ -205,7 +220,7 @@ test('vase mode is parsed onto the tower sizing, so the tower gate can match Bam
   // Absent is the overwhelmingly common case and must read as "not vase mode", never undefined.
   assert.equal(sizingFor({})?.spiralMode, false)
   // Vase mode does not clear a FORCED tower; the two are independent inputs to the gate.
-  const forced = sizingFor({ spiral_mode: '1', timelapse_type: 'smooth' })
+  const forced = sizingFor({ spiral_mode: '1', timelapse_type: '1' })
   assert.equal(forced?.spiralMode, true)
   assert.equal(forced?.needWipeTower, true)
 })
@@ -268,8 +283,70 @@ test('a build item naming an object with no resource is skipped rather than shif
 })
 
 test('brim ears resolve through the build-item ordinal', () => {
-  const ears = parseBrimEarPoints('brim_points_format_version=1\nobject_id=2|1 2 3 4', DIVERGENT_ORDER_MODEL_XML)
+  const ears = parseBrimEarPoints('brim_points_format_version=0\nobject_id=2|1 2 3 4', DIVERGENT_ORDER_MODEL_XML)
   // Ordinal 2 is object 4 in build order; it is object 7 in resource order.
   assert.deepEqual([...ears.keys()], [4])
   assert.deepEqual(ears.get(4), [{ x: 1, y: 2, z: 3, radius: 4 }])
+})
+
+test('BambuStudio writes five values per ear, the last naming the part it was placed on', () => {
+  const model = [
+    '<model><resources>',
+    '<object id="1" type="model"><mesh/></object>',
+    '<object id="5" type="model"><components>',
+    '<component objectid="1" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>',
+    '<component objectid="1" transform="0 1 0 -1 0 0 0 0 1 100 200 0"/>',
+    '</components></object>',
+    '</resources><build><item objectid="5"/></build></model>'
+  ].join('')
+  const ears = parseBrimEarPoints('brim_points_format_version=1\nobject_id=1|1 2 0 4 -1 3 5 0 6 1', model)
+
+  // The first is in object space already; the second sits on a part turned 90 degrees and moved.
+  assert.deepEqual(ears.get(5), [{ x: 1, y: 2, z: 0, radius: 4 }, { x: 95, y: 203, z: 0, radius: 6 }])
+})
+
+test('a part whose transform cannot be read is kept at its own origin, so later parts keep their place', () => {
+  const component = '<component objectid="1" p:path="/3D/Objects/object_1.model" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>'
+  const second = component.replace('0 0 0"/>', '5 6 7"/>')
+  for (const broken of ['1 0 0', '1 0 0 0 1 0 0 0 1 0 0 x']) {
+    const rootModelXml = ROOT_MODEL_XML.replace(component, component.replace(/transform="[^"]*"/, `transform="${broken}"`) + second)
+    assert.notEqual(rootModelXml, ROOT_MODEL_XML)
+    const scene = buildSceneManifest({ rootModelXml, modelSettingsXml: MODEL_SETTINGS_XML, projectSettingsJson: PROJECT_SETTINGS_JSON }, 1)
+    assert.deepEqual(scene.instances[0]?.parts.map((part) => part.transform), [
+      [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], [1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 6, 7]
+    ], broken)
+  }
+})
+
+test('a smooth timelapse is recognised by the number BambuStudio stores for it', () => {
+  const settings = (timelapse: string) => JSON.stringify({ enable_prime_tower: '1', timelapse_type: timelapse })
+  const sizing = (timelapse: string) => buildSceneManifest({
+    rootModelXml: ROOT_MODEL_XML, modelSettingsXml: MODEL_SETTINGS_XML, projectSettingsJson: settings(timelapse)
+  }, 1).primeTower?.sizing
+  assert.deepEqual([sizing('1')?.needWipeTower, sizing('1')?.hasSmoothTimelapse], [true, true])
+  assert.deepEqual([sizing('0')?.needWipeTower, sizing('0')?.hasSmoothTimelapse], [false, false])
+})
+
+test('an unplaced tower goes to the corner its printer wants, and a placed one stays', () => {
+  const tower = (settings: Record<string, unknown>) => buildSceneManifest({
+    rootModelXml: ROOT_MODEL_XML,
+    modelSettingsXml: MODEL_SETTINGS_XML,
+    projectSettingsJson: JSON.stringify({
+      enable_prime_tower: '1', prime_tower_width: '35', printable_area: ['0x0', '300x0', '300x300', '0x300'], ...settings
+    })
+  }, 1).primeTower
+  const position = (settings: Record<string, unknown>) => [tower(settings)?.x, tower(settings)?.y]
+
+  assert.deepEqual(position({ default_wipe_tower_pos: '1x0' }), [250, 15], 'front right, with room for the whole tower')
+  assert.deepEqual(position({ default_wipe_tower_pos: '0.0x1.0' }), [15, 250], 'back left')
+  assert.deepEqual(position({ default_wipe_tower_pos: '1x0', wipe_tower_x: ['80'], wipe_tower_y: ['90'] }), [80, 90])
+  assert.deepEqual(position({ default_wipe_tower_pos: 'nonsense' }), [165, 250])
+})
+
+test('a part whose component states no transform is kept, at its own origin', () => {
+  const rootModelXml = ROOT_MODEL_XML.replace(' p:path="/3D/Objects/object_1.model" transform="1 0 0 0 1 0 0 0 1 0 0 0"', ' p:path="/3D/Objects/object_1.model"')
+  assert.notEqual(rootModelXml, ROOT_MODEL_XML)
+  const scene = buildSceneManifest({ rootModelXml, modelSettingsXml: MODEL_SETTINGS_XML, projectSettingsJson: PROJECT_SETTINGS_JSON }, 1)
+  assert.deepEqual(scene.instances.map((instance) => instance.objectId), [3, 11])
+  assert.deepEqual(scene.instances[0]?.parts[0]?.transform, [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0])
 })

@@ -11,6 +11,7 @@ import type { LibraryThreeMfPrimeTower } from '@printstream/shared'
 import { threeMfPartSubtypeCarriesFilament } from '@printstream/shared'
 import { printableMeshBox } from '../editorGeometry'
 import { addedPartHostId, effectiveFilamentChanges, type EditorState } from './editorModel'
+import { liveSourceColorPaintMaterialIds } from './materialReplacement'
 import { collectColorPaintFilamentIds } from './supportPaint'
 
 interface BakedPlateMaterials {
@@ -33,12 +34,16 @@ export function shouldShowEditorPrimeTower(tower: LibraryThreeMfPrimeTower | nul
  * End the tower at the second-tallest material or last layer change, whichever is higher.
  * Helper volumes never extend printable height. A source material lacking its own mesh can purge
  * anywhere on the plate, so it conservatively keeps the tower to the printable top.
+ *
+ * @param sourcePaintByMesh The materials painted on in the saved file, which the session's own paint
+ *   does not hold. Without them a painted model reads as one material once its project is reopened.
  */
 export function computeEditorPrimeTowerHeight(
   state: EditorState | null,
   groups: ReadonlyMap<string, THREE.Group>,
   plateIndex: number,
-  bakedPlates: ReadonlyArray<BakedPlateMaterials> = []
+  bakedPlates: ReadonlyArray<BakedPlateMaterials> = [],
+  sourcePaintByMesh?: ReadonlyMap<string, ReadonlySet<number>>
 ): number {
   const plate = state?.plates.find((entry) => entry.index === plateIndex)
   if (!plate) return 0
@@ -68,6 +73,12 @@ export function computeEditorPrimeTowerHeight(
       for (const [key, codes] of Object.entries(paintByKey)) {
         if (Number.parseInt(key.split(':')[0] ?? '', 10) !== hostId) continue
         for (const code of Object.values(codes)) collectColorPaintFilamentIds(code, ids)
+      }
+    }
+    if (state && sourcePaintByMesh) {
+      const alone: EditorState = { ...state, plates: [{ ...plate, instances: [instance] }] }
+      for (const id of liveSourceColorPaintMaterialIds(alone, sourcePaintByMesh)) {
+        ids.add(state.baseFilamentIds?.[id] ?? id)
       }
     }
     for (const id of ids) filamentTop.set(id, Math.max(filamentTop.get(id) ?? 0, top))

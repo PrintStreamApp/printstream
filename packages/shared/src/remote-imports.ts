@@ -187,7 +187,7 @@ export type RemoteImportResolveResponse = z.infer<typeof remoteImportResolveResp
 
 /** A downloaded temporary model, with the actual filename used by the save picker. */
 export const remoteImportPreparedResponseSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   fileName: z.string().min(1),
   sizeBytes: z.number().int().nonnegative(),
   expiresAt: z.string().datetime()
@@ -213,7 +213,7 @@ export const remoteImportUrlImportRequestSchema = z.object({
   /** Editable base name; the downloaded file's actual extension is preserved. */
   outputFileName: z.string().trim().min(1).max(255).optional(),
   /** When present, use exactly these prepared bytes instead of downloading again. */
-  preparedImportId: z.string().uuid().optional()
+  preparedImportId: z.guid().optional()
 })
 
 export type RemoteImportUrlImportRequest = z.infer<typeof remoteImportUrlImportRequestSchema>

@@ -12,7 +12,7 @@ const { toast } = await import('../../lib/toast')
 afterEach(() => { cleanup(); toast.clear() })
 after(() => dom.window.close())
 
-function packingFixture(locked = false) {
+function packingFixture(locked = false, towerAt: { x: number; y: number } | null = null, side = 40, printsByObject = false) {
   const instance = {
     key: 'source', source: { kind: 'object' }, objectId: 7, instanceId: 0,
     name: 'Part', position: new THREE.Vector3(12, 12, 0), rotation: new THREE.Euler(),
@@ -22,8 +22,8 @@ function packingFixture(locked = false) {
     index: 1, plateId: 1, sourcePlateIndex: null, name: null,
     ...INHERITED_PLATE_SETTINGS,
     locked,
-    bed: { minX: 0, maxX: 40, minY: 0, maxY: 40, maxZ: 100, excludeAreas: [] },
-    instances: [instance], primeTower: null
+    bed: { minX: 0, maxX: side, minY: 0, maxY: side, maxZ: 100, excludeAreas: [] },
+    instances: [instance], primeTower: towerAt ? { ...towerAt, width: 20, sizing: {} as never } : null
   } satisfies EditorPlate
   const stateRef = { current: { plates: [plate] } as unknown as EditorState }
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(8, 8, 2), new THREE.MeshBasicMaterial())
@@ -31,6 +31,9 @@ function packingFixture(locked = false) {
   group.position.copy(instance.position)
   group.add(mesh)
   const groupByKeyRef = { current: new Map([[instance.key, group]]) }
+  const tower = towerAt ? new THREE.Object3D() : null
+  tower?.position.set(towerAt!.x + 10, towerAt!.y + 10, 0)
+  if (tower) tower.userData = { towerWidth: 20, towerDepth: 20 }
   const kinds: Array<'structure' | 'transform' | undefined> = []
   const updatePlates = (update: (plates: EditorPlate[]) => EditorPlate[], kind?: 'structure' | 'transform') => {
     kinds.push(kind)
@@ -40,9 +43,25 @@ function packingFixture(locked = false) {
     activePlateIndex: 1,
     stateRef,
     groupByKeyRef,
-    primeTowerObjRef: { current: null },
+    primeTowerObjRef: { current: tower },
+    printerModel: 'H3C',
+    printsByObject,
+    spacing: 0,
+    turnsModels: false,
     instanceNozzlesRef: { current: () => new Set<number>() },
-    updatePlates
+    updatePlates,
+    buildInstanceGroup: async () => null,
+    pendingScenePlatesRef: { current: new Set<number>() },
+    projectRevisionRef: { current: 0 },
+    sourcePaintByMesh: undefined,
+    processSettings: null,
+    projectFilamentCountRef: { current: 1 },
+    sourceIndex: null,
+    projectPrintsByObject: printsByObject,
+    projectMaterials: [],
+    setActivePlateIndex: () => {},
+    setSelectedKey: () => {},
+    setStaleEmbeddedPlates: () => {}
   }))
   return { ...view, stateRef, kinds, mesh }
 }
@@ -63,11 +82,45 @@ test('fill bed adds linked copies as one structure edit', () => {
 test('locked plates reject both automatic placement gestures', () => {
   const fixture = packingFixture(true)
   act(() => {
-    fixture.result.current.handleArrangeAll()
+    fixture.result.current.handleArrangeActivePlate()
     fixture.result.current.handleFillBedWithCopies('source')
   })
   assert.deepEqual(fixture.kinds, [])
   assert.equal(fixture.stateRef.current.plates[0]?.instances.length, 1)
   fixture.mesh.geometry.dispose()
   fixture.mesh.material.dispose()
+})
+
+test('auto-arrange centres the models and puts the prime tower beside them, in one edit', () => {
+  const fixture = packingFixture(false, { x: 118, y: 118 }, 256)
+  act(() => fixture.result.current.handleArrangeActivePlate())
+
+  const plate = fixture.stateRef.current.plates[0]!
+  const { position } = plate.instances[0]!
+  assert.ok(Math.abs(position.x - 128) < 4 && Math.abs(position.y - 128) < 4, 'the tower no longer holds the centre')
+  assert.ok(plate.primeTower!.x > position.x && plate.primeTower!.y + 20 < position.y, 'front right, where the H3C wants it')
+  assert.deepEqual(fixture.kinds, ['transform'])
+})
+
+test('the prime tower stays put when there is no room beside the models', () => {
+  const fixture = packingFixture(false, { x: 20, y: 20 })
+  act(() => fixture.result.current.handleArrangeActivePlate())
+  assert.deepEqual([fixture.stateRef.current.plates[0]!.primeTower!.x, fixture.stateRef.current.plates[0]!.primeTower!.y], [20, 20])
+})
+
+test('fill bed leaves room for the print head on a plate that prints by object', () => {
+  const together = packingFixture(false, null, 256)
+  const oneByOne = packingFixture(false, null, 256, true)
+  for (const fixture of [together, oneByOne]) {
+    // Taller than the nozzle sticks out, so the head cannot pass over it.
+    fixture.mesh.scale.z = 10
+    act(() => fixture.result.current.handleFillBedWithCopies('source'))
+  }
+  const placed = oneByOne.stateRef.current.plates[0]!.instances
+  assert.ok(placed.length > 1 && placed.length < together.stateRef.current.plates[0]!.instances.length)
+  placed.forEach((first, index) => placed.slice(index + 1).forEach((second) => {
+    const gapX = Math.abs(first.position.x - second.position.x) - 8
+    const gapY = Math.abs(first.position.y - second.position.y) - 8
+    assert.ok(Math.max(gapX, gapY) >= 95, `${gapX} by ${gapY}`)
+  }))
 })

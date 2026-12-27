@@ -3,7 +3,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Box, Card, CardContent, Chip, Divider, Stack, Typography } from '@mui/joy'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Printer3dRoundedIcon } from '../../components/Printer3dRoundedIcon'
-import { formatPrinterNozzleSizesLabel, getAmsLoadFilamentAvailability, getAmsRescanAvailability, getAmsUnloadFilamentAvailability, getPrinterCalibrationCapabilities, getPrinterDisplayCapabilities, getPrinterControlCapabilities, isPrinterActiveJobStage, isPrinterIdleCompatibleStage, wasPrintCancelled, type AmsSlot, type AmsUnit, type PrintJob, type PrinterActivePrintObjects, type PrinterCardContentSettings, type Printer, type PrinterCommand, type PrinterStatus } from '@printstream/shared'
+import { formatPrinterNozzleSizesLabel, getAmsLoadFilamentAvailability, getAmsRescanAvailability, getAmsUnloadFilamentAvailability, getPrinterCalibrationCapabilities, getPrinterDisplayCapabilities, getPrinterControlCapabilities, isPrinterActiveJobStage, isPrinterIdleCompatibleStage, needsSpoolChangeAtPrinter, wasPrintCancelled, type AmsSlot, type AmsUnit, type PrintJob, type PrinterActivePrintObjects, type PrinterCardContentSettings, type Printer, type PrinterCommand, type PrinterStatus } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
 import { buildApiUrl } from '../../lib/apiUrl'
 import { usePluginCatalogQuery } from '../../lib/pluginCatalogQuery'
@@ -53,9 +53,10 @@ import {
 import { SkipObjectsModal } from './PrinterCardDialogs'
 import { PrinterControlDialogs } from './PrinterControlDialogs'
 import { PrinterAttentionDialogs } from './PrinterAttentionDialogs'
+import { FilamentChangeNotice } from './FilamentChangeNotice'
 import { PrinterCardAmsGrid } from './PrinterCardAmsGrid'
 import { PrinterCardMetrics } from './PrinterCardMetrics'
-import { PrinterCardAttentionSummary } from './PrinterCardAttentionSummary'
+import { PrinterCardAttentionSummary, SpoolChangeAtPrinterNote } from './PrinterCardAttentionSummary'
 import { usePrinterCardFooterActions } from './usePrinterCardFooterActions'
 import { usePrinterRecoveryActions } from './usePrinterRecoveryActions'
 import { useLayerSummaryFit } from './useLayerSummaryFit'
@@ -192,6 +193,7 @@ function PrinterCardComponent({
   )
   const [calibrationDialogOpen, setCalibrationDialogOpen] = useState(false)
   const [controlsDialogOpen, setControlsDialogOpen] = useState(false)
+  const [nozzleRackDialogOpen, setNozzleRackDialogOpen] = useState(false)
   const [controlsDialogInitialTab, setControlsDialogInitialTab] = useState<PrinterControlsDialogTab>('printer')
   const [skipObjectDialogOpen, setSkipObjectDialogOpen] = useState(false)
   const queryClient = useQueryClient()
@@ -219,10 +221,20 @@ function PrinterCardComponent({
         toast.success(tr('printer.toast.setting-updated'))
       } else if (command.type === 'controlNozzleRack') {
         toast.success(command.action === 'refreshAll' ? tr('printer.control.hotend-reread-requested') : tr('printer.control.nozzle-rack-move-requested'))
+      } else if (command.type === 'rereadNozzleRackHotend') {
+        toast.success(tr('printer.control.hotend-reread-requested'))
+      } else if (command.type === 'moveNozzleRackHotend') {
+        toast.success(tr('printer.control.hotend-move-requested'))
+      } else if (command.type === 'retryAmsFilamentChange') {
+        toast.success(tr('filament.change.retry-requested'))
+      } else if (command.type === 'stopAmsFilamentChange') {
+        toast.success(tr('filament.change.stop-requested'))
       } else if (command.type === 'setAmsUserSettings') {
         toast.success(tr('printer.toast.ams-settings-updated'))
       } else if (command.type === 'setAmsFilamentBackup') {
         toast.success(command.enabled ? tr('printer.toast.ams-backup-enabled') : tr('printer.toast.ams-backup-disabled'))
+      } else if (command.type === 'changeAmsSpools') {
+        toast.success(command.action === 'load' ? tr('printer.toast.spools-load-requested') : tr('printer.toast.spools-unload-requested'))
       } else if (command.type === 'switchAmsFirmware') {
         toast.success(tr('printer.toast.ams-type-switch-requested'))
       } else if (command.type === 'resetAmsOrder') {
@@ -253,8 +265,17 @@ function PrinterCardComponent({
         command.type === 'setSmartNozzleBlobDetection' ||
         command.type === 'setCameraResolution' ||
         command.type === 'controlNozzleRack' ||
+        command.type === 'moveNozzleRackHotend' ||
+        command.type === 'rereadNozzleRackHotend' ||
+        command.type === 'stopAmsFilamentChange' ||
+        command.type === 'retryAmsFilamentChange' ||
         command.type === 'setAmsUserSettings' ||
         command.type === 'setAmsFilamentBackup' ||
+        command.type === 'addAmsBackup' ||
+        command.type === 'removeAmsBackup' ||
+        command.type === 'moveAmsBackup' ||
+        command.type === 'resetAmsBackups' ||
+        command.type === 'changeAmsSpools' ||
         command.type === 'switchAmsFirmware' ||
         command.type === 'resetAmsOrder' ||
         command.type === 'startAmsDrying' ||
@@ -540,7 +561,7 @@ function PrinterCardComponent({
   // (`amsSlotQuickActionCommand`), with the slot edit modal's default heater target.
   const slotQuickAction = (action: AmsSlotQuickAction) => (
     canManagePrinter
-      ? (unit: AmsUnit, slot: AmsSlot) => sendCommand.mutate(amsSlotQuickActionCommand(action, unit, slot))
+      ? (unit: AmsUnit, slot: AmsSlot) => sendCommand.mutate(amsSlotQuickActionCommand(action, unit, slot, status))
       : undefined
   )
   const rescanAmsSlot = slotQuickAction('rescan')
@@ -1030,6 +1051,7 @@ function PrinterCardComponent({
             onClear={clearActivePrinterError}
           />
         )}
+        {needsSpoolChangeAtPrinter(status) && <SpoolChangeAtPrinterNote />}
 
         {isOnline && status && (
           contentSettings.nozzleTemperatures
@@ -1047,7 +1069,7 @@ function PrinterCardComponent({
             canOpenControls={canOpenControls}
             onOpenTemperatureControls={() => openControlsDialog('temperature')}
             onOpenSpeedControls={() => openControlsDialog('speed')}
-            onOpenNozzleControls={() => openControlsDialog('nozzles')}
+            onOpenNozzleRack={() => setNozzleRackDialogOpen(true)}
             onOpenTrackSwitchControls={() => openControlsDialog('trackSwitch')}
             showChamberTemperature={showChamberTemperature}
             chamberTemperature={chamberTemperature}
@@ -1057,6 +1079,13 @@ function PrinterCardComponent({
           />
         )}
 
+        {isOnline && (
+          <FilamentChangeNotice
+            status={status}
+            submitting={sendCommand.isPending}
+            onRetry={canControlPrinter ? () => sendCommand.mutate({ type: 'retryAmsFilamentChange' }) : undefined}
+          />
+        )}
         {contentSettings.amsCards && isOnline && (amsUnits.length > 0 || externalSpools.length > 0) && (
           <PrinterCardAmsGrid
             amsUnits={amsUnits}
@@ -1138,8 +1167,10 @@ function PrinterCardComponent({
         assistantOpen={assistantDialogOpen}
         assistantCanOpenLiveView={canOpenAssistantLiveView && jumpToLiveViewAvailability.allowed}
         assistantCanLoadFilament={showLoadFilamentAction && filamentRecoverySources.length > 0}
+        assistantCanResume={canControlPrinter && showResumeAction && resumeAvailability.allowed && !sendCommand.isPending}
         onCloseAssistant={() => setAssistantDialogOpen(false)}
         onRequestLiveView={() => setCameraDialogOpenRequestedAt(Date.now())}
+        onResume={requestResumePrint}
       />
       <PrinterControlDialogs
         printer={printer}
@@ -1155,6 +1186,8 @@ function PrinterCardComponent({
         controlCapabilities={controlCapabilities}
         controlsInitialTab={controlsDialogInitialTab}
         onCloseControls={() => setControlsDialogOpen(false)}
+        nozzleRackOpen={nozzleRackDialogOpen}
+        onCloseNozzleRack={() => setNozzleRackDialogOpen(false)}
         printerSettingsOpen={printerSettingsDialogOpen}
         onClosePrinterSettings={() => setPrinterSettingsDialogOpen(false)}
       />

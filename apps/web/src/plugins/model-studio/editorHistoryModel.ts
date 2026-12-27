@@ -16,8 +16,14 @@
  *   edit after undoing always gets a fresh id, so branching never collides into a
  *   false "clean".
  * - **Non-undoable edits** (material profile/colour/nozzle changes, which are not
- *   snapshotted) set a sticky flag that only clears on save, since undo cannot
+ *   snapshotted) stay dirty until a save that began after them, since undo cannot
  *   reverse them.
+ *
+ * A save takes time, and what it writes is the project as it was when it began. So it asks for a
+ * {@link SavePoint} first and hands that back when it succeeds: an edit made in between is still
+ * unsaved work.
+ *
+ * Separate from both is {@link EditorHistoryModel.revision}, which only says "something changed".
  */
 import { type EditorHistoryEntry } from './editorGeometry'
 
@@ -25,6 +31,12 @@ import { type EditorHistoryEntry } from './editorGeometry'
 interface HistoryFrame {
   entry: EditorHistoryEntry
   version: number
+}
+
+/** The project at one moment, for a save to name what it wrote. */
+export interface SavePoint {
+  version: number
+  revision: number
 }
 
 /** Applies a restore for `entry` (side effect) and returns the inverse entry for the opposite stack. */
@@ -39,8 +51,11 @@ export class EditorHistoryModel {
   private currentVersion = 0
   /** Version id captured at the last save (0 = the freshly loaded/seeded state). */
   private savedVersion = 0
-  /** Sticky flag for edits undo cannot reverse; cleared only on save. */
-  private nonUndoableDirty = false
+  /** Revision at the last save. */
+  private savedRevision = 0
+  /** Revision of the latest edit undo cannot reverse; 0 = none yet. Dirty until a later save. */
+  private nonUndoableRevision = 0
+  private changeCount = 0
 
   constructor(private readonly limit = 100) {}
 
@@ -53,7 +68,25 @@ export class EditorHistoryModel {
   }
 
   get isDirty(): boolean {
-    return this.nonUndoableDirty || this.currentVersion !== this.savedVersion
+    return this.nonUndoableRevision > this.savedRevision || this.currentVersion !== this.savedVersion
+  }
+
+  /**
+   * Counts every change to the project, undo and redo included, and never goes back. Background work
+   * compares it to find out whether the project is still the one it started from.
+   */
+  get revision(): number {
+    return this.changeCount
+  }
+
+  /** Count a change that is no undo step of its own: one folded into the step before, or a derived one. */
+  noteChange(): void {
+    this.changeCount += 1
+  }
+
+  /** Name the project as it is now, for {@link markSaved} once it has been written. */
+  savePoint(): SavePoint {
+    return { version: this.currentVersion, revision: this.changeCount }
   }
 
   /**
@@ -66,11 +99,13 @@ export class EditorHistoryModel {
     this.versionCounter += 1
     this.currentVersion = this.versionCounter
     this.future = []
+    this.noteChange()
   }
 
   /** Flag a non-undoable edit dirty until the next save. */
   markNonUndoableDirty(): void {
-    this.nonUndoableDirty = true
+    this.noteChange()
+    this.nonUndoableRevision = this.changeCount
   }
 
   /** Undo the last checkpoint via `applyAndInvert`; returns false if there is nothing to undo. */
@@ -81,6 +116,7 @@ export class EditorHistoryModel {
     const inverse = applyAndInvert(frame.entry)
     this.future.push({ entry: inverse, version: leavingVersion })
     this.currentVersion = frame.version
+    this.noteChange()
     return true
   }
 
@@ -92,13 +128,18 @@ export class EditorHistoryModel {
     const inverse = applyAndInvert(frame.entry)
     this.past.push({ entry: inverse, version: leavingVersion })
     this.currentVersion = frame.version
+    this.noteChange()
     return true
   }
 
-  /** Mark the current state as saved: clears non-undoable dirtiness and the version delta. */
-  markSaved(): void {
-    this.savedVersion = this.currentVersion
-    this.nonUndoableDirty = false
+  /**
+   * Adopt a written state as the saved one. Edits made after `point` stay unsaved work.
+   *
+   * @param point what was written; left out, the project as it is now
+   */
+  markSaved(point: SavePoint = this.savePoint()): void {
+    this.savedVersion = point.version
+    this.savedRevision = point.revision
   }
 
   /**

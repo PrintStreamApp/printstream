@@ -16,19 +16,84 @@
  *
  * **Surface mode is the default**, as it is in BambuStudio: text follows the surface it sits on, so
  * text placed in a bore wraps around it rather than hovering flat above the rim.
+ *
+ * **Controls appear when they have something to act on.** Line spacing needs a second line, and
+ * alignment is offered with it (or when a reopened text already names an edge). Letter rotation
+ * sits behind Advanced, as it does in BambuStudio, because most text never needs it.
  */
-import { Alert, Button, Checkbox, FormControl, FormLabel, Input, Option, Select, Slider, Stack, Typography } from '@mui/joy'
+import {
+  Alert, Button, Checkbox, FormControl, FormLabel, IconButton, Option, Select, Slider, Stack, Textarea,
+  ToggleButtonGroup, Typography
+} from '@mui/joy'
+import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded'
+import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded'
+import FormatAlignCenterRoundedIcon from '@mui/icons-material/FormatAlignCenterRounded'
+import FormatAlignLeftRoundedIcon from '@mui/icons-material/FormatAlignLeftRounded'
+import FormatAlignRightRoundedIcon from '@mui/icons-material/FormatAlignRightRounded'
 import TextFieldsRoundedIcon from '@mui/icons-material/TextFieldsRounded'
 import UploadFileRoundedIcon from '@mui/icons-material/UploadFileRounded'
-import { useRef } from 'react'
-import { TEXT_INFO_LIMITS, type TextSurfaceType } from '@printstream/shared/three-mf'
+import type { Font } from 'opentype.js'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { TEXT_INFO_LIMITS, type TextHorizontalAlign, type TextSurfaceType } from '@printstream/shared/three-mf'
 import type { SceneEditPartSubtype } from '@printstream/shared'
-import type { TextToolValue } from './lib/textToolValue'
-import { TOOL_PANEL_ANCHOR } from './editorPanels'
-import { TOOL_PANEL_Z_INDEX } from './editorLayers'
-import { hasBundledCut, type TextFontFace } from './lib/textFonts'
-import { NumberField } from './NumberField'
+import { textLineCount, type TextToolValue } from './lib/textToolValue'
+import type { TextToolUpdate } from './useTextEditSteps'
+import { EditorToolPanelFrame } from './EditorToolPanelFrame'
+import { BUNDLED_FAMILIES, hasBundledCut, loadBundledFont, parsedFont, textFaceFor, type TextFontFace } from './lib/textFonts'
+import { lineGapLimits, missingCharacters } from './lib/textLayout'
+import { ClampedNumberField } from '../../components/ClampedNumberField'
 import { tr, useTr } from '../../localization/i18n'
+
+/** Left, centre and right, in the order they are drawn. */
+function textAlignments(): ReadonlyArray<{ value: TextHorizontalAlign; label: string; icon: ReactNode }> {
+  return [
+    { value: 'left', label: tr('editor.text.align-left'), icon: <FormatAlignLeftRoundedIcon /> },
+    { value: 'center', label: tr('editor.text.align-center'), icon: <FormatAlignCenterRoundedIcon /> },
+    { value: 'right', label: tr('editor.text.align-right'), icon: <FormatAlignRightRoundedIcon /> }
+  ]
+}
+
+/** A millimetre value as the two decimals the panel shows, so a converted gap is not 2.001953125. */
+function toHundredths(value: number): number {
+  return Math.round(value * 100) / 100
+}
+
+/**
+ * The parsed font the form names, or null until it is loaded.
+ *
+ * The editor is already loading it for the geometry, and it is cached once it arrives.
+ */
+function useFormFont(value: TextToolValue, userFaces: readonly TextFontFace[]): Font | null {
+  const { family, bold, italic } = value
+  const [font, setFont] = useState<Font | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    const face = textFaceFor(family, bold, italic, userFaces)
+
+    /** Resolve the face's font, from this session's cache when it is already there. */
+    const load = async (): Promise<void> => {
+      const loaded = face ? parsedFont(face.id) ?? await loadBundledFont(face) : null
+      if (!cancelled) setFont(loaded)
+    }
+    // A font that fails to load is reported by the editor's own rebuild.
+    void load().catch(() => { if (!cancelled) setFont(null) })
+
+    return () => { cancelled = true }
+  }, [family, bold, italic, userFaces])
+
+  return font
+}
+
+/**
+ * The line spacing the current font and size allow, in mm. The range follows the font's own line
+ * height; with no font yet it is BambuStudio's own fallback.
+ */
+function lineSpacingLimitsFor(font: Font | null, fontSize: number): { min: number; max: number } {
+  const limits = font ? lineGapLimits(font, fontSize) : TEXT_INFO_LIMITS.lineGap
+  // Rounded inward, so a limit the field shows is one it accepts.
+  return { min: Math.ceil(limits.min * 100) / 100, max: Math.floor(limits.max * 100) / 100 }
+}
 
 /** Studio's Join / Cut / Modifier, as the part subtypes they already are here. */
 function textOperations(): ReadonlyArray<{ value: SceneEditPartSubtype; label: string; hint: string }> {
@@ -60,11 +125,17 @@ export interface TextToolPanelProps {
    * are not offered rather than being offered and doing nothing.
    */
   hasHost: boolean
+  /**
+   * Largest side of the print volume, mm. Size, thickness and sink depth stop there, as they do in
+   * BambuStudio; absent means the volume is not known and the shared ceiling applies.
+   */
+  maxExtent?: number
   families: readonly string[]
   /** Faces the user loaded this session, offered alongside the bundled families. */
   userFaces: readonly TextFontFace[]
   busy: boolean
-  onChange: (value: TextToolValue) => void
+  /** Takes a function of the newest settings: two settings can change before the next render. */
+  onChange: (update: TextToolUpdate) => void
   onLoadFontFile: (file: File) => void
   /** Delete the text part being edited and leave the tool. */
   onRemove: () => void
@@ -72,41 +143,63 @@ export interface TextToolPanelProps {
 }
 
 export function TextToolPanel({
-  value, hasHost, families, userFaces, busy, onChange, onLoadFontFile, onRemove, onClose
+  value, hasHost, maxExtent, families, userFaces, busy, onChange, onLoadFontFile, onRemove, onClose
 }: TextToolPanelProps) {
   const { tr } = useTr()
   const filePicker = useRef<HTMLInputElement | null>(null)
+  // Open from the start for a text that already turns its letters, so the setting is not hidden.
+  const [advancedOpen, setAdvancedOpen] = useState(Boolean(value.charRotation))
+  const font = useFormFont(value, userFaces)
+  const lineSpacingLimits = lineSpacingLimitsFor(font, value.fontSize)
+  const missing = font ? missingCharacters(font, value.text) : []
+
+  const multiLine = textLineCount(value.text) > 1
+  const alignment = value.horizontalAlign ?? 'center'
+  const letterRotation = value.charRotation ?? 0
+  /** A field's own floor, up to the print volume when it is known. */
+  const upToVolume = (limits: { min: number; max: number }): { min: number; max: number } => ({
+    min: limits.min,
+    max: maxExtent && maxExtent > limits.min ? maxExtent : limits.max
+  })
   const set = <K extends keyof TextToolValue>(key: K, next: TextToolValue[K]): void =>
-    onChange({ ...value, [key]: next })
+    onChange((current) => ({ ...current, [key]: next }))
 
   const userFamily = userFaces.some((face) => face.family === value.family)
+  // A text from another computer, or from a font file loaded before the page was reopened.
+  const fontUnavailable = textFaceFor(value.family, value.bold, value.italic, userFaces) === null
+  const substituteFamily = BUNDLED_FAMILIES[0]!
   // A user-loaded file is one cut; there is no bold/italic sibling to switch to.
   const boldAvailable = userFamily ? false : hasBundledCut(value.family, true, value.italic)
   const italicAvailable = userFamily ? false : hasBundledCut(value.family, value.bold, true)
 
   return (
-    <Stack
-      spacing={1}
-      sx={{
-        position: 'absolute', ...TOOL_PANEL_ANCHOR, zIndex: TOOL_PANEL_Z_INDEX,
-        p: 1.25, borderRadius: 'sm', boxShadow: 'sm', bgcolor: 'background.level1',
-        width: 'min(300px, calc(100% - 16px))', maxHeight: 'calc(100% - 16px)', overflowY: 'auto'
-      }}
+    <EditorToolPanelFrame
+      title={tr('editor.text.title')}
+      icon={<TextFieldsRoundedIcon />}
+      width={300}
     >
-      <Typography level="title-sm" startDecorator={<TextFieldsRoundedIcon />}>{tr('editor.text.title')}</Typography>
       <Typography level="body-xs" textColor="text.tertiary">
         {hasHost
           ? tr('editor.text.on-model-hint')
           : tr('editor.text.own-model-hint')}
       </Typography>
 
-      <Input
+      {/* Enter starts a new line, as in BambuStudio; Ctrl or Cmd with Enter leaves the field. */}
+      <Textarea
         size="sm"
         autoFocus
+        minRows={1}
+        maxRows={4}
         value={value.text}
         onChange={(event) => set('text', event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault()
+            event.currentTarget.blur()
+          }
+        }}
         placeholder={tr('editor.text.placeholder')}
-        slotProps={{ input: { 'aria-label': tr('editor.text.title') } }}
+        slotProps={{ textarea: { 'aria-label': tr('editor.text.title') } }}
       />
 
       <FormControl size="sm">
@@ -116,6 +209,11 @@ export function TextToolPanel({
           value={value.family}
           onChange={(_event, next) => { if (next) set('family', next) }}
         >
+          {fontUnavailable && (
+            <Option value={value.family} disabled>
+              {tr('editor.text.font-unavailable-option', { family: value.family })}
+            </Option>
+          )}
           {families.map((family) => <Option key={family} value={family}>{family}</Option>)}
           {userFaces.map((face) => <Option key={face.id} value={face.family}>{face.family}</Option>)}
         </Select>
@@ -151,7 +249,22 @@ export function TextToolPanel({
         />
       </Stack>
 
-      {(!boldAvailable && value.bold) || (!italicAvailable && value.italic) ? (
+      {fontUnavailable && (
+        <Alert size="sm" color="warning" variant="soft" sx={{ flexDirection: 'column', alignItems: 'flex-start', gap: 1 }}>
+          <Typography level="body-xs">{tr('editor.text.font-unavailable', { family: value.family })}</Typography>
+          <Button size="sm" variant="outlined" color="warning" onClick={() => set('family', substituteFamily)}>
+            {tr('editor.text.use-font', { family: substituteFamily })}
+          </Button>
+        </Alert>
+      )}
+      {missing.length > 0 && (
+        <Alert size="sm" color="warning" variant="soft">
+          <Typography level="body-xs">
+            {tr('editor.text.missing-characters', { family: value.family, characters: missing.join(' ') })}
+          </Typography>
+        </Alert>
+      )}
+      {!fontUnavailable && ((!boldAvailable && value.bold) || (!italicAvailable && value.italic)) ? (
         <Alert size="sm" color="neutral" variant="soft">
           <Typography level="body-xs">
             {!boldAvailable && value.bold ? tr('editor.text.no-bold-cut') : tr('editor.text.no-italic-cut')}
@@ -159,23 +272,50 @@ export function TextToolPanel({
         </Alert>
       ) : null}
 
-      <NumberField
-        label={tr('editor.text.size')} value={value.fontSize} limits={TEXT_INFO_LIMITS.fontSize}
+      <ClampedNumberField
+        label={tr('editor.text.size')} value={value.fontSize} limits={upToVolume(TEXT_INFO_LIMITS.fontSize)}
         onChange={(next) => set('fontSize', next)}
       />
-      <NumberField
-        label={tr('editor.text.thickness')} value={value.thickness} limits={TEXT_INFO_LIMITS.thickness}
+      <ClampedNumberField
+        label={tr('editor.text.thickness')} value={value.thickness}
+        limits={upToVolume(TEXT_INFO_LIMITS.thickness)}
         onChange={(next) => set('thickness', next)}
       />
-      <NumberField
+      <ClampedNumberField
         label={tr('editor.text.letter-spacing')} value={value.textGap} limits={TEXT_INFO_LIMITS.textGap}
         onChange={(next) => set('textGap', next)}
       />
-      {/* Meaningless for Cut, whose whole depth is inside the model by construction, and for text
-          standing on its own, which has no surface to sink into. */}
-      {hasHost && value.operation !== 'negative_part' && (
-        <NumberField
-          label={tr('editor.text.sink')} value={value.embeddedDepth} limits={TEXT_INFO_LIMITS.embeddedDepth}
+      {multiLine && (
+        <ClampedNumberField
+          label={tr('editor.text.line-spacing')} value={toHundredths(value.lineGap ?? 0)}
+          limits={lineSpacingLimits}
+          onChange={(next) => set('lineGap', next)}
+        />
+      )}
+      {/* Offered with a second line, and kept for a single line that already names an edge so it can
+          be seen and put back. */}
+      {(multiLine || alignment !== 'center') && (
+        <FormControl size="sm">
+          <FormLabel>{tr('editor.text.alignment')}</FormLabel>
+          <ToggleButtonGroup
+            size="sm"
+            value={alignment}
+            onChange={(_event, next) => { if (next) set('horizontalAlign', next) }}
+          >
+            {textAlignments().map((entry) => (
+              <IconButton key={entry.value} value={entry.value} title={entry.label} aria-label={entry.label} sx={{ flex: 1 }}>
+                {entry.icon}
+              </IconButton>
+            ))}
+          </ToggleButtonGroup>
+        </FormControl>
+      )}
+      {/* For every operation, as in BambuStudio: it deepens a Cut. Text standing on its own has no
+          surface to sink into. */}
+      {hasHost && (
+        <ClampedNumberField
+          label={tr('editor.text.sink')} value={value.embeddedDepth}
+          limits={upToVolume(TEXT_INFO_LIMITS.embeddedDepth)}
           onChange={(next) => set('embeddedDepth', next)}
         />
       )}
@@ -231,11 +371,35 @@ export function TextToolPanel({
         </Typography>
       )}
 
+      <Button
+        size="sm" variant="plain" color="neutral"
+        startDecorator={advancedOpen ? <ExpandMoreRoundedIcon /> : <ChevronRightRoundedIcon />}
+        aria-expanded={advancedOpen}
+        onClick={() => setAdvancedOpen((open) => !open)}
+        sx={{ alignSelf: 'flex-start', px: 0.5 }}
+      >
+        {tr('printer.material.advanced')}
+      </Button>
+      {advancedOpen && (
+        <Stack spacing={0.5}>
+          <Typography level="body-xs" textColor="text.tertiary">
+            {tr('editor.text.letter-rotation-value', { angle: letterRotation })}
+          </Typography>
+          <Slider
+            size="sm" min={TEXT_INFO_LIMITS.charRotation.min} max={TEXT_INFO_LIMITS.charRotation.max} step={1}
+            value={letterRotation}
+            onChange={(_event, next) => set('charRotation', next as number)}
+            aria-label={tr('editor.text.letter-rotation')}
+          />
+          <Typography level="body-xs" textColor="text.tertiary">{tr('editor.text.letter-rotation-hint')}</Typography>
+        </Stack>
+      )}
+
       <Stack direction="row" spacing={0.75} justifyContent="space-between">
         <Button size="sm" variant="plain" color="danger" onClick={onRemove}>{tr('common.remove')}</Button>
         <Button size="sm" loading={busy} onClick={onClose}>{tr('common.done')}</Button>
       </Stack>
-    </Stack>
+    </EditorToolPanelFrame>
   )
 }
 

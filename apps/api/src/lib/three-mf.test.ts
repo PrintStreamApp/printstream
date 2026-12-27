@@ -275,6 +275,21 @@ test('buildThreeMfIndex prefers concrete slice_info filament usage over conflict
   assert.equal(index.plates[0]?.filaments[2]?.nozzleId, 0)
 })
 
+test('buildThreeMfIndex reads the time a slice spends changing each filament, when it is recorded', () => {
+  const index = buildThreeMfIndex(`
+<config>
+  <plate>
+    <metadata key="index" value="1"/>
+    <filament id="1" type="PLA" color="#FF0000" used_m="6.21" used_g="18.83" total_load_time="1102.00" total_unload_time="1064.00"/>
+    <filament id="2" type="PLA" color="#00FF00" used_m="9.13" used_g="27.68"/>
+  </plate>
+</config>
+`.trim(), null)
+
+  assert.equal(index.plates[0]?.filaments[0]?.changeSeconds, 2166)
+  assert.equal(index.plates[0]?.filaments[1]?.changeSeconds, undefined)
+})
+
 // The editor-save nozzle-persistence path: applyNozzleAssignmentToProjectSettings +
 // rewriteSliceInfoNozzleGroups must be the exact inverse of extractNozzleMapping so a nozzle
 // pick round-trips back through buildThreeMfIndex. Written as read->write->read to lock the
@@ -2014,7 +2029,8 @@ test('a part sharing its mesh id with siblings moves alone', async () => {
         { objectId: 3, plateIndex: 1, position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 } }
       ],
       partTransforms: [{ objectId: 3, partIndex: 2, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1, 99, 0, 0] }],
-      partTypeChanges: [{ objectId: 3, partIndex: 3, subtype: 'support_blocker' }]
+      partTypeChanges: [{ objectId: 3, partIndex: 3, subtype: 'support_blocker' }],
+      partNames: [{ objectId: 3, partIndex: 1, name: 'Lid & "hinge" $1' }]
     }
     await writeArrangedThreeMf(sourcePath, outputPath, edit)
 
@@ -2031,6 +2047,9 @@ test('a part sharing its mesh id with siblings moves alone', async () => {
     const settings = (await readEntry(outputPath, 'Metadata/model_settings.config')).toString('utf8')
     const subtypes = [...settings.matchAll(/<part id="\d+" subtype="([^"]*)"/g)].map((match) => match[1])
     assert.deepEqual(subtypes, ['normal_part', 'modifier_part', 'modifier_part', 'support_blocker'])
+    // So does a new name, whatever characters it has.
+    const names = [...settings.matchAll(/<part [^>]*>\s*<metadata key="name" value="([^"]*)"/g)].map((match) => match[1])
+    assert.deepEqual(names, ['Mount', 'Lid &amp; &quot;hinge&quot; $1', 'Cube', 'Cube'])
   } finally {
     await rm(tempDir, { recursive: true, force: true })
   }
@@ -3010,12 +3029,15 @@ test('importPartTypes makes a carried modifier bake as a modifier, not printed g
         { importId: 'imp-1', plateIndex: 1, position: { x: 10, y: 20, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, filamentId: 1 }
       ],
       filaments: [{ color: '#00AE42', type: 'PLA', settingsId: 'Slot 1' }],
-      importPartTypes: [{ importId: 'imp-1', partIndex: 1, subtype: 'modifier_part' }]
+      importPartTypes: [{ importId: 'imp-1', partIndex: 1, subtype: 'modifier_part' }],
+      importPartNames: [{ importId: 'imp-1', partIndex: 1, name: 'Hole' }]
     }, imports)
 
     const settingsXml = (await readEntry(outputPath, 'Metadata/model_settings.config')).toString('utf8')
     const subtypes = [...settingsXml.matchAll(/<part\b[^>]*subtype="([^"]*)"/g)].map((match) => match[1])
     assert.deepEqual(subtypes, ['normal_part', 'modifier_part'])
+    const names = [...settingsXml.matchAll(/<part [^>]*>\s*<metadata key="name" value="([^"]*)"/g)].map((match) => match[1])
+    assert.deepEqual(names, ['Cylinder', 'Hole'], 'a solid renamed before the first save keeps its name')
   } finally {
     await rm(tempDir, { recursive: true, force: true })
   }
@@ -3884,6 +3906,50 @@ test('buildEditedThreeMf omits a REMOVED body so the surviving parts keep their 
   }
 })
 
+test('buildEditedThreeMf omits a removed body on an independent COPY and leaves its source alone', async () => {
+  const { buildEditedThreeMf } = await import('./three-mf.js')
+  const tempDir = await mkdtemp(path.join(tmpdir(), 'bambu-three-mf-removed-copy-body-'))
+  const basePath = path.join(tempDir, 'base.3mf')
+  const outputPath = path.join(tempDir, 'edited.3mf')
+  try {
+    const quad = {
+      positions: [0, 0, 0, 10, 0, 0, 10, 10, 0, 0, 10, 0],
+      indices: [0, 1, 2, 0, 2, 3],
+      bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 10, y: 10, z: 0 } }
+    }
+    const placed = { plateIndex: 1, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 } }
+    await buildEditedThreeMf(null, basePath, {
+      plates: [{ index: 1 }],
+      instances: [{ ...placed, importId: 'imp-1', position: { x: 0, y: 0, z: 0 } }]
+    }, [{ importId: 'imp-1', name: 'Widget', mesh: quad }])
+
+    // The copy is named by its negative placeholder everywhere until the bake gives it a real id.
+    await buildEditedThreeMf(basePath, outputPath, {
+      plates: [{ index: 1 }],
+      instances: [
+        { ...placed, objectId: 1, position: { x: 0, y: 0, z: 0 } },
+        { ...placed, objectId: -1, position: { x: 40, y: 0, z: 0 } }
+      ],
+      objectClones: [{ objectId: -1, sourceObjectId: 1 }],
+      addedParts: [
+        { objectId: -1, meshImportId: 'part-1', subtype: 'normal_part', name: 'Keeper', matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 2] }
+      ],
+      removedObjectBodies: [{ objectId: -1 }]
+    }, [{ importId: 'part-1', name: 'Keeper', mesh: quad }])
+
+    const modelXml = (await readEntry(outputPath, '3D/3dmodel.model')).toString('utf8')
+    const objectXml = (id: number) => modelXml.match(new RegExp(`<object id="${id}"[^>]*>[\\s\\S]*?</object>`))?.[0] ?? ''
+    const scene = await readSceneManifest(outputPath, 1)
+    const copyId = scene.instances.map((entry) => entry.objectId).find((id) => id !== 1)
+    assert.ok(copyId)
+    assert.equal((objectXml(copyId).match(/<component /g) ?? []).length, 1, 'the copy keeps only its added part')
+    assert.doesNotMatch(objectXml(copyId), /<mesh\b/)
+    assert.match(objectXml(1), /<mesh\b/, 'the source keeps its body')
+  } finally {
+    await rm(tempDir, { recursive: true, force: true })
+  }
+})
+
 test('buildEditedThreeMf keeps the body when it is NOT flagged removed', async () => {
   // The inverse, so the flag cannot quietly start dropping geometry: the same edit without
   // `removedObjectBodies` still wraps the inline mesh as component 0.
@@ -4128,7 +4194,8 @@ test('paint, brim ears and repair all apply to a NOT-YET-SAVED import', async ()
 
     const ears = (await readEntry(outputPath, 'Metadata/brim_ear_points.txt')).toString('utf8')
     assert.match(ears, /brim_points_format_version=0/)
-    assert.match(ears, /object_id=1\|1\.000000 2\.000000 0\.000000 3\.000000/)
+    // Written from the middle of the object's one part, which is where BambuStudio measures from.
+    assert.match(ears, /origins=1:5\.000000,5\.000000,0\.000000\nobject_id=1\|-4\.000000 -3\.000000 0\.000000 3\.000000/)
   } finally {
     await rm(tempDir, { recursive: true, force: true })
   }
@@ -4192,7 +4259,7 @@ test('readSceneManifest reads the prime tower; buildEditedThreeMf persists a mov
     // Config omits the sizing keys, so the parser fills in BambuStudio's defaults.
     const DEFAULT_SIZING = {
       wipeVolume: 45, layerHeight: 0.2, infillGap: 1.5, ribWall: true,
-      ribWidth: 8, extraRibLength: 0, extruderCount: 1, needWipeTower: false, spiralMode: false
+      ribWidth: 8, extraRibLength: 0, brimWidth: 3, extruderCount: 1, needWipeTower: false, spiralMode: false, changeVolume: 0, changesHotends: false, hasWrappingDetection: false, hasSmoothTimelapse: false
     }
     const scene = await readSceneManifest(sourcePath, 1)
     assert.deepEqual(scene.primeTower, { x: 15, y: 220, width: 35, sizing: DEFAULT_SIZING })
@@ -4247,9 +4314,14 @@ test('readSceneManifest captures prime-tower sizing config (purge volume, layer 
       ribWall: false,
       ribWidth: 6,
       extraRibLength: 0,
+      brimWidth: 3,
       extruderCount: 2,       // two nozzle_diameter entries
       needWipeTower: false,
-      spiralMode: false
+      spiralMode: false,
+      changeVolume: 0,
+      changesHotends: false,
+      hasWrappingDetection: false,
+      hasSmoothTimelapse: false
     })
   } finally {
     await rm(tempDir, { recursive: true, force: true })

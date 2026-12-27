@@ -93,15 +93,11 @@
         width: min(100%, 460px);
         padding: 28px 24px 24px;
         border-radius: var(--app-splash-panel-radius);
-        border: 1px solid rgba(184, 202, 255, 0.14);
-        background:
-          linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02)),
-          rgba(7, 13, 22, 0.78);
-        box-shadow:
-          0 28px 70px rgba(0, 0, 0, 0.35),
-          inset 0 1px 0 rgba(255, 255, 255, 0.08);
-        backdrop-filter: blur(18px);
-        isolation: isolate;
+        /* Flat on purpose: one solid fill and one even border, so all four edges read the same.
+           An offset drop shadow, a top-lit gradient and an inset top highlight used to make the
+           top edge blur into the backdrop while the sides and bottom looked crisp. */
+        border: 1px solid rgba(184, 202, 255, 0.16);
+        background: #111821;
       }
 
       .app-splash__header {

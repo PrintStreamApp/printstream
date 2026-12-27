@@ -8,7 +8,7 @@
  * Shared because both surfaces need it: the api applies it as a second pass while preparing a slice,
  * and the browser composes it into its single bake when saving a local file.
  */
-import { isProcessSettingKey } from '../process-settings.js'
+import { isProcessSettingKey, serializeProcessSettingValue } from '../process-settings.js'
 import { decodeXmlAttributeValue, escapeXmlAttribute } from './xml-write.js'
 
 /** Per-object process settings, keyed by baked `object_id` as a string. */
@@ -68,7 +68,7 @@ export function applyObjectProcessOverridesXml(xml: string, overridesByObjectId:
     const strippedHead = head.replace(/[ \t]*<metadata\s+key="([^"]+)"\s+value="[^"]*"\s*\/>\n?/g, (line, key: string) =>
       isProcessSettingKey(key) ? '' : line)
     const injected = Object.entries(overrides).map(([key, value]) => {
-      const serialized = Array.isArray(value) ? value.join(';') : value
+      const serialized = serializeProcessSettingValue(key, value)
       return `\n    <metadata key="${escapeXmlAttribute(key)}" value="${escapeXmlAttribute(serialized)}"/>`
     }).join('')
     return `<object${attrs}>${injected}${strippedHead}${tail}</object>`

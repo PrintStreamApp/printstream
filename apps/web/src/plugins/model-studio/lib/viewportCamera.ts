@@ -94,6 +94,8 @@ export interface OrbitPivotBounds {
 export interface OrbitPivotContext {
   planeZ: number
   bounds: OrbitPivotBounds
+  /** A point to turn around in place of the bed or the viewed area, such as the selected object. */
+  focus?: THREE.Vector3 | null
 }
 
 /** Where a swing should end up. */
@@ -335,6 +337,10 @@ export function installOrbitPivotBehavior(
     const context = getContext()
     if (!context) {
       rig.endInPlaceOrbit()
+      return
+    }
+    if (context.focus) {
+      rig.beginInPlaceOrbit(context.focus)
       return
     }
     if (rig.isOverview(context.planeZ, context.bounds)) {

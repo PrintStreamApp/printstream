@@ -83,6 +83,11 @@ export const FLUSH_MIN_VOLUME_FROM_SUPPORT = FLUSH_VOLUME_MODEL.minVolumeFromSup
 export const FLUSH_VOLUME_TO_SUPPORT = FLUSH_VOLUME_MODEL.volumeToSupport
 /** BambuStudio's `g_max_flush_volume`: the ceiling every calculated volume is clamped to. */
 export const FLUSH_MAX_VOLUME = FLUSH_VOLUME_MODEL.maxVolume
+/**
+ * BambuStudio's `g_max_flush_volume_manual`: the most a user may type in, well above what is ever
+ * calculated. The printer's firmware may still purge less.
+ */
+export const FLUSH_MAX_MANUAL_VOLUME = 2000
 /** BambuStudio's `g_min_flush_multiplier` / `g_max_flush_multiplier` (WipeTowerDialog.cpp). */
 export const FLUSH_MULTIPLIER_RANGE = {
   min: FLUSH_VOLUME_MODEL.minMultiplier,

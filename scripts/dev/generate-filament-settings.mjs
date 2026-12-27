@@ -40,11 +40,12 @@ function parseArgs(argv) {
  */
 const LAYOUT = [
   ['Filament', [
-    ['Basic information', ['filament_type', 'filament_vendor', 'filament_soluble', 'filament_is_support', 'impact_strength_z', 'required_nozzle_HRC', 'default_filament_colour', 'filament_diameter', 'filament_adhesiveness_category', 'filament_metal_stickiness', 'filament_flow_ratio', 'enable_pressure_advance', 'pressure_advance', 'filament_density', 'filament_shrink', 'filament_velocity_adaptation_factor', 'filament_cost', 'temperature_vitrification', 'filament_printable', 'filament_cooling_before_tower', 'filament_tower_interface_pre_extrusion_dist', 'filament_tower_interface_pre_extrusion_length', 'filament_tower_ironing_area', 'filament_tower_interface_purge_volume', 'filament_tower_interface_print_temp',
+    ['Basic information', ['filament_type', 'filament_vendor', 'filament_soluble', 'filament_is_support', 'impact_strength_z', 'required_nozzle_HRC', 'default_filament_colour', 'filament_diameter', 'filament_adhesiveness_category', 'filament_metal_stickiness', 'filament_flow_ratio', 'enable_pressure_advance', 'pressure_advance', 'filament_density', 'filament_shrink', 'filament_velocity_adaptation_factor', 'filament_cost', 'temperature_vitrification', 'fins_extrude_safe_temp', 'filament_printable', 'filament_cooling_before_tower', 'filament_tower_interface_pre_extrusion_dist', 'filament_tower_interface_pre_extrusion_length', 'filament_tower_ironing_area', 'filament_tower_interface_purge_volume', 'filament_tower_interface_print_temp',
       { line: 'Filament prime volume', keys: ['filament_prime_volume', 'filament_prime_volume_nc'] },
       { line: 'Filament ramming length', keys: ['filament_change_length', 'filament_change_length_nc'] },
       { line: 'Travel time after ramming', keys: ['filament_ramming_travel_time', 'filament_ramming_travel_time_nc'] },
       { line: 'Precooling target temperature', keys: ['filament_pre_cooling_temperature', 'filament_pre_cooling_temperature_nc'] },
+      'filament_idle_travel_cooling_enabled',
       { line: 'Recommended nozzle temperature', keys: ['nozzle_temperature_range_low', 'nozzle_temperature_range_high'] }]],
     ['Print temperature', ['chamber_temperatures',
       { line: 'Bambu Cool Plate SuperTack', keys: ['supertack_plate_temp_initial_layer', 'supertack_plate_temp'] },
@@ -54,7 +55,8 @@ const LAYOUT = [
       { line: 'Textured PEI Plate', keys: ['textured_plate_temp_initial_layer', 'textured_plate_temp'] },
       { line: 'Nozzle', keys: ['nozzle_temperature_initial_layer', 'nozzle_temperature'] }]],
     ['Volumetric speed limitation', ['filament_adaptive_volumetric_speed', 'filament_max_volumetric_speed',
-      { line: 'Ramming volumetric speed', keys: ['filament_ramming_volumetric_speed', 'filament_ramming_volumetric_speed_nc'] }]],
+      { line: 'Ramming volumetric speed', keys: ['filament_ramming_volumetric_speed', 'filament_ramming_volumetric_speed_nc'] },
+      'filament_prime_tower_speed_factor_curve']],
     ['Filament scarf seam settings', ['filament_scarf_seam_type', 'filament_scarf_height', 'filament_scarf_gap', 'filament_scarf_length']]
   ]],
   ['Cooling', [
@@ -67,12 +69,15 @@ const LAYOUT = [
     ['Auxiliary part cooling fan', [
       { line: 'Initial layer fan', keys: ['close_additional_fan_first_x_layers', 'first_x_layer_fan_speed'] },
       { line: 'Linear ramp up', keys: ['additional_fan_full_speed_layer', 'additional_cooling_fan_speed'] }]],
+    ['Auxiliary part cooling fan (left)', [
+      { line: 'Initial layer fan', keys: ['close_optional_fan_first_x_layers', 'first_x_layer_optional_fan_speed'] },
+      { line: 'Linear ramp up', keys: ['optional_fan_full_speed_layer', 'optional_cooling_fan_speed'] }]],
     ['Exhaust fan', ['activate_air_filtration',
       { line: 'During print', keys: ['during_print_exhaust_fan_speed'] },
       { line: 'Complete print', keys: ['complete_print_exhaust_fan_speed'] }]]
   ]],
   ['Setting Overrides', [
-    ['Retraction', ['filament_retraction_length', 'filament_z_hop', 'filament_z_hop_types', 'filament_retraction_speed', 'filament_deretraction_speed', 'filament_retract_length_nc', 'filament_retract_restart_extra', 'filament_retraction_minimum_travel', 'filament_retract_when_changing_layer', 'filament_wipe', 'filament_wipe_distance', 'filament_retract_before_wipe', 'filament_long_retractions_when_cut', 'filament_retraction_distances_when_cut']],
+    ['Retraction', ['filament_retraction_length', 'filament_z_hop', 'filament_z_hop_types', 'filament_retraction_speed', 'filament_deretraction_speed', 'filament_retract_length_nc', 'filament_retract_restart_extra', 'filament_retraction_minimum_travel', 'filament_retract_when_changing_layer', 'filament_wipe', 'filament_wipe_distance', 'filament_retract_before_wipe', 'filament_long_retractions_when_cut', 'filament_retraction_distances_when_cut', 'filament_retract_length_toolchange', 'filament_retract_restart_extra_toolchange']],
     ['Speed', ['override_process_overhang_speed', 'filament_enable_overhang_speed', 'filament_overhang_1_4_speed', 'filament_overhang_2_4_speed', 'filament_overhang_3_4_speed', 'filament_overhang_4_4_speed', 'filament_overhang_totally_speed', 'filament_bridge_speed']]
   ]],
   ['Advanced', [
@@ -83,7 +88,7 @@ const LAYOUT = [
     ['Notes', [{ key: 'filament_notes', fullWidth: true, height: 25 }]]
   ]],
   ['Multi Filament', [
-    ['Multi Filament', ['filament_flush_temp', 'filament_flush_temp_fast', 'filament_flush_volumetric_speed', 'long_retractions_when_ec', 'retraction_distances_when_ec']]
+    ['Multi Filament', ['filament_flush_temp', 'filament_flush_temp_fast', 'filament_flush_volumetric_speed', 'filament_preheat_temperature_delta', 'long_retractions_when_ec', 'retraction_distances_when_ec', 'filament_pre_heating_enabled']]
   ]]
 ]
 
@@ -99,8 +104,19 @@ const OVERRIDE_SIMPLE_MODE = new Set([
   'filament_retraction_length',
   'filament_z_hop',
   'filament_long_retractions_when_cut',
-  'filament_retraction_distances_when_cut'
+  'filament_retraction_distances_when_cut',
+  'filament_retract_length_toolchange',
+  'filament_retract_restart_extra_toolchange'
 ])
+
+/** Overrides BambuStudio names differently from the printer setting they replace. */
+const OVERRIDE_LABELS = {
+  filament_retract_length_toolchange: 'Filament switch retraction length',
+  filament_retract_restart_extra_toolchange: 'Filament switch extra length on restart'
+}
+
+/** Lowest values BambuStudio enforces in its filament tab (`ConfigManipulation`) rather than the option. */
+const TAB_MINIMUMS = { filament_max_volumetric_speed: 0.5 }
 
 /** Build an override option from its base option's parsed metadata, or null when the base is absent. */
 function resolveOverrideOption(key, blocks) {
@@ -110,6 +126,7 @@ function resolveOverrideOption(key, blocks) {
   if (!entry) return null
   const option = parseBlock(entry.coType, entry.block)
   option.mode = OVERRIDE_SIMPLE_MODE.has(key) ? 'simple' : 'advanced'
+  if (OVERRIDE_LABELS[key]) option.label = OVERRIDE_LABELS[key]
   return option
 }
 
@@ -167,6 +184,7 @@ function main() {
   }
 
   resolveEnums(options, varToKey, content)
+  for (const [key, min] of Object.entries(TAB_MINIMUMS)) options[key].min = min
 
   // Layout-level full_width / code / height overrides.
   for (const [, groups] of LAYOUT) {

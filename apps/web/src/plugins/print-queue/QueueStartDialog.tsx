@@ -14,6 +14,8 @@ import { Alert, Button, Checkbox, DialogActions, DialogContent, DialogTitle, For
 import {
   evaluateQueueMatch,
   mergeAmsMapping,
+  findPrintNozzleDiameterIssues,
+  findRackPrintAdvisories,
   printsOnRightNozzleOnly,
   queueItemNozzleLayout,
   singleNozzleFileRightNozzleMessage,
@@ -26,12 +28,20 @@ import {
 import { BackAwareModal as Modal } from '../../components/BackAwareModal'
 import { FilamentSpoolIcon } from '../../components/FilamentSpoolIcon'
 import { PrinterMapping } from '../../components/library/PrinterMapping'
+import { NozzleMismatchAlert } from '../../components/library/NozzleMismatchAlert'
+import { nozzleIssueEntriesWhere } from '../../lib/nozzleMismatch'
+import { slicedNozzlesByFilament } from '../../lib/slicedNozzles'
 import { PrinterPickerDialog } from '../../components/PrinterPickerDialog'
 import { autoSelectedFilamentIds, buildAutoMatchSlots } from '../../lib/autoTrayMatch'
 import { filamentBlacklistConsentSignature, findPrinterFilamentBlacklist, hasBlacklistProhibitions } from '../../lib/filamentBlacklist'
 import { findPrinterLowFilamentSlots, printerSlotLabeller } from '../../lib/lowFilament'
 import { FilamentBlacklistAlert } from '../../components/FilamentBlacklistAlert'
 import { LowFilamentAlert } from '../../components/LowFilamentAlert'
+import { PrintStartBlockedAlert } from '../../components/PrintStartBlockedAlert'
+import { PrintTrayIssuesAlert } from '../../components/PrintTrayIssuesAlert'
+import { findPrintStartBlocks } from '../../lib/printStartBlocks'
+import { hasPrintTrayIssues, printTrayIssueEntry } from '../../lib/printTrayIssues'
+import { RackPrintAdvisoriesAlert } from '../../components/RackPrintAdvisoriesAlert'
 import { useSlotFilamentIdentityLookup } from '../../lib/slotFilamentIdentity'
 import { formatList, trText, useTr } from '../../localization/i18n'
 import { matchPrinterAspects, type PrinterAspectMatch } from './printerAspectMatch'
@@ -42,7 +52,7 @@ import { plateTypeDisplayLabel } from '../../lib/slicingPresetMatching'
  *  selected value, so the chosen printer (and how ready it is) is always visible on the closed picker. */
 function PrinterMatchChips({ match }: { match: PrinterAspectMatch }) {
   return (
-    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ justifyContent: 'flex-end' }}>
+    <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap sx={{ justifyContent: { xs: 'flex-start', sm: 'flex-end' } }}>
       <MatchChip label={match.modelLabel} state={match.model} />
       <MatchChip label={match.nozzleLabel} state={match.nozzle} />
       <MatchChip label={match.plateLabel} state={match.plate} />
@@ -53,8 +63,14 @@ function PrinterMatchChips({ match }: { match: PrinterAspectMatch }) {
 
 function PrinterOptionRow({ name, match }: { name: string; match: PrinterAspectMatch }) {
   return (
-    <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between" sx={{ width: '100%', minWidth: 0 }}>
-      <Typography level="body-sm" noWrap sx={{ minWidth: 0 }}>{name}</Typography>
+    // Stacked on a phone, where the chips beside the name leave only a few letters of it.
+    <Stack
+      direction={{ xs: 'column', sm: 'row' }}
+      spacing={{ xs: 0.5, sm: 1 }}
+      justifyContent="space-between"
+      sx={{ width: '100%', minWidth: 0, alignItems: { xs: 'flex-start', sm: 'center' } }}
+    >
+      <Typography level="body-sm" noWrap sx={{ minWidth: 0, maxWidth: '100%' }}>{name}</Typography>
       <PrinterMatchChips match={match} />
     </Stack>
   )
@@ -200,6 +216,37 @@ export function QueueStartDialog({
     }]
     : []
 
+  /** Advice about the hotends the selected rack printer would print this item with. */
+  const rackAdvisoryEntries = selectedPrinter
+    ? [{
+      printerId: selectedPrinter.id,
+      advisories: findRackPrintAdvisories({
+        status: statuses[selectedPrinter.id],
+        printerModel: selectedPrinter.model,
+        plateFilaments: filaments,
+        amsMapping: mapping
+      })
+    }]
+    : []
+
+  /** Chosen printers busy with a filament change or their rack; nothing starts on them until they are done. */
+  const startBlocks = findPrintStartBlocks(selectedPrinter ? [selectedPrinter] : [], statuses)
+  /** Chosen slots the selected printer does not have, or cannot print from; these stop the print. */
+  const trayIssueEntries = selectedPrinter
+    ? [printTrayIssueEntry({ printer: selectedPrinter, status: statuses[selectedPrinter.id], plateFilaments: item.requiredFilaments, amsMapping: mapping })]
+    : []
+
+  /** Nozzles of the selected printer that are known not to fit the file; the API refuses such a start. */
+  const nozzleIssueEntries = selectedPrinter
+    ? nozzleIssueEntriesWhere([[selectedPrinter.id, findPrintNozzleDiameterIssues({
+      status: statuses[selectedPrinter.id],
+      savedNozzleDiameters: selectedPrinter.currentNozzleDiameters,
+      plateFilaments: withPrintNozzleIds(item.requiredFilaments, nozzleLayout, selectedPrinter.model),
+      plateNozzleSizes: item.nozzleDiameters,
+      amsMapping: mapping
+    })]], (issue) => issue.selectedDiameter !== null)
+    : []
+
   /**
    * Materials Bambu forbids on the selected printer. Without this the queue could only ever answer
    * a prohibited material with a 409 telling the user to confirm in a dialog that had no such
@@ -320,9 +367,13 @@ export function QueueStartDialog({
                       usedGramsById={usedGramsById}
                       mapping={mapping}
                       issues={EMPTY_ISSUES}
+                      slicedNozzles={slicedNozzlesByFilament(item.requiredFilaments, item.nozzleDiameters)}
                       autoSelectedFilamentIds={autoSelectedIds}
                       onChange={handleMappingChange}
                     />
+                    <PrintStartBlockedAlert blocks={startBlocks} />
+                    <PrintTrayIssuesAlert entries={trayIssueEntries} />
+                    <RackPrintAdvisoriesAlert entries={rackAdvisoryEntries} />
                     <LowFilamentAlert
                       entries={lowFilamentEntries}
                       confirmed={allowInsufficientFilament}
@@ -339,6 +390,7 @@ export function QueueStartDialog({
                     {tr('queue.start.no-materials')}
                   </Typography>
                 )}
+                <NozzleMismatchAlert entries={nozzleIssueEntries} printers={printers} statuses={statuses} />
                 {hasPrinterModelMismatch ? (
                   <Alert color="warning" variant="soft">
                     <Stack spacing={1}>
@@ -365,6 +417,9 @@ export function QueueStartDialog({
             disabled={
               !selectedPrinterId
               || !allMapped
+              || startBlocks.length > 0
+              || hasPrintTrayIssues(trayIssueEntries)
+              || nozzleIssueEntries.length > 0
               || busy
               || (lowFilamentEntries.length > 0 && !allowInsufficientFilament)
               || (hasBlacklistProhibitions(blacklistEntries) && !allowBlacklistedFilament)

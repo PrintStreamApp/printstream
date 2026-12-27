@@ -43,6 +43,9 @@ function normalize(a: Vec3): Vec3 {
   return len < EPSILON ? { x: 0, y: 0, z: 1 } : scale(a, 1 / len)
 }
 
+/** The vector arithmetic of this module, for the callers that compose its contours. */
+export const vec = { sub, add, scale, dot, cross, length, normalize }
+
 /** A segment of the cross-section, with the surface normal of the triangle that produced it. */
 export interface Segment {
   a: Vec3

@@ -1,4 +1,4 @@
-/** Owns the small, rotatable Original/Multi-Color comparison in the source-colour dialog. */
+/** Owns the small, rotatable Original / Multi-Color / Materials comparison in the source-colour dialog. */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Box, Tab, TabList, Tabs, Typography } from '@mui/joy'
 import type { ImportedMesh, QuantizedSourceColors } from '@printstream/shared/three-mf'
@@ -8,6 +8,7 @@ import {
   buildQuantizedPreviewColors,
   buildSourceColorPreviewGeometry
 } from './lib/sourceColorPreview'
+import { distanceToFit } from './lib/editorViewFraming'
 import { acquireOverlayViewerHold } from './lib/overlayViewerHold'
 import { createWebglRenderer } from './lib/webglRenderer'
 import { useTr } from '../../localization/i18n'
@@ -16,13 +17,26 @@ interface SourceColorPreviewProps {
   mesh: Pick<ImportedMesh, 'positions' | 'indices'>
   sourceColors: Float32Array
   quantized: QuantizedSourceColors
+  /**
+   * The colour each palette colour will print in, by palette index: the model as it will come out.
+   * Null where no material has been chosen yet, which is drawn dark so the gap is easy to find.
+   */
+  materialColors?: ReadonlyArray<[number, number, number] | null>
 }
 
-type PreviewMode = 'original' | 'quantized'
+type PreviewMode = 'original' | 'quantized' | 'materials'
+
+/** What a colour without a material is drawn in. */
+const UNMATCHED_PREVIEW_COLOR: [number, number, number] = [0.16, 0.16, 0.16]
 
 /** Render source pixels or their current filament-colour reduction without changing the model. */
-export function SourceColorPreview({ mesh, sourceColors, quantized }: SourceColorPreviewProps) {
+export function SourceColorPreview({ mesh, sourceColors, quantized, materialColors }: SourceColorPreviewProps) {
   const { tr } = useTr()
+  const previewLabels: Record<PreviewMode, string> = {
+    original: tr('editor.dialogs.source-colors.preview-original-label'),
+    quantized: tr('editor.dialogs.source-colors.preview-reduced-label'),
+    materials: tr('editor.dialogs.source-colors.preview-materials-label')
+  }
   const [container, setContainer] = useState<HTMLDivElement | null>(null)
   const [mode, setMode] = useState<PreviewMode>('quantized')
   const [unavailable, setUnavailable] = useState(false)
@@ -39,7 +53,7 @@ export function SourceColorPreview({ mesh, sourceColors, quantized }: SourceColo
     if (!container) return
 
     const scene = new THREE.Scene()
-    scene.background = new THREE.Color('#101827')
+    scene.background = new THREE.Color().setStyle('#101827', THREE.LinearSRGBColorSpace)
     const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 100000)
     camera.up.set(0, 0, 1)
     const geometry = new THREE.BufferGeometry()
@@ -59,6 +73,10 @@ export function SourceColorPreview({ mesh, sourceColors, quantized }: SourceColo
       return
     }
     setUnavailable(false)
+    // The vertex colours are screen colours and nothing here is lit, so they go out exactly as they
+    // are. three's own conversion takes them for linear light and draws every one of them too pale.
+    // The background is set the same way.
+    renderer.outputColorSpace = THREE.LinearSRGBColorSpace
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     container.appendChild(renderer.domElement)
 
@@ -78,7 +96,8 @@ export function SourceColorPreview({ mesh, sourceColors, quantized }: SourceColo
     if (sphere) {
       const radius = Math.max(sphere.radius, 0.01)
       controls.target.copy(sphere.center)
-      camera.position.copy(sphere.center).add(new THREE.Vector3(1, -1, 0.8).normalize().multiplyScalar(radius * 2.8))
+      camera.aspect = Math.max(container.clientWidth, 1) / Math.max(container.clientHeight, 1)
+      camera.position.copy(sphere.center).add(new THREE.Vector3(1, -1, 0.8).normalize().multiplyScalar(distanceToFit(camera, radius)))
       camera.near = Math.max(radius / 1000, 0.001)
       camera.far = Math.max(radius * 100, 100)
       camera.updateProjectionMatrix()
@@ -140,12 +159,18 @@ export function SourceColorPreview({ mesh, sourceColors, quantized }: SourceColo
     const camera = cameraRef.current
     if (!geometry || !renderer || !scene || !camera) return
 
+    const shown = mode === 'materials' && materialColors
+      ? {
+          ...quantized,
+          clusters: quantized.clusters.map((cluster, index) => ({ ...cluster, color: materialColors[index] ?? UNMATCHED_PREVIEW_COLOR }))
+        }
+      : quantized
     const colors = mode === 'original'
       ? preview.originalColors
-      : buildQuantizedPreviewColors(mesh.indices.length, quantized)
+      : buildQuantizedPreviewColors(mesh.indices.length, shown)
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
     renderer.render(scene, camera)
-  }, [mesh.indices.length, mode, preview.originalColors, quantized])
+  }, [materialColors, mesh.indices.length, mode, preview.originalColors, quantized])
 
   return (
     <Box>
@@ -153,12 +178,13 @@ export function SourceColorPreview({ mesh, sourceColors, quantized }: SourceColo
         <TabList size="sm">
           <Tab value="original">{tr('editor.dialogs.source-colors.preview-original')}</Tab>
           <Tab value="quantized">{tr('editor.dialogs.source-colors.preview-multi-color')}</Tab>
+          {materialColors && <Tab value="materials">{tr('editor.dialogs.source-colors.preview-materials')}</Tab>}
         </TabList>
       </Tabs>
       <Box
         ref={setContainer}
         role="img"
-        aria-label={mode === 'original' ? tr('editor.dialogs.source-colors.preview-original-label') : tr('editor.dialogs.source-colors.preview-reduced-label')}
+        aria-label={previewLabels[mode]}
         sx={{
           position: 'relative',
           mt: 1,

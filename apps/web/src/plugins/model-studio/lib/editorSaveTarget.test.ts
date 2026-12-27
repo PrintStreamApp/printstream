@@ -65,11 +65,12 @@ function target() {
       supportsLibrarySource: true,
       importableFormats: ['stl'],
       stageFile: async () => { throw new Error('unused') },
+      stageStlBytes: () => { throw new Error('not staged here') },
       stageFromLibrary: async () => { throw new Error('unused') },
       meshUrl: () => '',
       fetchMesh: async () => new ArrayBuffer(0),
       fetchSourceColors: async () => null,
-      importsForBake: async () => [],
+      duplicate: () => '', ensureStaged: async () => {}, importsForBake: async () => [],
       dispose: () => {}
     },
     projectName: () => 'Bracket v2.3mf'
@@ -175,10 +176,11 @@ test('a save against an existing project refuses to bake from a released archive
     importStore: {
       supportsLibrarySource: true, importableFormats: ['stl'],
       stageFile: async () => { throw new Error('unused') },
+      stageStlBytes: () => { throw new Error('not staged here') },
       stageFromLibrary: async () => { throw new Error('unused') },
       meshUrl: () => '', fetchMesh: async () => new ArrayBuffer(0),
       fetchSourceColors: async () => null,
-      importsForBake: async () => [], dispose: () => {}
+      duplicate: () => '', ensureStaged: async () => {}, importsForBake: async () => [], dispose: () => {}
     },
     projectName: () => 'Bracket.3mf'
   })

@@ -584,3 +584,92 @@ test('a queued item is classified by its recorded extruder count, else its model
   // An item from an older server carries no count at all.
   assert.equal(queueItemNozzleLayout({ compatibleModels: [] }), 'unknown')
 })
+
+// A slice told about the real rack groups a material onto a High Flow hotend and slices it at High
+// Flow speeds. Fed to a Standard hotend it under-extrudes, so the spool choice must not suggest one.
+test('a slot whose hotend has another flow than the file was sliced for is never auto-selected', () => {
+  const highFlowSlice = { ...required(1, 'PLA', '#000000'), nozzleDiameter: '0.4', nozzleFlow: 'high' as const }
+  const standard = { ...slot(28, 'PLA', '#000000'), hotendDiameter: '0.4', hotendFlow: 'standard' as const }
+  const high = { ...slot(30, 'PLA', '#000000'), hotendDiameter: '0.4', hotendFlow: 'high' as const }
+  const unknown = { ...slot(31, 'PLA', '#000000'), hotendDiameter: '0.4' }
+
+  assert.deepEqual(evaluateQueueMatch([highFlowSlice], [standard, high], EXACT).amsMapping, [30])
+  assert.deepEqual(evaluateQueueMatch([highFlowSlice], [standard], EXACT).amsMapping, [-1], 'an empty row beats the wrong flow')
+  assert.deepEqual(evaluateQueueMatch([highFlowSlice], [unknown, high], EXACT).amsMapping, [30], 'a hotend known to fit beats one we cannot place')
+  assert.deepEqual(evaluateQueueMatch([highFlowSlice], [unknown], EXACT).amsMapping, [31], 'an unknown flow stays eligible')
+  // A file that records no flow is matched as it always was.
+  assert.deepEqual(evaluateQueueMatch([{ ...highFlowSlice, nozzleFlow: null }], [standard], EXACT).amsMapping, [28])
+})
+
+test('a printer whose nozzle has another flow than the file is skipped, with the reason', () => {
+  const on = (flow: string, typeCode: string): QueuePrinterContext => ({
+    printerId: 'p1', model: 'P2S',
+    status: { ...status({ ams: [{ unitId: 0, slots: [{ slot: 0, filamentType: 'PLA', color: '#FF0000', occupied: true }] }] }), nozzles: [{ extruderId: 0, diameter: '0.4', typeCode, flow }] } as never
+  })
+  const item = placement({ requiredFilaments: [{ ...required(1, 'PLA', '#FF0000'), nozzleId: 0, nozzleDiameter: '0.4', nozzleFlow: 'standard' }] })
+  const high = evaluateQueueItemForPrinter(item, on('high', 'HH01'), EXACT)
+  assert.equal(high.eligible, false)
+  assert.match(english(high.reason), /sliced for 0\.4 mm, Standard flow, fitted with 0\.4 mm, High Flow/)
+  assert.equal(evaluateQueueItemForPrinter(item, on('standard', 'HS01'), EXACT).eligible, true)
+  assert.equal(evaluateQueueItemForPrinter(item, on('high', 'HARDENED_STEEL'), EXACT).eligible, true, 'an old name says nothing about flow')
+})
+
+test('an H2C is judged by every hotend its right side can use, as the API judges it', () => {
+  const hotend = (nozzleId: number, onRack: boolean, flow: string) => ({
+    nozzleId, onRack, address: null, present: true, diameter: '0.4', typeCode: flow === 'high' ? 'HH01' : 'HS01',
+    material: 'hardened-steel', flow, wear: null, loadedFilamentColor: null
+  })
+  const h2c = (parkedFlow: string): QueuePrinterContext => ({
+    printerId: 'p1', model: 'H2C',
+    status: {
+      ...status({ ams: [{ unitId: 0, nozzleId: 0, slots: [{ slot: 0, filamentType: 'PLA', color: '#FF0000', occupied: true }] }] }),
+      nozzles: [{ extruderId: 0, diameter: '0.4', flow: 'standard' }, { extruderId: 1, diameter: '0.4', flow: 'standard' }],
+      nozzleRack: { layout: 'ab', status: 'idle', position: 'unknown', replacingFromNozzleId: null, replacingToNozzleId: null,
+        nozzles: [hotend(0, false, 'standard'), hotend(1, false, 'standard'), hotend(2, true, parkedFlow)] }
+    } as never
+  })
+  const item = placement({ requiredFilaments: [{ ...required(1, 'PLA', '#FF0000'), nozzleId: 0, nozzleDiameter: '0.4', nozzleFlow: 'high' }] })
+
+  const refused = evaluateQueueItemForPrinter(item, h2c('standard'), EXACT)
+  assert.equal(refused.eligible, false)
+  assert.match(english(refused.reason), /sliced for 0\.4 mm, High Flow, fitted with 0\.4 mm, Standard flow/)
+  assert.equal(evaluateQueueItemForPrinter(item, h2c('high'), EXACT).eligible, true, 'a parked hotend counts')
+})
+
+test('a blocked item gives the reason of a printer it is meant for, not of another model listed first', () => {
+  const nozzles = [{ extruderId: 0, diameter: '0.4' }] as unknown as PrinterStatus['nozzles']
+  const other: QueuePrinterContext = { printerId: 'a1', model: 'A1', status: status({ ams: [] }) }
+  const fitting: QueuePrinterContext = { printerId: 'p1s', model: 'P1S', status: { ...status({ ams: [] }), nozzles } }
+  const item = placement({ compatibleModels: ['P1S'], nozzleDiameters: ['0.6'] })
+
+  const wrongSize = summarizeQueueItemEligibility(item, [other, fitting], EXACT)
+  assert.equal(wrongSize.blocked, true)
+  assert.match(english(wrongSize.blockedReason), /0\.6 mm/)
+
+  // With only another model about, the model is the reason.
+  assert.match(english(summarizeQueueItemEligibility(item, [other], EXACT).blockedReason), /Sliced for P1S/)
+})
+
+test('the reason shown is the one closest to printing: a nozzle beside its spools, then a spool, then offline', () => {
+  const pla = { unitId: 0, slots: [{ slot: 0, filamentType: 'PLA', color: '#FFFFFF', occupied: true }] }
+  const printer = (printerId: string, size: string, options: Parameters<typeof status>[0]): QueuePrinterContext => ({
+    printerId, model: 'P1S', status: { ...status(options), nozzles: [{ extruderId: 0, diameter: size }] as unknown as PrinterStatus['nozzles'] }
+  })
+  const item = placement({ requiredFilaments: [required(1, 'PLA', '#FFFFFF')], nozzleDiameters: ['0.4'] })
+  const reason = (...printers: QueuePrinterContext[]) => {
+    const summary = summarizeQueueItemEligibility(item, printers, EXACT)
+    return { text: english(summary.blockedReason), missing: summary.missingFilaments.length }
+  }
+  const offline = printer('offline', '0.4', { online: false })
+  const noSpool = printer('no-spool', '0.4', { ams: [] })
+  const otherNozzle = printer('other-nozzle', '0.6', { ams: [pla] })
+  const neither = printer('neither', '0.6', { ams: [] })
+
+  const nozzleFirst = reason(offline, noSpool, otherNozzle)
+  assert.match(nozzleFirst.text, /0\.6 mm/)
+  assert.equal(nozzleFirst.missing, 0, 'no spool is asked for beside a nozzle reason')
+  const spoolFirst = reason(offline, neither, noSpool)
+  assert.match(spoolFirst.text, /Needs PLA/)
+  assert.equal(spoolFirst.missing, 1)
+  assert.match(reason(offline, neither).text, /0\.6 mm/, 'an online printer explains more than an offline one')
+})

@@ -8,9 +8,23 @@ import type { Font } from 'opentype.js'
 import { threeMfPartSubtypeCarriesFilament } from '@printstream/shared'
 import { defaultTextInfo, type TextInfo } from '@printstream/shared/three-mf'
 import type { EditorAddedPart } from './editorModel'
-import { BUNDLED_FONTS, type TextFontFace } from './textFonts'
+import { BUNDLED_FONTS, unitsPerEmForFace, type TextFontFace } from './textFonts'
 import { buildTextSoup } from './textGeometry'
-import type { TextToolValue } from './textToolValue'
+import { lineGapMmToFontUnits } from './textLayout'
+import { textGeometryOptions, type TextToolValue } from './textToolValue'
+
+/** Longest part or object name a text gives itself. */
+const TEXT_PART_NAME_LENGTH = 40
+
+/**
+ * The name a text part takes from its text: one line, as BambuStudio names it.
+ *
+ * Line breaks become spaces because the name is shown in single-line lists and used as a file name
+ * when the geometry is staged, and neither can hold a line break.
+ */
+export function textPartName(text: string): string {
+  return text.replace(/[\r\n\t]+/g, ' ').trim().slice(0, TEXT_PART_NAME_LENGTH)
+}
 
 export interface TextSurfaceHit {
   point: { x: number; y: number; z: number }
@@ -29,13 +43,23 @@ export function textInfoForTool(
   // Studio re-derives hosted placement from this raycast (`TextInfo::m_rr`). Omitting a
   // known hit makes its gizmo reopen pointing at the origin instead of the chosen surface.
   const hit = options.standalone ? null : options.hit
+  // The record stores the gap in the units of the face the text was built in, which is `face`.
+  const lineGap = lineGapMmToFontUnits(value.lineGap ?? 0, value.fontSize, unitsPerEmForFace(face))
   return {
     ...defaultTextInfo(value.text, face.family),
     fontSize: value.fontSize,
     thickness: value.thickness,
     textGap: value.textGap,
     rotateAngle: value.rotateAngle,
-    embeddedDepth: value.embeddedDepth,
+    // A text that is its own model has no surface to sink into.
+    embeddedDepth: options.standalone ? 0 : value.embeddedDepth,
+    // Written only when set, as BambuStudio writes them, so a plain text's record stays as it was.
+    ...(lineGap !== 0 ? { lineGap } : {}),
+    ...(value.charRotation ? { charRotation: value.charRotation } : {}),
+    ...(value.horizontalAlign && value.horizontalAlign !== 'center'
+      ? { horizontalAlign: value.horizontalAlign }
+      : {}),
+    ...(value.verticalAlign && value.verticalAlign !== 'middle' ? { verticalAlign: value.verticalAlign } : {}),
     surfaceType: options.standalone ? 'horizontal' : value.surfaceMode,
     bold: value.bold,
     italic: value.italic,
@@ -52,13 +76,7 @@ export function textInfoForTool(
  * its own origin instead, since textPlacement.ts seats that centre on the host surface.
  */
 export function standaloneTextSoup(font: Font, value: TextToolValue): Float32Array {
-  const soup = buildTextSoup(font, {
-    text: value.text,
-    fontSize: value.fontSize,
-    thickness: value.thickness,
-    textGap: value.textGap,
-    rotateAngle: value.rotateAngle
-  })
+  const soup = buildTextSoup(font, textGeometryOptions({ ...value, embeddedDepth: 0 }))
   if (soup.length === 0) return soup
 
   let minZ = Infinity
@@ -73,6 +91,10 @@ type TextPartPlacement = Pick<EditorAddedPart, 'position' | 'rotation' | 'scale'
  * Rewrite a live text part with newly staged geometry. A pointer move supplies a complete new
  * placement from the same geometry answer, preventing a drag from swapping soup while keeping
  * an older transform. A form edit without a pointer keeps the part where the user left it.
+ *
+ * `keptPlacement` is the transform such an edit keeps (`textKeptPose.ts`), without a gizmo scale the
+ * panel value has absorbed; null takes the placement's own. It is written here, with the mesh built
+ * at the absorbed size, because the two are one fact: either alone shows the wrong size.
  */
 export function updateAddedTextPart(options: {
   part: EditorAddedPart
@@ -80,19 +102,18 @@ export function updateAddedTextPart(options: {
   placement: TextPartPlacement
   value: TextToolValue
   textInfo: TextInfo
-  pointed: boolean
+  keptPlacement: Omit<TextPartPlacement, 'soup'> | null
 }): void {
-  const { part, importId, placement, value, textInfo, pointed } = options
+  const { part, importId, placement, value, textInfo, keptPlacement } = options
   part.importId = importId
   part.soup = placement.soup
   part.subtype = value.operation
-  part.name = value.text.slice(0, 40)
+  part.name = textPartName(value.text)
   part.textInfo = textInfo
-  if (pointed) {
-    part.position.copy(placement.position)
-    part.rotation.copy(placement.rotation)
-    part.scale.copy(placement.scale)
-  }
+  const { position, rotation, scale } = keptPlacement ?? placement
+  part.position.copy(position)
+  part.rotation.copy(rotation)
+  part.scale.copy(scale)
 }
 
 /** Create the first live part, retaining a saved baked part's placement when it is promoted. */
@@ -110,7 +131,7 @@ export function createAddedTextPart(options: {
     key,
     importId,
     subtype: value.operation,
-    name: value.text.slice(0, 40),
+    name: textPartName(value.text),
     ...(threeMfPartSubtypeCarriesFilament(value.operation) ? { filamentId } : {}),
     position: keptPlacement?.position ?? placement.position,
     rotation: keptPlacement?.rotation ?? placement.rotation,

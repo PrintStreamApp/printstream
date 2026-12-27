@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded'
 import StopCircleRoundedIcon from '@mui/icons-material/StopCircleRounded'
-import { Typography } from '@mui/joy'
+import { Stack, Typography } from '@mui/joy'
 import type { SlicingJob, SlicingJobResponse } from '@printstream/shared'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '../lib/apiClient'
@@ -23,6 +23,7 @@ import {
   getSlicingProgressPercent,
   getSlicingJobStatusLabel,
   isActiveSlicingJob,
+  slicingPlateFailures,
   slicingStatusColor
 } from '../lib/slicingJobPresentation'
 import { useRetrySlicingJob } from '../hooks/useRetrySlicingJob'
@@ -31,6 +32,7 @@ import { useSuppressedJobToastIds } from '../lib/dialogToastSuppression'
 import { refreshSlicingJobs, seedSlicingJob } from '../lib/slicingJobsCache'
 import { readTabSessionId, reportTabLeaving } from '../lib/tabSession'
 import { jobBelongsInToastStack, useWatchedRunningJobIds } from '../lib/toastJobVisibility'
+import { SlicePlateFailures } from './library/SlicePlateFailures'
 import { StatusToastIconAction } from './StatusToast'
 import { StatusToastGroup, type StatusToastGroupItem } from './StatusToastGroup'
 import { tr, useTr } from '../localization/i18n'
@@ -45,6 +47,11 @@ const SLICING_WORDING: StatusToastGroupWording = {
   allFailed: (count) => tr('toasts.slicing.all-failed', { count }),
   someFailed: (failed, total) => tr('toasts.slicing.some-failed', { failed, count: total }),
   done: (count) => tr('toasts.slicing.done', { count })
+}
+
+/** A finished slice that left plates out: news the user has to read, like a failure. */
+function hasMissingPlates(job: SlicingJob): boolean {
+  return job.status === 'ready' && slicingPlateFailures(job).length > 0
 }
 
 export function SlicingToasts() {
@@ -116,7 +123,7 @@ export function SlicingToasts() {
       // into one `StatusToastStack`, and a difference between them reads as one being broken.
       .filter((job) => jobBelongsInToastStack(job, {
         isActive: isActiveSlicingJob(job),
-        isFailed: job.status === 'failed',
+        isFailed: job.status === 'failed' || hasMissingPlates(job),
         watchedRunning: watchedRunning.has(job.id)
       }, now))
       // Once dismissed, stay dismissed, even for an "active" job. A stale/stuck toast (client
@@ -139,14 +146,29 @@ export function SlicingToasts() {
     })
   }, [jobs])
 
+  // A dialog that shows a job has told the user how it ended, so the toast does not say it again
+  // (and cover the page's own buttons) once the dialog closes. A retry in the dialog starts over.
+  useEffect(() => {
+    setDismissed((current) => {
+      const next = new Set(current)
+      for (const job of jobs) {
+        if (!suppressedJobIds.has(job.id)) continue
+        if (isActiveSlicingJob(job)) next.delete(job.id)
+        else next.add(job.id)
+      }
+      const unchanged = next.size === current.size && [...next].every((id) => current.has(id))
+      return unchanged ? current : next
+    })
+  }, [jobs, suppressedJobIds])
+
   useEffect(() => {
     // A FAILURE never auto-dismisses: it is the one outcome carrying an action (Retry) and a reason
     // the user has to read, and five seconds is not long enough to do either. It is exempt from the
     // recency window in `visibleJobs` too, so it really does stay until dismissed rather than going
     // quiet ninety seconds later on the user who stepped away. DispatchToasts draws the line in the
-    // same place, through the same shared rule.
+    // same place, through the same shared rule. A result with plates missing is held for the same reason.
     const timers = jobs
-      .filter((job) => job.status !== 'failed' && !isActiveSlicingJob(job) && !dismissed.has(job.id))
+      .filter((job) => job.status !== 'failed' && !hasMissingPlates(job) && !isActiveSlicingJob(job) && !dismissed.has(job.id))
       .map((job) => window.setTimeout(() => {
         setDismissed((current) => new Set(current).add(job.id))
       }, FINISHED_AUTO_DISMISS_MS))
@@ -160,11 +182,12 @@ export function SlicingToasts() {
     const progressFrame = getLatestSlicingProgressFrame(job)
     const metadata = formatSlicingMetadataDisplay(job.metadata, currency)
     const name = formatLibraryFileName(job.outputFileName ?? job.sourceFileName)
+    const plateFailures = slicingPlateFailures(job)
     return {
       id: job.id,
       title: name,
       statusLabel: getSlicingJobStatusLabel(job),
-      color: slicingStatusColor(job.status),
+      color: slicingStatusColor(job),
       active,
       progress: active ? getSlicingProgressPercent(job, progressFrame) : null,
       summary: formatSlicingProgress(job, progressFrame),
@@ -195,8 +218,11 @@ export function SlicingToasts() {
           )}
         </>
       ),
-      detail: metadata ? (
-        <Typography level="body-xs" textColor="text.tertiary">{metadata}</Typography>
+      detail: metadata || plateFailures.length > 0 ? (
+        <Stack spacing={0.75}>
+          <SlicePlateFailures failures={plateFailures} outcome={active ? 'running' : job.status === 'ready' ? 'partial' : 'failed'} />
+          {metadata && <Typography level="body-xs" textColor="text.tertiary">{metadata}</Typography>}
+        </Stack>
       ) : undefined
     }
   })

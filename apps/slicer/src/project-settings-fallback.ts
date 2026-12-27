@@ -45,8 +45,11 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import yazl from 'yazl'
 import { type Entry } from 'yauzl'
-import { machinePresetSlotIndexFor, text, type LocalizedText } from '@printstream/shared'
+import { machinePresetSlotIndexFor, readFilamentVariantRows, relayFilamentVariantValues, repairInheritsGroup, text, type LocalizedText } from '@printstream/shared'
+import { clearInstalledNozzleList } from '@printstream/shared/three-mf'
 import { SliceFailure } from './slice-failure.js'
+import { ENGINE_SOURCE_LOCATION_PREFIX } from './cli-exit-codes.js'
+import { engineFilamentColours } from './engine-filament-colours.js'
 import { sanitizeProfileFileName } from './profile-file-name.js'
 import { openZip, readZipEntryBuffer, readZipEntryText } from './zip-io.js'
 
@@ -394,6 +397,77 @@ async function ensureFilamentCoverage(
   return fallback ? [...args, '--load-filaments', fallback] : args
 }
 
+/**
+ * `args` with a colour per loaded filament, so the export carries a purge table of the right size.
+ *
+ * The engine only works the table out when it is given colours; otherwise the export holds one sized
+ * for a single material, and slicing several fails with "Flush volumes matrix do not match to the
+ * correct size!". A project that has its own table still wins: it is overlaid on the export.
+ */
+function withFilamentColours(args: readonly string[], embedded: Record<string, unknown> | null): readonly string[] {
+  const flagIndex = args.indexOf('--load-filaments')
+  const filamentCount = flagIndex < 0 ? 0 : (args[flagIndex + 1] ?? '').split(';').filter(Boolean).length
+  if (filamentCount < 2 || args.includes('--filament-colour')) return args
+
+  const colours = engineFilamentColours(embedded, filamentCount)
+  return [...args, '--filament-colour', colours.join(';')]
+}
+
+/**
+ * The exported settings without what the engine filled in for a printer with one nozzle and one
+ * material. The export runs without a project, so even for a two-extruder machine it lists a single
+ * installed nozzle and maps a single filament. Left out, the engine works both out from the machine.
+ *
+ * Its nozzle counts are an EMPTY list, which is worse than none: the engine only counts the nozzles
+ * itself when the key is missing (`has_extruder_nozzle_stats` in `BambuStudio.cpp`), so it finds no
+ * nozzle at all and a two-extruder slice stops with "No valid nozzle found".
+ */
+function withoutSingleNozzleDefaults(exported: Record<string, unknown>): Record<string, unknown> {
+  const settings = { ...exported }
+  clearInstalledNozzleList(settings)
+  for (const key of ['extruder_nozzle_stats', 'extruder_nozzle_stats_new']) {
+    if (Array.isArray(settings[key]) && settings[key].length === 0) delete settings[key]
+  }
+  const filamentCount = Array.isArray(settings.filament_settings_id) ? settings.filament_settings_id.length : 0
+  for (const key of ['filament_map', 'filament_map_2']) {
+    const map = settings[key]
+    if (Array.isArray(map) && map.length < filamentCount) delete settings[key]
+  }
+  return settings
+}
+
+/**
+ * The project's own partial settings over the engine's genuine export.
+ *
+ * Two lists do not survive a plain overlay, because their width depends on what the other side holds:
+ * - `inherits_group` has an entry per filament between the process and the machine. A calibration
+ *   project gets its machine before it has a filament, so it lists two, and the engine crashes on
+ *   loading it once the filament is there (exit 139).
+ * - The export lays its filament values out by the preset's nozzle variants, the project by its whole
+ *   machine's: three on an H3C to a PLA preset's two. A project that names no filament type was given
+ *   that layout for none in particular, so the preset's stands: it alone says which nozzles the
+ *   filament is made for. Otherwise the values are moved to the project's layout, as a precaution, so
+ *   that a second material does not read them from another one's rows.
+ */
+function overlayPartialSettings(exported: Record<string, unknown>, embedded: Record<string, unknown> | null): Record<string, unknown> {
+  const baseline = { ...exported }
+  if (embedded && embedded.filament_type === undefined) {
+    const { filament_extruder_variant: _variants, filament_self_index: _owners, ...withoutLayout } = embedded
+    return withLineagePerFilament({ ...baseline, ...withoutLayout })
+  }
+  if (Array.isArray(embedded?.filament_extruder_variant)) {
+    const slotCount = Array.isArray(baseline.filament_settings_id) ? baseline.filament_settings_id.length : 0
+    relayFilamentVariantValues(baseline, readFilamentVariantRows(baseline, slotCount), readFilamentVariantRows(embedded, slotCount), slotCount)
+  }
+  return withLineagePerFilament({ ...baseline, ...embedded })
+}
+
+/** The settings with `inherits_group` at the width their filaments need. */
+function withLineagePerFilament(settings: Record<string, unknown>): Record<string, unknown> {
+  const inheritsGroup = repairInheritsGroup(settings)
+  return inheritsGroup ? { ...settings, inherits_group: inheritsGroup } : settings
+}
+
 interface ExportMergedProjectSettingsResult {
   settings: string | null
   /** Non-zero (or null on spawn/signal death) CLI exit when the export failed; 0 on success. */
@@ -412,7 +486,8 @@ function extractCliFailureDetail(output: string): string | null {
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     const line = lines[index] as string
     const errorMatch = /\[error\]\s+(?:\S+\s+\d+:\s*)?(.+)$/.exec(line)
-    if (errorMatch?.[1]) return errorMatch[1].trim()
+    // BambuStudio 2.9.1 and later start the message with `[File.cpp:LINE function] ` instead.
+    if (errorMatch?.[1]) return errorMatch[1].replace(ENGINE_SOURCE_LOCATION_PREFIX, '').trim()
   }
   return lines.at(-1) ?? null
 }
@@ -576,6 +651,7 @@ export async function ensureEmbeddedProjectSettings(input: {
   // below is what keeps such an export meaningful (a filaments-only export succeeds).
   exportArgs = await ensureMachineProcessPairForExport(exportArgs, input.profileDir, embedded, input.log)
   exportArgs = await ensureFilamentCoverage(exportArgs, input.profileDir, embedded)
+  exportArgs = withFilamentColours(exportArgs, embedded)
 
   // Name the keys and the arg count. This step REPLACES the project's settings with the CLI's
   // merged export, so when the slice then dies at load, the first question is what made a project
@@ -608,12 +684,11 @@ export async function ensureEmbeddedProjectSettings(input: {
     throw new SliceFailure(settingsExportFailure(exported.exitCode, exported.failureDetail))
   }
   let embeddableSettings = projectSettings
-  if (embedded !== null) {
-    try {
-      embeddableSettings = JSON.stringify({ ...JSON.parse(projectSettings) as Record<string, unknown>, ...embedded })
-    } catch {
-      // Unparseable export: embed it verbatim; it is still structurally complete for the loader.
-    }
+  try {
+    const baseline = withoutSingleNozzleDefaults(JSON.parse(projectSettings) as Record<string, unknown>)
+    embeddableSettings = JSON.stringify(overlayPartialSettings(baseline, embedded))
+  } catch {
+    // Unparseable export: embed it verbatim; it is still structurally complete for the loader.
   }
   const rewrittenPath = path.join(input.workDir, 'input.with-project-settings.3mf')
   await copyThreeMfWithProjectSettings(input.inputPath, rewrittenPath, embeddableSettings)

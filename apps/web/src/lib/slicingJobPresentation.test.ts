@@ -7,6 +7,8 @@ import {
   formatSlicingProgress,
   getLatestSlicingProgressFrame,
   getSlicingJobStatusLabel,
+  slicingPlateFailures,
+  slicingStatusColor,
   getSlicingProgressPercent
 } from './slicingJobPresentation.js'
 
@@ -238,4 +240,25 @@ test('formatSlicingMetadataDisplay rolls multi-day print estimates into days', (
     formatSlicingMetadataDisplay({ estimatedPrintTimeSeconds: 30 * 3600, estimatedFilamentWeightGrams: null, estimatedFilamentCost: null }, 'USD'),
     '1d 6h'
   )
+})
+
+test('a plate that failed is known while the others are still being sliced', () => {
+  const reason = { key: 'slicer.cli-exit.code-102' } as const
+  const job = buildJob({
+    output: [
+      { stream: 'system', text: 'Slicing plate 1 of 3', messageText: { key: 'slicing.progress.plate', params: { index: 1, count: 3 } }, createdAt: '2026-05-24T00:00:01.000Z' },
+      { stream: 'system', text: 'Plate 1 could not be sliced', messageText: { key: 'slicing.progress.plate-failed', params: { plate: 1, reason } }, createdAt: '2026-05-24T00:00:02.000Z' },
+      { stream: 'system', text: 'Slicing plate 2 of 3', messageText: { key: 'slicing.progress.plate', params: { index: 2, count: 3 } }, createdAt: '2026-05-24T00:00:03.000Z' }
+    ]
+  })
+
+  assert.deepEqual(slicingPlateFailures(job).map(({ plate, message }) => ({ plate, message })), [{ plate: 1, message: reason }])
+  assert.equal(getSlicingJobStatusLabel(job), 'Slicing 2 of 3')
+})
+
+test('a result with plates missing says how many were sliced and is no plain success', () => {
+  const job = buildJob({ status: 'ready', metadata: { plates: [{ index: 2 }, { index: 3 }], failedPlates: [{ plate: 1 }] } })
+  assert.equal(getSlicingJobStatusLabel(job), '2 of 3 plates sliced')
+  assert.equal(slicingStatusColor(job), 'warning')
+  assert.equal(slicingStatusColor({ status: 'ready', metadata: { plates: [{ index: 1 }] } }), 'success')
 })

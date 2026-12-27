@@ -191,8 +191,10 @@ export const PlatePausesSection = memo(function PlatePausesSection({ pauses, onC
  *
  * Header and body are siblings for the same sticky reason as {@link PlatePausesSection}.
  */
-export const PlateFilamentChangesSection = memo(function PlateFilamentChangesSection({ changes, filamentOptions, onChange }: {
+export const PlateFilamentChangesSection = memo(function PlateFilamentChangesSection({ changes, filamentOptions, isIgnored = false, onChange }: {
   changes: readonly PlateFilamentChange[]
+  /** The slicer leaves these out while a print mixes nozzle sizes. They stay in the project. */
+  isIgnored?: boolean
   filamentOptions: FilamentOption[]
   onChange: (changes: PlateFilamentChange[]) => void
 }) {
@@ -212,6 +214,7 @@ export const PlateFilamentChangesSection = memo(function PlateFilamentChangesSec
         <Button
           size="sm"
           variant="soft"
+          disabled={isIgnored}
           startDecorator={<AddRoundedIcon />}
           onClick={() => {
             const lastZ = changes[changes.length - 1]?.z ?? 0
@@ -230,11 +233,14 @@ export const PlateFilamentChangesSection = memo(function PlateFilamentChangesSec
       </StickySectionHeader>
       <Sheet variant="outlined" sx={{ p: 1, borderRadius: 'sm', minWidth: 0 }}>
         <Stack spacing={0.75}>
-          {changes.length === 0 && (
+          {isIgnored ? (
+            <Typography level="body-sm" textColor="text.tertiary">{tr('library.plates.filament-changes-ignored')}</Typography>
+          ) : changes.length === 0 && (
             <Typography level="body-sm" textColor="text.tertiary">{tr('library.plates.no-filament-changes')}</Typography>
           )}
           {changes.map((change, index) => (
-            <Stack key={index} direction="row" spacing={0.75} alignItems="center">
+            // Still editable and removable while ignored: it is only the print that skips it.
+            <Stack key={index} direction="row" spacing={0.75} alignItems="center" sx={isIgnored ? { opacity: 0.5 } : undefined}>
               <Input
                 size="sm"
                 type="number"

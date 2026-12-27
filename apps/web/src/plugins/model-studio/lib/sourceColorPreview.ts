@@ -9,6 +9,19 @@ export interface SourceColorPreviewGeometry {
 }
 
 /**
+ * Whether a mesh and its colours can be shown and mapped at all: one colour per corner, and a place
+ * for every corner. Asked before the dialog opens, because the dialog cannot do without either.
+ */
+export function canPreviewSourceColors(
+  mesh: Pick<ImportedMesh, 'positions' | 'indices'>,
+  sourceColors: ArrayLike<number>
+): boolean {
+  if (mesh.indices.length * 4 !== sourceColors.length) return false
+  const vertexCount = mesh.positions.length / 3
+  return mesh.positions.every(Number.isFinite) && mesh.indices.every((vertex) => vertex >= 0 && vertex < vertexCount)
+}
+
+/**
  * Expand indexed import geometry into triangle-corner order, matching the retained RGBA sidecar.
  * Transparent source corners use neutral grey because they inherit the object's base filament.
  */

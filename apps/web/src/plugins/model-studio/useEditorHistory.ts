@@ -16,20 +16,36 @@
  * two Ctrl+Z to reverse one action.
  *
  * Dirtiness rules live in EditorHistoryModel: undoable edits clear when fully undone;
- * non-undoable material profile/colour edits stay dirty until save. The component
- * calls `markSaved()` once a save succeeds.
+ * non-undoable material profile/colour edits stay dirty until save. A save asks for a
+ * `captureSavePoint()` when it reads the project and hands it to `markSaved()` once it succeeds,
+ * so an edit that lands while the file is being written is still unsaved work.
+ *
+ * `projectRevisionRef` is the one counter every change to the project passes through. Work that
+ * runs while the page stays live (arranging, orienting) reads it when it starts and drops its
+ * result if it has moved since.
+ *
+ * Undo and redo also bring back the viewed plate and the selection (`lib/editorHistoryView.ts`) and
+ * queue the thumbnails of the other plates they changed.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
 import { setAppBusy } from '../../lib/appBusy'
-import { replaceEditorMaterial } from './lib/materialReplacement'
+import { positionsAfterAdding } from '../../components/library/mixedMaterialSlots'
+import { reorderEditorMaterials, replaceEditorMaterial } from './lib/materialReplacement'
 import { type SliceSettingsController } from '../../components/library/SliceSettingsPanel'
 import { cloneEditorState, type EditorState } from './lib/editorModel'
 import { rebaseMaterialSlotsSnapshot } from '../../components/library/useMaterialSlots'
 import { type EditorHistoryEntry } from './editorGeometry'
-import { EditorHistoryModel } from './editorHistoryModel'
+import { EditorHistoryModel, type SavePoint } from './editorHistoryModel'
+import { readHistoryView, viewAfterRestore, type EditorHistoryView, type EditorViewAccess } from './lib/editorHistoryView'
+import { platesWithChangedContent } from './lib/plateContentChange'
 
 /** Max retained undo steps. */
 const HISTORY_LIMIT = 100
+
+/** What a save wrote: the project's history position and the machine target, at the moment it was read. */
+export interface EditorSavePoint extends SavePoint {
+  retargetSignature: string | null
+}
 
 export interface EditorHistoryParams {
   /** Live pointer to the current editable state (mutated outside React by gizmo drags). */
@@ -39,6 +55,13 @@ export interface EditorHistoryParams {
   setActivePlateIndex: Dispatch<SetStateAction<number>>
   /** Bumped on restore to force a plate re-render; owned by the caller (shared with other mutations). */
   setRebuildToken: Dispatch<SetStateAction<number>>
+  /**
+   * The viewed plate and the selection, for a step to remember and to bring back. Bound by the
+   * editor after its selection hook; without it a restore keeps the current view where it can.
+   */
+  viewRef?: MutableRefObject<EditorViewAccess | null>
+  /** The strip's queue of plates whose thumbnail has to be redrawn. The viewed plate draws its own. */
+  setStaleEmbeddedPlates?: Dispatch<SetStateAction<ReadonlySet<number>>>
   sliceConfig: SliceSettingsController | undefined
   /** Live set of materials any object/part/layer/paint or process setting references (replacement prompt). */
   usedFilamentIds: Set<number>
@@ -58,8 +81,10 @@ export interface EditorHistoryParams {
 export interface EditorHistory {
   /** Live mirror of whether the project has unsaved edits (read by the close guard). */
   dirtyRef: MutableRefObject<boolean>
-  /** Adopt the current state as the saved baseline (call after a successful save). */
-  markSaved: () => void
+  /** Name the project as it is now. Call it when a save reads the project, before anything is awaited. */
+  captureSavePoint: () => EditorSavePoint
+  /** Adopt what a successful save wrote as the saved baseline. Later edits stay unsaved. */
+  markSaved: (point: EditorSavePoint) => void
   /**
    * Re-point retained frames' material `sourceIndex` values at the base list a save just rewrote.
    *
@@ -75,6 +100,14 @@ export interface EditorHistory {
   hasUnsavedChanges: boolean
   /** Monotonic signal that an output-affecting scene or slice-settings operation occurred. */
   revision: number
+  /**
+   * Moves with every change to the project, undo and redo included, and at once rather than with
+   * the next render. Saving does not move it. For background work to tell whether its result still
+   * describes the project.
+   */
+  projectRevisionRef: MutableRefObject<number>
+  /** Move {@link projectRevisionRef} for a change that is no undo step, such as a plate taking the size of another bed. */
+  noteProjectChange: () => void
   canUndo: boolean
   canRedo: boolean
   undo: () => void
@@ -83,7 +116,15 @@ export interface EditorHistory {
   redoRef: MutableRefObject<() => void>
   /** Snapshot the current scene before a scene mutation begins. */
   recordHistory: () => void
+  /**
+   * Make an edit as part of a run, such as the presses of a field's arrow. Edits of the same run share
+   * one undo step, until something else changes the project or it is saved.
+   */
+  applyInRun: (run: symbol, edit: () => void) => void
   recordHistoryRef: MutableRefObject<() => void>
+  /** Moves each time an undo or redo puts another scene in place, for a tool that edits one live. */
+  restoreToken: number
+  restoreTokenRef: MutableRefObject<number>
   /** Snapshot scene and slice configuration for one action that changes both. */
   recordCombinedHistory: () => void
   /** Snapshot the current slice configuration before a settings mutation begins. */
@@ -98,6 +139,8 @@ export function useEditorHistory({
   setSelectedKey,
   setActivePlateIndex,
   setRebuildToken,
+  viewRef,
+  setStaleEmbeddedPlates,
   sliceConfig,
   usedFilamentIds,
   unverifiedFilamentIds,
@@ -116,10 +159,14 @@ export function useEditorHistory({
   const [canUndo, setCanUndo] = useState(false)
   const [canRedo, setCanRedo] = useState(false)
   const [revision, setRevision] = useState(0)
+  const projectRevisionRef = useRef(0)
+  const [restoreToken, setRestoreToken] = useState(0)
+  const restoreTokenRef = useRef(0)
 
   // Push the model's flags into refs/state after any operation that changes them.
   const syncFlags = useCallback(() => {
     const model = modelRef.current!
+    projectRevisionRef.current = model.revision
     dirtyRef.current = model.isDirty
     setDirty(model.isDirty)
     setCanUndo(model.canUndo)
@@ -129,6 +176,11 @@ export function useEditorHistory({
     // The `beforeunload` guard below cannot cover that: a scripted reload never triggers
     // it, and mobile Safari ignores it outright.
     setAppBusy('editor-edits', model.isDirty)
+  }, [])
+
+  const noteProjectChange = useCallback(() => {
+    modelRef.current!.noteChange()
+    projectRevisionRef.current = modelRef.current!.revision
   }, [])
 
   // Closing the editor with unsaved edits must release the hold, or a discarded project
@@ -210,13 +262,37 @@ export function useEditorHistory({
       : entry))
   }, [])
 
-  /** Snapshot the current scene before a scene mutation begins. */
+  /** The plate and objects on screen with this scene, or nothing while the editor has not bound its view. */
+  const viewOf = useCallback((state: EditorState): { view?: EditorHistoryView } => {
+    const access = viewRef?.current
+    return access ? { view: readHistoryView(access, state.plates) } : {}
+  }, [viewRef])
+
+  /** The run whose edit is being made right now. */
+  const openRunRef = useRef<symbol | null>(null)
+  /** The run that made the newest change, and the revision that change left. */
+  const lastRunRef = useRef<{ run: symbol; revision: number } | null>(null)
+
+  /** Snapshot the current scene before a scene mutation begins, unless the edit continues a run. */
   const recordHistory = useCallback(() => {
     const current = stateRef.current
     if (!current) return
-    modelRef.current!.record({ state: cloneEditorState(current), sliceConfig: null })
+    const model = modelRef.current!
+    const run = openRunRef.current
+    const last = lastRunRef.current
+    if (run && last?.run === run && last.revision === model.revision) model.noteChange()
+    else model.record({ state: cloneEditorState(current), sliceConfig: null, ...viewOf(current) })
+    lastRunRef.current = run ? { run, revision: model.revision } : null
     syncFlags()
-  }, [syncFlags, stateRef])
+  }, [syncFlags, stateRef, viewOf])
+  const applyInRun = useCallback((run: symbol, edit: () => void) => {
+    openRunRef.current = run
+    try {
+      edit()
+    } finally {
+      openRunRef.current = null
+    }
+  }, [])
   const recordHistoryRef = useRef(recordHistory)
   recordHistoryRef.current = recordHistory
 
@@ -226,10 +302,11 @@ export function useEditorHistory({
     if (!current) return
     modelRef.current!.record({
       state: cloneEditorState(current),
-      sliceConfig: configSnapshotRef.current ?? null
+      sliceConfig: configSnapshotRef.current ?? null,
+      ...viewOf(current)
     })
     syncFlags()
-  }, [syncFlags, stateRef])
+  }, [syncFlags, stateRef, viewOf])
 
   /** Snapshot the current slice configuration before a settings mutation begins. */
   const recordSliceConfigHistory = useCallback(() => {
@@ -259,16 +336,24 @@ export function useEditorHistory({
    * The FIRST edit of a burst snapshots (callers run this before delegating to the controller, so
    * the snapshot is the pre-edit state, which is what undo must restore); later edits inside the
    * window only extend it. So a drag collapses to a single step whose target is the colour the user
-   * started from, not an intermediate one they never chose.
+   * started from, not an intermediate one they never chose. They still count as changes, because
+   * background work must not miss one for being part of an earlier step.
    */
   const recordMaterialEdit = useCallback(() => {
-    if (materialEditBurstRef.current == null) recordSliceConfigHistory()
-    else clearTimeout(materialEditBurstRef.current)
+    if (materialEditBurstRef.current == null) {
+      recordSliceConfigHistory()
+    } else {
+      clearTimeout(materialEditBurstRef.current)
+      noteProjectChange()
+    }
     materialEditBurstRef.current = setTimeout(() => { materialEditBurstRef.current = null }, MATERIAL_EDIT_COALESCE_MS)
-  }, [recordSliceConfigHistory])
-  useEffect(() => () => {
+  }, [noteProjectChange, recordSliceConfigHistory])
+  /** Let the next material edit start a step of its own. */
+  const endMaterialEditBurst = useCallback(() => {
     if (materialEditBurstRef.current != null) clearTimeout(materialEditBurstRef.current)
+    materialEditBurstRef.current = null
   }, [])
+  useEffect(() => endMaterialEditBurst, [endMaterialEditBurst])
 
   // The "Choose material" picker Modal is rendered by the host slice dialog (which stays mounted
   // behind the editor), so a pick there calls the controller's raw `handleMaterialOptionChange` and
@@ -293,13 +378,34 @@ export function useEditorHistory({
     return () => { ref.current = null }
   }, [sliceConfig, recordSliceConfigHistory])
 
-  const restoreHistoryState = useCallback((target: EditorState) => {
+  /** Bring back the plate and selection the restored scene was last seen with. Returns the shown plate's index. */
+  const restoreView = useCallback((restored: EditorState, view: EditorHistoryView | undefined): number | null => {
+    const access = viewRef?.current
+    if (!access || !view) {
+      setSelectedKey((current) => (current && restored.plates.some((plate) => plate.instances.some((instance) => instance.key === current)) ? current : null))
+      setActivePlateIndex((index) => (restored.plates.some((plate) => plate.index === index) ? index : (restored.plates[0]?.index ?? 1)))
+      return null
+    }
+    const { plateIndex, selectedKeys } = viewAfterRestore(view, access.plateIndex, restored.plates)
+    setActivePlateIndex(plateIndex)
+    access.select(selectedKeys)
+    return plateIndex
+  }, [setSelectedKey, setActivePlateIndex, viewRef])
+
+  const restoreHistoryState = useCallback((target: EditorState, view: EditorHistoryView | undefined) => {
+    const replaced = stateRef.current
     const restored = cloneEditorState(target)
-    setSelectedKey((current) => (current && restored.plates.some((plate) => plate.instances.some((instance) => instance.key === current)) ? current : null))
-    setActivePlateIndex((index) => (restored.plates.some((plate) => plate.index === index) ? index : (restored.plates[0]?.index ?? 1)))
+    const shownIndex = restoreView(restored, view)
     setState(restored)
     setRebuildToken((token) => token + 1)
-  }, [setSelectedKey, setActivePlateIndex, setState, setRebuildToken])
+    restoreTokenRef.current += 1
+    setRestoreToken(restoreTokenRef.current)
+
+    // Only the plate that is shown draws its own thumbnail again.
+    const shownPlateId = restored.plates.find((plate) => plate.index === shownIndex)?.plateId
+    const changed = platesWithChangedContent(replaced, restored).filter((plateId) => plateId !== shownPlateId)
+    if (changed.length > 0) setStaleEmbeddedPlates?.((pending) => new Set([...pending, ...changed]))
+  }, [restoreView, setRebuildToken, setStaleEmbeddedPlates, setState, stateRef])
 
   // Apply one history entry, returning the inverse entry for the opposite stack.
   const applyHistoryEntry = useCallback((entry: EditorHistoryEntry): EditorHistoryEntry => {
@@ -307,14 +413,15 @@ export function useEditorHistory({
     if (entry.state) {
       const current = stateRef.current
       inverse.state = current ? cloneEditorState(current) : null
-      restoreHistoryState(entry.state)
+      if (current) Object.assign(inverse, viewOf(current))
+      restoreHistoryState(entry.state, entry.view)
     }
     if (entry.sliceConfig) {
       inverse.sliceConfig = configSnapshotRef.current ?? null
       restoreConfigRef.current?.(entry.sliceConfig)
     }
     return inverse
-  }, [restoreHistoryState, stateRef])
+  }, [restoreHistoryState, stateRef, viewOf])
 
   const undo = useCallback(() => {
     if (modelRef.current!.undo(applyHistoryEntry)) syncFlags()
@@ -328,11 +435,21 @@ export function useEditorHistory({
   const redoRef = useRef(redo)
   redoRef.current = redo
 
-  const markSaved = useCallback(() => {
-    modelRef.current!.markSaved()
-    // The save baked exactly the current target, so it becomes the new baseline: Save greys
-    // until the target genuinely changes again (see the retarget-signature block above).
-    setRetargetBaseline(retargetSignatureRef.current)
+  const captureSavePoint = useCallback((): EditorSavePoint => {
+    // A later edit of the same run would fold into the step before this point and look saved.
+    endMaterialEditBurst()
+    lastRunRef.current = null
+    return { ...modelRef.current!.savePoint(), retargetSignature: retargetSignatureRef.current }
+  }, [endMaterialEditBurst])
+
+  const markSaved = useCallback((point: EditorSavePoint) => {
+    const model = modelRef.current!
+    const changedSince = model.revision !== point.revision
+    model.markSaved(point)
+    // The save baked exactly this target, so it becomes the new baseline: Save greys until the
+    // target genuinely changes again (see the retarget-signature block above). A target that only
+    // finished resolving meanwhile, without any edit, is the one the save wrote.
+    setRetargetBaseline(changedSince ? point.retargetSignature : retargetSignatureRef.current)
     syncFlags()
   }, [syncFlags])
 
@@ -361,14 +478,46 @@ export function useEditorHistory({
       selectPrinterProfile: (profileId) => { recordSliceConfigHistory(); sliceConfig.selectPrinterProfile(profileId) },
       setSelectedSlicerTargetId: (value) => { recordSliceConfigHistory(); sliceConfig.setSelectedSlicerTargetId(value) },
       setNozzleDiameter: (value) => { recordSliceConfigHistory(); sliceConfig.setNozzleDiameter(value) },
-      setNozzleFlow: (value) => { recordSliceConfigHistory(); sliceConfig.setNozzleFlow(value) },
-      onAddFilament: (choice) => { recordSliceConfigHistory(); sliceConfig.onAddFilament(choice) },
-      onSyncFilaments: (choices) => {
-        sliceConfig.onSyncFilaments(choices, recordSliceConfigHistory)
+      setNozzleFlow: (extruderId, flow) => { recordSliceConfigHistory(); sliceConfig.setNozzleFlow(extruderId, flow) },
+      materialNozzleSizes: sliceConfig.materialNozzleSizes && {
+        ...sliceConfig.materialNozzleSizes,
+        setMixed: (mixed) => { recordSliceConfigHistory(); sliceConfig.materialNozzleSizes?.setMixed(mixed) },
+        setSize: (id, size) => { recordSliceConfigHistory(); sliceConfig.materialNozzleSizes?.setSize(id, size) }
+      },
+      // A new material goes before the mixes, so what parts and height ranges say about a mix moves on.
+      onAddFilament: (choice) => {
+        const added = Array.isArray(choice) ? choice.length : 1
+        const positions = positionsAfterAdding(sliceConfig.projectFilaments, added)
+        if (positions && stateRef.current) {
+          recordCombinedHistory()
+          const next = reorderEditorMaterials(stateRef.current, positions)
+          stateRef.current = next
+          setState(next)
+        } else {
+          recordSliceConfigHistory()
+        }
+        sliceConfig.onAddFilament(choice)
+      },
+      onSyncFilaments: (entries) => {
+        sliceConfig.onSyncFilaments(entries, recordSliceConfigHistory)
       },
       onUpsertMixedFilament: (choice) => {
         recordSliceConfigHistory()
         sliceConfig.onUpsertMixedFilament(choice)
+      },
+      onReplaceWithMixedFilament: (choice, replacedMaterialId, beforeCommit) => {
+        const ids = sliceConfig.projectFilaments.map((filament) => filament.projectFilamentId)
+        sliceConfig.onReplaceWithMixedFilament(choice, replacedMaterialId, (mixId) => {
+          // One checkpoint for the new mix, the removed material and the scene that used it.
+          recordCombinedHistory()
+          if (stateRef.current) {
+            const next = replaceEditorMaterial(stateRef.current, [...ids, mixId], replacedMaterialId, mixId)
+            stateRef.current = next
+            setState(next)
+            setRebuildToken((token) => token + 1)
+          }
+          beforeCommit?.(mixId)
+        })
       },
       filamentInUse: (projectFilamentId: number) => usedFilamentIds.has(projectFilamentId),
       filamentRemovalNeedsReplacement: (projectFilamentId: number) =>
@@ -396,8 +545,18 @@ export function useEditorHistory({
       // A reorder is one drop gesture, one checkpoint, one Ctrl+Z. The snapshot's sessionSlots
       // carry the order, so undo restores the pre-drag list (and the filament-INDEX overrides,
       // which live in the same snapshot).
+      // Parts and height ranges name materials by position, so the scene changes in the same step.
       onReorderFilament: (fromIndex: number, insertAt: number) => {
-        sliceConfig.onReorderFilament(fromIndex, insertAt, recordSliceConfigHistory)
+        sliceConfig.onReorderFilament(fromIndex, insertAt, (remap) => {
+          if (!stateRef.current) {
+            recordSliceConfigHistory()
+            return
+          }
+          recordCombinedHistory()
+          const next = reorderEditorMaterials(stateRef.current, remap)
+          stateRef.current = next
+          setState(next)
+        })
       },
       // The plate type feeds the plates' `plateType` (written as `curr_bed_type`) into the saved
       // 3MF and is part of the config snapshot, so it undoes like the rest of the target.
@@ -414,10 +573,13 @@ export function useEditorHistory({
 
   return {
     dirtyRef,
+    captureSavePoint,
     markSaved,
     rebaseFilamentSources,
     hasUnsavedChanges,
     revision,
+    projectRevisionRef,
+    noteProjectChange,
     canUndo,
     canRedo,
     undo,
@@ -425,7 +587,10 @@ export function useEditorHistory({
     undoRef,
     redoRef,
     recordHistory,
+    applyInRun,
     recordHistoryRef,
+    restoreToken,
+    restoreTokenRef,
     recordCombinedHistory,
     recordSliceConfigHistory,
     sliceConfigForPanel

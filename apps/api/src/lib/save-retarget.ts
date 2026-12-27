@@ -23,12 +23,13 @@ import {
   machinePresetSlotIndexFor,
   H2_DUAL_NOZZLE_MODEL_KEYS,
   hasDualNozzleMachineShape,
-  resolveRetargetProcessFallback,
+  resolveRetargetProcessReplacement,
   retargetProjectSettingsToMachine,
   selectFilamentRebindTargets,
   slicingPresetProvenance,
   stripSliceInfoPrinterModelId,
   type FilamentSlotRebind,
+  type SceneEdit,
   type SceneEditFilament,
   applyMachineSettingOverrides,
   type SlicingManualProfileTarget,
@@ -40,7 +41,7 @@ import { conflict } from './http-error.js'
 import { slicerClient } from './slicer-client.js'
 import { listCustomSlicingPresets, resolveSlicingPresetFiles } from './slicing-presets.js'
 import { readEntry, rewriteModelSettingsThreeMf, rewriteThreeMfEntries } from './three-mf-internal.js'
-import { applyNozzleAssignmentToProjectSettings } from '@printstream/shared/three-mf'
+import { applyFlushVolumes, applyNozzleAssignmentToProjectSettings, applyNozzleFlowsToProjectSettings, bedMoveForPrinterChange, recenterBuildItemsXml, recenterPrimeTowers, THREE_MF_MODEL_SETTINGS_ENTRY, THREE_MF_MODEL_ENTRY } from '@printstream/shared/three-mf'
 
 const PROJECT_SETTINGS_ENTRY = 'Metadata/project_settings.config'
 
@@ -64,6 +65,11 @@ export async function authorProjectMachineFromProfile(input: {
   fileName: string
   slicerTargetId: string | null | undefined
   machineFile: { source: 'builtin' | 'custom'; name: string; content?: string }
+  /**
+   * Move the layout onto the new printer's bed. Only for a project the editor has not arranged: it
+   * already places everything for the chosen printer.
+   */
+  movesLayout?: boolean
 }): Promise<string | null> {
   const machineConfig = await slicerClient.resolveMachineConfig(input.slicerTargetId, {
     source: input.machineFile.source,
@@ -84,7 +90,7 @@ export async function authorProjectMachineFromProfile(input: {
     }
   }
 
-  const authored = retargetProjectSettingsToMachine(projectSettings, machineConfig, {
+  let authored = retargetProjectSettingsToMachine(projectSettings, machineConfig, {
     printerSettingsId: input.machineFile.name,
     printerModel: firstString(machineConfig.printer_model) ?? deriveModelFromMachineName(input.machineFile.name),
     printerPresetInherits: input.machineFile.source === 'custom' ? firstString(machineConfig.inherits) : null
@@ -93,11 +99,18 @@ export async function authorProjectMachineFromProfile(input: {
   const outDir = await mkdtemp(path.join(tmpdir(), 'printstream-authored-machine-'))
   const stagePath = path.join(outDir, 'stage-project-settings.3mf')
   const outPath = path.join(outDir, path.basename(input.fileName) || 'authored.3mf')
+  const transforms: Record<string, (xml: string) => string> = { [PROJECT_SETTINGS_ENTRY]: () => authoredJson }
+  const move = input.movesLayout ? bedMoveForPrinterChange(projectSettings, authored) : null
+  if (move) {
+    const modelSettings = await readEntry(input.arrangedPath, THREE_MF_MODEL_SETTINGS_ENTRY).catch(() => null)
+    transforms[THREE_MF_MODEL_ENTRY] = (xml) => recenterBuildItemsXml(xml, modelSettings?.toString('utf8') ?? '', move)
+    authored = recenterPrimeTowers(authored, move)
+  }
   const authoredJson = JSON.stringify(authored)
   await rewriteThreeMfEntries(
     input.arrangedPath,
     stagePath,
-    { [PROJECT_SETTINGS_ENTRY]: () => authoredJson },
+    transforms,
     [{ name: PROJECT_SETTINGS_ENTRY, content: authoredJson }]
   )
   await rewriteModelSettingsThreeMf(stagePath, outPath, stripSliceInfoPrinterModelId, SLICE_INFO_ENTRY)
@@ -275,6 +288,38 @@ export async function applyMachineOverridesToProject(input: {
   return outPath
 }
 
+/**
+ * Keep the nozzle flows chosen in the dialog in the saved project, as BambuStudio's project does. Runs
+ * last, over the machine the steps above authored. Returns the new file, or null when nothing changes.
+ *
+ * @param flushVolumes Purge volumes edited in this session. A changed flow drops the stored ones, and
+ *   these are written again after it.
+ */
+export async function applyNozzleFlowsToProject(input: {
+  arrangedPath: string
+  fileName: string
+  toolheads: SlicingManualProfileTarget['toolheads']
+  flushVolumes?: SceneEdit['flushVolumes']
+}): Promise<string | null> {
+  const raw = await readEntry(input.arrangedPath, PROJECT_SETTINGS_ENTRY).catch(() => null)
+  if (!raw || raw.length === 0) return null
+  let settings: Record<string, unknown>
+  try {
+    settings = JSON.parse(raw.toString('utf8')) as Record<string, unknown>
+  } catch {
+    // Every other step of the save has already said the settings cannot be read.
+    return null
+  }
+  const written = applyNozzleFlowsToProjectSettings(settings, input.toolheads)
+  if (written === settings) return null
+
+  const writtenJson = input.flushVolumes ? applyFlushVolumes(JSON.stringify(written), input.flushVolumes) : JSON.stringify(written)
+  const outDir = await mkdtemp(path.join(tmpdir(), 'printstream-nozzle-flows-'))
+  const outPath = path.join(outDir, path.basename(input.fileName) || 'nozzle-flows.3mf')
+  await rewriteThreeMfEntries(input.arrangedPath, outPath, { [PROJECT_SETTINGS_ENTRY]: () => writtenJson })
+  return outPath
+}
+
 /** The resolved machine preset behind a save's target, or null when it cannot be resolved. */
 async function resolveMachinePresetConfigForOverrides(input: {
   workspaceId: string
@@ -431,7 +476,7 @@ export async function retargetSavedProjectMachine(input: RetargetSavedProjectInp
   // switch, so reselect here (the rule, and why it is not a lineage rewrite, is in the shared
   // module). Best-effort like everything else on this path: an unresolvable lineage or replacement
   // leaves the project's process exactly as before.
-  const processConfig = chosenProcessConfig ?? await resolveRetargetProcessFallback({
+  const replacement = chosenProcessConfig ? null : await resolveRetargetProcessReplacement({
     projectSettings,
     machineConfig,
     printerSettingsId: machineFile.name,
@@ -459,7 +504,8 @@ export async function retargetSavedProjectMachine(input: RetargetSavedProjectInp
     printerSettingsId: machineFile.name,
     printerPresetInherits: machineFile.source === 'custom' ? firstString(machineConfig.inherits) : null,
     printerModel,
-    processConfig,
+    processConfig: chosenProcessConfig ?? replacement?.process ?? null,
+    replacedProcess: replacement?.replaced ?? null,
     processSettingOverrides: input.retarget.processSettingOverrides ?? {},
     filamentRebinds
   })
@@ -639,7 +685,7 @@ async function resolveTargetProcessConfig(input: RetargetSavedProjectInput): Pro
  *
  * Silent on a miss, matching the browser twin: `inherits_group[0]` can name a preset the slicer
  * image has never carried (one from the user's own BambuStudio, or from a newer engine), and that
- * is an ordinary answer. `resolveRetargetProcessFallback` logs both of ITS outcomes, so the
+ * is an ordinary answer. `resolveRetargetProcessReplacement` logs both of ITS outcomes, so the
  * decision stays observable without a warning per lookup.
  */
 async function resolveBuiltinProcessConfigByName(

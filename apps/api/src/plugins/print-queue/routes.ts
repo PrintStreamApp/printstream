@@ -2,7 +2,7 @@
  * HTTP routes for the print-queue plugin, mounted at `/api/plugins/print-queue`.
  *
  * The shared backlog: list/add/edit/reorder/remove queued items, manual single and
- * "start all idle" dispatch (which never bypasses `enqueueLibraryPrint`, so print
+ * "start all idle" dispatch (which never bypasses `enqueueLibraryPrintSource`, so print
  * guards and the dispatcher still run), manual re-queue of failures, and per-workspace
  * settings. Dispatch claims an item (`queued -> dispatching`) atomically before
  * enqueuing so concurrent bulk-starts can't hand the same item or printer two jobs.
@@ -29,7 +29,7 @@ import {
 import { annotateRequestAuditLog, printOverrideAuditMetadata } from '../../lib/audit-logs.js'
 import { requireRequestPermission } from '../../lib/authorization.js'
 import { HttpError, badRequest, conflict, notFound } from '../../lib/http-error.js'
-import { enqueueLibraryPrint, validateLibraryPrint } from '../../lib/library-printing.js'
+import { enqueueLibraryPrintSource, resolveLibraryPrintSource, validateLibraryPrint } from '../../lib/library-printing.js'
 import { getPrintSourceKind } from '../../lib/print-dispatcher.js'
 import { InsufficientFilamentError } from '../../lib/print-filament-compatibility.js'
 import { printerEvents } from '../../lib/printer-events.js'
@@ -40,6 +40,7 @@ import { broadcastPluginSettingsChanged, broadcastPrintDispatchChanged, broadcas
 import type { ApiPluginContext } from '../../plugin/types.js'
 import { resolveQueueDispatchConsents, type QueueDispatchConsents } from './dispatch-consent.js'
 import { buildQueueDispatchLinkage } from './dispatch-linkage.js'
+import { sweepQueue } from './sweep.js'
 import {
   buildOrderedPrinterContexts,
   loadQueueSettings,
@@ -57,6 +58,7 @@ import {
   parseRequiredFilaments,
   queueItemInclude,
   resolveQueueableLibraryFile,
+  resolveQueuedFileSource,
   toQueueItemDto,
   toQueueItemPlacement,
   withPlateSliceDataFrom,
@@ -102,6 +104,7 @@ export function registerQueueRoutes(context: ApiPluginContext): void {
       data: {
         workspaceId,
         libraryFileId: file.id,
+        libraryFileStoredPath: file.storedPath,
         fileName: file.name,
         kind: getPrintSourceKind(file.name),
         plateIndex: parsed.data.plate,
@@ -151,7 +154,7 @@ export function registerQueueRoutes(context: ApiPluginContext): void {
     const parsed = queueItemUpdateSchema.safeParse(request.body)
     if (!parsed.success) throw invalidRequest(parsed.error)
 
-    const existing = await prisma.queueItem.findUnique({ where: { id } })
+    const existing = await prisma.queueItem.findUnique({ where: { id }, include: queueItemInclude })
     if (!existing) throw notFound(text('error.print-queue.queue-item-not-found'))
     if (!EDITABLE_STATUSES.has(existing.status)) {
       throw conflict(text('error.print-queue.queued-item-can-no'))
@@ -178,8 +181,7 @@ export function registerQueueRoutes(context: ApiPluginContext): void {
     let inspectedNozzleDiameters: string[] | undefined
     let inspectedProjectExtruderCount: number | null | undefined
     if (parsed.data.plate !== undefined && parsed.data.plate !== existing.plateIndex) {
-      if (!existing.libraryFileId) throw notFound(text('error.print-queue.library-file-queued-item'))
-      const file = await prisma.libraryFile.findUnique({ where: { id: existing.libraryFileId } })
+      const file = resolveQueuedFileSource(existing)
       if (!file) throw notFound(text('error.print-queue.library-file-queued-item'))
       const plate = await inspectQueuePlate(file, parsed.data.plate, logger)
       if (!plate.plateExists) throw badRequest(text('error.print-queue.plate-not-in-file', { plate: parsed.data.plate, file: file.name }))
@@ -382,55 +384,39 @@ export function registerQueueRoutes(context: ApiPluginContext): void {
       include: queueItemInclude
     })
 
-    const claimed = new Set<string>()
-    const dispatched: Array<{ itemId: string; printerId: string; jobId: string }> = []
-
-    for (const printer of idleContexts) {
-      for (const item of queuedItems) {
-        if (claimed.has(item.id)) continue
+    const started = await sweepQueue(idleContexts, queuedItems, {
+      match: (item, printer) => {
         const evaluation = evaluateQueueItemForPrinter(toQueueItemPlacement(item), printer, matchOptions)
-        if (!evaluation.eligible || !evaluation.idle) continue
-
-        // Atomic claim: only the bulk-start that flips queued -> dispatching proceeds.
-        const claimResult = await prisma.queueItem.updateMany({ where: { id: item.id, status: 'queued' }, data: { status: 'dispatching' } })
-        claimed.add(item.id)
-        if (claimResult.count !== 1) break
-
-        let dispatchAccepted = false
+        return evaluation.eligible && evaluation.idle ? { amsMapping: evaluation.amsMapping } : null
+      },
+      // Atomic claim: only the bulk-start that flips queued -> dispatching proceeds.
+      claim: async (item) => {
+        const result = await prisma.queueItem.updateMany({ where: { id: item.id, status: 'queued' }, data: { status: 'dispatching' } })
+        return result.count === 1
+      },
+      release: async (item, printer) => {
         try {
-          const job = await applyDispatch(
-            prisma,
-            item,
-            printer.printerId,
-            evaluation.amsMapping,
-            workspaceId,
-            undefined,
-            resolveQueueDispatchConsents('unattended-sweep'),
-            () => {
-              dispatchAccepted = true
-            }
-          )
-          dispatched.push({ itemId: item.id, printerId: printer.printerId, jobId: job.printJobId })
-        } catch (error) {
-          if (!dispatchAccepted) {
-            try {
-              await prisma.queueItem.updateMany({
-                where: { id: item.id, status: 'dispatching' },
-                data: { status: 'queued' }
-              })
-            } catch (rollbackError) {
-              logger.warn('Could not roll back failed bulk queue dispatch claim', {
-                queueItemId: item.id,
-                printerId: printer.printerId,
-                error: rollbackError
-              })
-            }
-          }
-          logger.warn('Queue auto-dispatch failed for item', { queueItemId: item.id, printerId: printer.printerId, error })
+          await prisma.queueItem.updateMany({ where: { id: item.id, status: 'dispatching' }, data: { status: 'queued' } })
+        } catch (rollbackError) {
+          logger.warn('Could not roll back failed bulk queue dispatch claim', {
+            queueItemId: item.id,
+            printerId: printer.printerId,
+            error: rollbackError
+          })
         }
-        break
+      },
+      start: async (item, printer, amsMapping, onAccepted) => {
+        const consents = resolveQueueDispatchConsents('unattended-sweep')
+        const job = await applyDispatch(prisma, item, printer.printerId, amsMapping, workspaceId, undefined, consents, onAccepted)
+        return job.printJobId
+      },
+      // The print checks answer 409 for what does not fit this printer.
+      isRefusal: (error) => error instanceof HttpError && error.statusCode === 409,
+      onFailure: (item, printer, error) => {
+        logger.warn('Queue auto-dispatch failed for item', { queueItemId: item.id, printerId: printer.printerId, error })
       }
-    }
+    })
+    const dispatched = started.map(({ item, printer, jobId }) => ({ itemId: item.id, printerId: printer.printerId, jobId }))
 
     if (dispatched.length > 0) {
       annotateRequestAuditLog(request, {
@@ -551,9 +537,11 @@ async function applyDispatch(
   // library / custom material) resolve from the matcher's computed mapping for this printer.
   const amsMapping = explicitAmsMapping ?? mergeAmsMapping(parseAmsMapping(item.amsMappingJson), computedAmsMapping ?? undefined)
 
-  const job = await enqueueLibraryPrint(
+  // The bytes it was queued with, even when the library file has been replaced since.
+  const source = await resolveLibraryPrintSource(item.libraryFileId, workspaceId, item.libraryFileStoredPath)
+  const job = await enqueueLibraryPrintSource(
     buildQueueDispatchInput(item, item.libraryFileId, printerId, amsMapping, consents),
-    workspaceId
+    source
   )
   onAccepted()
 
@@ -600,7 +588,7 @@ async function buildQueueDryRunResult(
   const amsMapping = explicitAmsMapping ?? mergeAmsMapping(parseAmsMapping(item.amsMappingJson), target.amsMapping ?? undefined)
   const input = buildQueueDispatchInput(item, item.libraryFileId, target.printerId, amsMapping, consents)
   try {
-    await validateLibraryPrint(input, workspaceId)
+    await validateLibraryPrint(input, workspaceId, item.libraryFileStoredPath)
     return { ok: true, reason: null, warning: null, printerId: target.printerId, printerName }
   } catch (error) {
     // A low-filament slot is not a failure: the unattended sweep waives it and a person is

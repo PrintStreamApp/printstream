@@ -3,11 +3,12 @@
  * and session-added volumes. Baked/body overrides live in the state map; added
  * volumes own theirs. Cleared baked slots stay explicit so source metadata is removed.
  */
-import type { ProcessSettingOverrides } from '@printstream/shared'
+import { canonicalThreeMfPartSubtype, serializeProcessSettingValue, type ProcessSettingOverrides, type ProcessVisibilityContext } from '@printstream/shared'
 import { applyBulkOverridesToMember } from '../../../lib/processBulkOverrides'
 import {
   addedPartHostId,
   BODY_PART_INDEX,
+  bodyPartSubtype,
   effectiveAddedParts,
   partSlotKey,
   type EditorState
@@ -58,6 +59,28 @@ export function editorPartProcessSettingsTarget(
   return { objectId: selection.objectId, members: [only], name: name ?? tr('editor.added-part.part') }
 }
 
+/**
+ * Whether every selected part is a modifier, or every one a printed part; null for a mixture or a
+ * helper volume that is neither. Some settings only mean something to one of the two.
+ */
+export function editorPartProcessSettingsKind(
+  state: EditorState | null,
+  target: EditorPartProcessSettingsTarget
+): ProcessVisibilityContext['partKind'] {
+  const owner = state?.plates.flatMap((plate) => plate.instances)
+    .find((instance) => addedPartHostId(instance) === target.objectId)
+  if (!owner) return null
+  const subtypes = new Set(target.members.map((member) => {
+    if (member.kind === 'body') return bodyPartSubtype(state, owner)
+    const part = member.kind === 'baked'
+      ? owner.parts.find((entry) => entry.partIndex === member.partIndex)
+      : effectiveAddedParts(state, owner).find((entry) => entry.key === member.key)
+    return canonicalThreeMfPartSubtype(part?.subtype)
+  }))
+  if (subtypes.size !== 1) return null
+  return subtypes.has('modifier_part') ? 'modifier' : subtypes.has('normal_part') ? 'model' : null
+}
+
 /** Return one override map per selected member in dialog order. */
 export function readEditorPartProcessOverrides(
   state: EditorState | null,
@@ -89,7 +112,7 @@ export function applyEditorPartProcessOverrides(
 ): EditorState {
   const serialized: Record<string, string> = {}
   for (const [key, value] of Object.entries(overrides)) {
-    serialized[key] = Array.isArray(value) ? value.join(';') : value
+    serialized[key] = serializeProcessSettingValue(key, value)
   }
   const map = { ...(state.partProcessOverrides ?? {}) }
   const owner = state.plates.flatMap((plate) => plate.instances)

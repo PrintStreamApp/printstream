@@ -14,6 +14,7 @@ import {
   type EditorState
 } from './editorModel'
 import { createThreeMfMatrix, createThreeMfPartObject } from './threeMfScene'
+import { createMeasuredPartObject } from './measuredPartObject'
 import type { LayerBandUniforms } from '../editorGeometry'
 import { applyEditorMeshLiveState } from './editorMeshLiveState'
 
@@ -29,6 +30,10 @@ interface SavedInstanceMeshOptions {
   fetchGeometry: (entryPath: string) => Promise<Map<number, THREE.BufferGeometry>>
   fetchImportGeometry: (importId: string) => Promise<THREE.BufferGeometry>
   seedPaintOverlays: (mesh: THREE.Mesh, paintKey: string, instanceKey: string) => void
+  /** Only the printed shape is wanted: no outlines, materials or paint. */
+  measureOnly?: boolean
+  /** See `createThreeMfPartObject`. */
+  outlineTriangleLimit?: number
 }
 
 /** Add the saved object's visible parts and return how many source parts had geometry. */
@@ -43,7 +48,9 @@ export async function buildSavedInstanceMeshes({
   getLayerBandUniforms,
   fetchGeometry,
   fetchImportGeometry,
-  seedPaintOverlays
+  seedPaintOverlays,
+  measureOnly = false,
+  outlineTriangleLimit
 }: SavedInstanceMeshOptions): Promise<number> {
   if (instance.source.kind !== 'object') {
     throw new Error('Saved instance mesh builder requires a project object.')
@@ -63,6 +70,7 @@ export async function buildSavedInstanceMeshes({
     }
   }))
 
+  const createPartObject = measureOnly ? createMeasuredPartObject : createThreeMfPartObject
   let placedParts = 0
   for (const { part, geometries } of partEntries) {
     const geometry = geometries.get(part.componentObjectId)
@@ -70,7 +78,8 @@ export async function buildSavedInstanceMeshes({
     const partTransform = createThreeMfMatrix(part.transform)
     const partFilamentId = resolveColorFilamentId(effectivePartFilamentId(part, instance.filamentId))
     const partColor = (partFilamentId != null && getFilamentColors()?.[partFilamentId]) || part.color || meshColor
-    const partGroup = createThreeMfPartObject(geometry, {
+    const partGroup = createPartObject(geometry, {
+      outlineTriangleLimit,
       color: partColor,
       clearanceTransform: placement.clone().multiply(partTransform),
       subtype: part.subtype
@@ -80,7 +89,7 @@ export async function buildSavedInstanceMeshes({
     partGroup.applyMatrix4(partTransform)
     partGroup.userData.partRef = { componentObjectId: part.componentObjectId, partIndex: part.partIndex }
 
-    if (!isNonRenderableThreeMfPartSubtype(part.subtype)) {
+    if (!measureOnly && !isNonRenderableThreeMfPartSubtype(part.subtype)) {
       const paintableMesh = partGroup.children.find(
         (child): child is THREE.Mesh => (child as THREE.Mesh).isMesh === true
       )

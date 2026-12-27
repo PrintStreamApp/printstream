@@ -8,7 +8,7 @@
 import React, { useRef } from 'react'
 import { Box, Input, Option, Select, Stack, Switch, Textarea, Tooltip, Typography } from '@mui/joy'
 import { FILAMENT_INDEX_PROCESS_KEYS, serializeProcessBool, type ProcessSettingOption, isNilSettingValue } from '@printstream/shared'
-import { settingFieldBlurRestore } from './settingFieldBlur'
+import { settingFieldBlurClamp, settingFieldBlurRestore } from './settingFieldBlur'
 import { useTr } from '../../localization/i18n'
 
 /**
@@ -54,6 +54,8 @@ export interface SettingFilamentChoice {
    * has no plate context: the table lookup is then skipped entirely.
    */
   usedByPlateModels?: boolean | null
+  /** A mix of other materials. The slicer cannot use one for a single feature, so it is not offered. */
+  isMix?: boolean
 }
 
 export interface SettingValueFieldProps {
@@ -102,7 +104,23 @@ export interface SettingValueFieldProps {
    * changed but not what it changed FROM, which is the question it prompts.
    */
   original?: { value: string; label: string } | null
+  /** A lower maximum than the option's own, from the selected printer. */
+  printerMax?: number
   onScalarChange: (key: string, value: string) => void
+  /** The field lost focus, so whatever was typed in it is complete. */
+  onEditFinished?: () => void
+}
+
+/** Stands in for the control of a setting the user cannot change, saying who decides it instead. */
+export function FixedSettingValue({ label, tooltip }: { label: string; tooltip: string }) {
+  return (
+    <Tooltip title={tooltip} variant="soft" sx={{ maxWidth: 320 }}>
+      {/* The wrapper takes the hover, which a disabled input does not report. */}
+      <Box component="span" sx={SCALAR_CONTROL_SX}>
+        <Input value={label} disabled slotProps={{ input: { 'aria-description': tooltip } }} />
+      </Box>
+    </Tooltip>
+  )
 }
 
 /** Small colour swatch for material options in filament-index selects. */
@@ -124,7 +142,7 @@ function FilamentSwatch({ color }: { color: string | null }) {
 
 function SettingControl(props: SettingValueFieldProps): JSX.Element {
   const { tr } = useTr()
-  const { settingKey, option, value: scalar, enabled = true, enumRestriction, showOwnLabel, ownLabel, isCode, modified, unsaved, mixed, filamentChoices, onScalarChange } = props
+  const { settingKey, option, value: scalar, enabled = true, enumRestriction, showOwnLabel, ownLabel, isCode, modified, unsaved, mixed, filamentChoices, printerMax, onScalarChange, onEditFinished } = props
   // A nil is BambuStudio's "not overridden", not a value: show an empty field, never the word.
   // A mixed key likewise has no single value to show: empty control, "Mixed" placeholder.
   const value = mixed ? '' : isNilSettingValue(scalar) ? '' : scalar
@@ -166,7 +184,7 @@ function SettingControl(props: SettingValueFieldProps): JSX.Element {
         sx={SCALAR_CONTROL_SX}
       >
         <Option value="0">{tr('settings.value.default')}</Option>
-        {filamentChoices.map((choice) => (
+        {filamentChoices.filter((choice) => !choice.isMix || String(choice.id) === normalized).map((choice) => (
           <Option key={choice.id} value={String(choice.id)}>
             <Stack direction="row" spacing={0.75} alignItems="center" sx={{ minWidth: 0 }}>
               <FilamentSwatch color={choice.color} />
@@ -276,6 +294,9 @@ function SettingControl(props: SettingValueFieldProps): JSX.Element {
     )
   }
 
+  const max = Math.min(option.max ?? Infinity, printerMax ?? Infinity) === Infinity
+    ? undefined
+    : Math.min(option.max ?? Infinity, printerMax ?? Infinity)
   const isInteger = option.type === 'int'
   const isFloat = option.type === 'float'
   // A pure percent value is serialized with a `%` suffix ("15%"), but since it is ALWAYS a
@@ -310,9 +331,15 @@ function SettingControl(props: SettingValueFieldProps): JSX.Element {
       // edit that was going to be dropped. Clearing mid-edit still works: this only fires on blur.
       onFocus={() => { editStartValueRef.current = value }}
       onBlur={() => {
-        const restored = settingFieldBlurRestore(value, editStartValueRef.current, isNumeric)
+        // A value that may be millimetres or a percentage has one limit that fits neither reading.
+        const clamped = isNumeric && option.type !== 'floatOrPercent'
+          ? settingFieldBlurClamp(value, editStartValueRef.current, { min: option.min, max })
+          : null
+        const started = editStartValueRef.current
+        const restored = settingFieldBlurRestore(value, started, isNumeric) ?? clamped
         editStartValueRef.current = null
         if (restored != null) onScalarChange(settingKey, restored)
+        onEditFinished?.()
       }}
       endDecorator={option.sidetext ? <Typography level="body-xs">{option.sidetext}</Typography> : undefined}
       slotProps={isNumeric ? {
@@ -320,7 +347,7 @@ function SettingControl(props: SettingValueFieldProps): JSX.Element {
           inputMode: isInteger ? 'numeric' : 'decimal',
           ...(useNumberInput ? { step: isInteger ? 1 : 'any' } : {}),
           ...(option.min != null ? { min: option.min } : {}),
-          ...(option.max != null ? { max: option.max } : {})
+          ...(max != null ? { max } : {})
         }
       } : undefined}
       // ONE width for every single-line control, which is what SCALAR_CONTROL_WIDTH is for: text

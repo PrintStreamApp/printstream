@@ -6,6 +6,7 @@
  * worker, while custom profile contents are resolved here before a job is
  * submitted to the worker.
  */
+import { dropIgnoredFeatureMaterials } from '@printstream/shared/three-mf'
 import { randomUUID } from 'node:crypto'
 import yauzl, { type Entry } from 'yauzl'
 import yazl from 'yazl'
@@ -229,7 +230,18 @@ async function readProfiles(workspaceId: string): Promise<StoredSlicingPreset[]>
   if (!setting) return []
   const parsed = z.array(storedSlicingPresetSchema).safeParse(JSON.parse(setting.value))
   if (!parsed.success) return []
-  return parsed.data
+  return parsed.data.map(withoutOldDefaults)
+}
+
+/**
+ * A process preset saved from an old project holds Studio's former default for the wall and infill
+ * materials, which today's engines obey. Every route reads presets here, so it is corrected here.
+ * A preset with a parent holds only what differs from it, so there the same value is a choice.
+ */
+export function withoutOldDefaults(preset: StoredSlicingPreset): StoredSlicingPreset {
+  if (preset.kind !== 'process') return preset
+  if (hasParentPreset(preset.content)) return preset
+  return { ...preset, content: dropIgnoredFeatureMaterials(preset.content) }
 }
 
 async function writeProfiles(workspaceId: string, profiles: StoredSlicingPreset[]): Promise<void> {
@@ -415,5 +427,15 @@ async function extractUploadedProfiles(input: UploadSlicingPreset): Promise<Uplo
     return await extractUploadedProfilesShared(input, (bytes) => readPresetArchive(Buffer.from(bytes)))
   } catch (error) {
     throw badRequest(error instanceof Error ? error.message : text('error.slicing-presets.uploaded-profile-unreadable'))
+  }
+}
+
+/** Whether a stored preset names a parent. Text that is not an object has none; one damaged preset must not block the rest. */
+function hasParentPreset(content: string): boolean {
+  try {
+    const parsed = JSON.parse(content) as { inherits?: unknown } | null
+    return typeof parsed?.inherits === 'string' && parsed.inherits.trim().length > 0
+  } catch {
+    return false
   }
 }

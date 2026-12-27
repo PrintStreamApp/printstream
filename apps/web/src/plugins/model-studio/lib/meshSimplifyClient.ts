@@ -7,7 +7,6 @@
  */
 import {
   simplifyTriangleSoup,
-  type SimplifyPaint,
   type SimplifyResult,
   type SimplifySettings
 } from './meshSimplify'
@@ -22,12 +21,11 @@ class MeshSimplifyDataError extends Error {}
 /** Simplify one volume, settling on result, abort, or a bounded worker-start failure. */
 export async function simplifyMesh(
   soup: Float32Array,
-  paint: SimplifyPaint,
   settings: SimplifySettings,
   signal?: AbortSignal
 ): Promise<SimplifyResult> {
   if (signal?.aborted) throw new DOMException('The simplification was cancelled.', 'AbortError')
-  if (typeof Worker === 'undefined') return simplifyTriangleSoup(soup, paint, settings)
+  if (typeof Worker === 'undefined') return simplifyTriangleSoup(soup, settings)
 
   const id = nextRequestId++
   let worker: Worker
@@ -35,7 +33,7 @@ export async function simplifyMesh(
     worker = new Worker(new URL('./meshSimplifyWorker.ts', import.meta.url), { type: 'module' })
   } catch (error) {
     console.warn('[meshSimplify] worker unavailable; using main-thread fallback', error)
-    return simplifyTriangleSoup(soup, paint, settings)
+    return simplifyTriangleSoup(soup, settings)
   }
 
   try {
@@ -65,7 +63,7 @@ export async function simplifyMesh(
           ready = true
           if (startupTimeout != null) window.clearTimeout(startupTimeout)
           startupTimeout = null
-          const request: MeshSimplifyWorkerRequest = { id, soup: soup.slice(), paint, settings }
+          const request: MeshSimplifyWorkerRequest = { id, soup: soup.slice(), settings }
           worker.postMessage(request, [request.soup.buffer])
           return
         }
@@ -81,7 +79,7 @@ export async function simplifyMesh(
     if (error instanceof DOMException && error.name === 'AbortError') throw error
     if (error instanceof MeshSimplifyDataError) throw error
     console.warn('[meshSimplify] worker unavailable or stalled; using main-thread fallback', error)
-    return simplifyTriangleSoup(soup, paint, settings)
+    return simplifyTriangleSoup(soup, settings)
   } finally {
     worker.terminate()
   }

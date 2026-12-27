@@ -38,6 +38,7 @@ import {
 } from '../../lib/slicingJobPresentation'
 import { calibrationKeys, fetchCalibrationRuns, isCalibrationRunActive, printCalibrationRun } from './api'
 import { runTitle } from './runPresentation'
+import { calibrationRunNozzleLabel } from './calibrationNozzleOptions'
 import { ProgressBar } from '../../components/ProgressBar'
 import { useHasPermission } from '../../lib/authQuery'
 import {
@@ -162,13 +163,13 @@ export function CalibrationSlicePrintModal({ run: initialRun, onClose }: { run: 
                   <Chip size="sm" variant="soft" color={badge.color}>{badge.label()}</Chip>
                 </Stack>
                 <Typography level="body-xs" textColor="text.tertiary">
-                  {run.printerModel} · {tr('calibration.result.nozzle-option', { diameter: run.nozzleDiameter })}
+                  {run.printerModel} · {calibrationRunNozzleLabel(run)}
                 </Typography>
                 {isSlicing && (
                   <>
                     <ProgressBar
                       value={progressPercent}
-                      color={job ? slicingStatusColor(job.status) : 'primary'}
+                      color={job ? slicingStatusColor(job) : 'primary'}
                     />
                     <Typography level="body-sm" textColor="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
                       {job ? formatSlicingProgress(job, progressFrame) : tr('calibration.slice-print.waiting-for-slicer')}

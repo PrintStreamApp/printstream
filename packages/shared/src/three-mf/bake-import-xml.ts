@@ -5,7 +5,7 @@
  * functions only serialize the supplied objects and keep BambuStudio's single-
  * and multi-solid material metadata shapes aligned.
  */
-import { isProcessSettingKey } from '../process-settings.js'
+import { isProcessSettingKey, serializeProcessSettingValue } from '../process-settings.js'
 import { canonicalThreeMfPartSubtype } from '../three-mf-part-subtype.js'
 import { parseAttrs } from './index-parser.js'
 import type { ImportedMesh } from './imported-mesh.js'
@@ -13,6 +13,8 @@ import type { TrianglePaintAttribute } from './import-edit-index.js'
 import { escapeXmlAttribute } from './xml-write.js'
 import { formatMeshCoordinate } from './mesh-coordinate.js'
 import { formatThreeMfTransformValue, IDENTITY_THREE_MF_TRANSFORM, productionUuidAttr } from './bake-xml-format.js'
+import { serializeTextInfo, type TextInfo } from './text-info.js'
+import { meshSourceMetadata, type MeshSource } from './mesh-source.js'
 
 const THREE_MF_3DMODEL_REL_TYPE = 'http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel'
 
@@ -106,8 +108,13 @@ export function replaceObjectMeshInModelXml(modelXml: string, objectId: number, 
  * part-level entry alone is ignored for an inline-mesh object, which silently printed the
  * object with filament 1, A/B-verified on a real project), and the part-level entry is
  * what keeps the part's material on reopen/preview.
+ *
+ * `textInfo` is what an object that is a text was typed from; it belongs to the part, as in BambuStudio.
+ * So does `meshSource`, which file the mesh came from.
  */
-export function renderImportedModelSettingsObjectXml(objectId: number, name: string, extruder: number | null): string {
+export function renderImportedModelSettingsObjectXml(
+  objectId: number, name: string, extruder: number | null, textInfo?: TextInfo, meshSource?: MeshSource
+): string {
   return [
     `  <object id="${objectId}">`,
     `    <metadata key="name" value="${escapeXmlAttribute(name)}"/>`,
@@ -115,6 +122,8 @@ export function renderImportedModelSettingsObjectXml(objectId: number, name: str
     `    <part id="${objectId}" subtype="normal_part">`,
     `      <metadata key="name" value="${escapeXmlAttribute(name)}"/>`,
     ...(extruder != null ? [`      <metadata key="extruder" value="${extruder}"/>`] : []),
+    ...meshSourceMetadata(meshSource).map((line) => `      ${line}`),
+    ...(textInfo ? [`      ${serializeTextInfo(textInfo)}`] : []),
     '    </part>',
     '  </object>'
   ].join('\n')
@@ -196,7 +205,14 @@ export function renderImportedMultiPartModelSettingsXml(
   objectId: number,
   name: string,
   objectExtruder: number | null,
-  parts: Array<{ componentObjectId: number; name: string; extruder: number | null; processOverrides?: Record<string, string | string[]>; subtype?: string }>
+  parts: Array<{
+    componentObjectId: number
+    name: string
+    extruder: number | null
+    processOverrides?: Record<string, string | string[]>
+    subtype?: string
+    meshSource?: MeshSource
+  }>
 ): string {
   return [
     `  <object id="${objectId}">`,
@@ -211,10 +227,11 @@ export function renderImportedMultiPartModelSettingsXml(
       `    <part id="${part.componentObjectId}" subtype="${escapeXmlAttribute(canonicalThreeMfPartSubtype(part.subtype))}">`,
       `      <metadata key="name" value="${escapeXmlAttribute(part.name)}"/>`,
       ...(part.extruder != null ? [`      <metadata key="extruder" value="${part.extruder}"/>`] : []),
+      ...meshSourceMetadata(part.meshSource).map((line) => `      ${line}`),
       // Per-part process overrides set on the unsaved import, baked into the part's metadata
       // (process-setting keys only: structural keys must not be forgeable through this map).
       ...Object.entries(part.processOverrides ?? {}).filter(([key]) => isProcessSettingKey(key)).map(([key, value]) =>
-        `      <metadata key="${escapeXmlAttribute(key)}" value="${escapeXmlAttribute(Array.isArray(value) ? value.join(';') : value)}"/>`),
+        `      <metadata key="${escapeXmlAttribute(key)}" value="${escapeXmlAttribute(serializeProcessSettingValue(key, value))}"/>`),
       '    </part>'
     ]),
     '  </object>'

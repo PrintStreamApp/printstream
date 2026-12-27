@@ -53,7 +53,8 @@ export const OBJECT_ORDINAL_SIDECAR_ENTRIES: ReadonlyArray<{
   // is every save that did not: the file then streams through, and an object reorder or delete
   // permutes the ordinals under it. Leaving it off the list is what moved an object's ears onto a
   // different model on the first reorder-only save.
-  { path: 'Metadata/brim_ear_points.txt', format: 'profileText' }
+  // Since BambuStudio 2.9 an ear can also name the part it sits on.
+  { path: 'Metadata/brim_ear_points.txt', format: 'profileText', volumeScoped: true }
 ]
 
 /**
@@ -70,7 +71,7 @@ export function remapObjectOrdinalSidecar(
   format: 'xml' | 'profileText' = 'xml',
   /**
    * Per-object VOLUME permutations (base ordinals in their new order), keyed by object id, for a
-   * sidecar that also names volumes. Only `cut_information.xml` does.
+   * sidecar that also names volumes: `cut_information.xml` and `brim_ear_points.txt`.
    */
   volumeLayouts?: ReadonlyMap<number, readonly number[]>
 ): string {
@@ -87,7 +88,6 @@ export function remapObjectOrdinalSidecar(
     const next = newOrder.indexOf(objectId)
     if (next >= 0) moved.set(index + 1, next + 1)
   })
-  if (format === 'profileText') return remapProfileText(content, moved)
 
   // An entry's `<object id>` is an ordinal in the OLD order, so that is the space the volume
   // layouts are looked up through.
@@ -101,7 +101,9 @@ export function remapObjectOrdinalSidecar(
       return byVolume
     }
     : undefined
-  return remapXml(content, moved, volumeRemapForOrdinal)
+  return format === 'profileText'
+    ? remapProfileText(content, moved, volumeRemapForOrdinal)
+    : remapXml(content, moved, volumeRemapForOrdinal)
 }
 
 /** `<object id="N"> … </object>` blocks: `cut_information.xml`, `layer_config_ranges.xml`. */
@@ -157,8 +159,14 @@ function remapConnectorVolumes(block: string, volumeRemap: ReadonlyMap<number, n
 }
 
 /** One `object_id=N|<semicolon-separated profile>` per line: `layer_heights_profile.txt`. */
-function remapProfileText(text: string, moved: ReadonlyMap<number, number>): string {
+function remapProfileText(
+  text: string,
+  moved: ReadonlyMap<number, number>,
+  volumeRemapForOrdinal?: (ordinal: number) => ReadonlyMap<number, number> | undefined
+): string {
   const kept: string[] = []
+  // Only ears written by BambuStudio 2.9 or later name a part. Every other line is heights or ears alone.
+  const namesParts = /^brim_points_format_version=[1-9]/.test(text)
   for (const line of text.split(/\r?\n/)) {
     const ordinal = Number.parseInt(line.match(/^object_id=(\d+)\|/)?.[1] ?? '', 10)
     if (!Number.isInteger(ordinal)) {
@@ -168,7 +176,25 @@ function remapProfileText(text: string, moved: ReadonlyMap<number, number>): str
     }
     const next = moved.get(ordinal)
     if (next == null) continue
-    kept.push(next === ordinal ? line : line.replace(/^object_id=\d+\|/, `object_id=${next}|`))
+    const volumeRemap = namesParts ? volumeRemapForOrdinal?.(ordinal) : undefined
+    const withParts = volumeRemap ? remapEarParts(line, volumeRemap) : line
+    if (withParts !== null) kept.push(withParts.replace(/^object_id=\d+\|/, `object_id=${next}|`))
   }
   return kept.join('\n')
+}
+
+/**
+ * Renumber the part each ear of one line sits on (`x y z radius part`, where -1 is the whole object),
+ * dropping ears whose part is gone. Null when none are left, since a line without ears says nothing.
+ */
+function remapEarParts(line: string, volumeRemap: ReadonlyMap<number, number>): string | null {
+  const separator = line.indexOf('|') + 1
+  const values = line.slice(separator).trim().split(/\s+/)
+  const ears: string[] = []
+  for (let start = 0; start + 4 < values.length; start += 5) {
+    const part = Number.parseInt(values[start + 4]!, 10)
+    const next = part < 0 ? part : volumeRemap.get(part)
+    if (next !== undefined) ears.push([...values.slice(start, start + 4), next].join(' '))
+  }
+  return ears.length > 0 ? line.slice(0, separator) + ears.join(' ') : null
 }

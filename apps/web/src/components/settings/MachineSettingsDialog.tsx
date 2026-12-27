@@ -25,7 +25,7 @@
  *
  * A focused child dialog edits BambuStudio's rectangular `printable_area` and `printable_height`
  * together, including the G-code origin. A save still starts from the FULL resolved config rather
- * than the catalog's 77 keys, so other non-catalog values such as exclusion zones, custom bed asset
+ * than the catalog's keys, so other non-catalog values such as exclusion zones, custom bed asset
  * paths and model identity survive untouched.
  *
  * Counterpart: `components/workspaceMachineResolver.ts`, the one module that fetches that route.
@@ -38,6 +38,7 @@ import {
   buildMachinePresetConfig,
   diffProcessConfig,
   hasPerExtruderMachineBuildVolume,
+  isMachineSettingVisible,
   machineColumnsForPage,
   machineColumnValue,
   machineSettingsCatalog,
@@ -315,6 +316,7 @@ export default function MachineSettingsDialog(props: MachineSettingsDialogProps)
         error={error}
         ready={baseConfig !== null}
         showDeveloperOptions={showDeveloperOptions}
+        isKeyVisible={(key) => isMachineSettingVisible(key, baseConfig ?? {})}
         adapter={adapter}
         additionalModifiedCount={(printableAreaChanged ? 1 : 0) + (bedAssetsChanged ? 1 : 0)}
         header={baseConfig ? (

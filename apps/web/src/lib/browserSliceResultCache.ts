@@ -26,12 +26,15 @@ export function browserSliceResultIdentity(input: {
   versionId?: string | null
   action?: unknown
   keepDialogOpen?: unknown
+  /** The editor attempt's cancel signal: per attempt, never part of what was sliced. */
+  signal?: unknown
 } & SliceFileSubmitInput, presetRevision: number): BrowserSliceResultIdentity {
   const {
     file,
     versionId,
     action: _action,
     keepDialogOpen: _keepDialogOpen,
+    signal: _signal,
     preparedSourceId: _preparedSourceId,
     ...sliceInput
   } = input

@@ -13,13 +13,16 @@ import { renderText, type LocalizedText } from '@printstream/shared'
 export class SliceFailure extends Error {
   /** The catalog text this failure was built from. */
   readonly text: LocalizedText
+  /** The failure is one plate's own, so the other plates can still be sliced (`plate-failure.ts`). */
+  readonly isPlateFailure: boolean
 
-  constructor(text: LocalizedText) {
+  constructor(text: LocalizedText, options: { isPlateFailure?: boolean } = {}) {
     // Rendered once here rather than through an installed renderer, so the English never depends
     // on which module loaded first.
     super(renderText('en-US', text))
     this.name = 'SliceFailure'
     this.text = text
+    this.isPlateFailure = options.isPlateFailure === true
   }
 }
 

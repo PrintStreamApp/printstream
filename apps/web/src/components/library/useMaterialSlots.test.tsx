@@ -103,11 +103,12 @@ test('a mixed slot stays virtual and its component ids follow save order', () =>
     })
   })
   assert.equal(result.current.projectFilaments[2]?.mixedFilament?.componentIds.join(','), '1,2')
-  // Move physical slot 1 after the virtual slot: save order is [physical 2, mix, physical 1].
+  // Drop physical slot 1 past the virtual slot. The slicer needs every physical slot ahead of the
+  // mixes, so it stops before it: save order is [physical 2, physical 1, mix].
   act(() => {
     result.current.handleReorderFilament(0, 3)
   })
-  assert.deepEqual(result.current.desiredFilaments?.[1]?.mixedFilament?.componentIds, [3, 1])
+  assert.deepEqual(result.current.desiredFilaments?.map((filament) => filament.mixedFilament?.componentIds ?? null), [null, null, [2, 1]])
 
   // Removing the last virtual slot leaves explicit physical nulls, which tell the bake to clear
   // the parallel mixed arrays instead of mistaking this for an older client that knows no mixes.
@@ -125,8 +126,8 @@ test('syncing AMS replaces the whole list in tray order and reports removed tail
   })
   act(() => {
     result.current.handleSyncFilaments([
-      { optionId: 'loaded:a1', color: '#AA0000', label: 'PETG', toolheadId: 'nozzle-1' },
-      { optionId: 'loaded:a2', color: '#00AA00', label: 'PLA', toolheadId: 'nozzle-0' }
+      { projectFilamentId: 1, choice: { optionId: 'loaded:a1', color: '#AA0000', label: 'PETG', toolheadId: 'nozzle-1' } },
+      { projectFilamentId: 2, choice: { optionId: 'loaded:a2', color: '#00AA00', label: 'PLA', toolheadId: 'nozzle-0' } }
     ])
   })
 
@@ -147,13 +148,32 @@ test('syncing more AMS slots mints stable ids after the existing project range',
   const { result } = renderSlots()
   act(() => {
     result.current.handleSyncFilaments([
-      { optionId: 'loaded:a1', color: '#110000', label: 'PLA' },
-      { optionId: 'loaded:a2', color: '#220000', label: 'PLA' },
-      { optionId: 'loaded:a3', color: '#330000', label: 'PLA' },
-      { optionId: 'loaded:a4', color: '#440000', label: 'PLA' }
+      { projectFilamentId: 1, choice: { optionId: 'loaded:a1', color: '#110000', label: 'PLA' } },
+      { projectFilamentId: 2, choice: { optionId: 'loaded:a2', color: '#220000', label: 'PLA' } },
+      { projectFilamentId: null, choice: { optionId: 'loaded:a3', color: '#330000', label: 'PLA' } },
+      { projectFilamentId: null, choice: { optionId: 'loaded:a4', color: '#440000', label: 'PLA' } }
     ])
   })
   assert.deepEqual(result.current.projectFilaments.map((filament) => filament.projectFilamentId), [1, 2, 3, 4])
+})
+
+test('syncing by mapping keeps an unmatched material, drops an unused one and adds behind them', () => {
+  const removed: number[] = []
+  const { result } = renderSlots({
+    baseProjectFilaments: [slot(1, '#111111'), slot(2, '#222222'), slot(3, '#333333')],
+    onFilamentRemoved: (position) => removed.push(position)
+  })
+  act(() => {
+    result.current.handleSyncFilaments([
+      { projectFilamentId: 1, choice: { optionId: 'loaded:a3', color: '#FFFFFF', label: 'PLA' } },
+      { projectFilamentId: 3, choice: null },
+      { projectFilamentId: null, choice: { optionId: 'loaded:a2', color: '#00AA00', label: 'PETG' } }
+    ])
+  })
+
+  assert.deepEqual(removed, [2])
+  assert.deepEqual(result.current.projectFilaments.map((filament) => [filament.projectFilamentId, filament.color]),
+    [[1, '#ffffff'], [3, '#333333'], [4, '#00aa00']])
 })
 
 test('removing a base slot reports its 1-based pre-removal position to the host remap', () => {
@@ -478,6 +498,8 @@ test('the refetch, when it does land, is an ordinary refresh rather than the sou
 test('a baked nozzle assignment still lands when the slot list catches up late', () => {
   const index = {
     plates: [],
+    // Only a grouping made by hand is carried over; any other is the last slice's result.
+    filamentGroupingByHand: true,
     compatiblePrinterModels: [],
     supportFilamentIds: [],
     printerProfileName: null,
@@ -654,4 +676,77 @@ test('changing a slot to a different material type drops its tuning; the same ty
 
   act(() => { view.result.current.handleMaterialOptionChange(1, { id: 'opt-petg', profileId: 'petg', materialType: 'PETG' } as never) })
   assert.deepEqual(view.result.current.filamentSettingOverridesById, {}, 'PLA tuning never rides onto PETG')
+})
+
+// A two-nozzle file whose grouping the slicer worked out records a nozzle per material. Carrying
+// that into the next slice as a choice pinned every later slice to the first result.
+test('the slicer regroups a two-nozzle file unless its grouping was made by hand', () => {
+  const recorded = (id: number, nozzleId: number): SliceProjectFilament => ({ ...slot(id, id === 1 ? '#111111' : '#222222'), nozzleId })
+  const index = (filamentGroupingByHand: boolean) => ({
+    plates: [], compatiblePrinterModels: [], supportFilamentIds: [], printerProfileName: null, processProfileName: null,
+    filamentGroupingByHand,
+    projectFilaments: [
+      { id: 1, filamentType: 'PLA', filamentName: 'PLA', color: '#111111', nozzleId: 1, chamberTemperature: null },
+      { id: 2, filamentType: 'PLA', filamentName: 'PLA', color: '#222222', nozzleId: 0, chamberTemperature: null }
+    ]
+  }) as unknown as ThreeMfIndex
+  const options = buildSliceMaterialOptions([{ id: 'builtin:filament:PLA', name: 'PLA', kind: 'filament', source: 'builtin' }], [])
+  const render = (bakedIndex: ThreeMfIndex, toolheadOptions: Array<{ id: string; nozzleDiameter?: number }>, printNozzleSize?: number) => {
+    const view = renderHook(() => useMaterialSlots({
+      file: FILE, bakedIndex, baseProjectFilaments: [recorded(1, 1), recorded(2, 0)], filamentProfiles: [],
+      compatibleFilamentProfiles: [], materialOptions: options, selectedMachineProfile: null, toolheadOptions, printNozzleSize
+    }))
+    act(() => { view.result.current.setFilamentMaterialOptionIds({ 1: 'profile:builtin:filament:PLA', 2: 'profile:builtin:filament:PLA' }) })
+    return view.result
+  }
+  const toolheads = (result: ReturnType<typeof render>) => result.current.filamentMappingResult.mappings.map((mapping) => mapping.toolheadId)
+  const pair = [{ id: 'nozzle-1' }, { id: 'nozzle-0' }]
+
+  const automatic = render(index(false), pair)
+  assert.equal(automatic.current.filamentGroupingByHand, false)
+  assert.deepEqual(toolheads(automatic), [undefined, undefined], 'no material names a nozzle, so the slicer groups')
+  assert.deepEqual(automatic.current.desiredFilaments?.map((filament) => filament.nozzleId), [null, null], 'and a save does not record the last result as a choice')
+
+  const byHand = render(index(true), pair)
+  assert.deepEqual(toolheads(byHand), ['nozzle-1', 'nozzle-0'], 'a grouping made by hand is kept')
+  assert.deepEqual(byHand.current.desiredFilaments?.map((filament) => filament.nozzleId), [1, 0])
+
+  // One pick makes the grouping the user's own; the other material keeps the nozzle the file names.
+  act(() => { automatic.current.setFilamentToolheadIds({ 1: 'nozzle-0' }) })
+  assert.deepEqual(toolheads(automatic), ['nozzle-0', 'nozzle-0'])
+
+  // The printer reports a 0.4 mm and a 0.6 mm nozzle: a 0.6 mm print has one nozzle to use.
+  const sized = [{ id: 'nozzle-1', nozzleDiameter: 0.4 }, { id: 'nozzle-0', nozzleDiameter: 0.6 }]
+  const forced = render(index(true), sized, 0.6)
+  assert.equal(forced.current.forcedToolheadId, 'nozzle-0')
+  assert.deepEqual(toolheads(forced), ['nozzle-0', 'nozzle-0'], 'every material goes to the one nozzle of that size')
+  assert.equal(render(index(false), sized, 0.8).current.forcedToolheadId, null)
+})
+
+// The file keeps saying "by hand" until it is saved, and the seed re-runs whenever the slot list
+// changes. Handing the grouping back must survive that, or adding a material quietly undoes it.
+test('a grouping handed back to the slicer is not re-seeded from the file', () => {
+  const index = {
+    plates: [], compatiblePrinterModels: [], supportFilamentIds: [], printerProfileName: null, processProfileName: null,
+    filamentGroupingByHand: true,
+    projectFilaments: [
+      { id: 1, filamentType: 'PLA', filamentName: 'A', color: '#111111', nozzleId: 1, chamberTemperature: null },
+      { id: 2, filamentType: 'PLA', filamentName: 'B', color: '#222222', nozzleId: 0, chamberTemperature: null },
+      { id: 3, filamentType: 'PLA', filamentName: 'C', color: '#333333', nozzleId: 0, chamberTemperature: null }
+    ]
+  } as unknown as ThreeMfIndex
+  const props = {
+    file: FILE, bakedIndex: index, baseProjectFilaments: [slot(1, '#111111'), slot(2, '#222222')], filamentProfiles: [],
+    compatibleFilamentProfiles: [], materialOptions: [], selectedMachineProfile: null,
+    toolheadOptions: [{ id: 'nozzle-1' }, { id: 'nozzle-0' }]
+  }
+  const view = renderHook((p: typeof props) => useMaterialSlots(p), { initialProps: props })
+  assert.equal(view.result.current.filamentGroupingByHand, true)
+
+  act(() => { view.result.current.handFilamentGroupingToSlicer() })
+  assert.equal(view.result.current.filamentGroupingByHand, false)
+
+  act(() => { view.rerender({ ...props, baseProjectFilaments: [slot(1, '#111111'), slot(2, '#222222'), slot(3, '#333333')] }) })
+  assert.deepEqual(view.result.current.filamentToolheadIds, {}, 'the late slot does not bring the old grouping back')
+  assert.deepEqual(view.result.current.desiredFilaments?.map((filament) => filament.nozzleId), [null, null, null], 'so the save clears it from the file')
 })

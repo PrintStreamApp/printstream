@@ -36,7 +36,7 @@
  */
 import * as THREE from 'three'
 import type { MeshParseRequest, MeshParseResponse, ParsedMeshEntry } from './meshParseWorker'
-import { applyMeshPaint } from './meshParseCore'
+import { applyMeshPaint, REVERSED_FACES_USER_DATA_KEY } from './meshParseCore'
 import { parseStlGeometry, parseThreeMfModelEntry } from './threeMfScene'
 import { errorFromWire, text, withText } from '../../../localization/textError'
 
@@ -300,6 +300,7 @@ function reconstruct(entry: ParsedMeshEntry): THREE.BufferGeometry {
   geometry.setAttribute('position', new THREE.BufferAttribute(entry.position, 3))
   if (entry.normal) geometry.setAttribute('normal', new THREE.BufferAttribute(entry.normal, 3))
   applyMeshPaint(geometry.userData, entry.paint)
+  if (entry.hasReversedFaces) geometry.userData[REVERSED_FACES_USER_DATA_KEY] = true
   geometry.computeBoundingSphere()
   return geometry
 }

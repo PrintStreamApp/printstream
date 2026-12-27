@@ -16,18 +16,16 @@ test('multi-selection rotation uses the press snapshot on every frame and reseat
   const members = new Map([['first', first], ['second', second]])
   const proxy = new THREE.Group()
   proxy.position.set(5, 0, 0)
-  let baked = 0
   let written = 0
   const drag = createEditorMultiSelectionDrag({
     proxy,
     selectedKeys: () => ['first', 'second'],
     groupFor: (key) => members.get(key) ?? null,
-    bakeExactMatrix: () => { baked += 1 },
     writeBack: () => { written += 1 }
   })
 
   drag.begin()
-  assert.equal(baked, 2)
+  assert.equal(written, 0)
   assert.deepEqual(drag.pivot()?.toArray(), [5, 0, 0])
   proxy.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI)
   drag.apply('rotate')
@@ -54,7 +52,6 @@ test('scale rests members during a drag and reset releases its snapshot', () => 
     proxy,
     selectedKeys: () => ['first', 'second'],
     groupFor: (key) => members.get(key) ?? null,
-    bakeExactMatrix: () => undefined,
     writeBack: () => undefined
   })
 

@@ -35,7 +35,7 @@ import {
   parseObjMesh,
   parseStlMesh,
   resolveObjMaterials,
-  rebaseImportedMesh,
+  prepareStagedImportMesh,
   stepMeshFromOcctResult,
   type ImportedMesh
 } from '@printstream/shared/three-mf'
@@ -111,6 +111,7 @@ function isDataError(error: unknown): boolean {
 async function parseImportMesh(
   format: ImportStagingRequest['format'],
   bytes: Uint8Array,
+  normalize: ImportStagingRequest['normalize'],
   companions: ImportStagingRequest['companions']
 ): Promise<ImportedMesh> {
   switch (format) {
@@ -119,7 +120,8 @@ async function parseImportMesh(
     case '3mf': {
       assertThreeMfSizeWithinLimit(bytes.byteLength)
       const archive = threeMfArchiveFromEntries(unzipSync(bytes))
-      return await extractThreeMfImportMesh(threeMfArchiveImportSource(archive))
+      // Only a whole object's colours are ever mapped; a part takes its host's material.
+      return await extractThreeMfImportMesh(threeMfArchiveImportSource(archive), { sourceColors: normalize === 'object' })
     }
     case 'step': {
       const read = await loadOcctReader()
@@ -150,13 +152,15 @@ async function stage(
   normalize: ImportStagingRequest['normalize'],
   companions: ImportStagingRequest['companions']
 ): Promise<{ mesh: ImportedMesh; stl: Uint8Array }> {
-  const mesh = await parseImportMesh(format, bytes, companions)
+  const mesh = await parseImportMesh(format, bytes, normalize, companions)
   // Normalise BEFORE serializing, so the viewport's STL and the mesh the bake writes are the same
   // geometry. An STL import used to hand the picked bytes straight back as the viewport's copy,
   // which was free but is no longer possible: rebasing the mesh and not the bytes would render the
   // model at its file coordinates while baking it at the origin. One serialization pass is the cost
   // of the two halves agreeing, and it runs here in the worker rather than on the main thread.
-  if (normalize === 'object') rebaseImportedMesh(mesh)
+  // It also settles a coloured model's triangle list, so this STL, the colours and the mesh the
+  // bake writes count the same triangles.
+  prepareStagedImportMesh(mesh, normalize)
   return { mesh, stl: meshToBinaryStl(mesh) }
 }
 

@@ -21,7 +21,8 @@ const staged: StagedImport = {
 function fixture(
   pauseForColours = false,
   failStaging: boolean | string = false,
-  beforeStage?: (file: File) => Promise<void>
+  beforeStage?: (file: File) => Promise<void>,
+  replaceWhole = true
 ) {
   const stagedSources: string[] = []
   const additions: string[] = []
@@ -43,6 +44,11 @@ function fixture(
       return staged
     }
   } as unknown as EditorImportStore
+  const replacedParts: string[] = []
+  const partReplacement = {
+    replacePart: async (objectId: number) => { replacedParts.push(`object ${objectId}`); return true },
+    shouldReplaceWhole: async () => replaceWhole
+  }
   const replaceWithStagedRef = { current: (key: string) => { replacements.push(key); return true } }
   const view = renderHook(() => {
     const [importing, setImporting] = useState(false)
@@ -57,12 +63,13 @@ function fixture(
         mappingTargets.push(target.kind)
         return pauseForColours
       },
-      replaceWithStagedRef
+      replaceWithStagedRef,
+      partReplacementRef: { current: partReplacement }
     })
     return { importing, libraryPickerOpen, ...actions }
   })
   return {
-    ...view, stagedSources, additions, replacements, mappingTargets, loading, companions,
+    ...view, stagedSources, additions, replacements, replacedParts, mappingTargets, loading, companions,
     get clearedRequests() { return clearedRequests }
   }
 }
@@ -75,7 +82,7 @@ test('file add and library replacement stage through the matching commit boundar
   assert.equal(setup.result.current.importing, false)
   assert.equal(setup.result.current.libraryPickerOpen, true)
 
-  await act(async () => setup.result.current.handleReplaceFromLibrary('old', 'library-file'))
+  await act(async () => setup.result.current.handleReplaceFromLibrary({ kind: 'replace', key: 'old' }, 'library-file'))
   assert.deepEqual(setup.stagedSources, ['file:mesh.stl', 'library:library-file'])
   assert.deepEqual(setup.mappingTargets, ['replace'])
   assert.deepEqual(setup.replacements, ['old'])
@@ -86,7 +93,7 @@ test('file add and library replacement stage through the matching commit boundar
 
 test('a colour-mapping pause and a staging failure leave geometry unchanged and end loading', async () => {
   const paused = fixture(true)
-  await act(async () => paused.result.current.handleReplaceFromFile('old', new File(['mesh'], 'mesh.stl')))
+  await act(async () => paused.result.current.handleReplaceFromFile({ kind: 'replace', key: 'old' }, new File(['mesh'], 'mesh.stl')))
   assert.deepEqual(paused.mappingTargets, ['replace'])
   assert.deepEqual(paused.replacements, [])
   assert.equal(paused.result.current.importing, false)
@@ -127,4 +134,17 @@ test('a slow model keeps the batch busy and prevents another parser from startin
   assert.deepEqual(setup.stagedSources, ['file:first.step', 'file:second.stl'])
   assert.equal(setup.additions.length, 2)
   assert.deepEqual(setup.loading, [true, false])
+})
+
+test('replacing one part leaves the rest alone, and an object is only replaced once that is settled', async () => {
+  const part = fixture()
+  await act(async () => part.result.current.handleReplaceFromFile(
+    { kind: 'replacePart', objectId: 7, member: { kind: 'baked', partIndex: 1 } }, new File(['mesh'], 'lid.stl')
+  ))
+  assert.deepEqual(part.replacedParts, ['object 7'])
+  assert.deepEqual([part.replacements, part.mappingTargets], [[], []])
+
+  const declined = fixture(false, false, undefined, false)
+  await act(async () => declined.result.current.handleReplaceFromFile({ kind: 'replace', key: 'old' }, new File(['mesh'], 'lid.stl')))
+  assert.deepEqual([declined.replacements, declined.mappingTargets], [[], []])
 })

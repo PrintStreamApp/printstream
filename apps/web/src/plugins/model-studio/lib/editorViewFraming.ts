@@ -64,5 +64,35 @@ export function createEditorViewFraming(options: EditorViewFramingOptions) {
     orbit.update()
   }
 
-  return { applyViewDirection, applyViewPreset, frameDefaultView }
+  /**
+   * BambuStudio's Z key (`GLCanvas3D::zoom_to_fit`): swing to the home view, framing the selection
+   * when there is one and the whole bed when there is none.
+   *
+   * @param box the selection's box in world coordinates; null or empty for the bed
+   */
+  const fitView = (box: THREE.Box3 | null) => {
+    if (!box || box.isEmpty()) {
+      const center = getBedCenter()
+      rig.swingTo({ direction: homeDirection, target: new THREE.Vector3(center.x, center.y, planeZ), distance: getViewDistance() })
+      return
+    }
+    const sphere = box.getBoundingSphere(new THREE.Sphere())
+    rig.swingTo({ direction: homeDirection, target: sphere.center, distance: distanceToFit(camera, sphere.radius) })
+  }
+
+  return { applyViewDirection, applyViewPreset, frameDefaultView, fitView }
+}
+
+/** Room left around a framed selection, as a share of its size. */
+const FIT_MARGIN = 1.15
+
+/**
+ * How far from its middle the camera must be for a ball of this radius to fill the view, along
+ * the narrower of the two directions, with a margin. Never closer than the camera can draw.
+ */
+export function distanceToFit(camera: THREE.PerspectiveCamera, radius: number): number {
+  const halfHeight = THREE.MathUtils.degToRad(camera.fov) / 2
+  const halfWidth = Math.atan(Math.tan(halfHeight) * camera.aspect)
+  const distance = radius * FIT_MARGIN / Math.sin(Math.min(halfHeight, halfWidth))
+  return Math.max(distance, camera.near * 2)
 }

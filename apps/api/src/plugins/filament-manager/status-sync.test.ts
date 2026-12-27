@@ -12,7 +12,7 @@ import type { ApiPluginContext } from '../../plugin/types.js'
 import { rootPrisma } from '../../lib/prisma.js'
 import { printerManager } from '../../lib/printer-manager.js'
 import { usePrismaStubs } from '../../test-utils/prisma-stubs.js'
-import { collectPresences, createStatusObserver } from './status-sync.js'
+import { collectPresences, createStatusObserver, FIRST_READ_GRACE_MS, isFirstReadIncomplete } from './status-sync.js'
 
 const stub = usePrismaStubs()
 
@@ -65,13 +65,24 @@ interface Harness {
   settle: () => Promise<void>
 }
 
-function harness(options: { findFirst?: () => unknown; loadedHere?: () => unknown[]; onUpdate?: () => void; autoAdd?: boolean } = {}): Harness {
+function harness(options: {
+  findFirst?: () => unknown
+  loadedHere?: () => unknown[]
+  /** Hand-entered spools with the detected preset, for the tag-adoption lookup. */
+  untagged?: () => unknown[]
+  onUpdate?: () => void
+  autoAdd?: boolean
+  /** The observer's clock, for the first-read wait. */
+  now?: () => number
+} = {}): Harness {
   const updates: Harness['updates'] = []
   const loadedQueries: Harness['loadedQueries'] = []
   printerManager.getWorkspaceId = (() => WORKSPACE_ID) as typeof printerManager.getWorkspaceId
 
   stub(rootPrisma.filamentSpool, 'findFirst', async () => options.findFirst?.() ?? null)
   stub(rootPrisma.filamentSpool, 'findMany', async (args: { where: Record<string, unknown> }) => {
+    // The tag-adoption lookup asks for untagged spools; every other query is the cleanup's.
+    if (args.where.bambuUuid === null) return options.untagged?.() ?? []
     loadedQueries.push(args)
     return options.loadedHere?.() ?? []
   })
@@ -91,7 +102,7 @@ function harness(options: { findFirst?: () => unknown; loadedHere?: () => unknow
   } as unknown as ApiPluginContext
 
   return {
-    observe: createStatusObserver(context),
+    observe: createStatusObserver(context, options.now),
     updates,
     loadedQueries,
     // The observer is fire-and-forget; let its promise chain drain.
@@ -343,4 +354,110 @@ test('frames for one printer are processed one at a time', async () => {
   await new Promise((resolve) => setTimeout(resolve, 40))
 
   assert.equal(maxActive, 1, 'two passes for one printer overlapped')
+})
+
+test('a tag seen for the first time is put on the hand-entered spool assigned to that slot', async () => {
+  const manual = loadedRow({ id: 'manual', bambuUuid: null })
+  let created = 0
+  const test = harness({ untagged: () => [manual], findFirst: () => (test.updates.length > 0 ? { ...manual, bambuUuid: 'UUID-A' } : null) })
+  stub(rootPrisma.filamentSpool, 'create', async () => { created += 1; return { id: 'created' } })
+
+  test.observe(amsStatus([LOADED_SLOT]))
+  await test.settle()
+
+  assert.deepEqual(test.updates[0], { where: { id: 'manual', workspaceId: WORKSPACE_ID, bambuUuid: null }, data: { bambuUuid: 'UUID-A' } })
+  assert.equal(created, 0, 'no second row is made for the same spool')
+})
+
+test('a look-alike on the shelf is left alone and the detected spool gets its own row', async () => {
+  const shelf = loadedRow({ id: 'shelf', bambuUuid: null, loadedPrinterId: null, loadedAmsId: null, loadedSlotId: null })
+  let created = 0
+  const test = harness({ untagged: () => [shelf] })
+  stub(rootPrisma.filamentSpool, 'create', async () => { created += 1; return { id: 'created' } })
+
+  test.observe(amsStatus([LOADED_SLOT]))
+  await test.settle()
+
+  assert.deepEqual(test.updates, [])
+  assert.equal(created, 1)
+})
+
+test('with auto-add off a new tag never changes a hand-entered spool', async () => {
+  const manual = loadedRow({ id: 'manual', bambuUuid: null })
+  const test = harness({ untagged: () => [manual], autoAdd: false })
+
+  test.observe(amsStatus([LOADED_SLOT]))
+  await test.settle()
+
+  assert.equal(test.updates.some((update) => 'bambuUuid' in update.data), false)
+})
+
+for (const [why, unfinished] of [
+  ['the slot is still being read', { ...LOADED_SLOT, isReading: true }],
+  ['the preset id has not arrived', { ...LOADED_SLOT, trayInfoIdx: null }],
+  ['the colour has not arrived', { ...LOADED_SLOT, color: null, colors: [] }]
+] as const) {
+  test(`a new tag is neither matched nor added while ${why}, and the finished read is handled`, async () => {
+    const manual = loadedRow({ id: 'manual', bambuUuid: null })
+    let created = 0
+    let clock = 1_000
+    const test = harness({
+      untagged: () => [manual],
+      loadedHere: () => [manual],
+      // Once the tag is written, the row is found by it.
+      findFirst: () => (test.updates.length > 0 ? { ...manual, bambuUuid: 'UUID-A' } : null),
+      now: () => clock
+    })
+    stub(rootPrisma.filamentSpool, 'create', async () => { created += 1; return { id: 'created' } })
+
+    test.observe(amsStatus([unfinished]))
+    await test.settle()
+    assert.equal(test.updates.length, 0, 'nothing matched, nothing displaced from the slot')
+    assert.equal(created, 0)
+
+    // The same frame again is not short-circuited, and the finished read is matched.
+    clock += 2_000
+    test.observe(amsStatus([LOADED_SLOT]))
+    await test.settle()
+    assert.deepEqual(test.updates[0]?.data, { bambuUuid: 'UUID-A' })
+    assert.equal(created, 0)
+  })
+}
+
+test('a spool that never reports a preset id is still added, once the wait for its read is over', async () => {
+  let created = 0
+  let clock = 1_000
+  const test = harness({ now: () => clock })
+  stub(rootPrisma.filamentSpool, 'create', async () => { created += 1; return { id: 'created' } })
+  const noPreset = amsStatus([{ ...LOADED_SLOT, trayInfoIdx: null }])
+
+  test.observe(noPreset)
+  await test.settle()
+  assert.equal(created, 0)
+
+  clock += FIRST_READ_GRACE_MS
+  test.observe(noPreset)
+  await test.settle()
+  assert.equal(created, 1, 'added as it always was, only later')
+})
+
+test('a known tag is tracked at once however incomplete the frame, and the wait never applies with auto-add off', async () => {
+  const known = harness({ findFirst: () => loadedRow({ loadedSlotId: 1 }) })
+  known.observe(amsStatus([{ ...LOADED_SLOT, isReading: true }]))
+  await known.settle()
+  assert.equal(known.updates[0]?.data.loadedSlotId, 3)
+
+  // With auto-add off nothing is matched or added, so a custom spool is displaced as before.
+  const custom = loadedRow({ id: 'custom', bambuUuid: null, colorHex: '#FF0000' })
+  const off = harness({ loadedHere: () => [custom], autoAdd: false })
+  off.observe(amsStatus([{ ...LOADED_SLOT, isReading: true }]))
+  await off.settle()
+  assert.equal(off.updates.filter((update) => update.data.loadedPrinterId === null).length, 1)
+})
+
+test('a black spool whose read is finished does not wait', () => {
+  const black = { reading: false, trayInfoIdx: 'GFA00', color: '#000000' }
+  assert.equal(isFirstReadIncomplete(black), false)
+  assert.equal(isFirstReadIncomplete({ ...black, reading: true }), true)
+  assert.equal(isFirstReadIncomplete({ ...black, trayInfoIdx: null }), true)
 })

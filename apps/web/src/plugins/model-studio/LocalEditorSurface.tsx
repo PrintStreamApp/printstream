@@ -17,6 +17,7 @@
  * manager is the BROWSER-STORAGE one: the workspace manager's every request needs a workspace, so
  * handing the editor that one is what made "Manage" report a permission error here.
  */
+import { PUBLIC_RETARGET_RESOLVERS } from './lib/browserMachineRetarget'
 import { lazy, useCallback, useMemo, useRef, useState } from 'react'
 import { Box } from '@mui/joy'
 import { readProcessVariantLayoutFromJson } from '@printstream/shared'
@@ -209,7 +210,12 @@ export function LocalEditorSurface({ project, projectFile, importStore, archiveR
             // Project presets resolve from the in-tab 3MF via resolveConfig, so no server file id.
             sourceFileId={null}
             initialOverrides={controller.processSettingOverrides}
-            visibilityContext={{ printerModel: controller.selectedPrinterModel }}
+            visibilityContext={{
+              printerModel: controller.selectedPrinterModel,
+              engineVersion: controller.slicerTargets.find((target) => target.id === controller.selectedSlicerTargetId)?.version,
+              nozzleDiameter: controller.nozzleDiameter,
+              mixesNozzleSizes: controller.materialNozzleSizes?.isMixed ?? false
+            }}
             profileOptions={controller.compatibleProcessProfiles}
             filamentChoices={processFilamentChoices}
             applyScope="project"
@@ -228,9 +234,10 @@ export function LocalEditorSurface({ project, projectFile, importStore, archiveR
         </LazyDialogBoundary>
       )}
       {filamentSettingsFilamentId != null && (() => {
-        const option = controller.materialOptions.find(
+        const pickedOption = controller.materialOptions.find(
           (entry) => entry.id === controller.filamentMaterialOptionIds[filamentSettingsFilamentId]
         )
+        const option = controller.materialNozzleSizes?.sizedOption(filamentSettingsFilamentId, pickedOption) ?? pickedOption
         // Resolve the material's slicing-preset id the same way the tune button does: see the
         // button in SliceSettingsPanel. No id means nothing to base an edit on.
         const profileId = option?.profileId
@@ -246,6 +253,10 @@ export function LocalEditorSurface({ project, projectFile, importStore, archiveR
               filamentProfileId={profileId}
               filamentProfileName={option?.presetLabel ?? option?.material ?? option?.label ?? tr('editor.plate.material-number', { id: filamentSettingsFilamentId })}
               filamentPresetFullName={option?.profileId ? option.material : null}
+              printerModel={controller.selectedPrinterModel}
+              printerProfileId={controller.selectedMachineProfile?.id ?? null}
+              printerSettingOverrides={controller.machineSettingOverrides}
+              resolvePrinter={PUBLIC_RETARGET_RESOLVERS.machine}
               // Project filaments resolve from the in-tab 3MF via resolveConfig, so no server file id.
               sourceFileId={null}
               projectFilamentId={filamentSettingsFilamentId}

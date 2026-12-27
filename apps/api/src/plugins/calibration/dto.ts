@@ -13,6 +13,7 @@ import {
   calibrationParametersSchema,
   calibrationRunStatusSchema,
   calibrationScopeSchema,
+  printerNozzleFlowSchema,
   type CalibrationParameters,
   type CalibrationResult,
   type CalibrationRun
@@ -61,6 +62,7 @@ export function toCalibrationResultDto(row: CalibrationResultRow): CalibrationRe
     value: row.value,
     printerModel: row.printerModel,
     nozzleDiameter: row.nozzleDiameter,
+    nozzleFlow: row.nozzleFlow == null ? null : printerNozzleFlowSchema.parse(row.nozzleFlow),
     scope: calibrationScopeSchema.parse(row.scope),
     spoolId: row.spoolId,
     brand: row.brand,

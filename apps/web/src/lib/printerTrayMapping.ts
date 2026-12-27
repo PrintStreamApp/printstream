@@ -28,7 +28,7 @@
  * the only fields touched here are `group.trays` and `tray.nozzleId`.
  */
 
-import { amsSlotLabelText, amsUnitLetter, amsUnitNameText, isAmsHtUnitId } from '@printstream/shared'
+import { amsSlotLabelText, amsUnitLetter, amsUnitNameText, isAmsHtUnitId, isRackAmsUnitId } from '@printstream/shared'
 import { tr, trText } from '../localization/i18n'
 
 /** Minimal tray-option contract this module needs (nozzle the slot feeds). */
@@ -91,7 +91,12 @@ export function sanitizeTrayMapping(mapping: number[] | undefined): number[] | u
  */
 export { amsSlotBadge, amsUnitLetter } from '@printstream/shared'
 
-/** A unit's name in the shown language: "AMS A", or "HT-A" for an AMS HT. */
+/** Whether a unit goes by its own full name ("HT-A", "AMS-3H") rather than "AMS" and a letter. */
+function hasOwnUnitName(unitId: number): boolean {
+  return isAmsHtUnitId(unitId) || isRackAmsUnitId(unitId)
+}
+
+/** A unit's name in the shown language: "AMS A", "HT-A" for an AMS HT, "AMS-3H" for a rack's own. */
 export function amsUnitName(unitId: number): string {
   return trText(amsUnitNameText(unitId))
 }
@@ -103,7 +108,7 @@ export function amsSlotName(unitId: number, slotIndex: number): string {
 
 /** A slot's compact title: "AMS A1", or "HT-A" for an AMS HT's single slot. */
 export function amsSlotTitle(unitId: number, slotIndex: number): string {
-  if (isAmsHtUnitId(unitId)) return amsUnitName(unitId)
+  if (hasOwnUnitName(unitId)) return amsSlotName(unitId, slotIndex)
   return tr('ams.slot.title', { unit: amsUnitLetter(unitId), slot: slotIndex + 1 })
 }
 
@@ -112,8 +117,8 @@ export function amsSlotTitle(unitId: number, slotIndex: number): string {
  * for an AMS HT's single slot. Without a material it is just the slot's name.
  */
 export function amsSlotMenuLabel(unitId: number, slotIndex: number, filamentType?: string | null): string {
-  if (isAmsHtUnitId(unitId)) {
-    const name = amsUnitName(unitId)
+  if (hasOwnUnitName(unitId)) {
+    const name = amsSlotName(unitId, slotIndex)
     return filamentType ? tr('ams.slot.title-with-type', { slot: name, type: filamentType }) : name
   }
   const letter = amsUnitLetter(unitId)
@@ -127,7 +132,7 @@ export function amsSlotMenuLabel(unitId: number, slotIndex: number, filamentType
  * single slot, which is named by the unit alone.
  */
 export function amsCalibrationSlotLabel(unitId: number, slotIndex: number, filamentType?: string | null): string {
-  if (isAmsHtUnitId(unitId)) return amsSlotMenuLabel(unitId, slotIndex, filamentType)
+  if (hasOwnUnitName(unitId)) return amsSlotMenuLabel(unitId, slotIndex, filamentType)
   const unit = amsUnitLetter(unitId)
   return filamentType
     ? tr('ams.slot.calibration-label-with-type', { unit, slot: slotIndex + 1, type: filamentType })
@@ -136,25 +141,25 @@ export function amsCalibrationSlotLabel(unitId: number, slotIndex: number, filam
 
 /** The AMS drying dialog's title: "AMS A drying", or "HT-A drying" for an AMS HT. */
 export function amsUnitDryingTitle(unitId: number): string {
-  if (isAmsHtUnitId(unitId)) return tr('ams.drying.dialog-title-ht', { unit: amsUnitName(unitId) })
+  if (hasOwnUnitName(unitId)) return tr('ams.drying.dialog-title-ht', { unit: amsUnitName(unitId) })
   return tr('ams.drying.dialog-title', { unit: amsUnitLetter(unitId) })
 }
 
 /** The printer card's drying button label: view a running cycle or start one, named for the unit. */
 export function amsUnitDryingActionLabel(unitId: number, dryingActive: boolean): string {
-  const htName = isAmsHtUnitId(unitId) ? amsUnitName(unitId) : null
+  const ownName = hasOwnUnitName(unitId) ? amsUnitName(unitId) : null
   if (dryingActive) {
-    return htName
-      ? tr('printer.ams.view-unit-drying-ht', { letter: htName })
+    return ownName
+      ? tr('printer.ams.view-unit-drying-ht', { letter: ownName })
       : tr('printer.ams.view-unit-drying', { letter: amsUnitLetter(unitId) })
   }
-  return htName
-    ? tr('printer.ams.start-unit-drying-ht', { letter: htName })
+  return ownName
+    ? tr('printer.ams.start-unit-drying-ht', { letter: ownName })
     : tr('printer.ams.start-unit-drying', { letter: amsUnitLetter(unitId) })
 }
 
 /** The printer card's refresh button label: "Refresh AMS A", or "Refresh HT-A" for an AMS HT. */
 export function amsUnitRefreshLabel(unitId: number): string {
-  if (isAmsHtUnitId(unitId)) return tr('printer.ams.refresh-unit-ht', { letter: amsUnitName(unitId) })
+  if (hasOwnUnitName(unitId)) return tr('printer.ams.refresh-unit-ht', { letter: amsUnitName(unitId) })
   return tr('printer.ams.refresh-unit', { letter: amsUnitLetter(unitId) })
 }

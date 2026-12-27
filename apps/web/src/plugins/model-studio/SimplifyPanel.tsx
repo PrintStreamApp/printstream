@@ -1,14 +1,15 @@
 /**
- * Floating controls for paint-preserving volume simplification.
+ * Floating controls for simplifying one volume.
  *
  * Mirrors BambuStudio's two mutually-exclusive modes and five detail stops. The triangle count is
  * the worker's live preview result, so the ratio control describes what will actually be applied.
  */
-import { Button, Radio, RadioGroup, Sheet, Slider, Stack, Typography } from '@mui/joy'
+import { Button, Checkbox, Radio, RadioGroup, Sheet, Slider, Stack, Typography } from '@mui/joy'
 import CompressRoundedIcon from '@mui/icons-material/CompressRounded'
 import { ProgressSpinner } from '../../components/ProgressSpinner'
-import { TOOL_PANEL_ANCHOR } from './editorPanels'
-import { TOOL_PANEL_Z_INDEX } from './editorLayers'
+import { EditorToolPanelFrame } from './EditorToolPanelFrame'
+import { ToolRunProgress } from './ToolRunProgress'
+import type { MeshBooleanProgress } from './lib/meshBooleanCore'
 import {
   SIMPLIFY_DETAIL_LEVELS,
   type SimplifyDetailLevel,
@@ -38,7 +39,16 @@ export interface SimplifyPanelProps {
   onDetailChange: (detail: SimplifyDetailLevel) => void
   ratio: number
   onRatioChange: (ratio: number) => void
+  /** Whether the volume has painting. The choice below is offered only then, as in Studio. */
+  isPainted: boolean
+  keepPaint: boolean
+  onKeepPaintChange: (keep: boolean) => void
+  /** The preview is being worked out. */
   busy: boolean
+  /** The result is being applied; Cancel then stops that instead of closing the tool. */
+  applying: boolean
+  progress: MeshBooleanProgress | null
+  onCancelRun: () => void
   error: string | null
   onApply: () => void
   onClose: () => void
@@ -54,7 +64,13 @@ export function SimplifyPanel({
   onDetailChange,
   ratio,
   onRatioChange,
+  isPainted,
+  keepPaint,
+  onKeepPaintChange,
   busy,
+  applying,
+  progress,
+  onCancelRun,
   error,
   onApply,
   onClose
@@ -66,26 +82,16 @@ export function SimplifyPanel({
     : tr('editor.simplify.triangles-of', { count: sourceTriangles, preview: previewTriangles.toLocaleString(), triangles: sourceTriangles.toLocaleString() })
 
   return (
-    <Stack
-      spacing={1.25}
-      sx={{
-        position: 'absolute',
-        ...TOOL_PANEL_ANCHOR,
-        zIndex: TOOL_PANEL_Z_INDEX,
-        p: 1.25,
-        borderRadius: 'sm',
-        boxShadow: 'sm',
-        bgcolor: 'background.level1',
-        width: 'min(300px, calc(100% - 16px))',
-        maxHeight: 'calc(100% - 16px)',
-        overflowY: 'auto'
-      }}
+    <EditorToolPanelFrame
+      title={tr('editor.tools.simplify')}
+      icon={<CompressRoundedIcon />}
+      width={300}
+      gap={1.25}
     >
-      <Typography level="title-sm" startDecorator={<CompressRoundedIcon />}>{tr('editor.tools.simplify')}</Typography>
-      <Stack spacing={0.25}>
-        <Typography level="body-xs" textColor="text.tertiary">{tr('editor.simplify.mesh')}</Typography>
-        <Typography level="body-sm" noWrap title={name}>{name}</Typography>
-        <Stack direction="row" spacing={0.75} alignItems="center">
+      {/* One line for both, so that a phone still shows Apply under the painting choice. */}
+      <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
+        <Typography level="body-sm" noWrap title={name} sx={{ minWidth: 0 }}>{name}</Typography>
+        <Stack direction="row" spacing={0.75} alignItems="center" sx={{ flexShrink: 0 }}>
           {busy && <ProgressSpinner size="sm" />}
           <Typography level="body-xs" textColor="text.tertiary">{resultText}</Typography>
         </Stack>
@@ -94,14 +100,14 @@ export function SimplifyPanel({
       <RadioGroup value={mode} onChange={(event) => onModeChange(event.target.value as SimplifyMode)}>
         <Sheet variant="soft" sx={{ borderRadius: 'sm', p: 1 }}>
           <Stack spacing={0.75}>
-            <Radio size="sm" value="detail" label={tr('editor.simplify.detail-level')} />
+            <Radio size="sm" value="detail" disabled={applying} label={tr('editor.simplify.detail-level')} />
             <Slider
               size="sm"
               min={0}
               max={SIMPLIFY_DETAIL_LEVELS.length - 1}
               step={1}
               value={detailIndex}
-              disabled={mode !== 'detail'}
+              disabled={applying || mode !== 'detail'}
               marks={SIMPLIFY_DETAIL_LEVELS.map((_entry, index) => ({ value: index }))}
               valueLabelDisplay="auto"
               valueLabelFormat={(value) => {
@@ -120,14 +126,14 @@ export function SimplifyPanel({
         </Sheet>
         <Sheet variant="soft" sx={{ borderRadius: 'sm', p: 1, mt: 0.75 }}>
           <Stack spacing={0.75}>
-            <Radio size="sm" value="ratio" label={tr('editor.simplify.decimate-ratio')} />
+            <Radio size="sm" value="ratio" disabled={applying} label={tr('editor.simplify.decimate-ratio')} />
             <Slider
               size="sm"
               min={0}
               max={100}
               step={1}
               value={ratio}
-              disabled={mode !== 'ratio'}
+              disabled={applying || mode !== 'ratio'}
               valueLabelDisplay="auto"
               valueLabelFormat={(value) => `${value}%`}
               onChange={(_event, value) => onRatioChange(Array.isArray(value) ? value[0]! : value)}
@@ -137,17 +143,34 @@ export function SimplifyPanel({
         </Sheet>
       </RadioGroup>
 
+      {isPainted && (
+        <Stack spacing={0.25}>
+          <Checkbox
+            size="sm"
+            label={tr('editor.simplify.keep-paint')}
+            checked={keepPaint}
+            disabled={applying}
+            onChange={(event) => onKeepPaintChange(event.target.checked)}
+          />
+          <Typography level="body-xs" textColor={keepPaint ? 'text.tertiary' : 'warning.plainColor'}>
+            {keepPaint ? tr('editor.simplify.keep-paint-hint') : tr('editor.simplify.drop-paint-warning')}
+          </Typography>
+        </Stack>
+      )}
+
+      {applying && progress && <ToolRunProgress progress={progress} />}
       {error && <Typography level="body-xs" color="danger">{error}</Typography>}
       <Stack direction="row" spacing={1} justifyContent="flex-end">
-        <Button size="sm" variant="plain" color="neutral" onClick={onClose}>{tr('common.cancel')}</Button>
+        <Button size="sm" variant="plain" color="neutral" onClick={applying ? onCancelRun : onClose}>{tr('common.cancel')}</Button>
         <Button
           size="sm"
           onClick={onApply}
+          loading={applying}
           disabled={busy || previewTriangles == null || previewTriangles >= sourceTriangles || error != null}
         >
           {tr('common.apply')}
         </Button>
       </Stack>
-    </Stack>
+    </EditorToolPanelFrame>
   )
 }

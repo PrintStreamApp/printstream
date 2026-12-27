@@ -14,7 +14,9 @@
  */
 import * as THREE from 'three'
 import type { SceneEditPartSubtype } from '@printstream/shared'
+import type { MeshPoint, MeshSource } from '@printstream/shared/three-mf'
 import type { EditorImportStore } from './editorImportStore'
+import { importedPartSource } from './importedMeshSource'
 import { HELPER_VOLUME_SPECS } from './helperVolumes'
 import { parseStlGeometryAsync } from './meshParseClient'
 import { primitivePartSoup, type PrimitiveKind } from './primitives'
@@ -87,11 +89,13 @@ export interface StagedAddedPartGeometry {
   soup: Float32Array
   /** Suggested part name: the primitive's label, or the loaded model's file name. */
   name: string
+  /** Which file the mesh came from, for a loaded model whose file says where it drew it. */
+  meshSource?: MeshSource
 }
 
-/** Shift a soup in place so its bounding box is centred on the origin. */
-function centerSoup(soup: Float32Array): void {
-  if (soup.length === 0) return
+/** Shift a soup in place so its bounding box is centred on the origin, and return where that centre was. */
+function centerSoup(soup: Float32Array): MeshPoint {
+  if (soup.length === 0) return { x: 0, y: 0, z: 0 }
   const min = [Infinity, Infinity, Infinity]
   const max = [-Infinity, -Infinity, -Infinity]
   for (let i = 0; i < soup.length; i += 3) {
@@ -105,10 +109,13 @@ function centerSoup(soup: Float32Array): void {
   for (let i = 0; i < soup.length; i += 3) {
     for (let axis = 0; axis < 3; axis += 1) soup[i + axis] = soup[i + axis]! - center[axis]!
   }
+  return { x: center[0]!, y: center[1]!, z: center[2]! }
 }
 
-/** Read a staged import's mesh back as an origin-centred triangle soup for local rendering. */
-async function soupFromStagedImport(store: EditorImportStore, importId: string, signal?: AbortSignal): Promise<Float32Array> {
+/** Read a staged import's mesh back as a triangle soup centred on its own origin, and where its centre was. */
+export async function centredImportSoup(
+  store: EditorImportStore, importId: string, signal?: AbortSignal
+): Promise<{ soup: Float32Array; centre: MeshPoint }> {
   const buffer = await store.fetchMesh(importId, undefined, signal)
   const geometry = await parseStlGeometryAsync(new Uint8Array(buffer))
   const nonIndexed = geometry.index ? geometry.toNonIndexed() : geometry
@@ -117,8 +124,7 @@ async function soupFromStagedImport(store: EditorImportStore, importId: string, 
   soup.set(positions.array as Float32Array)
   if (nonIndexed !== geometry) nonIndexed.dispose()
   geometry.dispose()
-  centerSoup(soup)
-  return soup
+  return { soup, centre: centerSoup(soup) }
 }
 
 /**
@@ -162,7 +168,12 @@ export async function stageAddedPartGeometry(
   const staged = source.kind === 'file'
     ? await store.stageFile(source.file, 'part', signal, source.companionFiles)
     : await store.stageFromLibrary(source.libraryFileId, 'part', undefined, signal)
-  return { importId: staged.importId, soup: await soupFromStagedImport(store, staged.importId, signal), name: staged.name }
+  const { soup, centre } = await centredImportSoup(store, staged.importId, signal)
+  const meshSource = importedPartSource(staged, centre)
+  // The save writes the STAGED mesh, so the centred one has to be staged too. With the file's own
+  // coordinates left in there, the part was saved as far beside its place as the file drew it from zero.
+  const centred = await stageAddedPartGeometry(store, { kind: 'soup', soup, name: staged.name }, size, signal)
+  return { ...centred, ...(meshSource ? { meshSource } : {}) }
 }
 
 /**

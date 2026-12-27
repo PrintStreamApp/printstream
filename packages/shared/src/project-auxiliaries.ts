@@ -111,24 +111,24 @@ export const projectAuxiliariesSchema = z.object({
   value.files.forEach((file, index) => {
     const key = `${file.category}/${file.name}`.toLowerCase()
     if (names.has(key)) {
-      context.addIssue({ code: z.ZodIssueCode.custom, path: ['files', index, 'name'], message: validationMessage('validation.project-files.name-unique') })
+      context.addIssue({ code: 'custom', path: ['files', index, 'name'], message: validationMessage('validation.project-files.name-unique') })
     }
     names.add(key)
     totalBytes += decodedBase64Length(file.contentBase64)
 
     if (file.cover) {
       if (file.category !== 'Model Pictures' && file.category !== 'Profile Pictures') {
-        context.addIssue({ code: z.ZodIssueCode.custom, path: ['files', index, 'cover'], message: validationMessage('validation.project-files.cover-picture-only') })
+        context.addIssue({ code: 'custom', path: ['files', index, 'cover'], message: validationMessage('validation.project-files.cover-picture-only') })
       }
       if (coverCategories.has(file.category)) {
-        context.addIssue({ code: z.ZodIssueCode.custom, path: ['files', index, 'cover'], message: validationMessage('validation.project-files.one-cover') })
+        context.addIssue({ code: 'custom', path: ['files', index, 'cover'], message: validationMessage('validation.project-files.one-cover') })
       }
       coverCategories.add(file.category)
     }
   })
 
   if (value.files.some((file) => file.category === 'Model Pictures' && file.cover) && !value.coverThumbnails) {
-    context.addIssue({ code: z.ZodIssueCode.custom, path: ['coverThumbnails'], message: validationMessage('validation.project-files.cover-thumbnails') })
+    context.addIssue({ code: 'custom', path: ['coverThumbnails'], message: validationMessage('validation.project-files.cover-thumbnails') })
   }
   if (value.coverThumbnails) {
     totalBytes += decodedBase64Length(value.coverThumbnails.threeMf)
@@ -137,7 +137,7 @@ export const projectAuxiliariesSchema = z.object({
   }
 
   if (totalBytes > MAX_PROJECT_AUXILIARY_TOTAL_BYTES) {
-    context.addIssue({ code: z.ZodIssueCode.custom, path: ['files'], message: validationMessage('validation.project-files.size-limit') })
+    context.addIssue({ code: 'custom', path: ['files'], message: validationMessage('validation.project-files.size-limit') })
   }
 })
 export type ProjectAuxiliaries = z.infer<typeof projectAuxiliariesSchema>

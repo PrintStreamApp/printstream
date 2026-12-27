@@ -39,7 +39,8 @@ function withoutTelemetry(status: PrinterStatus): PrinterStatus {
     nozzles: status.nozzles.map(({ currentTemp: _c, targetTemp: _t, ...nozzle }) => nozzle),
     ams: status.ams.map(({
       humidityPercent: _h, humidityLevel: _hl, temperature: _temp,
-      dryingActive: _da, dryingPhase: _dp, dryFilament: _df, dryTemperature: _dt, dryDurationHours: _dd,
+      dryingActive: _da, dryingPhase: _dp, dryingFault: _dfault, dryFilament: _df, dryTemperature: _dt, dryDurationHours: _dd,
+      dryingChamber: _dc,
       ...unit
     }) => unit)
   } as unknown as PrinterStatus

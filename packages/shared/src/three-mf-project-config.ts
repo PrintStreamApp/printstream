@@ -12,6 +12,7 @@
  * and resolve the baseline. Filament settings are per-slot parallel arrays, so the filament extractor
  * takes a 1-based slot index and reads that column.
  */
+import { withoutIgnoredFeatureMaterials } from './three-mf/ignored-feature-materials.js'
 import { processSettingsCatalog, type ProcessConfig } from './process-settings.js'
 import { filamentSettingsCatalog } from './filament-settings.js'
 import { filamentKeyWidth, filamentVariantsPerSlot } from './variant-options.js'
@@ -247,7 +248,7 @@ export function extractProcessOverriddenKeys(value: unknown): string[] {
  */
 export function extractProjectProcessConfig(projectSettings: unknown): ProjectProcessConfig | null {
   if (!projectSettings || typeof projectSettings !== 'object' || Array.isArray(projectSettings)) return null
-  const record = projectSettings as Record<string, unknown>
+  const record = withoutIgnoredFeatureMaterials(projectSettings as Record<string, unknown>)
   const config: ProcessConfig = {}
   // These two non-editable fields locate variant values. Dropping them makes a two-column project
   // appear modified against a seven-column preset, even when its active nozzle values are equal.

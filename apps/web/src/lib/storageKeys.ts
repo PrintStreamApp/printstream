@@ -70,6 +70,15 @@ export const navTabOrderOverrideKeys = preferenceFamily('printstream.general.nav
  */
 export const workspaceLanguageCacheKey = defineStorageKey({ key: 'printstream.general.language.workspace', storage: 'local', kind: 'cache', owner })
 
+/** How Auto-arrange places models on this device: the gap in mm, and whether it may turn them. */
+export const arrangeSpacingKey = preference('printstream.editor.arrange.spacing')
+export const arrangeTurnsModelsKey = preference('printstream.editor.arrange.turnsModels')
+
+/** How the mouse and touch move the 3D views on this device. */
+export const viewportRotationSpeedKey = preference('printstream.editor.viewport.rotationSpeed')
+export const viewportReverseWheelKey = preference('printstream.editor.viewport.reversesWheel')
+export const viewportZoomsToPointerKey = preference('printstream.editor.viewport.zoomsToPointer')
+
 export const unconstrainedWidthOverrideKey = preference('printstream.general.unconstrainedWidth.override', { renamed: true })
 /**
  * Per-device override for the workspace-wide "developer slicer settings" default. Device-global
@@ -172,6 +181,22 @@ export const printerViewSortKeys = preferenceFamily('printstream.printers.viewSo
 export const printerOverviewGroupKeys = preferenceFamily('printstream.printers.overviewGroup', { renamed: true })
 export const printerOverviewPageSizeKeys = preferenceFamily('printstream.printers.overviewPageSize', { renamed: true })
 export const printerDefaultViewIdKeys = preferenceFamily('printstream.printers.defaultViewId', { renamed: true })
+
+/**
+ * The shared printer picker (`PrinterPickerDialog`), one view wherever it opens. A surface that
+ * ranks its machines ("Best match", the queue's start dialog) keeps its own sort, so choosing Name
+ * in the slice settings never turns the queue's most-ready-first list into an alphabetical one.
+ * Grouping and page size are device preferences; the model and nozzle filters hold workspace data,
+ * so they are kept per workspace route scope, like the picker's tag filter.
+ */
+export const printerPickerSortKey = preference('printstream.printerPicker.sort')
+export const printerPickerSortDirKey = preference('printstream.printerPicker.sortDir')
+export const printerPickerRankedSortKey = preference('printstream.printerPicker.rankedSort')
+export const printerPickerRankedSortDirKey = preference('printstream.printerPicker.rankedSortDir')
+export const printerPickerGroupKey = preference('printstream.printerPicker.group')
+export const printerPickerPageSizeKey = preference('printstream.printerPicker.pageSize')
+export const printerPickerModelFilterKeys = preferenceFamily('printstream.printerPicker.modelFilter')
+export const printerPickerNozzleFilterKeys = preferenceFamily('printstream.printerPicker.nozzleFilter')
 
 /** A printer's job history panel. */
 export const printerHistoryViewModeKey = preference('printstream.printers.history.viewMode')

@@ -53,7 +53,8 @@ export function registerPrinterStoragePlatesRoute(router: Router): void {
           objects: plate.objects,
           // The Filament Track Switch arrangement hint reads this; see the note below on why every
           // index field has to be repeated here.
-          optimalAssignment: plate.optimalAssignment
+          optimalAssignment: plate.optimalAssignment,
+          timelapseIssues: plate.timelapseIssues
         })),
         projectFilaments: index.projectFilaments,
         projectPlateType: index.projectPlateType,
@@ -69,7 +70,8 @@ export function registerPrinterStoragePlatesRoute(router: Router): void {
         // you add an index field, add it here too or the dialog silently never sees it.
         slicedWithFilamentTrackSwitch: index.slicedWithFilamentTrackSwitch,
         // Restricts a single-nozzle file to the right nozzle of a dual-nozzle printer.
-        projectExtruderCount: index.projectExtruderCount
+        projectExtruderCount: index.projectExtruderCount,
+        projectNozzleFlows: index.projectNozzleFlows
       } satisfies ThreeMfIndex)
     } catch (error) {
       if ((error as Error).name === 'AbortError') return

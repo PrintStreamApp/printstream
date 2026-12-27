@@ -8,7 +8,8 @@ import type { ProcessConfigResolver, ProcessConfigRequest } from '../ProcessSett
 import type { SliceSettingsController } from './SliceSettingsPanel'
 import { tr } from '../../localization/i18n'
 
-type MaterialActions = Pick<SliceSettingsController, 'onRemoveFilament' | 'onReorderFilament' | 'onSyncFilaments'>
+type MaterialActions = Pick<SliceSettingsController,
+  'onRemoveFilament' | 'onReorderFilament' | 'onSyncFilaments' | 'onReplaceWithMixedFilament'>
 
 /** Wrap synchronous slot actions; stale or failed preparation changes neither materials nor history. */
 export function useProcessMaterialTransactions(input: {
@@ -55,16 +56,17 @@ export function useProcessMaterialTransactions(input: {
         input.actions.onRemoveFilament(id, replacement)
       })
     },
+    // These two call `beforeCommit` themselves: only they know where a material lands, or the new mix's id.
     onReorderFilament: (from, insertAt, beforeCommit) => {
-      void run(() => {
-        beforeCommit?.()
-        input.actions.onReorderFilament(from, insertAt)
-      })
+      void run(() => input.actions.onReorderFilament(from, insertAt, beforeCommit))
     },
-    onSyncFilaments: (choices, beforeCommit) => {
+    onReplaceWithMixedFilament: (choice, replacedMaterialId, beforeCommit) => {
+      void run(() => input.actions.onReplaceWithMixedFilament(choice, replacedMaterialId, beforeCommit))
+    },
+    onSyncFilaments: (entries, beforeCommit) => {
       void run(() => {
         beforeCommit?.()
-        input.actions.onSyncFilaments(choices)
+        input.actions.onSyncFilaments(entries)
       })
     }
   }

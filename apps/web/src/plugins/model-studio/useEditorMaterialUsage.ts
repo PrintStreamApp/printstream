@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { SliceSettingsController } from '../../components/library/SliceSettingsPanel'
-import { randomUUID } from '../../lib/randomId'
+import { randomUUID } from '@printstream/shared'
 import type { EditorState } from './lib/editorModel'
 import type { EditorProjectSource } from './lib/editorProjectSource'
 import {
@@ -30,6 +30,7 @@ type Options = {
 /** Keep material summaries and deletion safety in sync with live paint. */
 export function useEditorMaterialUsage({ state, sliceConfig, platesQuery, projectSource, hasNoBaseFile }: Options) {
   const bakedSupportFilamentIds = platesQuery.data?.supportFilamentIds
+  const bakedFeatureFilamentIds = platesQuery.data?.featureFilamentIds
   const sessionSupportOverrides = sliceConfig?.perObjectSettings
   // Paint mutates `EditorState` IN PLACE (a clone per pointer-move would be brutal), so the state
   // object's identity does not change when a stroke lands, and the usage memo below is keyed on
@@ -44,6 +45,7 @@ export function useEditorMaterialUsage({ state, sliceConfig, platesQuery, projec
       state,
       sessionIds: sliceConfig?.projectFilaments.map((filament) => filament.projectFilamentId) ?? [],
       bakedSupportIds: bakedSupportFilamentIds,
+      bakedFeatureIds: bakedFeatureFilamentIds,
       processOverrides: sessionSupportOverrides
     })
     const sortJoin = (ids: Set<number>) => [...ids].sort((left, right) => left - right).join(',')
@@ -51,7 +53,7 @@ export function useEditorMaterialUsage({ state, sliceConfig, platesQuery, projec
     // `paintRevision` is an INVALIDATION KEY, not a value this body reads: paint mutates the state
     // object in place, so its identity cannot signal a stroke (see the revision's declaration).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state, paintRevision, bakedSupportFilamentIds, sessionSupportOverrides, sliceConfig?.projectFilaments])
+  }, [state, paintRevision, bakedSupportFilamentIds, bakedFeatureFilamentIds, sessionSupportOverrides, sliceConfig?.projectFilaments])
   const { usedFilamentIds, supportOnlyFilamentIds } = useMemo(() => {
     const [objectStr = '', supportStr = ''] = usageKey.split('|')
     const objectIds = new Set(objectStr ? objectStr.split(',').map(Number) : [])
@@ -94,7 +96,13 @@ export function useEditorMaterialUsage({ state, sliceConfig, platesQuery, projec
     // Paint maps mutate in place, so the revision invalidates the source guard too.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   ), [hasNoBaseFile, platesQuery.data, state, paintRevision, sliceConfig?.projectFilaments, sourcePaintQuery.isSuccess, sourcePaintQuery.data, sourceScenesReadyFor, projectSource])
+  // What the source file's own paint prints with, per mesh, once the archive has been read.
+  const sourcePaintByMesh = sourcePaintQuery.isSuccess && sourceScenesReadyFor === projectSource
+    ? sourcePaintQuery.data
+    : undefined
   return {
+    sourcePaintByMesh,
+    paintRevision,
     usedFilamentIds,
     supportOnlyFilamentIds,
     unverifiedFilamentIds,

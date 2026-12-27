@@ -33,7 +33,9 @@ const BAMBU_PRINTER_MODEL_ALIASES: Record<string, string[]> = {
   H2D: ['H2D', 'O1D', 'BL-D001'],
   H2DPRO: ['H2D Pro', 'H2DPRO', 'O1E'],
   H2C: ['H2C', 'O1C', 'O1C2'],
-  H2S: ['H2S', 'O1S']
+  H2S: ['H2S', 'O1S'],
+  H3C: ['H3C', 'N10', 'N10-V2'],
+  P3C: ['P3C', 'N11', 'N11-V2']
 }
 
 export const KNOWN_BAMBU_PRINTER_MODEL_KEYS = Object.freeze(Object.keys(BAMBU_PRINTER_MODEL_ALIASES))
@@ -66,7 +68,11 @@ export function normalizeBambuStudioPrinterModelOption(value: string): string {
     O1S: 'H2S',
     'BL-D001': 'H2D',
     O1C: 'H2C',
-    O1C2: 'H2C'
+    O1C2: 'H2C',
+    N10: 'H3C',
+    'N10-V2': 'H3C',
+    N11: 'P3C',
+    'N11-V2': 'P3C'
   }
   return mapped[key] ?? trimmed.replace(/^Bambu\s+Lab\s+/i, '').replace(/\s+/g, ' ').trim()
 }
@@ -93,6 +99,8 @@ export function canonicalBambuModelKey(value: unknown): string | null {
   if (normalized.includes('H2D')) return 'H2D'
   if (normalized.includes('H2C')) return 'H2C'
   if (normalized.includes('H2S')) return 'H2S'
+  if (normalized.includes('H3C')) return 'H3C'
+  if (normalized.includes('P3C')) return 'P3C'
   if (normalized.includes('X2D')) return 'X2D'
   if (normalized.includes('P2S')) return 'P2S'
   if (normalized.includes('X1E')) return 'X1E'

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as THREE from 'three'
+import { poseGroupFromInstance } from './editorObjectPose'
 import { computeEditorSelectedTransform } from './editorSelectedTransform'
 
 test('object readout uses its rotor and displays degrees and percent', () => {
@@ -48,4 +49,20 @@ test('baked and imported parts compose drag and baked child matrices', () => {
     group.remove(mesh)
     assert.equal(computeEditorSelectedTransform(group), null)
   }
+})
+
+test('an object with an exact shape shows its position, its turn from upright and its scale along the bed', () => {
+  const group = new THREE.Group()
+  const rotor = new THREE.Group()
+  group.add(rotor)
+  group.userData.rotor = rotor
+  // As BambuStudio stores a block stretched to three times its height and tipped by 40 degrees.
+  const turned = new THREE.Matrix4().makeRotationX(THREE.MathUtils.degToRad(40)).multiply(new THREE.Matrix4().makeScale(1, 1, 3)).elements
+  const exactMatrix = [0, 1, 2, 4, 5, 6, 8, 9, 10].map((index) => turned[index]!).concat(12, 3, 4)
+  poseGroupFromInstance(group, { position: new THREE.Vector3(), rotation: new THREE.Euler(), scale: new THREE.Vector3(1, 1, 1), exactMatrix })
+
+  const shown = computeEditorSelectedTransform(group)!
+  assert.deepEqual(shown.position, { x: 12, y: 3, z: 4 })
+  assert.ok(Math.abs(shown.rotationDeg.x - 40) < 1e-9 && Math.abs(shown.rotationDeg.y) < 1e-9 && Math.abs(shown.rotationDeg.z) < 1e-9)
+  assert.ok(Math.abs(shown.scalePct.x - 100) < 1e-9 && shown.scalePct.y > 100 && shown.scalePct.z < 300)
 })

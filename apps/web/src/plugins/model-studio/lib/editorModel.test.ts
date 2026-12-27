@@ -50,6 +50,7 @@ import {
   type EditorInstance,
   type EditorState
 } from './editorModel'
+import { createThreeMfMatrix } from './threeMfScene'
 
 const BOUNDS = { min: { x: -1, y: -1, z: 0 }, max: { x: 1, y: 1, z: 2 } }
 
@@ -430,6 +431,27 @@ test('replaceInstanceGeometry lands the replacement where the old object SAT, no
 // local z onto world y, so the origin sits at the EDGE of the rotated footprint and the model lands
 // a half-body away with its edge on the old centre. Studio rotates the centring offset into the
 // object's frame for exactly this reason (`get_matrix(true)` * mesh_offset delta).
+test('replaceInstanceGeometry keeps the exact matrix of an object stretched and then turned', () => {
+  const source = instanceFromStagedImport(STAGED)
+  // Stretched threefold in height and tipped by 40 degrees, as BambuStudio stores it.
+  const turned = new THREE.Matrix4().makeRotationX(0.7).multiply(new THREE.Matrix4().makeScale(1, 1, 3)).elements
+  const linear = [0, 1, 2, 4, 5, 6, 8, 9, 10].map((index) => turned[index]!)
+  source.exactMatrix = [...linear, 40, 50, 6]
+  source.position.set(40, 50, 6)
+
+  const next = replaceInstanceGeometry(source, { ...STAGED, importId: 'imp-9' }, 9, undefined, { x: 100, y: 90 })
+  assert.deepEqual(next.exactMatrix!.slice(0, 9), linear)
+  assert.deepEqual(next.exactMatrix!.slice(9), next.position.toArray(), 'the matrix stands where the position says')
+  const { min, max } = STAGED.bounds
+  const box = new THREE.Box3()
+  for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) {
+    box.expandByPoint(new THREE.Vector3(x, y, z).applyMatrix4(createThreeMfMatrix(next.exactMatrix!)))
+  }
+  const centre = box.getCenter(new THREE.Vector3())
+  assert.ok(Math.abs(centre.x - 100) < 1e-6 && Math.abs(centre.y - 90) < 1e-6 && Math.abs(box.min.z) < 1e-6)
+  assert.deepEqual(source.exactMatrix.slice(9), [40, 50, 6], 'the old object is not touched')
+})
+
 test('replaceInstanceGeometry centres a ROTATED replacement, and rests it on the bed', () => {
   const source = instanceFromStagedImport(STAGED)
   source.source = { kind: 'object' }
@@ -2220,6 +2242,19 @@ test('a printer bed change preserves every plate item relative to the bed centre
   assert.deepEqual(edit.placementBedSize, { width: 350, depth: 320 })
 })
 
+test('a printer change moves a prime tower only when its real size does not fit', () => {
+  const plate = seedEmptyEditorState().plates[0]!
+  plate.bed = { minX: 0, maxX: 256, minY: 0, maxY: 256, maxZ: 256, excludeAreas: [] }
+  const sameSizeBed = { ...plate.bed, maxZ: 250 }
+  const towerAt = (x: number, y: number) => ({ ...plate, primeTower: { x, y, width: 35, sizing: { ribWall: true } as never } })
+  const corner = (moved: typeof plate) => [moved.primeTower?.x, moved.primeTower?.y]
+
+  // BambuStudio's own default spot for a two-material tower, which a 35 mm square would not fit.
+  assert.deepEqual(corner(movePlateContentsToBed(towerAt(164.9, 216), sameSizeBed, { width: 24, depth: 24 })), [164.9, 216])
+  assert.deepEqual(corner(movePlateContentsToBed(towerAt(220, 230), sameSizeBed, { width: 54, depth: 54 })), [187, 187])
+  assert.deepEqual(corner(movePlateContentsToBed(towerAt(220, 230), sameSizeBed)), [220, 230], 'no size, no guess')
+})
+
 test('an undo snapshot reaches every nested collection it copies', () => {
   // The rule is "copy whole, deep-copy what is mutable", and a one-level spread satisfies only the
   // first half. Each of these is a collection UNDER a field the spread copies, so sharing it lets a
@@ -2374,4 +2409,20 @@ test('a file-backed unlink still registers its clone against the source object',
   makeInstanceIndependent(state, copy)
 
   assert.equal(Object.values(state.objectClones ?? {})[0], 7, 'the clone still points back at object 7')
+})
+
+test('an independent copy takes along brim ears nobody touched since the file was opened', () => {
+  const state = seedEmptyEditorState()
+  const source = instanceFromStagedImport(STAGED)
+  source.source = { kind: 'object' }
+  source.objectId = 3
+  source.brimEars = [{ x: 1, y: 2, z: 0, radius: 5 }]
+  const copy = duplicateInstance(source)
+  state.plates[0]!.instances.push(source, copy)
+
+  makeInstanceIndependent(state, copy)
+
+  const saved = buildSceneEdit(state).brimEars ?? []
+  assert.deepEqual(saved.map((entry) => entry.objectId).sort(), [3, copy.objectId].sort(), 'and the source keeps its own')
+  assert.deepEqual(saved.map((entry) => entry.points.length), [1, 1])
 })

@@ -21,6 +21,8 @@ interface SidebarSelectionActionOptions {
   gizmoPartRef: MutableRefObject<PartRef | null>
   gizmoModeRef: MutableRefObject<GizmoMode>
   allSelectedKeysRef: MutableRefObject<() => string[]>
+  /** Whether a plain tap on a row adds it to the selection (`useEditorTouchSelection`). */
+  isTouchSelectingRef?: MutableRefObject<boolean>
   selectExclusive: (key: string | null) => void
   toggleAdditiveSelection: (key: string) => void
   setSelectedKey: Dispatch<SetStateAction<string | null>>
@@ -43,6 +45,7 @@ export function useEditorSidebarSelectionActions(options: SidebarSelectionAction
     gizmoPartRef,
     gizmoModeRef,
     allSelectedKeysRef,
+    isTouchSelectingRef,
     selectExclusive,
     toggleAdditiveSelection,
     setSelectedKey,
@@ -63,13 +66,13 @@ export function useEditorSidebarSelectionActions(options: SidebarSelectionAction
       setPartSelection((current) => (current ? null : current))
       return
     }
-    if (modifiers?.additive) {
+    if (modifiers?.additive || isTouchSelectingRef?.current) {
       toggleAdditiveSelection(key)
       return
     }
     if (selectedKeyRef.current === key) selectExclusive(null)
     else selectExclusive(key)
-  }, [activePlateRef, objectAnchorKeyRef, selectedKeyRef, setSelectedKey, setExtraSelectedKeys,
+  }, [activePlateRef, isTouchSelectingRef, objectAnchorKeyRef, selectedKeyRef, setSelectedKey, setExtraSelectedKeys,
     setPartSelection, toggleAdditiveSelection, selectExclusive])
 
   const handleSelectPart = useCallback((

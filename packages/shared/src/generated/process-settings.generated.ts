@@ -47,6 +47,11 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
             },
             {
               "keys": [
+                "initial_layer_infill_line_width"
+              ]
+            },
+            {
+              "keys": [
                 "outer_wall_line_width"
               ]
             },
@@ -88,6 +93,11 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
             {
               "keys": [
                 "seam_placement_away_from_overhangs"
+              ]
+            },
+            {
+              "keys": [
+                "seam_embedded_headroom"
               ]
             },
             {
@@ -317,6 +327,11 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
             },
             {
               "keys": [
+                "counterbore_hole_bridging"
+              ]
+            },
+            {
+              "keys": [
                 "print_flow_ratio"
               ]
             },
@@ -473,6 +488,11 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
             },
             {
               "keys": [
+                "cross_part_color_penetration"
+              ]
+            },
+            {
+              "keys": [
                 "infill_instead_top_bottom_surfaces"
               ]
             },
@@ -499,6 +519,41 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
             {
               "keys": [
                 "sparse_infill_pattern"
+              ]
+            },
+            {
+              "keys": [
+                "conformal_infill"
+              ]
+            },
+            {
+              "keys": [
+                "conformal_stagger"
+              ]
+            },
+            {
+              "keys": [
+                "conformal_link_keep_layers"
+              ]
+            },
+            {
+              "keys": [
+                "conformal_link_flip_layers"
+              ]
+            },
+            {
+              "keys": [
+                "conformal_pole"
+              ]
+            },
+            {
+              "keys": [
+                "conformal_ray_count"
+              ]
+            },
+            {
+              "keys": [
+                "conformal_hub_radius"
               ]
             },
             {
@@ -623,12 +678,32 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
             },
             {
               "keys": [
+                "sub_top_surface_pattern"
+              ]
+            },
+            {
+              "keys": [
                 "ensure_vertical_shell_thickness"
               ]
             },
             {
               "keys": [
                 "detect_floating_vertical_shell"
+              ]
+            },
+            {
+              "keys": [
+                "sparse_infill_filament"
+              ]
+            },
+            {
+              "keys": [
+                "solid_infill_filament"
+              ]
+            },
+            {
+              "keys": [
+                "wall_filament"
               ]
             }
           ]
@@ -1030,6 +1105,16 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
             },
             {
               "keys": [
+                "project_support_top_z_distance"
+              ]
+            },
+            {
+              "keys": [
+                "project_support_bottom_z_distance"
+              ]
+            },
+            {
+              "keys": [
                 "support_base_pattern"
               ]
             },
@@ -1127,6 +1212,11 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
               "keys": [
                 "tree_support_branch_diameter_angle"
               ]
+            },
+            {
+              "keys": [
+                "tree_support_tip_diameter"
+              ]
             }
           ]
         }
@@ -1201,6 +1291,21 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
             },
             {
               "keys": [
+                "prime_tower_feedrate_factor"
+              ]
+            },
+            {
+              "keys": [
+                "prime_tower_tail_speed_factor"
+              ]
+            },
+            {
+              "keys": [
+                "prime_tower_tail_slowdown_volume"
+              ]
+            },
+            {
+              "keys": [
                 "prime_tower_brim_width"
               ]
             },
@@ -1231,7 +1336,92 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
             },
             {
               "keys": [
+                "prime_tower_acceleration"
+              ]
+            },
+            {
+              "keys": [
+                "prime_tower_line_width"
+              ]
+            },
+            {
+              "keys": [
+                "prime_tower_ramming_line_width"
+              ]
+            },
+            {
+              "keys": [
+                "prime_tower_wipe_speed"
+              ]
+            },
+            {
+              "keys": [
+                "prime_tower_wipe_distance"
+              ]
+            },
+            {
+              "keys": [
+                "prime_tower_flat_ironing"
+              ]
+            },
+            {
+              "keys": [
+                "prime_tower_line_ironing"
+              ]
+            },
+            {
+              "keys": [
+                "prime_tower_ironing_speed"
+              ]
+            },
+            {
+              "keys": [
+                "prime_tower_side_scrape"
+              ]
+            },
+            {
+              "keys": [
+                "prime_tower_side_scrape_face"
+              ]
+            },
+            {
+              "keys": [
+                "prime_tower_side_scrape_length"
+              ]
+            },
+            {
+              "keys": [
+                "prime_tower_side_scrape_height"
+              ]
+            },
+            {
+              "keys": [
+                "prime_tower_side_scrape_speed"
+              ]
+            },
+            {
+              "keys": [
+                "prime_tower_side_scrape_wall_gap"
+              ]
+            },
+            {
+              "keys": [
+                "prime_tower_side_scrape_point_spacing"
+              ]
+            },
+            {
+              "keys": [
+                "prime_tower_side_scrape_along_length"
+              ]
+            },
+            {
+              "keys": [
                 "enable_tower_interface_features"
+              ]
+            },
+            {
+              "keys": [
+                "wipe_tower_no_sparse_layers"
               ]
             }
           ]
@@ -1383,20 +1573,30 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
               "keys": [
                 "interlocking_boundary_avoidance"
               ]
-            },
+            }
+          ]
+        },
+        {
+          "title": "Modifier cycle",
+          "lines": [
             {
               "keys": [
-                "sparse_infill_filament"
+                "periodic_modifier"
               ]
             },
             {
               "keys": [
-                "solid_infill_filament"
+                "periodic_modifier_skip_layers"
               ]
             },
             {
               "keys": [
-                "wall_filament"
+                "periodic_modifier_apply_layers"
+              ]
+            },
+            {
+              "keys": [
+                "modifier_ignore_infill"
               ]
             }
           ]
@@ -1492,7 +1692,6 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
       "category": "Quality",
       "mode": "advanced",
       "min": 0,
-      "max": 10,
       "default": "0.4"
     },
     "initial_layer_line_width": {
@@ -1504,6 +1703,16 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
       "mode": "advanced",
       "min": 0,
       "default": "0.4"
+    },
+    "initial_layer_infill_line_width": {
+      "type": "float",
+      "label": "Initial layer infill",
+      "tooltip": "Line width of the infill of initial layer, including sparse infill, solid infill and top surface. Walls, support and everything else of the initial layer are not affected and keep using the line width of initial layer. Zero means to use the line width of initial layer.",
+      "sidetext": "mm",
+      "category": "Quality",
+      "mode": "advanced",
+      "min": 0,
+      "default": "0"
     },
     "outer_wall_line_width": {
       "type": "float",
@@ -1591,6 +1800,17 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
       "tooltip": "Ensure seam placement away from overhangs for alignment and backing modes.",
       "category": "Quality",
       "mode": "advanced",
+      "default": "0"
+    },
+    "seam_embedded_headroom": {
+      "type": "float",
+      "label": "Embedded seam headroom",
+      "tooltip": "When a seam can be hidden inside the print (e.g. at the joint of two materials), prefer the seam position that leaves at least this much hidden wall in the printing direction before the wall becomes visible. This hides extrusion defects caused by unstable nozzle pressure after a filament change. Set to 0 to disable.",
+      "sidetext": "mm",
+      "category": "Quality",
+      "mode": "advanced",
+      "min": 0,
+      "max": 100,
       "default": "0"
     },
     "seam_gap": {
@@ -1832,11 +2052,13 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
       "category": "Quality",
       "enumValues": [
         "concentric",
-        "zig-zag"
+        "zig-zag",
+        "ironingarchimedeanspiral"
       ],
       "enumLabels": [
         "Concentric",
-        "Rectilinear"
+        "Rectilinear",
+        "Archimedean Chords"
       ],
       "mode": "advanced",
       "default": "zig-zag"
@@ -2015,6 +2237,24 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
       "mode": "advanced",
       "default": "0"
     },
+    "counterbore_hole_bridging": {
+      "type": "enum",
+      "label": "Bridge counterbore holes",
+      "tooltip": "This option creates bridges for counterbore holes, allowing them to be printed without support. Available modes include:\n1. None: No bridge is created\n2. Partially Bridged: Only a part of the unsupported area will be bridged\n3. Sacrificial Layer: A full sacrificial bridge layer is created",
+      "category": "Quality",
+      "enumValues": [
+        "none",
+        "partiallybridge",
+        "sacrificiallayer"
+      ],
+      "enumLabels": [
+        "None",
+        "Partially bridged",
+        "Sacrificial layer"
+      ],
+      "mode": "advanced",
+      "default": "none"
+    },
     "print_flow_ratio": {
       "type": "float",
       "label": "Object flow ratio",
@@ -2157,7 +2397,7 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
       "label": "Alternate extra wall",
       "tooltip": "Add an extra wall on alternating layers to improve layer bonding and part strength without the full cost of a permanent extra wall.",
       "category": "Strength",
-      "mode": "simple",
+      "mode": "advanced",
       "default": "0"
     },
     "embedding_wall_into_infill": {
@@ -2165,7 +2405,7 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
       "label": "Embedding the wall into the infill",
       "tooltip": "Embedding the wall into parts where the wall loops are absent ensures that the wall connects seamlessly to the infill.",
       "category": "Strength",
-      "mode": "simple",
+      "mode": "advanced",
       "default": "0"
     },
     "detect_thin_wall": {
@@ -2194,6 +2434,7 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
         "zig-zag",
         "monotonic",
         "monotonicline",
+        "globalmonotonicline",
         "alignedrectilinear",
         "hilbertcurve",
         "archimedeanchords",
@@ -2204,6 +2445,7 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
         "Rectilinear",
         "Monotonic",
         "Monotonic line",
+        "Global monotonic line",
         "Aligned Rectilinear",
         "Hilbert Curve",
         "Archimedean Chords",
@@ -2261,6 +2503,7 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
         "zig-zag",
         "monotonic",
         "monotonicline",
+        "globalmonotonicline",
         "alignedrectilinear",
         "hilbertcurve",
         "archimedeanchords",
@@ -2271,6 +2514,7 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
         "Rectilinear",
         "Monotonic",
         "Monotonic line",
+        "Global monotonic line",
         "Aligned Rectilinear",
         "Hilbert Curve",
         "Archimedean Chords",
@@ -2318,6 +2562,14 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
       "min": 1,
       "default": "3"
     },
+    "cross_part_color_penetration": {
+      "type": "bool",
+      "label": "Cross-part color penetration",
+      "tooltip": "Allow top and bottom surface color penetration from a part to cross into adjacent parts. When disabled, color penetration is kept inside the part itself.",
+      "category": "Strength",
+      "mode": "advanced",
+      "default": "1"
+    },
     "infill_instead_top_bottom_surfaces": {
       "type": "bool",
       "label": "Use infill instead of top and bottom surfaces",
@@ -2336,6 +2588,7 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
         "zig-zag",
         "monotonic",
         "monotonicline",
+        "globalmonotonicline",
         "alignedrectilinear",
         "hilbertcurve",
         "archimedeanchords",
@@ -2346,6 +2599,7 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
         "Rectilinear",
         "Monotonic",
         "Monotonic line",
+        "Global monotonic line",
         "Aligned Rectilinear",
         "Hilbert Curve",
         "Archimedean Chords",
@@ -2430,6 +2684,91 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
       ],
       "mode": "simple",
       "default": "cubic"
+    },
+    "conformal_infill": {
+      "type": "bool",
+      "label": "Conformal infill",
+      "tooltip": "Make sparse infill follow each layer's outline instead of using one set of parallel lines. On elongated or curved shapes, lines radiate from a center. Applies to Zig Zag, Cross Zag, Rectilinear, Aligned Rectilinear, and Locked Zag skin.",
+      "category": "Strength",
+      "mode": "advanced",
+      "default": "0"
+    },
+    "conformal_stagger": {
+      "type": "enum",
+      "label": "Layer stagger",
+      "tooltip": "How neighboring layers are offset. Off stacks the same layout. Alternate keeps the same line directions but connects each line to the neighboring one on the opposite side, which improves interlayer bonding.",
+      "category": "Strength",
+      "enumValues": [
+        "none",
+        "alternate"
+      ],
+      "enumLabels": [
+        "Off",
+        "Alternate"
+      ],
+      "mode": "advanced",
+      "default": "none"
+    },
+    "conformal_link_keep_layers": {
+      "type": "int",
+      "label": "Forward layers",
+      "tooltip": "Number of consecutive layers that keep the forward zigzag. Together with Reverse layers this repeats: N forward, then M reversed. 0 means reverse from the first layer.",
+      "sidetext": "layers",
+      "category": "Strength",
+      "mode": "advanced",
+      "min": 0,
+      "max": 1000,
+      "default": "1"
+    },
+    "conformal_link_flip_layers": {
+      "type": "int",
+      "label": "Reverse layers",
+      "tooltip": "Number of consecutive layers that reverse the zigzag (start from the opposite rim). 0 disables reversing. Forward 1 and Reverse 1 reverses every other layer.",
+      "sidetext": "layers",
+      "category": "Strength",
+      "mode": "advanced",
+      "min": 0,
+      "max": 1000,
+      "default": "0"
+    },
+    "conformal_pole": {
+      "type": "enum",
+      "label": "Radial center",
+      "tooltip": "Where the radial center comes from. Each layer picks a center on that slice. Axis fits one 3D line through those centers. Smooth curve fits a curve so the center does not jump between layers.",
+      "category": "Strength",
+      "enumValues": [
+        "layer",
+        "axis",
+        "bezier"
+      ],
+      "enumLabels": [
+        "Each layer",
+        "Axis",
+        "Smooth curve"
+      ],
+      "mode": "advanced",
+      "default": "layer"
+    },
+    "conformal_ray_count": {
+      "type": "int",
+      "label": "Radial line count",
+      "tooltip": "How many radial lines around the center. 0 uses the count from sparse infill density. A positive value is the radial line count, rounded up to an even number of at least 4.",
+      "category": "Strength",
+      "mode": "advanced",
+      "min": 0,
+      "max": 1000,
+      "default": "0"
+    },
+    "conformal_hub_radius": {
+      "type": "float",
+      "label": "Center region radius",
+      "tooltip": "Radius of the center region that uses ordinary rectilinear infill; outside this circle the infill stays radial. 0 chooses the radius automatically. A positive value is in millimeters.",
+      "sidetext": "mm",
+      "category": "Strength",
+      "mode": "advanced",
+      "min": 0,
+      "max": 200,
+      "default": "0"
     },
     "locked_skin_infill_pattern": {
       "type": "enum",
@@ -2763,6 +3102,36 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
       "mode": "advanced",
       "default": "1"
     },
+    "sub_top_surface_pattern": {
+      "type": "enum",
+      "label": "Sub-top surface pattern",
+      "tooltip": "Line pattern of the solid layer that supports a visible top surface. Its lines can print through and mark the top, so a monotonic pattern gives the smoothest result. The whole solid area that a top surface reaches uses this pattern, not only the part directly beneath it.",
+      "category": "Strength",
+      "enumValues": [
+        "concentric",
+        "zig-zag",
+        "monotonic",
+        "monotonicline",
+        "globalmonotonicline",
+        "alignedrectilinear",
+        "hilbertcurve",
+        "archimedeanchords",
+        "octagramspiral"
+      ],
+      "enumLabels": [
+        "Concentric",
+        "Rectilinear",
+        "Monotonic",
+        "Monotonic line",
+        "Global monotonic line",
+        "Aligned Rectilinear",
+        "Hilbert Curve",
+        "Archimedean Chords",
+        "Octagram Spiral"
+      ],
+      "mode": "advanced",
+      "default": "monotonic"
+    },
     "ensure_vertical_shell_thickness": {
       "type": "enum",
       "label": "Ensure vertical shell thickness",
@@ -2787,6 +3156,36 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
       "tooltip": "Detect overhang paths in vertical shells and slow them by bridge speed.",
       "mode": "advanced",
       "default": "1"
+    },
+    "sparse_infill_filament": {
+      "type": "int",
+      "label": "Sparse infill filament",
+      "tooltip": "Filament to print internal sparse infill.",
+      "category": "Extruders",
+      "mode": "advanced",
+      "min": 0,
+      "default": "0",
+      "guiType": "i_enum_open"
+    },
+    "solid_infill_filament": {
+      "type": "int",
+      "label": "Solid infill filament",
+      "tooltip": "Filament to print solid infill",
+      "category": "Extruders",
+      "mode": "advanced",
+      "min": 0,
+      "default": "0",
+      "guiType": "i_enum_open"
+    },
+    "wall_filament": {
+      "type": "int",
+      "label": "Walls filament",
+      "tooltip": "Filament to print walls",
+      "category": "Extruders",
+      "mode": "advanced",
+      "min": 0,
+      "default": "0",
+      "guiType": "i_enum_open"
     },
     "initial_layer_speed": {
       "type": "float",
@@ -2953,7 +3352,7 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
       "type": "float",
       "vector": true,
       "label": "100%",
-      "tooltip": "Speed of 100%% overhang wall which has 0 overlap with the lower layer.",
+      "tooltip": "Speed of 100% overhang wall which has 0 overlap with the lower layer.",
       "sidetext": "mm/s",
       "category": "Speed",
       "mode": "advanced",
@@ -3524,6 +3923,26 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
       "mode": "advanced",
       "default": "0.2"
     },
+    "project_support_top_z_distance": {
+      "type": "float",
+      "label": "Top Z distance",
+      "tooltip": "The z gap between the top support interface and object. -1 means auto: the gap follows the support nozzle, and is 0 for a support material combination.",
+      "sidetext": "mm",
+      "category": "Support",
+      "mode": "advanced",
+      "min": -1,
+      "default": "-1"
+    },
+    "project_support_bottom_z_distance": {
+      "type": "float",
+      "label": "Bottom Z distance",
+      "tooltip": "The z gap between the bottom support interface and object. -1 means auto: the gap follows the support nozzle, and is 0 for a support material combination.",
+      "sidetext": "mm",
+      "category": "Support",
+      "mode": "advanced",
+      "min": -1,
+      "default": "-1"
+    },
     "support_base_pattern": {
       "type": "enum",
       "label": "Base pattern",
@@ -3760,6 +4179,17 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
       "max": 15,
       "default": "5"
     },
+    "tree_support_tip_diameter": {
+      "type": "float",
+      "label": "Tip diameter",
+      "tooltip": "Diameter a support branch starts with where it touches the overhang. A thicker tip is stronger and sticks to the overhang better, but leaves heavier marks on the surface and is harder to remove. Values below the support extrusion width or above the branch diameter are clamped. Applies to every tree support style.",
+      "sidetext": "mm",
+      "category": "Support",
+      "mode": "advanced",
+      "min": 0.1,
+      "max": 10,
+      "default": "0.8"
+    },
     "skirt_loops": {
       "type": "int",
       "label": "Skirt loops",
@@ -3873,6 +4303,33 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
       "min": 10,
       "default": "90"
     },
+    "prime_tower_feedrate_factor": {
+      "type": "float",
+      "label": "Prime tower feedrate factor",
+      "tooltip": "Feedrate scaling factor for prime/wipe tower extrusion when hotends are handled as extruders. It does not affect all tower travel moves. 1.0 means no change; values below 1.0 slow down, above 1.0 speed up.",
+      "mode": "advanced",
+      "min": 0.01,
+      "default": "1"
+    },
+    "prime_tower_tail_speed_factor": {
+      "type": "percent",
+      "label": "Tail speed factor",
+      "tooltip": "Scale the printing speed of the last section printed each time before the toolhead leaves the prime tower (the length is set by the tail slowdown volume) relative to the tower printing speed. That trailing section may be the outer wall, a tool-change wipe or infill, whichever comes last. Lower values slow it down to soften the flow change when moving back to the model. Does not affect the first layer.",
+      "sidetext": "%",
+      "mode": "advanced",
+      "min": 10,
+      "max": 100,
+      "default": "100%"
+    },
+    "prime_tower_tail_slowdown_volume": {
+      "type": "float",
+      "label": "Tail slowdown volume",
+      "tooltip": "Only the final part printed each time before the toolhead leaves the prime tower, measured as this extruded volume, is slowed down by the tail speed factor; the rest keeps the normal tower speed. That trailing part may be the outer wall, a tool-change wipe or infill. Set to 0 to slow down the whole tower path of each visit. Does not affect the first layer.",
+      "sidetext": "mm³",
+      "mode": "advanced",
+      "min": 0,
+      "default": "10"
+    },
     "prime_tower_brim_width": {
       "type": "float",
       "label": "Brim width",
@@ -3902,7 +4359,7 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
       "type": "bool",
       "label": "Rib wall",
       "tooltip": "The wall of prime tower will add four ribs and make its cross-section as close to a square as possible, so the width will be fixed.",
-      "mode": "simple",
+      "mode": "advanced",
       "default": "1"
     },
     "prime_tower_extra_rib_length": {
@@ -3931,10 +4388,170 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
       "mode": "advanced",
       "default": "1"
     },
+    "prime_tower_acceleration": {
+      "type": "float",
+      "label": "Acceleration",
+      "tooltip": "The acceleration used for prime tower extrusions. Does not affect the first layer. 0 means using the global default acceleration.",
+      "sidetext": "mm/s²",
+      "mode": "develop",
+      "min": 0,
+      "default": "0"
+    },
+    "prime_tower_line_width": {
+      "type": "float",
+      "label": "Line width",
+      "tooltip": "Line width for prime tower normal wiping paths. 0 means auto-calculated from nozzle diameter.",
+      "sidetext": "mm",
+      "mode": "develop",
+      "min": 0,
+      "max": 5,
+      "default": "0"
+    },
+    "prime_tower_ramming_line_width": {
+      "type": "float",
+      "label": "Ramming line width",
+      "tooltip": "Line width for prime tower nozzle-change (ramming) paths. 0 means using the default mapping table.",
+      "sidetext": "mm",
+      "mode": "develop",
+      "min": 0,
+      "max": 5,
+      "default": "0"
+    },
+    "prime_tower_wipe_speed": {
+      "type": "float",
+      "label": "Wipe speed",
+      "tooltip": "The speed of wipe movement before printing on the prime tower during tool change. 0 means using prime tower max speed.",
+      "sidetext": "mm/s",
+      "mode": "develop",
+      "min": 0,
+      "default": "0"
+    },
+    "prime_tower_wipe_distance": {
+      "type": "float",
+      "label": "Wipe distance",
+      "tooltip": "The wipe path distance during tool change. 0 means using the filament-level wipe distance.",
+      "sidetext": "mm",
+      "mode": "develop",
+      "min": 0,
+      "default": "0"
+    },
+    "prime_tower_flat_ironing": {
+      "type": "bool",
+      "label": "Flat ironing",
+      "tooltip": "Enable flat ironing for prime tower to smooth the top surface after wiping",
+      "mode": "advanced",
+      "default": "0"
+    },
+    "prime_tower_line_ironing": {
+      "type": "bool",
+      "label": "Line ironing",
+      "tooltip": "Enable line ironing for prime tower wipe paths",
+      "mode": "advanced",
+      "default": "1"
+    },
+    "prime_tower_ironing_speed": {
+      "type": "float",
+      "label": "Ironing speed",
+      "tooltip": "Speed of prime tower ironing movements",
+      "sidetext": "mm/s",
+      "mode": "advanced",
+      "min": 1,
+      "max": 100,
+      "default": "10"
+    },
+    "prime_tower_side_scrape": {
+      "type": "bool",
+      "label": "Side scrape after tool change",
+      "tooltip": "After a tool change and before the wipe line, move the nozzle to the prime tower side wall and do a diagonal lift scrape (travel only, no extrusion). This scrapes the oozed filament stub onto the side wall instead of letting it pile up on the prime tower top surface.",
+      "mode": "advanced",
+      "default": "0"
+    },
+    "prime_tower_side_scrape_face": {
+      "type": "enum",
+      "label": "Side scrape walls",
+      "tooltip": "Which pair of opposite prime tower walls the diagonal scrape runs on. Note that enabling the side scrape always disables depth shrinkage of the prime tower (the outer wall stays at the full depth on every layer), regardless of this setting, so that the scrape can descend safely outside the walls.",
+      "enumValues": [
+        "left_right",
+        "front_back"
+      ],
+      "enumLabels": [
+        "Left and right",
+        "Front and back"
+      ],
+      "mode": "advanced",
+      "default": "front_back"
+    },
+    "prime_tower_side_scrape_length": {
+      "type": "float",
+      "label": "Side scrape length",
+      "tooltip": "Horizontal distance the nozzle travels inward from the prime tower side wall during the diagonal scrape.",
+      "sidetext": "mm",
+      "mode": "advanced",
+      "min": 0.1,
+      "max": 20,
+      "default": "2"
+    },
+    "prime_tower_side_scrape_height": {
+      "type": "float",
+      "label": "Side scrape lift height",
+      "tooltip": "How far the nozzle descends below the current wipe-tower top before the diagonal scrape. The actual descent is clamped so the nozzle stays above the wipe tower's brim and first layer (avoids hitting the brim or the bed when the tower is still short). Layers with no room left for a descent get no scrape.",
+      "sidetext": "mm",
+      "mode": "advanced",
+      "min": 0.1,
+      "max": 10,
+      "default": "1.5"
+    },
+    "prime_tower_side_scrape_speed": {
+      "type": "float",
+      "label": "Side scrape speed",
+      "tooltip": "Movement speed of the diagonal side scrape.",
+      "sidetext": "mm/s",
+      "mode": "advanced",
+      "min": 1,
+      "max": 2000,
+      "default": "1400"
+    },
+    "prime_tower_side_scrape_wall_gap": {
+      "type": "float",
+      "label": "Side scrape wall gap",
+      "tooltip": "Distance kept between the diagonal side scrape line and the prime tower outer wall. A positive value keeps the scrape outside the wall; the outer wall position is taken as the outermost of the current and previous layer walls at the scrape location so the scrape never cuts into the tower.",
+      "sidetext": "mm",
+      "mode": "advanced",
+      "min": -2,
+      "max": 10,
+      "default": "0.2"
+    },
+    "prime_tower_side_scrape_point_spacing": {
+      "type": "float",
+      "label": "Side scrape point spacing",
+      "tooltip": "Target distance between consecutive side scrape start points along one side wall. Scrape starts are spread over both side walls so the ooze stubs do not pile up at a single spot. The number of points is derived from this spacing and the length of the straight part of the side wall, so the effective spacing can be smaller than requested when the straight part is short.",
+      "sidetext": "mm",
+      "mode": "advanced",
+      "min": 0.5,
+      "max": 50,
+      "default": "1"
+    },
+    "prime_tower_side_scrape_along_length": {
+      "type": "float",
+      "label": "Side scrape along-wall length",
+      "tooltip": "Upper bound for the empty travel along the side wall performed right after the diagonal scrape, before the nozzle moves to the wipe line start. It smears the ooze stub further along the wall. The travel never leaves the straight part of the side wall, so the actual length is only the room left between the scrape start and the end of that straight part. On a rib prime tower the straight part can be just a few millimetres, in which case the travel is much shorter than the value set here.",
+      "sidetext": "mm",
+      "mode": "advanced",
+      "min": 0,
+      "max": 50,
+      "default": "2"
+    },
     "enable_tower_interface_features": {
       "type": "bool",
       "label": "Enable tower interface features",
       "tooltip": "When enabled, use dedicated temperature, pre-extrusion and purge settings for prime tower interface layers (where different materials meet), to improve multi-material tool change quality.",
+      "mode": "develop",
+      "default": "0"
+    },
+    "wipe_tower_no_sparse_layers": {
+      "type": "bool",
+      "label": "No sparse layers (experimental)",
+      "tooltip": "If enabled, the wipe tower will not be printed on layers with no toolchanges. On layers with a toolchange, extruder will travel downward to print the wipe tower. User is responsible for ensuring there is no collision with the print.",
       "mode": "develop",
       "default": "0"
     },
@@ -4022,13 +4639,13 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
     "timelapse_type": {
       "type": "enum",
       "label": "Timelapse",
-      "tooltip": "If smooth or traditional mode is selected, a timelapse video will be generated for each print. After each layer is printed, a snapshot is taken with the chamber camera. All of these snapshots are composed into a timelapse video when printing completes. If smooth mode is selected, the toolhead will move to the excess chute after each layer is printed and then take a snapshot. Since the melt filament may leak from the nozzle during the process of taking a snapshot, prime tower is required for smooth mode to wipe nozzle.",
+      "tooltip": "If smooth or instant mode is selected, a timelapse video will be generated for each print. After each layer is printed, a snapshot is taken with the chamber camera. All of these snapshots are composed into a timelapse video when printing completes. If smooth mode is selected, the toolhead will move to the excess chute after each layer is printed and then take a snapshot. Since the melt filament may leak from the nozzle during the process of taking a snapshot, prime tower is required for smooth mode to wipe nozzle.",
       "enumValues": [
         "0",
         "1"
       ],
       "enumLabels": [
-        "Traditional",
+        "Instant",
         "Smooth"
       ],
       "mode": "simple",
@@ -4174,7 +4791,7 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
     "interlocking_beam": {
       "type": "bool",
       "label": "Use beam interlocking",
-      "tooltip": "Generate interlocking beam structure at the locations where different filaments touch. This improves the adhesion between filaments, especially models printed in different materials.",
+      "tooltip": "Generate interlocking beam structure at the locations where different filaments touch, only between two parts that both enable this option. This improves the adhesion between filaments, especially models printed in different materials.",
       "category": "Advanced",
       "mode": "advanced",
       "default": "0"
@@ -4237,35 +4854,43 @@ export const processSettingsCatalog: ProcessSettingsCatalog = {
       "min": 0,
       "default": "2"
     },
-    "sparse_infill_filament": {
-      "type": "int",
-      "label": "Sparse infill filament",
-      "tooltip": "Filament to print internal sparse infill.",
-      "category": "Extruders",
-      "mode": "advanced",
-      "min": 0,
-      "default": "0",
-      "guiType": "i_enum_open"
+    "periodic_modifier": {
+      "type": "bool",
+      "label": "Periodic modifier",
+      "tooltip": "Apply this modifier on a repeating layer cycle. On skipped layers it is ignored, as if this modifier were not there.",
+      "category": "Others",
+      "mode": "simple",
+      "default": "0"
     },
-    "solid_infill_filament": {
+    "periodic_modifier_skip_layers": {
       "type": "int",
-      "label": "Solid infill filament",
-      "tooltip": "Filament to print solid infill",
-      "category": "Extruders",
-      "mode": "advanced",
+      "label": "Skip for",
+      "tooltip": "Number of consecutive layers on which this modifier is not applied. 0 means the modifier is applied on every layer.",
+      "sidetext": "layers",
+      "category": "Others",
+      "mode": "simple",
       "min": 0,
-      "default": "0",
-      "guiType": "i_enum_open"
+      "max": 1000,
+      "default": "1"
     },
-    "wall_filament": {
+    "periodic_modifier_apply_layers": {
       "type": "int",
-      "label": "Walls filament",
-      "tooltip": "Filament to print walls",
-      "category": "Extruders",
-      "mode": "advanced",
-      "min": 0,
-      "default": "0",
-      "guiType": "i_enum_open"
+      "label": "Apply for",
+      "tooltip": "Number of consecutive layers in each cycle on which this modifier is fully applied. The cycle starts at layer 0: first Apply for, then Skip for.",
+      "sidetext": "layers",
+      "category": "Others",
+      "mode": "simple",
+      "min": 1,
+      "max": 1000,
+      "default": "1"
+    },
+    "modifier_ignore_infill": {
+      "type": "bool",
+      "label": "Ignore infill settings",
+      "tooltip": "Do not apply this modifier's infill settings (pattern, density, conformal infill, and related options). Walls and other overrides still apply. Infill is taken from the parent region.",
+      "category": "Others",
+      "mode": "simple",
+      "default": "0"
     },
     "reduce_infill_retraction_mode": {
       "type": "enum",

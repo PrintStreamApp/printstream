@@ -39,6 +39,9 @@ export interface ReprintJobRow {
   fileId: string | null
   /** Original live library entity, distinct from the retained print snapshot. */
   sourceLibraryFileId?: string | null
+  /** The preserved project and slice settings behind the print; what "Slice again" works from. */
+  sourceProjectFileId?: string | null
+  sliceSettingsJson?: string | null
   calibrationOption: number | null
   useAms: boolean | null
   bedLevel: boolean | null
@@ -255,7 +258,11 @@ export async function reprintJobFromRow(input: {
     const job = await enqueueLibraryPrint({
       fileId: row.fileId,
       ...restartOptions
-    }, workspaceId, row.sourceLibraryFileId)
+    }, workspaceId, {
+      sourceLibraryFileId: row.sourceLibraryFileId,
+      sourceProjectFileId: row.sourceProjectFileId ?? null,
+      sliceSettingsJson: row.sliceSettingsJson ?? null
+    })
 
     return { kind: 'file', job }
   }

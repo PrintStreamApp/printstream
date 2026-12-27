@@ -12,8 +12,8 @@
  * differ on a later extruder variant, so every "is this changed" question and the emitted overrides
  * work in the un-collapsed `raw` space.
  *
- * The filament tab has essentially no conditional show/enable rules (unlike the process tab), so
- * this dialog passes no `isKeyVisible` and every catalog option renders, subject only to the
+ * The filament tab has few conditional show/enable rules (unlike the process tab): only settings a
+ * printer never reads are left out (`isFilamentSettingRelevant`), and the rest render subject to the
  * shell's developer-mode tiering. Counterpart: the API `/api/slicing/profiles/resolve-filament` route.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -22,10 +22,15 @@ import {
   diffFilamentVariantConfig,
   filamentSettingsCatalog,
   filamentVariantValuesEqual,
+  filamentSettingAdvice,
+  isFilamentSettingRelevant,
+  printerBedTemperatureLimit,
   prepareResolvedFilamentState,
+  printerValuesForFilamentOverride,
   scalarizeFilamentConfig,
   type FilamentConfig,
   type FilamentSettingOverrides,
+  type ProfileRecord,
   type ResolveFilamentConfigResponse,
   type ResolvedFilamentState,
   type SettingsBaselineOrigin,
@@ -33,13 +38,15 @@ import {
   isNilSettingValue
 } from '@printstream/shared'
 import { resolveWorkspaceFilamentConfig } from './workspaceFilamentResolver'
+import { resolveWorkspaceMachineConfig } from '../workspaceMachineResolver'
+import { overrideSwitchedOff, overrideSwitchedOn } from '../../lib/filamentOverrideToggle'
 import { useEffectiveSlicerDeveloperMode } from '../../lib/slicerDeveloperMode'
 import { useSaveSlicingPreset } from '../settings/useSaveSlicingPreset'
 import { usePromptDialog } from '../PromptDialogProvider'
 import { SettingsCatalogDialog } from '../settings/SettingsCatalogDialog'
 import { SettingsBaselineNote } from '../settings/SettingsBaselineNote'
 import type { SettingsCatalogAdapter } from '../settings/settingsCatalogAdapter'
-import { i18n, useTr } from '../../localization/i18n'
+import { i18n, trText, useTr } from '../../localization/i18n'
 
 export interface FilamentSettingsDialogProps {
   open: boolean
@@ -57,6 +64,14 @@ export interface FilamentSettingsDialogProps {
    * the user which machine variant they are actually tuning, which the alias hides.
    */
   filamentPresetFullName?: string | null
+  /** The printer being sliced for; without it the preset's own name says which machine it is for. */
+  printerModel?: string | null
+  /** The printer preset being sliced for, whose own values an override starts from. */
+  printerProfileId?: string | null
+  /** The user's changes to that preset. */
+  printerSettingOverrides?: ProfileRecord
+  /** Loads the printer preset; the workspace route unless given. Must be a stable function. */
+  resolvePrinter?: (printerProfileId: string, targetId: string | null, options?: { signal?: AbortSignal }) => Promise<{ config: ProfileRecord }>
   /** Search text to open the catalog with, from the cross-catalog settings search. */
   initialQuery?: string
   /** Source 3MF id + slot, required to resolve a `project:filament:` material's embedded base. */
@@ -102,9 +117,12 @@ export type FilamentConfigResolver = (request: {
 }, options?: { signal?: AbortSignal }) => Promise<ResolveFilamentConfigResponse>
 
 
+const resolveWorkspacePrinter: NonNullable<FilamentSettingsDialogProps['resolvePrinter']> =
+  (machineProfileId, targetId, options) => resolveWorkspaceMachineConfig({ machineProfileId, targetId }, options)
+
 export default function FilamentSettingsDialog(props: FilamentSettingsDialogProps): JSX.Element {
   const { tr } = useTr()
-  const { open, onClose, slicerTargetId, filamentProfileId, filamentProfileName, filamentPresetFullName, sourceFileId, projectFilamentId, initialOverrides, canEditOriginal, applyScope = 'slice', initialQuery, resolveConfig, onApply } = props
+  const { open, onClose, slicerTargetId, filamentProfileId, filamentProfileName, filamentPresetFullName, printerModel, sourceFileId, projectFilamentId, initialOverrides, canEditOriginal, applyScope = 'slice', initialQuery, resolveConfig, onApply } = props
   const saveSlicingPreset = useSaveSlicingPreset(props.onPresetSaved)
   // The shell applies the develop-tier gate itself; this only tells it which mode it is in.
   const showDeveloperOptions = useEffectiveSlicerDeveloperMode()
@@ -140,6 +158,33 @@ export default function FilamentSettingsDialog(props: FilamentSettingsDialogProp
   // be broadcast back to that shape at slice time, a scalar written where a multi-variant machine
   // expects N values would slice under-length.
   const baseShapesRef = useRef<Record<string, number>>({})
+  // What each override held when it was switched off, per nozzle type, so switching it back on does not
+  // lose it. It belongs to the preset on screen, like the preset's own values, which is what "off" goes back to.
+  const switchedOffValuesRef = useRef<Record<string, string[]>>({})
+  const presetValuesRef = useRef<FilamentConfig>({})
+
+  // The printer's settings, for the values an override starts from: undefined while they load, and
+  // null when there are none to be had, which leaves the catalogue's default.
+  const { printerProfileId, resolvePrinter = resolveWorkspacePrinter } = props
+  const [printerConfig, setPrinterConfig] = useState<ProfileRecord | null | undefined>(undefined)
+  useEffect(() => {
+    if (!open) return
+    if (!printerProfileId) {
+      setPrinterConfig(null)
+      return
+    }
+    setPrinterConfig(undefined)
+    const abort = new AbortController()
+    void (async () => {
+      try {
+        const { config: printer } = await resolvePrinter(printerProfileId, slicerTargetId || null, { signal: abort.signal })
+        if (!abort.signal.aborted) setPrinterConfig(printer)
+      } catch {
+        if (!abort.signal.aborted) setPrinterConfig(null)
+      }
+    })()
+    return () => abort.abort()
+  }, [open, printerProfileId, resolvePrinter, slicerTargetId])
 
   // Keyed by content, not identity, so an unstable `initialOverrides` object literal from the
   // caller doesn't re-fire the load effect on every parent render (see the web development notes).
@@ -166,6 +211,8 @@ export default function FilamentSettingsDialog(props: FilamentSettingsDialogProp
         // what drives the slice dialog's pre-open "changed values" badge, so the two agree.
         const state = prepareResolvedFilamentState(response)
         baseShapesRef.current = state.shapes
+        switchedOffValuesRef.current = {}
+        presetValuesRef.current = state.raw.effective
         setBaseConfig(state.baseline)
         setParentBaseline(state.parentBaseline)
         setBakedKeys(new Set(state.bakedKeys))
@@ -206,6 +253,28 @@ export default function FilamentSettingsDialog(props: FilamentSettingsDialogProp
     // An edit applies to every variant: the field shows one number, so leaving the others at their
     // old values would silently keep printing a value the user just replaced.
     setRawConfig((prev) => ({ ...prev, [key]: broadcast(key, scalar) }))
+  }
+
+  /** Switches an override on or off for every nozzle type, each with its own value. */
+  const switchOverride = (key: string, on: boolean) => {
+    const option = filamentSettingsCatalog.options[key]
+    const types = baseShapesRef.current[key] ?? 1
+    const current = rawConfig[key]
+    let values: string[]
+    if (on) {
+      values = overrideSwitchedOn({
+        current,
+        remembered: switchedOffValuesRef.current[key],
+        printer: printerConfig ? printerValuesForFilamentOverride(key, rawConfig, { ...printerConfig, ...props.printerSettingOverrides }) : null,
+        fallback: option?.default ?? option?.enumValues?.[0] ?? '0',
+        types
+      })
+    } else {
+      switchedOffValuesRef.current[key] = Array.isArray(current) ? current : [current ?? 'nil']
+      values = overrideSwitchedOff(presetValuesRef.current[key], types)
+    }
+    setScalar(key, values[0] ?? 'nil')
+    setRawConfig((prev) => ({ ...prev, [key]: types > 1 ? values : values[0] ?? 'nil' }))
   }
 
   const resetKey = (key: string) => {
@@ -398,21 +467,24 @@ export default function FilamentSettingsDialog(props: FilamentSettingsDialogProp
         settingKey: key,
         value: scalarOf(key),
         enabled: !isOverride || overridden,
+        printerMax: key.includes('plate_temp') ? printerBedTemperatureLimit(printerModel) : undefined,
         prefix: isOverride ? (
           <Tooltip
             title={overridden
               ? tr('library.materials.override-on')
-              : tr('library.materials.override-off')}
+              : printerConfig === null && printerProfileId
+                ? tr('library.materials.override-no-printer')
+                : tr('library.materials.override-off')}
             variant="soft"
           >
             <Checkbox
               size="sm"
               checked={overridden}
+              disabled={printerConfig === undefined}
               slotProps={{ input: { 'aria-label': tr('library.materials.override-label', { setting: option.label }) } }}
               // Mirrors BambuStudio's Field::set_na_value / set_last_meaningful_value:
-              // unchecking stores nil, checking restores a real value (the catalog default,
-              // which is what the printer would have used anyway).
-              onChange={(event) => setScalar(key, event.target.checked ? (option.default ?? '0') : 'nil')}
+              // unchecking stores nil, checking restores a real value (see `switchOverride`).
+              onChange={(event) => switchOverride(key, event.target.checked)}
             />
           </Tooltip>
         ) : undefined,
@@ -434,6 +506,7 @@ export default function FilamentSettingsDialog(props: FilamentSettingsDialogProp
       open={open}
       onClose={onClose}
       catalog={filamentSettingsCatalog}
+      isKeyVisible={(key) => isFilamentSettingRelevant(key, printerModel || filamentPresetFullName || filamentProfileName)}
       initialQuery={initialQuery}
       titlePrefix={tr('library.filament-settings.title-prefix')}
       presetName={filamentProfileName}
@@ -447,6 +520,7 @@ export default function FilamentSettingsDialog(props: FilamentSettingsDialogProp
       ready={baseConfig !== null}
       showDeveloperOptions={showDeveloperOptions}
       adapter={adapter}
+      corrections={filamentSettingAdvice(config).map((advice) => trText(advice))}
       actions={{
         onResetAll: handleResetAll,
         onCancel: onClose,

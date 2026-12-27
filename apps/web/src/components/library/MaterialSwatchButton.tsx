@@ -84,7 +84,9 @@ export function MaterialSwatchButton({
   }
   const rowSx: SxProps = {
     appearance: 'none',
-    flex: '1 1 140px',
+    // The narrowest it gets before the row wraps: a phone's editor row also holds the drag handle, a
+    // nozzle picker and three buttons, and must stay on one line.
+    flex: '1 1 88px',
     minWidth: 0,
     // Explicit height, and no Joy Button min-height under it, so the row keeps the height of the
     // inputs beside it in both renderings (plain button and MenuButton).

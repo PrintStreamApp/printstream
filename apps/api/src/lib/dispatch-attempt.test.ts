@@ -47,3 +47,11 @@ test('a missing journal row is in flight inside the write grace and gone after i
   assert.deepEqual(await resolveDispatchAttempt(client({}), 'd1', boundAt, soon), { state: 'in-flight', printerId: null })
   assert.equal((await resolveDispatchAttempt(client({}), 'd1', boundAt, later)).state, 'ended')
 })
+
+test('a start that was never sent stays closed, until a retry sends the same dispatch again', async () => {
+  const job = { id: 'd1', finishedAt: new Date('2026-12-05T10:03:00.000Z'), result: 'unknown' }
+  assert.equal((await resolveDispatchAttempt(client({ job, journal: journal('failed') }), 'd1', boundAt)).state, 'recorded')
+  assert.deepEqual(await resolveDispatchAttempt(client({ job, journal: journal('uploading') }), 'd1', boundAt), { state: 'in-flight', printerId: 'printer-1' })
+  // A real outcome is never second-guessed by a journal row that was left behind.
+  assert.equal((await resolveDispatchAttempt(client({ job: { ...job, result: 'success' }, journal: journal('uploading') }), 'd1', boundAt)).state, 'recorded')
+})

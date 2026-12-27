@@ -157,7 +157,7 @@ export function PublicSlicingDialog({ session, onSessionChange, onClose }: {
           <SliceResultPanel
             displayName={formatLibraryFileName(job.outputFileName ?? job.fileName)}
             statusLabel={tr('editor.dialogs.public-slicing.ready')}
-            statusColor="success"
+            statusColor={job.metadata?.failedPlates?.length ? 'warning' : 'success'}
           >
             <SliceEstimates
               metadata={job.metadata}

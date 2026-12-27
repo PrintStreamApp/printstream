@@ -62,7 +62,6 @@ test('opens save preparation immediately and keeps uncertain operations visible'
   const base = {
     slicePreparationError: null,
     preparingSlice: false,
-    slicing: false,
     savePreparationError: null,
     preparingSave: false,
     recoveryMessage: null,
@@ -70,15 +69,48 @@ test('opens save preparation immediately and keeps uncertain operations visible'
     slicePreparationPhase: 'collecting' as const
   }
   assert.deepEqual(editorPreparationDialogState({ ...base, preparingSave: true }), {
-    action: 'save', slicePhase: 'collecting'
+    action: 'save', slicePhase: 'collecting', handingOff: false
   })
   assert.deepEqual(editorPreparationDialogState({
     ...base, preparingSave: true, savePreparationReconciling: true
-  }), { action: 'save', slicePhase: 'reconciling' })
+  }), { action: 'save', slicePhase: 'reconciling', handingOff: false })
   assert.deepEqual(editorPreparationDialogState({
     ...base, preparingSlice: true, preparingSave: true, recoveryMessage: 'Status unknown'
-  }), { action: 'slice', slicePhase: 'recovery-required' })
+  }), { action: 'slice', slicePhase: 'recovery-required', handingOff: false })
   assert.equal(editorPreparationDialogState(base).action, null)
+})
+
+test('names the hand-off step instead of the stale upload line, and keeps it cancellable', () => {
+  const state = editorPreparationDialogState({
+    slicePreparationError: null,
+    preparingSlice: true,
+    savePreparationError: null,
+    preparingSave: false,
+    recoveryMessage: null,
+    savePreparationReconciling: false,
+    slicePreparationPhase: 'uploading',
+    sliceHandingOff: true
+  })
+  assert.deepEqual(state, { action: 'slice', slicePhase: 'uploading', handingOff: true })
+
+  let cancelled = false
+  const { container } = render(React.createElement(EditorPreparationDialog, {
+    action: 'slice',
+    slicePhase: 'uploading',
+    // The last progress report the upload left behind: it must not be shown as the current step.
+    transferProgress: { phase: 'sending-to-bridge', uploadedBytes: 0, totalBytes: 35 * 1024 },
+    handingOff: true,
+    onCancel: () => { cancelled = true }
+  }))
+
+  assert.ok(screen.getByRole('dialog', { name: 'Starting the slice' }))
+  assert.equal(screen.queryByText(/transferred for slicing/), null)
+  assert.equal(screen.getByRole('progressbar').getAttribute('aria-valuenow'), null)
+  assert.ok(container.ownerDocument.querySelector('.MuiModalClose-root'))
+  const modalRoot = container.ownerDocument.querySelector('.MuiModal-root')
+  assert.ok(modalRoot)
+  fireEvent.keyDown(modalRoot, { key: 'Escape' })
+  assert.equal(cancelled, true)
 })
 
 test('explains that the project file is created in the browser before upload', () => {

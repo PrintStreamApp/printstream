@@ -13,11 +13,13 @@
  * ("0.2", "20%", enum keys, "1"/"0" booleans) and vector options are arrays
  * of those strings. Overrides carry only the keys the user changed.
  */
+import { compareBambuVersions } from './bambu-file-version.js'
 import type { SettingsBaselineOrigin } from './settings-baseline.js'
 import { z } from 'zod'
 import { firstErrorRecord } from './first-error-record.js'
 import { text, type LocalizedText } from './messages/localized-text.js'
 import { alignProcessConfigToLayout, layProcessOverrideOnto } from './process-variant-layout.js'
+import { ENGINE_OBJECT_PROCESS_KEYS, ENGINE_PART_PROCESS_KEYS } from './generated/process-setting-scopes.generated.js'
 import { processSettingsCatalog } from './generated/process-settings.generated.js'
 
 export type ProcessSettingType =
@@ -122,30 +124,37 @@ export const FILAMENT_INDEX_PROCESS_KEYS: readonly string[] = [
   'solid_infill_filament'
 ]
 
+/** The settings one object may have of its own: every one the engine reads from an object. */
+export const PER_OBJECT_PROCESS_KEYS: readonly string[] = ENGINE_OBJECT_PROCESS_KEYS
+
 /**
- * Curated subset of process settings that may be overridden per object (Bambu Studio exposes a
- * subset, not the full process config, in its per-object panel). Editors restrict the per-object
- * catalog to these keys.
+ * The settings one PART may have of its own. Which of them a given part shows is
+ * `ProcessVisibilityContext.partKind`'s to decide. Materials are left out: a part already has one, and
+ * a setting that names a material by position is renumbered for objects but not for parts.
  */
-export const PER_OBJECT_PROCESS_KEYS: readonly string[] = [
-  'layer_height',
-  'wall_loops', 'wall_generator', 'wall_distribution_count',
-  'top_shell_layers', 'top_surface_pattern', 'bottom_shell_layers',
-  'sparse_infill_density', 'sparse_infill_pattern', 'infill_direction',
-  'enable_support', 'support_type', 'support_style', 'support_threshold_angle', 'support_on_build_plate_only',
-  'brim_type', 'brim_width',
-  'seam_position',
-  'ironing_type', 'ironing_flow', 'ironing_spacing',
-  // BambuStudio's "Flush options" bundle, which it offers on an OBJECT rather than only globally
-  // (`FREQ_SETTINGS_BUNDLE_FFF` in `GUI_Factories.cpp`, written through `select_object_config`).
-  // The engine agrees: these live in `PrintObjectConfig`, not the global `PrintConfig`, so a
-  // per-object value is honoured rather than silently ignored. Ours were global-only, so there was
-  // no way to say "do not purge into THIS object" for the one part whose infill would show it.
-  // Studio greys the menu out unless `enable_prime_tower` is on, and the catalog's own tooltip
-  // already carries that caveat ("It will not take effect, unless the prime tower is enabled"),
-  // which is the same sentence Studio shows.
-  'flush_into_infill', 'flush_into_objects', 'flush_into_support'
-]
+export const PER_PART_PROCESS_KEYS: readonly string[] = ENGINE_PART_PROCESS_KEYS
+  .filter((key) => !FILAMENT_INDEX_PROCESS_KEYS.includes(key))
+
+/**
+ * Write a value the way a 3MF stores it on an object, part or height range. The engine splits a list
+ * of numbers at commas and a list of text at semicolons, and reads only the first entry of a list
+ * written the other way.
+ */
+export function serializeProcessSettingValue(key: string, value: ProcessConfigValue): string {
+  if (!Array.isArray(value)) return value
+  const option = processSettingsCatalog.options[key]
+  return value.join(option?.vector && option.type !== 'string' ? ',' : ';')
+}
+
+/** Undo {@link serializeProcessSettingValue}: a setting with one value per extruder becomes a list again. */
+export function parseStoredProcessSettings(stored: ProcessSettingOverrides): ProcessSettingOverrides {
+  return Object.fromEntries(Object.entries(stored).map(([key, value]) => {
+    const option = processSettingsCatalog.options[key]
+    const isList = typeof value === 'string' && option?.vector === true && option.type !== 'string'
+    // Projects we saved before used a semicolon here.
+    return [key, isList && /[,;]/.test(value) ? value.split(/[,;]/) : value]
+  }))
+}
 
 /** Request body for resolving a process profile's base config for the editor. */
 export const resolveProcessConfigRequestSchema = z.object({
@@ -214,20 +223,32 @@ export interface ProcessVisibilityContext {
   isBBL: boolean
   /** Klipper flavor unlocks accel-to-decel and per-object exclusion. */
   gcodeFlavor: string
-  /** Printer model id; gates prime-tower interface features (H2C/H2D/X2D). */
+  /** Printer model id; gates the prime-tower settings only some machines use. */
   printerModel: string
-  /** Whether the selected printer supports nozzle wrapping detection. */
-  supportsWrappingDetection: boolean
   /** True for the global process preset (vs a per-object override). */
   isGlobalConfig: boolean
+  /**
+   * What a per-PART edit covers: only modifiers, only printed parts, or null for anything else (a
+   * whole object, a height range, a mixed selection). Some settings mean something to only one.
+   */
+  partKind: 'modifier' | 'model' | null
+  /** The slicing engine's version, for settings older ones ignore. Absent means not known. */
+  engineVersion?: string | null
+  /** The print's main nozzle size in mm, which no layer may be thicker than. Absent means not known. */
+  nozzleDiameter?: string | null
+  /** The print uses several nozzle sizes, so the engine picks some settings itself. */
+  mixesNozzleSizes?: boolean
 }
+
+/** The first engine that prints a whole project's walls or infill in a material of their own. */
+const PROJECT_FEATURE_MATERIALS_MIN_ENGINE = '2.9.1.70'
 
 export const defaultProcessVisibilityContext: ProcessVisibilityContext = {
   isBBL: true,
   gcodeFlavor: 'marlin',
   printerModel: '',
-  supportsWrappingDetection: false,
-  isGlobalConfig: true
+  isGlobalConfig: true,
+  partKind: null
 }
 
 const EPSILON = 1e-4
@@ -256,6 +277,31 @@ const SUPPORT_MULTILINE_PATTERNS = new Set<string>([
   INFILL.gyroid, INFILL.honeycomb, INFILL.lightning, INFILL.threeDHoneycomb,
   INFILL.adaptiveCubic, INFILL.supportCubic
 ])
+
+/** The patterns conformal infill can bend to the outline (ConfigManipulation.cpp `is_conformal_pattern`). */
+const CONFORMAL_INFILL_PATTERNS = new Set<string>([
+  INFILL.zigzag, INFILL.crossZag, INFILL.lockedZag, INFILL.rectilinear, INFILL.alignedRectilinear
+])
+
+/** Infill patterns that shake a racked-hotend printer at high acceleration. */
+const NOISY_INFILL_PATTERNS = new Set<string>([INFILL.threeDHoneycomb, INFILL.honeycomb, INFILL.gyroid])
+
+/** Those patterns stay quiet up to this share of the default acceleration (GCode.cpp). */
+const QUIET_INFILL_ACCELERATION_RATIO = 0.4
+
+/** Whether a model treats each racked hotend as an extruder (BambuStudio's `handle_hotend_as_extruder`). */
+function printerSwapsRackedHotends(printerModel: string): boolean {
+  return /H3C|P3C/i.test(printerModel)
+}
+
+/**
+ * Whether a model probes for filament clumped around the nozzle early in a print (BambuStudio's
+ * `support_wrapping_detection` in `resources/printers`, which leaves out the X2D). Not the printer's own camera check, nor the
+ * calibration of the probing position, which `printer-capabilities.ts` lists.
+ */
+export function printerDetectsClumping(printerModel: string): boolean {
+  return /P2S|H2[CDS]/i.test(printerModel)
+}
 
 /** support_style enum keys grouped by support family (PrintConfig.cpp + toggle_options). */
 const SUPPORT_STYLE_NORMAL = ['default', 'grid', 'snug']
@@ -377,7 +423,7 @@ export function computeProcessFieldStates(
 
   const havePerimeters = c.int('wall_loops') > 0
   for (const el of ['ensure_vertical_shell_thickness', 'detect_thin_wall', 'detect_overhang_wall',
-    'seam_position', 'seam_placement_away_from_overhangs', 'seam_gap', 'wipe_speed', 'wall_sequence', 'outer_wall_line_width',
+    'seam_position', 'seam_placement_away_from_overhangs', 'seam_embedded_headroom', 'seam_gap', 'wipe_speed', 'wall_sequence', 'outer_wall_line_width',
     'inner_wall_speed', 'outer_wall_speed', 'small_perimeter_speed', 'small_perimeter_threshold']) {
     setField(el, havePerimeters)
   }
@@ -404,6 +450,12 @@ export function computeProcessFieldStates(
     setLine(el, isLockedZig)
   }
 
+  const supportsConformal = haveInfill && CONFORMAL_INFILL_PATTERNS.has(pattern)
+  setLine('conformal_infill', supportsConformal)
+  for (const el of ['conformal_stagger', 'conformal_link_keep_layers', 'conformal_link_flip_layers', 'conformal_pole', 'conformal_ray_count', 'conformal_hub_radius']) {
+    setLine(el, supportsConformal && c.bool('conformal_infill'))
+  }
+
   const isZigZag = haveInfill && pattern === INFILL.zigzag
   setLine('infill_rotate_step', isZigZag)
   setLine('infill_shift_step', isCrossZag || isLockedZig)
@@ -414,13 +466,16 @@ export function computeProcessFieldStates(
 
   const hasSpiralVase = c.bool('spiral_mode')
   setLine('spiral_mode_smooth', hasSpiralVase)
+  // BambuStudio asks which of the two to turn off. A part cannot hold spiral vase, so here the switch
+  // is simply not offered, except to turn it off again.
+  setField('periodic_modifier', !hasSpiralVase || c.bool('periodic_modifier'))
   setLine('spiral_mode_max_xy_smoothing', c.bool('spiral_mode_smooth'))
   setField('z_direction_outwall_speed_continuous', !hasSpiralVase)
 
   const hasTopSolidInfill = c.int('top_shell_layers') > 0
   const hasBottomSolidInfill = c.int('bottom_shell_layers') > 0
   const hasSolidInfill = hasTopSolidInfill || hasBottomSolidInfill
-  for (const el of ['top_surface_pattern', 'bottom_surface_pattern', 'top_surface_density', 'bottom_surface_density', 'internal_solid_infill_pattern', 'solid_infill_filament']) {
+  for (const el of ['top_surface_pattern', 'bottom_surface_pattern', 'top_surface_density', 'bottom_surface_density', 'internal_solid_infill_pattern', 'sub_top_surface_pattern', 'solid_infill_filament']) {
     setField(el, hasSolidInfill)
   }
   for (const el of ['infill_direction', 'sparse_infill_line_width', 'bridge_angle', 'sparse_infill_speed', 'bridge_speed']) {
@@ -465,7 +520,16 @@ export function computeProcessFieldStates(
   const haveSupportMaterial = c.bool('enable_support') || haveRaft
   const supportType = c.enum('support_type')
   const haveSupportInterface = c.int('support_interface_top_layers') > 0 || c.int('support_interface_bottom_layers') > 0
-  const haveSupportSoluble = haveSupportMaterial && c.num('support_top_z_distance') === 0
+  // A print with several nozzle sizes keeps one gap for the whole project, where -1 leaves it to the
+  // engine. Only the pair in use is shown.
+  const mixesNozzleSizes = context.mixesNozzleSizes === true
+  const haveSupportSoluble = haveSupportMaterial
+    && c.num(mixesNozzleSizes ? 'project_support_top_z_distance' : 'support_top_z_distance') === 0
+  for (const side of ['top', 'bottom']) {
+    setLine(`support_${side}_z_distance`, !mixesNozzleSizes)
+    setLine(`project_support_${side}_z_distance`, mixesNozzleSizes)
+    setField(`project_support_${side}_z_distance`, c.bool('enable_support') || c.int('raft_layers') > 0)
+  }
   for (const el of ['support_style', 'support_base_pattern', 'support_base_pattern_spacing', 'support_expansion', 'support_angle',
     'support_interface_pattern', 'support_interface_top_layers', 'bridge_no_support', 'max_bridge_length', 'support_top_z_distance', 'support_bottom_z_distance',
     'support_type', 'support_on_build_plate_only', 'support_remove_small_overhang', 'support_interface_not_for_body',
@@ -475,10 +539,10 @@ export function computeProcessFieldStates(
   setField('support_threshold_angle', haveSupportMaterial && isAutoSupport(supportType))
 
   const supportIsTree = c.bool('enable_support') && isTreeSupport(supportType)
-  for (const el of ['tree_support_branch_angle', 'tree_support_branch_distance', 'tree_support_branch_diameter', 'tree_support_branch_diameter_angle']) {
+  for (const el of ['tree_support_branch_angle', 'tree_support_branch_distance', 'tree_support_branch_diameter', 'tree_support_branch_diameter_angle', 'tree_support_tip_diameter']) {
     setField(el, supportIsTree)
   }
-  for (const el of ['tree_support_branch_angle', 'tree_support_branch_distance', 'tree_support_branch_diameter', 'tree_support_branch_diameter_angle', 'max_bridge_length']) {
+  for (const el of ['tree_support_branch_angle', 'tree_support_branch_distance', 'tree_support_branch_diameter', 'tree_support_branch_diameter_angle', 'tree_support_tip_diameter', 'max_bridge_length']) {
     setLine(el, supportIsTree)
   }
   setLine('support_critical_regions_only', isAutoSupport(supportType) && supportIsTree)
@@ -516,11 +580,23 @@ export function computeProcessFieldStates(
   }
 
   const havePrimeTower = c.bool('enable_prime_tower')
-  for (const el of ['prime_tower_width', 'prime_tower_brim_width', 'prime_tower_skip_points', 'prime_tower_rib_wall', 'prime_tower_infill_gap', 'prime_tower_enable_framework', 'prime_tower_max_speed']) {
+  for (const el of ['prime_tower_width', 'prime_tower_brim_width', 'prime_tower_skip_points', 'prime_tower_rib_wall', 'prime_tower_infill_gap', 'prime_tower_enable_framework', 'prime_tower_max_speed',
+    'prime_tower_acceleration', 'prime_tower_line_width', 'prime_tower_ramming_line_width', 'prime_tower_wipe_speed', 'prime_tower_wipe_distance',
+    'prime_tower_flat_ironing', 'prime_tower_line_ironing', 'prime_tower_ironing_speed', 'prime_tower_side_scrape']) {
     setLine(el, havePrimeTower)
   }
-  const towerInterfaceSupported = /H2C|H2D|X2D/i.test(context.printerModel)
+  for (const el of ['prime_tower_side_scrape_face', 'prime_tower_side_scrape_length', 'prime_tower_side_scrape_height', 'prime_tower_side_scrape_speed',
+    'prime_tower_side_scrape_wall_gap', 'prime_tower_side_scrape_point_spacing', 'prime_tower_side_scrape_along_length']) {
+    setLine(el, havePrimeTower && c.bool('prime_tower_side_scrape'))
+  }
+  // Only machines that treat each hotend as an extruder (BambuStudio's `handle_hotend_as_extruder`).
+  const swapsRackedHotends = printerSwapsRackedHotends(context.printerModel)
+  for (const el of ['prime_tower_feedrate_factor', 'prime_tower_tail_speed_factor', 'prime_tower_tail_slowdown_volume']) {
+    setLine(el, havePrimeTower && swapsRackedHotends)
+  }
+  const towerInterfaceSupported = swapsRackedHotends || /H2C|H2D|X2D/i.test(context.printerModel)
   setLine('enable_tower_interface_features', havePrimeTower && towerInterfaceSupported)
+  setLine('wipe_tower_no_sparse_layers', havePrimeTower)
   const haveRibWall = c.bool('prime_tower_rib_wall') && havePrimeTower
   for (const el of ['prime_tower_extra_rib_length', 'prime_tower_rib_width', 'prime_tower_fillet_wall']) {
     setLine(el, haveRibWall)
@@ -544,11 +620,20 @@ export function computeProcessFieldStates(
     setLine(el, hasHeightSlowdown)
   }
 
+  const isModifier = context.partKind === 'modifier'
+  setLine('periodic_modifier', isModifier)
+  for (const el of ['periodic_modifier_skip_layers', 'periodic_modifier_apply_layers']) {
+    setLine(el, isModifier && c.bool('periodic_modifier'))
+  }
+  setLine('modifier_ignore_infill', isModifier)
+  setLine('cross_part_color_penetration', context.isGlobalConfig || context.partKind === 'model')
+
   setLine('flush_into_objects', !context.isGlobalConfig)
   setLine('print_flow_ratio', !context.isGlobalConfig)
-  setLine('wall_filament', !context.isGlobalConfig)
-  setLine('solid_infill_filament', !context.isGlobalConfig)
-  setLine('sparse_infill_filament', !context.isGlobalConfig)
+  // An older engine accepts these for the whole project and then ignores them without a word.
+  const hasFeatureMaterials = !context.isGlobalConfig
+    || (context.engineVersion != null && compareBambuVersions(context.engineVersion, PROJECT_FEATURE_MATERIALS_MIN_ENGINE) >= 0)
+  for (const el of ['wall_filament', 'solid_infill_filament', 'sparse_infill_filament']) setLine(el, hasFeatureMaterials)
 
   setLine('support_interface_not_for_body', c.int('support_interface_filament') !== 0 && c.int('support_filament') === 0)
 
@@ -592,7 +677,8 @@ export function computeProcessFieldStates(
     setLine(el, overrideScarf)
   }
 
-  setLine('enable_wrapping_detection', context.supportsWrappingDetection)
+  // Shown while it is on, so a project moved here from a printer that has it can still turn it off.
+  setLine('enable_wrapping_detection', printerDetectsClumping(context.printerModel) || c.bool('enable_wrapping_detection'))
 
   // top_area_threshold is gated by top_one_wall_type (update_print_fff_config).
   setLine('top_area_threshold', c.enum('top_one_wall_type') !== 'not apply')
@@ -666,15 +752,27 @@ export interface ProcessValidationIssue {
  * ConfigManipulation::update_print_fff_config (the OK-only "reset to X"
  * dialogs and unconditional coercions). Interactive yes/no flows are not
  * auto-applied here. Returns the issues triggered by the current config.
+ *
+ * @param limits the main nozzle size, and the preset's own values to fall back to when an entry is
+ *   refused; without them a layer height is only checked for being zero. Pass the nozzle only while
+ *   the layer height itself is being edited, or an unrelated edit would reset it
  */
-export function validateProcessConfig(config: ProcessConfig): ProcessValidationIssue[] {
+export function validateProcessConfig(
+  config: ProcessConfig,
+  limits: { nozzleDiameter?: string | null; defaults?: ProcessConfig | null } = {}
+): ProcessValidationIssue[] {
   const c = createProcessConfigAccessor(config)
   const issues: ProcessValidationIssue[] = []
 
   if (c.has('layer_height') && c.num('layer_height') < EPSILON) {
     issues.push({ key: 'layer_height', message: text('process.validation.layer-height-too-small'), fix: { layer_height: '0.2' } })
-  } else if (c.has('layer_height') && c.num('layer_height') > 0.6 + EPSILON) {
-    issues.push({ key: 'layer_height', message: text('process.validation.layer-height-too-large'), fix: { layer_height: '0.2' } })
+  } else if (c.has('layer_height')) {
+    const nozzle = Number.parseFloat(limits.nozzleDiameter ?? '')
+    if (nozzle > 0 && c.num('layer_height') > nozzle + EPSILON) {
+      const presetHeight = createProcessConfigAccessor(limits.defaults ?? {}).num('layer_height')
+      const height = String(presetHeight > 0 && presetHeight <= nozzle ? presetHeight : Math.min(0.2, nozzle / 2))
+      issues.push({ key: 'layer_height', message: text('process.validation.layer-height-too-large', { height }), fix: { layer_height: height } })
+    }
   }
 
   if (c.has('seam_slope_start_height')) {
@@ -734,6 +832,28 @@ export function validateProcessConfig(config: ProcessConfig): ProcessValidationI
   }
 
   return issues
+}
+
+/**
+ * Advice about settings that are valid but have a drawback worth knowing. Unlike
+ * {@link validateProcessConfig} nothing is corrected: the choice stays the user's.
+ */
+export function processSettingAdvice(
+  config: ProcessConfig,
+  context: Pick<ProcessVisibilityContext, 'printerModel'>
+): LocalizedText[] {
+  const c = createProcessConfigAccessor(config)
+  const usesNoisyInfill = c.percent('sparse_infill_density') > 0
+    && NOISY_INFILL_PATTERNS.has(c.enum('sparse_infill_pattern'))
+  if (!usesNoisyInfill || !printerSwapsRackedHotends(context.printerModel)) return []
+
+  // A percentage is relative to the default acceleration; zero means "use the default".
+  const defaultAcceleration = c.num('default_acceleration')
+  const infillAcceleration = c.isPercent('sparse_infill_acceleration')
+    ? defaultAcceleration * c.percent('sparse_infill_acceleration') / 100
+    : c.num('sparse_infill_acceleration') || defaultAcceleration
+  if (infillAcceleration <= defaultAcceleration * QUIET_INFILL_ACCELERATION_RATIO + EPSILON) return []
+  return [text('process.advice.noisy-infill')]
 }
 
 /** True if an option is visible in BambuStudio "Advanced" mode (everything except develop-only). */

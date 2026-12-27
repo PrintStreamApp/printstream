@@ -587,6 +587,11 @@ export function createThreeMfPartObject(
      * the read-only previews/thumbnails (the editor manages its own live overlays).
      */
     colorPaintFilaments?: ReadonlyArray<{ id: number; color: string | null }> | null
+    /**
+     * The most triangles a part may have and still get its edge outlines. Finding them holds the
+     * page for about 3 ms per thousand triangles. Left out, every grounded part gets them.
+     */
+    outlineTriangleLimit?: number
   }
 ): THREE.Group {
   const group = new THREE.Group()
@@ -656,7 +661,8 @@ export function createThreeMfPartObject(
   }
   group.add(mesh)
 
-  if (!hasBedClearance) {
+  const triangleCount = (baseGeometry.getIndex()?.count ?? baseGeometry.getAttribute('position')?.count ?? 0) / 3
+  if (!hasBedClearance && triangleCount <= (options.outlineTriangleLimit ?? Infinity)) {
     // No clone: `EdgesGeometry` only READS `getIndex()` / `getAttribute('position')` and never
     // mutates its input (three's constructor computes the whole edge list eagerly). Cloning cost a
     // full copy of every vertex buffer per part on the scene-build hot path, and it did not end

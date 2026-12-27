@@ -16,7 +16,7 @@ import { tr } from '../../localization/i18n'
 import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
 import { createEditorMeasurePicker, type MeasurePick } from './lib/editorMeasurePicking'
 import { createEditorMeasureInteraction } from './lib/editorMeasureInteraction'
-import { pickEditorInstanceGroup } from './lib/editorObjectPicking'
+import { pickEditorInstanceGroup, pickEditorPartMember } from './lib/editorObjectPicking'
 import { createEditorTextPointerInteraction } from './lib/editorTextPointerInteraction'
 import { createEditorPaintPointerInteraction } from './lib/editorPaintPointerInteraction'
 import { aimEditorPointerRay } from './lib/editorPointerRay'
@@ -27,6 +27,8 @@ import {
   type OrbitPivotBounds
 } from './lib/viewportCamera'
 import { guardTouchOrbitTransition } from './lib/touchOrbitGesture'
+import { installViewportPointer } from './lib/viewportPointer'
+import { useViewportPointerPreferencesRef } from '../../lib/viewportPointerPreferences'
 import * as THREE from 'three'
 import { createWebglRenderer } from './lib/webglRenderer'
 import { OrbitControls, TransformControls } from 'three-stdlib'
@@ -56,6 +58,7 @@ import { renderSelectionOverlay } from './lib/selectionBox'
 import { createEditorPrimarySelectionBox } from './lib/editorPrimarySelectionBox'
 import { createEditorSecondarySelectionBoxes } from './lib/editorSecondarySelectionBoxes'
 import { createCutConnectorHover } from './lib/editorCutConnectorPicking'
+import { createTouchPinch } from './lib/touchPinch'
 import { createPointerClaim } from './lib/pointerClaim'
 import { installEditorHoverExit } from './lib/editorHoverExit'
 import { installEditorRenderTriggers } from './lib/editorRenderTriggers'
@@ -66,8 +69,11 @@ import { createEditorLitScene, createEditorSceneCamera } from './lib/editorScene
 import { createEditorTransformInteraction } from './lib/editorTransformInteraction'
 import { createEditorBodyDrag } from './lib/editorBodyDrag'
 import { createEditorPartDrag } from './lib/editorPartDrag'
+import type { PartChange } from './lib/partHostRest'
 import { createEditorPrimeTowerDrag } from './lib/editorPrimeTowerDrag'
+import { selectionOrbitPivot } from './lib/selectionOrbitPivot'
 import { createEditorSelectionClicks } from './lib/editorSelectionClicks'
+import type { ScaleCoordinates } from './lib/editorObjectPose'
 import { placeObjectOnFace } from './lib/editorPlaceOnFace'
 import { createEditorFrameLoop } from './lib/editorFrameLoop'
 import { createEditorSceneRenderPass } from './lib/editorSceneRenderPass'
@@ -82,13 +88,15 @@ import { handleEditorSelectedObjectPress } from './lib/editorSelectedObjectPress
 import { createEditorPaintStroke } from './lib/editorPaintStroke'
 import { createEditorPaintPicker } from './lib/editorPaintPicking'
 import { createEditorMeasureHover } from './lib/editorMeasureHover'
+import { createBrimEarHover } from './lib/editorBrimEarHover'
 import { createEditorBrushHover } from './lib/editorBrushHover'
 import { createEditorPlacementWarningRecompute, type PlacementFootprintCache } from './lib/editorPlacementWarnings'
 import { createEditorPaintOverlayVisibility } from './lib/editorPaintOverlayVisibility'
 import { installEditorWindowListeners } from './lib/editorWindowListeners'
 import { createEditorViewportResize } from './lib/editorViewportResize'
 import { installEditorContextRecovery } from './lib/editorContextRecovery'
-import { type EditorInstance, type EditorPlate } from './lib/editorModel'
+import { addedPartHostId, type EditorInstance, type EditorPlate } from './lib/editorModel'
+import type { ViewportContextMenu } from './useEditorContextMenuSession'
 import { type PartRef, type PartSelection } from './lib/selectionModel'
 import { type SupportPaintBrushMode } from './lib/supportPaint'
 
@@ -135,6 +143,8 @@ export interface EditorSceneParams {
   // View framing.
   applyViewPresetRef: MutableRefObject<((preset: ViewPreset) => void) | null>
   frameDefaultViewRef: MutableRefObject<(() => void) | null>
+  /** Frame a box, or the bed for null, from the home direction (the Z key). */
+  fitViewRef: MutableRefObject<((box: THREE.Box3 | null) => void) | null>
   framedViewKeyRef: MutableRefObject<string | null>
   userAdjustedViewRef: MutableRefObject<boolean>
   viewDistanceRef: MutableRefObject<number>
@@ -157,6 +167,12 @@ export interface EditorSceneParams {
   allSelectedKeysRef: MutableRefObject<() => string[]>
   selectExclusiveRef: MutableRefObject<(key: string | null) => void>
   toggleAdditiveSelectionRef: MutableRefObject<(key: string) => void>
+  /** Whether a tap on an object adds it to the selection (`useEditorTouchSelection`). */
+  isTouchSelectingRef: MutableRefObject<boolean>
+  /** Note the selection of objects and part rows; the returned function puts it back. */
+  rememberSelection: () => () => void
+  /** Along which axes the Scale tool stretches one object. */
+  scaleCoordinatesRef: MutableRefObject<ScaleCoordinates>
   /**
    * The single part currently holding the gizmo, of EITHER kind: a part baked into the project's
    * 3MF (by its ORDINAL within the object, never `componentObjectId`, which is a mesh reference and
@@ -176,11 +192,11 @@ export interface EditorSceneParams {
    * to every member. Created by the scene setup effect; null before the viewport mounts.
    */
   multiPivotRef: MutableRefObject<THREE.Object3D | null>
-  bakeExactMatrixRef: MutableRefObject<(group: THREE.Object3D) => void>
   syncSelectedTransformRef: MutableRefObject<((object: THREE.Object3D) => void) | null>
   setRotationReadoutRef: MutableRefObject<((angleDeg: number | null) => void) | null>
   /** Persist a gizmo-dragged part's placement (session-added part mesh or baked part group). */
   writeBackPartMeshRef: MutableRefObject<(mesh: THREE.Object3D) => void>
+  watchPartHost: (part: THREE.Object3D, change: PartChange) => () => void
   // Paint + brim ears.
   activePaintChannelRef: MutableRefObject<TrianglePaintChannel | null>
   paintBrushModeRef: MutableRefObject<SupportPaintBrushMode>
@@ -215,8 +231,10 @@ export interface EditorSceneParams {
   placeTextAtRef: MutableRefObject<
     (worldPoint: THREE.Vector3, worldNormal: THREE.Vector3, phase: 'start' | 'move') => void
   >
-  /** The text being edited, hit-tested for hover and grab. Null when the tool is closed. */
-  textMeshRef: MutableRefObject<THREE.Mesh | null>
+  /** Called when the text or artwork being dragged is let go. */
+  endSurfaceDragRef: MutableRefObject<(() => void) | null>
+  /** The text or artwork being edited, hit-tested for hover and grab. Empty when the tool is closed. */
+  grabMeshesRef: MutableRefObject<readonly THREE.Mesh[]>
   /** Reports how the text is being interacted with, which drives its highlight and the cursor. */
   setTextInteractionRef: MutableRefObject<(state: TextInteraction) => void>
   /** True while the cut tool is placing connectors, which re-purposes a click on the cut plane. */
@@ -280,7 +298,7 @@ export interface EditorSceneParams {
   paintCommittedRef: MutableRefObject<(() => void) | null>
   /** Rebuild the place-on-face hull after a lay-flat re-orients the part (the hull bakes orientation). */
   rebuildFaceHullRef: MutableRefObject<() => void>
-  openContextMenuRef: MutableRefObject<(menu: { x: number; y: number; key: string } | null) => void>
+  openContextMenuRef: MutableRefObject<(menu: ViewportContextMenu | null) => void>
   suppressEditorEscapeRef: MutableRefObject<boolean>
   // Plain React values/setters/callbacks read by the effect.
   setSceneReady: Dispatch<SetStateAction<boolean>>
@@ -299,6 +317,7 @@ export function useEditorScene(params: EditorSceneParams): void {
   // re-seed the plate when sceneReady cycles). Rate-capped in the loss handler.
   const [contextGeneration, setContextGeneration] = useState(0)
   const lastContextRebuildRef = useRef(0)
+  const pointerPreferencesRef = useViewportPointerPreferencesRef()
   // Lets code outside the render loop ask for a repaint (see the on-demand rendering note on the
   // loop). Wired up by the setup effect; null before the viewport mounts / after teardown.
   const requestRenderRef = useRef<(() => void) | null>(null)
@@ -317,6 +336,7 @@ export function useEditorScene(params: EditorSceneParams): void {
     primeTowerObjRef,
     applyViewPresetRef,
     frameDefaultViewRef,
+    fitViewRef,
     framedViewKeyRef,
     userAdjustedViewRef,
     viewDistanceRef,
@@ -330,16 +350,19 @@ export function useEditorScene(params: EditorSceneParams): void {
     allSelectedKeysRef,
     selectExclusiveRef,
     toggleAdditiveSelectionRef,
+    isTouchSelectingRef,
+    rememberSelection,
+    scaleCoordinatesRef,
     gizmoPartRef,
     setGizmoPart,
     setSelectionHighlightRef,
     gizmoModeRef,
     setGizmoModeRef,
     multiPivotRef,
-    bakeExactMatrixRef,
     syncSelectedTransformRef,
     setRotationReadoutRef,
     writeBackPartMeshRef,
+    watchPartHost,
     activePaintChannelRef,
     paintBrushModeRef,
     paintBrushRadiusRef,
@@ -348,7 +371,8 @@ export function useEditorScene(params: EditorSceneParams): void {
     applyPaintStrokeRef,
     previewPaintRegionRef,
     placeTextAtRef,
-    textMeshRef,
+    endSurfaceDragRef,
+    grabMeshesRef,
     setTextInteractionRef,
     cutConnectorModeRef,
     cutConnectorTargetsRef,
@@ -453,6 +477,7 @@ export function useEditorScene(params: EditorSceneParams): void {
     orbit.target.set(0, 0, ORBIT_PIVOT_PLANE_Z)
     orbit.update()
     const releaseTouchOrbitGuard = guardTouchOrbitTransition(renderer.domElement, orbit)
+    const releaseViewportPointer = installViewportPointer(renderer.domElement, orbit, camera, () => pointerPreferencesRef.current)
     orbitRef.current = orbit
     // This camera is brand new at the generic home pose (target (0,0,20): the
     // front-left corner of a Bambu bed). Clear the framed-view latch so the next
@@ -484,7 +509,7 @@ export function useEditorScene(params: EditorSceneParams): void {
 
     // The rig animates the camera; the framing adapter supplies this editor's bed-centred policy.
     const cameraRig = createViewportCameraRig(camera, orbit, () => requestRenderRef.current?.())
-    const { applyViewDirection, applyViewPreset, frameDefaultView } = createEditorViewFraming({
+    const { applyViewDirection, applyViewPreset, frameDefaultView, fitView } = createEditorViewFraming({
       camera,
       orbit,
       rig: cameraRig,
@@ -495,11 +520,18 @@ export function useEditorScene(params: EditorSceneParams): void {
     })
     applyViewPresetRef.current = applyViewPreset
     frameDefaultViewRef.current = frameDefaultView
+    fitViewRef.current = fitView
 
     const viewCube = createViewCube(viewCubeContainer, ({ region, reframe }) => {
       applyViewDirection(region.direction, { reframe })
       viewCube.sync(camera)
     })
+
+    // Whether Ctrl/Cmd was held at the last pointer move. A drag of the gizmo follows the pointer, so
+    // it is read there, and before the controls' own listener, which is why this one captures.
+    let isCtrlHeld = false
+    const trackCtrl = (event: PointerEvent) => { isCtrlHeld = event.ctrlKey || event.metaKey }
+    window.addEventListener('pointermove', trackCtrl, true)
 
     const transform = new TransformControls(camera, renderer.domElement)
     const releaseTransformGizmo = configureEditorTransformGizmo(transform)
@@ -512,8 +544,8 @@ export function useEditorScene(params: EditorSceneParams): void {
     multiPivotRef.current = multiPivot
     // Disable orbit while dragging a gizmo so the camera does not fight the drag.
     // While the rotate gizmo drags, show the snap guides + angle readout.
-    // The gizmo attaches to the outer group (move/scale) or its inner rotor (rotate),
-    // but state + resting always operate on the outer group, resolved from the selection.
+    // The gizmo attaches to the pivot proxy or to one part, never to an object itself;
+    // state + resting always operate on the outer group, resolved from the selection.
     const transformInteraction = createEditorTransformInteraction({
       transform,
       orbit,
@@ -523,14 +555,16 @@ export function useEditorScene(params: EditorSceneParams): void {
       getSelectedKeys: () => allSelectedKeysRef.current(),
       groupFor: (key) => groupByKeyRef.current.get(key) ?? null,
       getMode: () => gizmoModeRef.current,
-      bakeExactMatrix: (group) => bakeExactMatrixRef.current(group),
       writeBackGroupTransform,
       writeBackPartMesh: (part) => writeBackPartMeshRef.current(part),
+      watchPartHost,
       syncSelectedTransform: (group) => syncSelectedTransformRef.current?.(group),
       setRotationReadout: (degrees) => setRotationReadoutRef.current?.(degrees),
       regenerateActiveThumbnail: () => regenerateActiveThumbnailRef.current?.(),
       recordHistory: () => recordHistoryRef.current?.(),
-      setInteractionActive: (active) => { interactionActiveRef.current = active }
+      setInteractionActive: (active) => { interactionActiveRef.current = active },
+      getScaleCoordinates: () => scaleCoordinatesRef.current,
+      isSingleSidedScale: () => isCtrlHeld
     })
     scene.add(transform as unknown as THREE.Object3D)
     transformRef.current = transform
@@ -543,7 +577,6 @@ export function useEditorScene(params: EditorSceneParams): void {
     const bodyDrag = createEditorBodyDrag({
       getSelectedKeys: () => allSelectedKeysRef.current(),
       groupFor: (key) => groupByKeyRef.current.get(key) ?? null,
-      bakeExactMatrix: (group) => bakeExactMatrixRef.current(group),
       recordHistory: () => recordHistoryRef.current?.(),
       writeBackGroupTransform,
       reseatPivot: transformInteraction.reseatPivot,
@@ -553,6 +586,7 @@ export function useEditorScene(params: EditorSceneParams): void {
     const partDrag = createEditorPartDrag({
       recordHistory: () => recordHistoryRef.current?.(),
       writeBackPartMesh: (mesh) => writeBackPartMeshRef.current?.(mesh),
+      settleHost: (mesh) => watchPartHost(mesh, 'move')(),
       reseatPivot: transformInteraction.reseatPivot
     })
     const towerDrag = createEditorPrimeTowerDrag({
@@ -561,7 +595,8 @@ export function useEditorScene(params: EditorSceneParams): void {
     })
     const selectionClicks = createEditorSelectionClicks({
       selectExclusive: (key) => selectExclusiveRef.current(key),
-      selectBakedPart: setGizmoPart
+      selectBakedPart: setGizmoPart,
+      toggleAdditiveSelection: (key) => toggleAdditiveSelectionRef.current(key)
     })
     // Selectable geometry claims its primary pointer in the capture phase, before OrbitControls can
     // enter a rotate/pan state. Empty-space presses still reach OrbitControls unchanged.
@@ -598,14 +633,15 @@ export function useEditorScene(params: EditorSceneParams): void {
     }
 
 
+    const getSelectedGroup = () => selectedKeyRef.current
+      ? groupByKeyRef.current.get(selectedKeyRef.current) ?? null
+      : null
     const paintPicker = createEditorPaintPicker({
       canvas: renderer.domElement,
       camera,
       pointer,
       raycaster,
-      getSelectedGroup: () => selectedKeyRef.current
-        ? groupByKeyRef.current.get(selectedKeyRef.current) ?? null
-        : null
+      getSelectedGroup
     })
 
     const paintStroke = createEditorPaintStroke({
@@ -635,21 +671,27 @@ export function useEditorScene(params: EditorSceneParams): void {
      * while the tool was open, since every press started a text drag.
      */
     const overText = (event: PointerEvent): boolean => {
-      const mesh = textMeshRef.current
-      if (!mesh) return false
+      const meshes = [...grabMeshesRef.current]
+      if (meshes.length === 0) return false
       aimPointerRay(event)
-      return raycaster.intersectObject(mesh, false).length > 0
+      return raycaster.intersectObjects(meshes, false).length > 0
     }
+
+    /** The surface under the pointer, looking through what is being dragged over it. */
+    const surfaceUnderGrab = (event: PointerEvent) => paintPicker.hitAt(
+      event.clientX, event.clientY, paintPicker.targets().filter((mesh) => !grabMeshesRef.current.includes(mesh))
+    )
 
     const textPointer = createEditorTextPointerInteraction({
       canvas: renderer.domElement,
       overText,
-      hitOnSelected: paintPicker.hitOnSelected,
+      hitOnSelected: surfaceUnderGrab,
       recordHistory: () => { recordHistoryRef.current?.() },
       setInteractionActive: (active) => { interactionActiveRef.current = active },
       setOrbitEnabled: (enabled) => { orbit.enabled = enabled },
       setTextInteraction: (state) => { setTextInteractionRef.current(state) },
       placeTextAt: (point, normal, phase) => { placeTextAtRef.current?.(point, normal, phase) },
+      endDrag: () => { endSurfaceDragRef.current?.() },
       regenerateThumbnail: () => { regenerateActiveThumbnailRef.current?.() }
     })
 
@@ -679,13 +721,25 @@ export function useEditorScene(params: EditorSceneParams): void {
         filamentColors: filamentColorsRef.current
       })
     })
+    const brimEarHover = createBrimEarHover({
+      canvas: renderer.domElement,
+      raycaster,
+      isActive: () => gizmoModeRef.current === 'brimEars',
+      getSelectedGroup,
+      removeTip: () => tr('editor.brim-ears.remove-tip')
+    })
+    const clearToolHover = () => {
+      brushHover.clear()
+      brimEarHover.clear()
+    }
     const paintPointer = createEditorPaintPointerInteraction({
       canvas: renderer.domElement,
       stroke: paintStroke,
       hitOnSelected: paintPicker.hitOnSelected,
-      updateHover: brushHover.update,
-      hoverVisible: () => brushHover.visible,
-      clearHover: brushHover.clear,
+      // The hit test aimed the shared raycaster, so the ear under the pointer is found with it.
+      updateHover: (hit) => { brushHover.update(brimEarHover.update(hit) ? null : hit) },
+      hoverVisible: () => brushHover.visible || brimEarHover.visible,
+      clearHover: clearToolHover,
       recordHistory: () => { recordHistoryRef.current?.() },
       setInteractionActive: (active) => { interactionActiveRef.current = active },
       setOrbitEnabled: (enabled) => { orbit.enabled = enabled },
@@ -698,11 +752,14 @@ export function useEditorScene(params: EditorSceneParams): void {
       pointer,
       raycaster,
       isActive: () => gizmoModeRef.current === 'cut' && cutConnectorModeRef.current,
-      getSection: () => cutConnectorTargetsRef.current.section,
+      getTargets: () => cutConnectorTargetsRef.current,
+      removeTip: () => tr('editor.cut.remove-connector-tip'),
       showHover: (point) => hoverCutConnectorRef.current?.(point)
     })
 
     const onPointerDown = (event: PointerEvent) => {
+      if (touchPinch.isForCamera(event)) return
+      selectionClicks.onPress(event)
       const gizmoControl = transform as unknown as { axis?: string | null }
       if (handleEditorPreselectionPress({
         event,
@@ -710,12 +767,17 @@ export function useEditorScene(params: EditorSceneParams): void {
         gizmoAxis: gizmoControl.axis,
         cutConnectorMode: cutConnectorModeRef.current,
         cutConnectorTargets: cutConnectorTargetsRef.current,
-        editCutConnector: (edit) => editCutConnectorsRef.current?.(edit),
-        getSelectedGroup: () => selectedKeyRef.current
-          ? groupByKeyRef.current.get(selectedKeyRef.current) ?? null
-          : null,
+        editCutConnector: (edit) => {
+          cutConnectorHover.clear()
+          editCutConnectorsRef.current?.(edit)
+        },
+        getSelectedGroup,
         hitOnSelected: paintPicker.hitOnSelected,
-        editBrimEar: (edit) => editSelectedBrimEarsRef.current?.(edit),
+        editBrimEar: (edit) => {
+          // The markers are built anew, and one just placed should not ask to be removed.
+          clearToolHover()
+          editSelectedBrimEarsRef.current?.(edit)
+        },
         beginMeasure: measureInteraction.begin,
         beginPaint: paintPointer.begin,
         beginText: textPointer.begin,
@@ -737,8 +799,10 @@ export function useEditorScene(params: EditorSceneParams): void {
         extraSelectedKeys: extraSelectedKeysRef.current,
         getMode: () => gizmoModeRef.current,
         setMode: (mode) => setGizmoModeRef.current(mode),
+        isAdding: () => isTouchSelectingRef.current,
         beginEmptyClick: selectionClicks.beginEmpty,
         beginCollapseClick: selectionClicks.beginCollapse,
+        beginToggleClick: selectionClicks.beginToggle,
         toggleAdditiveSelection: (key) => toggleAdditiveSelectionRef.current(key),
         selectExclusive: (key) => selectExclusiveRef.current(key),
         raycaster,
@@ -783,7 +847,6 @@ export function useEditorScene(params: EditorSceneParams): void {
           group,
           hit,
           recordHistory: () => { recordHistoryRef.current?.() },
-          bakeExactMatrix: (target) => { bakeExactMatrixRef.current(target) },
           writeBackGroupTransform
         }),
         afterPlaceOnFace: () => {
@@ -806,10 +869,14 @@ export function useEditorScene(params: EditorSceneParams): void {
      *
      * Selection itself remains in {@link onPointerDown}; this capture listener owns only gesture
      * arbitration. Transform handles are excluded because TransformControls owns those presses,
-     * and non-selection tools keep their existing pointer behavior.
+     * and non-selection tools keep their existing pointer behavior. While several objects are being
+     * picked by touch, a press on one drags nothing, so the camera keeps it: a model that fills the
+     * screen would otherwise leave no place to turn the view from.
      */
     const claimSelectedObjectPointer = (event: PointerEvent) => {
-      if (!allowsSelectionPicking(gizmoModeRef.current)) return
+      touchPinch.onPress(event)
+      if (touchPinch.isForCamera(event)) return
+      if (isTouchSelectingRef.current || !allowsSelectionPicking(gizmoModeRef.current)) return
       const gizmoControl = transform as unknown as { axis?: string | null }
       selectedObjectPointer.claim(event, !gizmoControl.axis && Boolean(pickInstanceGroup(event)))
     }
@@ -829,6 +896,7 @@ export function useEditorScene(params: EditorSceneParams): void {
     })
 
     const onPointerMove = (event: PointerEvent) => {
+      const mayDrag = touchPinch.allowsDrag(event)
       handleEditorPointerHoverMove({
         event,
         mode: gizmoModeRef.current,
@@ -840,7 +908,7 @@ export function useEditorScene(params: EditorSceneParams): void {
         aimPointerRay,
         raycaster,
         highlightFace: updateHullFaceHighlight,
-        moveActiveDrag
+        moveActiveDrag: (moved) => { if (mayDrag) moveActiveDrag(moved) }
       })
     }
 
@@ -860,30 +928,67 @@ export function useEditorScene(params: EditorSceneParams): void {
       regenerateThumbnail: () => regenerateActiveThumbnailRef.current?.()
     })
 
+    const touchPinch = createTouchPinch({
+      canvas: renderer.domElement,
+      isSelecting: () => allowsSelectionPicking(gizmoModeRef.current),
+      isContentHeld: () => selectedObjectPointer.isHeld || towerDrag.active,
+      isGizmoDragged: () => Boolean((transform as unknown as { dragging?: boolean }).dragging),
+      rememberSelection: () => {
+        const restore = rememberSelection()
+        const part = gizmoPartRef.current
+        return () => { restore(); setGizmoPart(part) }
+      },
+      endDrag: (firstFinger) => {
+        selectionClicks.cancel()
+        endBodyDrag(firstFinger)
+      },
+      setGizmoEnabled: (isEnabled) => { (transform as unknown as { enabled: boolean }).enabled = isEnabled }
+    })
+    const onPointerRelease = (event: PointerEvent) => {
+      endBodyDrag(event)
+      touchPinch.onRelease(event)
+    }
+
     const onContextMenu = (event: MouseEvent) => {
       event.preventDefault()
       const group = pickInstanceGroup(event as unknown as PointerEvent)
       const key = group ? (group.userData.instanceKey as string) : null
-      openContextMenuRef.current(key ? { x: event.clientX, y: event.clientY, key } : null)
+      if (!group || !key) {
+        openContextMenuRef.current(null)
+        return
+      }
+      const instance = activePlateRef.current?.instances.find((entry) => entry.key === key)
+      const objectId = instance ? addedPartHostId(instance) : null
+      const member = objectId != null ? pickEditorPartMember(raycaster, group) : null
+      const part = objectId != null && member ? { objectId, member } : null
+      openContextMenuRef.current({ x: event.clientX, y: event.clientY, key, part })
     }
 
     const pointerListeners = installEditorPointerListeners(renderer.domElement, {
       claimSelectedObjectPointer,
       onPointerDown,
       onPointerMove,
-      endBodyDrag,
+      endBodyDrag: onPointerRelease,
       onContextMenu,
       installOrbitPivot: () => installOrbitPivotBehavior(
         renderer.domElement,
         orbit,
         cameraRig,
         () => bedBoundsRef.current
-          ? { planeZ: ORBIT_PIVOT_PLANE_Z, bounds: bedBoundsRef.current }
+          ? {
+              planeZ: ORBIT_PIVOT_PLANE_Z,
+              bounds: bedBoundsRef.current,
+              focus: selectionOrbitPivot(camera, allSelectedKeysRef.current()
+                .flatMap((key) => groupByKeyRef.current.get(key) ?? []))
+            }
           : null
       ),
       // A pointer can leave without another move, so clear previews on exit.
       installHoverExit: () => installEditorHoverExit(renderer.domElement, {
-        clearBrushHover: brushHover.clear,
+        clearBrushHover: () => {
+          clearToolHover()
+          cutConnectorHover.clear()
+        },
         clearMeasureHover: measureHover.clear,
         clearFaceHighlight: () => {
           const hull = faceHullRef.current
@@ -992,6 +1097,7 @@ export function useEditorScene(params: EditorSceneParams): void {
       requestRenderRef.current = null
       releaseRenderTriggers()
       releaseTouchOrbitGuard()
+      releaseViewportPointer()
       pointerListeners.releaseOrbitPivot()
       cameraRig.dispose()
       pointerListeners.releaseCanvasListeners()
@@ -1010,17 +1116,20 @@ export function useEditorScene(params: EditorSceneParams): void {
       interactionActiveRef.current = false
       if (applyViewPresetRef.current === applyViewPreset) applyViewPresetRef.current = null
       if (frameDefaultViewRef.current === frameDefaultView) frameDefaultViewRef.current = null
+      if (fitViewRef.current === fitView) fitViewRef.current = null
       setSelectionHighlight(null)
       if (setSelectionHighlightRef.current === setSelectionHighlight) setSelectionHighlightRef.current = null
       scene.remove(snapGuides)
       disposeObject3D(snapGuides)
       measureHover.dispose()
       measureInteraction.reset()
+      brimEarHover.clear()
       brushHover.dispose()
-      cutConnectorHover.dispose()
+      cutConnectorHover.clear()
       disposeObject3D(plateRoot)
       scene.remove(plateRoot)
       scene.remove(transform as unknown as THREE.Object3D)
+      window.removeEventListener('pointermove', trackCtrl, true)
       scene.remove(multiPivot)
       if (multiPivotRef.current === multiPivot) multiPivotRef.current = null
       releaseEditorWebglCanvas({ releaseContextRecovery, renderer, container })

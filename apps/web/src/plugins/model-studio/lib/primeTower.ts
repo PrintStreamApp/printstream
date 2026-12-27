@@ -10,7 +10,7 @@
  * from the parsed 3MF; the filament count and tallest-object height are only known once the
  * editor scene is built, so the final size is computed here on the client.
  */
-import type { LibraryThreeMfPrimeTowerSizing } from '@printstream/shared'
+import type { LibraryThreeMfPrimeTower, LibraryThreeMfPrimeTowerSizing } from '@printstream/shared'
 
 /** Square footprint (mm) of the rendered prepare-mode tower. */
 export interface WipeTowerFootprint {
@@ -42,6 +42,21 @@ export function wipeTowerMinDepth(maxHeight: number): number {
   return MIN_DEPTH_BY_HEIGHT[MIN_DEPTH_BY_HEIGHT.length - 1]![1]
 }
 
+/** `WipeTower::wrapping_wipe_tower_depth`, in mm. */
+const WRAPPING_MIN_DEPTH = 10
+
+/** Everything purged into the tower per layer, in mm3. */
+function purgedVolume(sizing: LibraryThreeMfPrimeTowerSizing, filamentCount: number): number {
+  const hasTwoExtruders = sizing.extruderCount === 2
+  // One extruder purges once per change; with two, each material primes. A smooth timelapse parks on
+  // the tower every layer, so even a single colour gets a real one.
+  const purges = hasTwoExtruders || (filamentCount === 1 && sizing.hasSmoothTimelapse) ? filamentCount : filamentCount - 1
+  const changeVolume = sizing.changeVolume ?? 0
+  const extruderChanges = hasTwoExtruders ? Math.floor(filamentCount / 2) : 0
+  const hotendChanges = sizing.changesHotends ? filamentCount - 1 : 0
+  return sizing.wipeVolume * purges + changeVolume * (extruderChanges + hotendChanges)
+}
+
 /**
  * Footprint of the prepare-mode prime tower, matching BambuStudio's estimate.
  *
@@ -63,17 +78,16 @@ export function estimateWipeTowerFootprint(
 
   const layerHeight = sizing.layerHeight > 0 ? sizing.layerHeight : 0.08
   const extraSpacing = sizing.infillGap
-  // Single-nozzle purges (count - 1) transitions; dual-nozzle purges all `count` slots. The
-  // dual-nozzle filament-change volume term needs config we don't carry, so it's omitted (it
-  // only applies to the rare two-nozzle printers and nudges the size up slightly).
-  const volume = sizing.wipeVolume * (sizing.extruderCount === 2 ? plateFilamentCount : plateFilamentCount - 1)
+  const volume = purgedVolume(sizing, plateFilamentCount)
+  // The slicer never makes a tower for wrapping detection shallower than this.
+  const minDepth = Math.max(wipeTowerMinDepth(maxHeight), sizing.hasWrappingDetection ? WRAPPING_MIN_DEPTH : 0)
   const forced = sizing.needWipeTower || plateFilamentCount > 1
 
   if (sizing.ribWall) {
     let depth = Math.sqrt((volume / layerHeight) * extraSpacing)
     if (forced) {
       const volumeDepth = depth
-      depth = Math.max(wipeTowerMinDepth(maxHeight), depth)
+      depth = Math.max(minDepth, depth)
       const ribWidth = Math.min(sizing.ribWidth, depth / 2)
       depth = ribWidth / Math.SQRT2 + Math.max(depth + sizing.extraRibLength, volumeDepth)
     }
@@ -82,7 +96,35 @@ export function estimateWipeTowerFootprint(
 
   let depth = (volume / (layerHeight * width)) * extraSpacing
   if (forced || depth > 1e-6) {
-    depth = Math.max(wipeTowerMinDepth(maxHeight), depth)
+    depth = Math.max(minDepth, depth)
   }
   return Number.isFinite(depth) && depth > 0 ? { width, depth } : square(width)
+}
+
+/** The engine's default brim, for a project or server that does not say. */
+const DEFAULT_BRIM = 3
+/** An automatic brim grows with the tower up to this width, reached at this height (`get_auto_brim_by_height`). */
+const WIDEST_AUTO_BRIM = 8
+const WIDEST_AUTO_BRIM_HEIGHT = 100
+
+/** The width of the tower's brim in mm. Nearly every Bambu preset leaves it automatic. */
+export function wipeTowerBrim(sizing: LibraryThreeMfPrimeTowerSizing, height: number): number {
+  const configured = sizing.brimWidth ?? DEFAULT_BRIM
+  if (configured >= 0) return configured
+  return Math.min(1, Math.max(0, height) / WIDEST_AUTO_BRIM_HEIGHT) * WIDEST_AUTO_BRIM
+}
+
+/** The print height BambuStudio's tower estimate starts from; a plate out of view has no measured one. */
+const ASSUMED_PRINT_HEIGHT = 30
+
+/** The footprint and brim a tower is drawn with, for a print of this height in mm. */
+export function estimatedTowerSize(
+  tower: LibraryThreeMfPrimeTower,
+  materialCount: number,
+  height = ASSUMED_PRINT_HEIGHT
+): WipeTowerFootprint & { brim: number } {
+  return {
+    ...estimateWipeTowerFootprint(tower.sizing, tower.width, materialCount, height),
+    brim: wipeTowerBrim(tower.sizing, height)
+  }
 }

@@ -28,6 +28,7 @@ import {
   JOBS_VIEW_PERMISSION,
   parsePreservedSliceSettings,
   PRINTS_DISPATCH_PERMISSION,
+  partialWithoutDefaults,
   printFromLibrarySchema,
   printJobSetupSchema,
   PRINTERS_CONTROL_CALIBRATE_SCOPE,
@@ -61,9 +62,7 @@ const RESLICE_UNAVAILABLE = { sourceProjectFileId: null, sourceProjectFileName: 
  * what the job recorded. Exported so `audit-logs.test.ts` can pin which safety gates this
  * route is able to record against the real schema rather than a stand-in.
  */
-export const reprintJobSchema = printFromLibrarySchema
-  .omit({ fileId: true, printerId: true })
-  .partial()
+export const reprintJobSchema = partialWithoutDefaults(printFromLibrarySchema.omit({ fileId: true, printerId: true }))
   .extend({
     printerId: z.string().trim().min(1).optional()
   })

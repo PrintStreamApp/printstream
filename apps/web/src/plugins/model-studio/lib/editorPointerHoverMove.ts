@@ -4,7 +4,7 @@
  * The viewport owns the live tool controllers and supplies them for each mounted scene.
  */
 import * as THREE from 'three'
-import { paintChannelForGizmoMode, type GizmoMode } from '../editorGeometry'
+import { isSurfaceDragMode, paintChannelForGizmoMode, type GizmoMode } from '../editorGeometry'
 
 interface PointerHoverMoveOptions {
   event: PointerEvent
@@ -27,7 +27,7 @@ export function handleEditorPointerHoverMove(options: PointerHoverMoveOptions): 
     faceHull, aimPointerRay, raycaster, highlightFace, moveActiveDrag
   } = options
 
-  if (moveText(event, mode === 'text')) return
+  if (moveText(event, isSurfaceDragMode(mode))) return
   updateCutHover(event)
   if (movePaint(event, paintChannelForGizmoMode(mode) !== null || mode === 'brimEars')) return
   updateMeasureHover(event, mode === 'measure')

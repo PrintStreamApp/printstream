@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import {
   buildMachinePresetConfig,
   diffMachineConfig,
+  isMachineSettingVisible,
   machineColumnValue,
   machineColumnsForPage,
   machineExtruderCount,
@@ -81,10 +82,10 @@ test('motion limits are Normal/Silent columns, and Silent only when the machine 
 })
 
 test('a vector option outside those pages stays a single column', () => {
-  // `nozzle_type` is a vector, but its Basic information line is an `append_single_option_line`
+  // `thumbnail_size` is a vector, but its Basic information line is an `append_single_option_line`
   // with no extruder index, so BambuStudio shows the first element alone.
-  assert.ok(machineSettingsCatalog.options.nozzle_type?.vector)
-  assert.deepEqual(machineColumnsForPage('nozzle_type', 'basic-information', dualExtruderConfig()), [{ index: 0 }])
+  assert.ok(machineSettingsCatalog.options.thumbnail_size?.vector)
+  assert.deepEqual(machineColumnsForPage('thumbnail_size', 'basic-information', dualExtruderConfig()), [{ index: 0 }])
 })
 
 test('a non-vector option is a single column even on the extruder page', () => {
@@ -259,4 +260,20 @@ test('an installed High Flow nozzle selects its own row, and motion limits read 
   assert.deepEqual(machineColumnsForPage('retraction_length', 'extruder', highFlow).map((column) => column.index), [1, 3])
   assert.deepEqual(machineColumnsForPage('machine_max_speed_x', 'motion-ability', highFlow).map((column) => column.index), [2, 3])
   assert.equal(machineVariantRow({ nozzle_diameter: ['0.4'] }, 0), null, 'no layout: callers keep the plain index')
+})
+
+test('a printer that times each AMS shows those times in place of the single pair', () => {
+  const plain: ProcessConfig = { machine_load_filament_time: '28' }
+  const a2l: ProcessConfig = { ...plain, ams_filament_load_time_ams: '23' }
+  const shown = (config: ProcessConfig) =>
+    ['machine_load_filament_time', 'ams_filament_unload_time_ams_lite', 'default_ams_type'].map((key) => isMachineSettingVisible(key, config))
+  assert.deepEqual(shown(plain), [true, false, false])
+  assert.deepEqual(shown(a2l), [false, true, true])
+  assert.equal(machineSettingsCatalog.options.ams_filament_load_time_n3f_s?.label, 'AMS 2 Pro/AMS HT load time')
+})
+
+test('the clumping detection G-code is offered only on printers that probe for it', () => {
+  const offered = (model: string) => isMachineSettingVisible('wrapping_detection_gcode', { printer_model: model })
+  assert.deepEqual(['H2D Pro', 'P2S', 'H2C'].map((model) => offered(`Bambu Lab ${model}`)), [true, true, true])
+  assert.deepEqual(['A2L', 'H3C', 'P1S', 'X2D'].map((model) => offered(`Bambu Lab ${model}`)), [false, false, false, false])
 })

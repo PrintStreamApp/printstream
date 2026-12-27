@@ -35,7 +35,7 @@ export const serverReleaseManifestSchema = z.object({
     fingerprint: z.string(),
     releasedAt: z.string(),
     /** Keyed by platform, e.g. `linux-x64`, `win32-x64`. */
-    binaries: z.record(serverReleaseBinarySchema)
+    binaries: z.record(z.string(), serverReleaseBinarySchema)
   }).nullable()
 })
 export type ServerReleaseManifest = z.infer<typeof serverReleaseManifestSchema>

@@ -8,6 +8,11 @@
  */
 import { z } from 'zod'
 
+/** BambuStudio's limits on a project's material list. */
+export const MAX_PHYSICAL_FILAMENTS = 32
+export const MAX_MIXED_FILAMENTS = 64
+export const MAX_PROJECT_FILAMENTS = MAX_PHYSICAL_FILAMENTS + MAX_MIXED_FILAMENTS
+
 export const MIXED_GRADIENT_MIN_RATIO = 0.1
 export const MIXED_GRADIENT_MAX_RATIO = 0.9
 

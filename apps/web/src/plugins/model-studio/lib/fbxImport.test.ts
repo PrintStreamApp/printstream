@@ -47,7 +47,8 @@ test('browser FBX loader parses in the DOM-free worker environment', async () =>
   const createObjectUrl = globalThis.URL.createObjectURL
   const mesh = await parseFbxMesh(new TextEncoder().encode(ASCII_TRIANGLE))
   assert.equal(mesh.indices.length, 3)
-  assert.deepEqual(mesh.bounds, { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 0 } })
+  // An FBX scene is Y-up; the import stands it on the bed.
+  assert.deepEqual(mesh.bounds, { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 0, z: 1 } })
   assert.equal(typeof globalThis.document, 'undefined', 'the temporary image shim is removed')
   assert.equal(globalThis.URL.createObjectURL, createObjectUrl, 'the object URL function is restored')
 })

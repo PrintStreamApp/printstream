@@ -12,7 +12,7 @@
  * page scroll sideways.
  */
 import { Box, Input, Sheet, Stack, Tooltip, Typography } from '@mui/joy'
-import { FLUSH_MAX_VOLUME } from '@printstream/shared'
+import { FLUSH_MAX_MANUAL_VOLUME } from '@printstream/shared'
 import { useTr } from '../../localization/i18n'
 
 export interface FlushGridFilament {
@@ -107,7 +107,7 @@ export function FlushVolumesGrid({ filaments, values, onChange, disabled }: {
                   slotProps={{
                     input: {
                       min: 0,
-                      max: FLUSH_MAX_VOLUME,
+                      max: FLUSH_MAX_MANUAL_VOLUME,
                       step: 1,
                       'aria-label': tr('library.flush.cell-label', { from: fromFilament.slot, to: toFilament.slot })
                     }

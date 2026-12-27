@@ -8,6 +8,7 @@ import {
   seedEmptyEditorState,
   type EditorState
 } from './editorModel'
+import { replaceInstanceGeometry } from './editorModel'
 import { replaceEditorGeometry } from './editorGeometryReplacement'
 
 const bounds = { min: { x: -1, y: -1, z: 0 }, max: { x: 1, y: 1, z: 2 } }
@@ -88,4 +89,16 @@ test('replacement of an unknown instance leaves state and selection alone', () =
     selectReplacement: () => assert.fail('missing replacement changed selection')
   })
   assert.equal(replaced, false)
+})
+
+test('a model sunk into the bed is as deep in it once it is replaced, and others stand on it', () => {
+  const source = instanceFromStagedImport(staged('old'))
+  source.rotation.set(Math.PI, 0, 0)
+  const bottomOf = (footprint: { x: number; y: number; sunkenTo?: number }) => {
+    const next = replaceInstanceGeometry(source, staged('revised'), undefined, (id) => id, footprint)
+    // Upside down, so the top of the staged box is its lowest point.
+    return next.position.z - bounds.max.z
+  }
+  assert.ok(Math.abs(bottomOf({ x: 0, y: 0 })) < 1e-9)
+  assert.ok(Math.abs(bottomOf({ x: 0, y: 0, sunkenTo: -1.5 }) + 1.5) < 1e-9)
 })

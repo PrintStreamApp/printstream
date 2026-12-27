@@ -8,7 +8,7 @@
  * {@link applyMachineRetargetToProjectSettings} is the whole operation in one call and is what the
  * two editor hosts share; the individual steps stay exported for the slicer's narrower repair.
  *
- * One exception to "no I/O": {@link resolveRetargetProcessFallback} needs the catalogue to decide
+ * One exception to "no I/O": {@link resolveRetargetProcessReplacement} needs the catalogue to decide
  * whether the project's process still fits the target, and it takes an injected resolver rather than
  * living in a host, because the rule it encodes is the one both hosts must not drift on.
  *
@@ -20,6 +20,9 @@
  * the runtime maps that depend on BOTH the machine topology and the project's filaments
  * (`filament_nozzle_map`, extruder variants, …). See docs/project-printer-retarget.md.
  */
+import { keptProcessChanges } from './kept-process-changes.js'
+import { withoutIgnoredFeatureMaterials } from './three-mf/ignored-feature-materials.js'
+import { clearPreviousNozzleLayout, resetNozzleFlowsForNewPrinter, setExtruderNozzleStats } from './three-mf/nozzle-layout.js'
 import { assertValidProcessFilamentReferences } from './process-filament-references.js'
 import { applyProcessPresetBinding, type ProcessPresetBinding } from './process-preset-binding.js'
 import type { ProcessConfig } from './process-settings.js'
@@ -178,6 +181,8 @@ export function retargetProjectSettingsToMachine(
   // block where two are required, and BambuStudio read the missing block out of bounds and
   // segfaulted mid-slice (see flush-volumes-matrix.ts). Re-derive it for the new topology.
   repairFlushSizingForTopology(next)
+  clearPreviousNozzleLayout(next, projectSettings.printer_model)
+  resetNozzleFlowsForNewPrinter(next, projectSettings)
   const retargeted = repairEstimateModeProjectSettings(next, machineProfile)
   // A single-nozzle machine has no nozzle to choose. A Manual map left from a dual-nozzle source
   // names an extruder the new machine lacks; the browser slice already cleared it, while the save
@@ -202,7 +207,7 @@ export function retargetProjectSettingsToMachine(
  * volumes matrix do not match to the correct size!" (exit 156). `flush_multiplier_fast` is resized
  * only when the file carries it: genuine Bambu saves routinely omit it, and absence is safe.
  */
-function repairFlushSizingForTopology(next: ProfileRecord): void {
+export function repairFlushSizingForTopology(next: ProfileRecord): void {
   const filamentCount = Array.isArray(next.filament_colour) ? next.filament_colour.length : 0
   const extruderCount = Array.isArray(next.nozzle_diameter) ? Math.max(next.nozzle_diameter.length, 1) : 1
   const repairedMatrix = repairFlushVolumesMatrix(
@@ -434,12 +439,18 @@ export function applyProcessProfileToProjectSettings(
   processProfile: ProfileRecord,
   overrides: Record<string, string | string[]> = {},
   binding?: ProcessPresetBinding,
-  options: { overridesLayout?: ProcessVariantLayout | null } = {}
+  options: {
+    overridesLayout?: ProcessVariantLayout | null
+    /** Earlier changes to write over the preset and under the overrides, worked out from what was written. */
+    carried?: (written: ProfileRecord) => ProfileRecord
+  } = {}
 ): ProfileRecord {
   const overridesLayout = options.overridesLayout !== undefined
     ? options.overridesLayout
     : readProcessVariantLayout(projectSettings)
-  const next: ProfileRecord = { ...projectSettings }
+  // Before the preset is written: a preset that does not name these settings leaves the project's, and
+  // an old default it left behind would be recorded below as a change someone made.
+  const next: ProfileRecord = { ...withoutIgnoredFeatureMaterials(projectSettings) }
   for (const [key, value] of Object.entries(processProfile)) {
     if (NON_SETTING_PROFILE_KEYS.has(key)) continue
     // Same allow-list rule as the machine retarget, for the same reason.
@@ -449,6 +460,7 @@ export function applyProcessProfileToProjectSettings(
   // A process's variant columns describe its source machine. Re-index against the final machine
   // after copying the preset; writing the source pair after retargeting corrupts the topology.
   retargetProcessExtruderVariants(next, stringArray(next.printer_extruder_variant), stringArray(next.printer_extruder_id))
+  Object.assign(next, options.carried?.(next))
   // Guarded here too, not just in the bake. This is the path a slice takes when its process preset
   // RESOLVES, i.e. the ordinary one, so without it a save dropped an engine-hostile override while
   // the slice of the same session state still wrote it, and the two files disagreed.
@@ -489,6 +501,12 @@ export interface MachineRetargetPlan {
    * the project openable on the new printer at all.
    */
   processConfig?: ProfileRecord | null
+  /**
+   * The preset `processConfig` took the place of, when it is our own replacement for one the new
+   * printer refuses. The project's earlier changes then move onto it, as BambuStudio does. Absent for
+   * a process the user picked, which is authored exactly as picked.
+   */
+  replacedProcess?: ProfileRecord | null
   /** The session's process overrides, applied on top of `processConfig`. */
   processSettingOverrides?: Record<string, string | string[]>
   /** The project's own machine settings, applied over the resolved machine preset. */
@@ -556,6 +574,7 @@ export function applyMachineRetargetToProjectSettings(
   })
   if (plan.processConfig) {
     next = applyProcessProfileToProjectSettings(next, plan.processConfig, plan.processSettingOverrides ?? {}, undefined, {
+      ...(plan.replacedProcess ? { carried: (written) => keptProcessChanges(written, projectSettings, plan.replacedProcess ?? null) } : {}),
       overridesLayout: sourceProcessLayout
     })
   }
@@ -774,7 +793,7 @@ export function machineDefaultProcessName(machineConfig: ProfileRecord): string 
  * the reason the rest is pure: the RULE has to be single-sourced across the api and browser hosts,
  * which reach the catalogue through completely different transports.
  */
-export async function resolveRetargetProcessFallback(input: {
+export async function resolveRetargetProcessReplacement(input: {
   projectSettings: ProfileRecord
   machineConfig: ProfileRecord
   /** The machine preset name being authored, which `compatible_printers` is matched against. */
@@ -784,7 +803,7 @@ export async function resolveRetargetProcessFallback(input: {
   /** Resolve a system process preset by NAME, with its `inherits` chain merged; null if unknown. */
   resolveSystemProcess: (name: string) => Promise<ProfileRecord | null>
   log?: (message: string) => void
-}): Promise<ProfileRecord | null> {
+}): Promise<{ process: ProfileRecord; replaced: ProfileRecord } | null> {
   // Same MODEL: the machine block is being authored, the process is not. This mirrors the browser's
   // same-model branch (`sameModelPresetPlan`), which never reselects, and it matters because the api
   // reaches this function for a same-model save too, whenever the project's machine was defined
@@ -814,7 +833,7 @@ export async function resolveRetargetProcessFallback(input: {
     return null
   }
   input.log?.(`the project's process "${currentName}" was authored for another printer; switching to "${fallbackName}" for ${input.printerSettingsId}`)
-  return fallback
+  return { process: fallback, replaced: current }
 }
 
 /** First non-empty string of a config value, which may be a scalar or a vector. */
@@ -954,10 +973,10 @@ export function repairEstimateModeProjectSettings(settings: ProfileRecord, machi
   // every retarget. Preserve what the file holds rather than compute something we cannot derive.
   const existingNozzleStats = stringArray(next.extruder_nozzle_stats)
   if (volumeTypes.length > 0 && maxNozzleCounts.length > 0 && existingNozzleStats.length !== maxNozzleCounts.length) {
-    next.extruder_nozzle_stats = maxNozzleCounts.map((count, index) => {
+    setExtruderNozzleStats(next, maxNozzleCounts.map((count, index) => {
       const volumeType = volumeTypes[Math.min(index, volumeTypes.length - 1)] ?? 'Standard'
       return `${volumeType}#${count}`
-    })
+    }))
   }
 
   if (physicalExtruderMap.length > 1) {
@@ -1007,7 +1026,7 @@ function buildExtruderAmsCount(existingValues: string[], extruderCount: number):
  * Mutates `record`. A value that does not match the old layout is left as it was: it cannot be
  * attributed, and the repair stage owns stale arrays.
  */
-function relayFilamentVariantValues(
+export function relayFilamentVariantValues(
   record: Record<string, unknown>,
   from: FilamentVariantRow[] | null,
   to: FilamentVariantRow[] | null,

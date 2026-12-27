@@ -24,6 +24,7 @@ export function EditorPreparationDialog({
   slicePhase = 'collecting',
   finalizing = false,
   transferProgress,
+  handingOff = false,
   recoveryMessage,
   error,
   onCancel,
@@ -36,6 +37,8 @@ export function EditorPreparationDialog({
   slicePhase?: SlicePreparationPhase
   finalizing?: boolean
   transferProgress?: ChunkedLibraryUploadProgress | null
+  /** The host is creating the slicing job; the dialog stays up (and cancellable) until it hands over. */
+  handingOff?: boolean
   recoveryMessage?: string | null
   error?: string | null
   onCancel: () => void
@@ -76,7 +79,7 @@ export function EditorPreparationDialog({
     transferPercent,
     transferDescription,
     localDescription
-  } = editorPreparationPresentation({ action, savePhase, slicePhase, finalizing, transferProgress })
+  } = editorPreparationPresentation({ action, savePhase, slicePhase, finalizing, transferProgress, handingOff })
   const handleClose = () => {
     if (action === 'save' && (reconciling || recoveryRequired)) {
       onStopWaiting?.()

@@ -102,6 +102,92 @@ export function clearManualFilamentMapFromProjectSettings(
   return next
 }
 
+/**
+ * Record on a saved project whether its nozzle grouping was made by hand, so reopening it can tell
+ * a choice to keep from the last slice's result.
+ *
+ * Every material naming a nozzle is a hand-made grouping: the project's own mode becomes Manual,
+ * with the complete map. No material naming one hands the grouping back to the slicer, and a Manual
+ * the project still claimed is dropped (the map stays, because the engine indexes it without a
+ * bounds check). Anything in between is left as it was. Only the project's own mode is written
+ * here; a slice authors every plate's as well (`applyManualFilamentMapToModelSettings`), because
+ * the engine reads the mode per plate.
+ *
+ * @param filaments The saved filament list in slot order. A mixed slot is a recipe, not a spool, and
+ *   never names a nozzle.
+ */
+export function applyFilamentGroupingOriginToProjectSettings(
+  projectSettingsJson: string,
+  filaments: ReadonlyArray<{ nozzleId?: number | null; mixedFilament?: unknown }>
+): string {
+  let settings: Record<string, unknown>
+  try {
+    settings = JSON.parse(projectSettingsJson) as Record<string, unknown>
+  } catch {
+    return projectSettingsJson
+  }
+  if (!settings || typeof settings !== 'object' || parseNozzleIdList(settings.physical_extruder_map).length <= 1) {
+    return projectSettingsJson
+  }
+
+  const physical = filaments.map((filament, index) => ({ filament, slot: index + 1 })).filter(({ filament }) => !filament.mixedFilament)
+  const named = physical.filter(({ filament }) => filament.nozzleId != null)
+
+  if (physical.length > 0 && named.length === physical.length) {
+    const assignment = buildManualNozzleAssignment(
+      settings,
+      new Map(physical.map(({ filament, slot }) => [slot, { nozzleId: filament.nozzleId ?? null }]))
+    )
+    return assignment ? JSON.stringify({ ...settings, ...assignment }) : projectSettingsJson
+  }
+
+  if (named.length === 0 && isHandMadeFilamentMapMode(settings.filament_map_mode)) {
+    const next = { ...settings }
+    delete next.filament_map_mode
+    return JSON.stringify(next)
+  }
+  return projectSettingsJson
+}
+
+/**
+ * The plates' half of {@link applyFilamentGroupingOriginToProjectSettings}, for the same save. The
+ * engine and the index both read the mode per plate first, so a hand-made grouping is written onto
+ * every plate, and one handed back to the slicer is removed from every plate that still claimed it.
+ * A plate's automatic mode is left alone.
+ *
+ * @param projectSettingsJson The project the plates belong to, for its extruder order.
+ */
+export function applyFilamentGroupingOriginToModelSettings(
+  modelSettingsXml: string,
+  projectSettingsJson: string | null,
+  filaments: ReadonlyArray<{ nozzleId?: number | null; mixedFilament?: unknown }>
+): string {
+  let settings: Record<string, unknown>
+  try {
+    settings = JSON.parse(projectSettingsJson ?? '') as Record<string, unknown>
+  } catch {
+    return modelSettingsXml
+  }
+  if (!settings || typeof settings !== 'object' || parseNozzleIdList(settings.physical_extruder_map).length <= 1) {
+    return modelSettingsXml
+  }
+
+  const physical = filaments.map((filament, index) => ({ filament, slot: index + 1 })).filter(({ filament }) => !filament.mixedFilament)
+  const named = physical.filter(({ filament }) => filament.nozzleId != null)
+
+  if (physical.length > 0 && named.length === physical.length) {
+    const assignment = buildManualNozzleAssignment(
+      settings,
+      new Map(physical.map(({ filament, slot }) => [slot, { nozzleId: filament.nozzleId ?? null }]))
+    )
+    return assignment ? applyManualFilamentMapToModelSettings(modelSettingsXml, assignment.filament_map.join(' ')) : modelSettingsXml
+  }
+  if (named.length === 0 && modelSettingsCarriesManualFilamentMap(modelSettingsXml)) {
+    return clearManualFilamentMapFromModelSettings(modelSettingsXml)
+  }
+  return modelSettingsXml
+}
+
 /** Remove every plate-local half of a previous manual assignment. */
 export function clearManualFilamentMapFromModelSettings(modelSettingsXml: string): string {
   return modelSettingsXml.replace(/\s*<metadata\b[^>]*\/>/g, (element) => {
@@ -110,13 +196,63 @@ export function clearManualFilamentMapFromModelSettings(modelSettingsXml: string
   })
 }
 
-/** Whether any plate still asks the engine to use a manual filament map. */
-export function modelSettingsCarriesManualFilamentMap(modelSettingsXml: string): boolean {
+/**
+ * Whether a `filament_map_mode` value says the grouping was made by hand. BambuStudio writes
+ * "Manual" for a filament-to-extruder grouping and, on a printer with a nozzle rack (H2C, H3C,
+ * P3C), "Nozzle Manual" for a filament-to-hotend one. Every test for a hand-made mode goes through
+ * here: one that knew only "Manual" left a "Nozzle Manual" project unsliceable.
+ */
+export function isHandMadeFilamentMapMode(value: unknown): boolean {
+  const mode = Array.isArray(value) ? value[0] : value
+  return typeof mode === 'string' && /^(nozzle )?manual$/i.test(mode.trim())
+}
+
+/** Whether a `filament_map_mode` value is BambuStudio's hotend-level "Nozzle Manual". */
+function isNozzleManualMode(value: unknown): boolean {
+  const mode = Array.isArray(value) ? value[0] : value
+  return typeof mode === 'string' && /^nozzle manual$/i.test(mode.trim())
+}
+
+/** Every plate's own `filament_map_mode`, in document order. */
+function plateFilamentMapModes(modelSettingsXml: string): string[] {
+  const modes: string[] = []
   for (const match of modelSettingsXml.matchAll(/<metadata\b[^>]*\/>/g)) {
     const element = match[0]
-    if (/\bkey="filament_map_mode"/.test(element) && /\bvalue="Manual"/i.test(element)) return true
+    if (!/\bkey="filament_map_mode"/.test(element)) continue
+    modes.push(/\bvalue="([^"]*)"/.exec(element)?.[1] ?? '')
   }
-  return false
+  return modes
+}
+
+/** Whether any plate still asks the engine to use a hand-made filament map, of either kind. */
+export function modelSettingsCarriesManualFilamentMap(modelSettingsXml: string): boolean {
+  return plateFilamentMapModes(modelSettingsXml).some(isHandMadeFilamentMapMode)
+}
+
+/**
+ * What becomes of a "Nozzle Manual" grouping, which names a hotend per filament.
+ *
+ * The engine's command line refuses that mode unless five maps are passed with it
+ * (`BambuStudio.cpp`, "can not find filament_volume_map/... under Nozzle Manual mode"), and which
+ * hotend a material was given is not something we author yet. So the grouping is kept at the level
+ * we can express, the extruder each material prints on, when the machine has two and the project's
+ * own map covers every material. Otherwise it is handed to the slicer. Null when neither the
+ * project nor a plate says "Nozzle Manual".
+ */
+export function resolveNozzleManualGrouping(
+  settings: Record<string, unknown>,
+  modelSettingsXml: string | null
+): { keptByExtruder: string[] } | { handedToSlicer: true } | null {
+  const named = isNozzleManualMode(settings.filament_map_mode)
+    || plateFilamentMapModes(modelSettingsXml ?? '').some(isNozzleManualMode)
+  if (!named) return null
+
+  const extruderCount = parseNozzleIdList(settings.physical_extruder_map).length
+  const map = stringArray(settings.filament_map).map((entry) => entry.trim())
+  const filamentCount = Math.max(stringArray(settings.filament_settings_id).length, stringArray(settings.filament_colour).length)
+  const complete = map.length > 0 && map.length >= filamentCount
+    && map.every((entry) => /^\d+$/.test(entry) && Number(entry) >= 1 && Number(entry) <= extruderCount)
+  return extruderCount > 1 && complete ? { keptByExtruder: map } : { handedToSlicer: true }
 }
 
 /**
@@ -160,7 +296,7 @@ function nozzleAssignments(source: ManualFilamentAssignmentSource): Array<[numbe
   return [...metadata.entries()].map(([projectFilamentId, filament]) => [projectFilamentId, filament.nozzleId])
 }
 
-function parseToolheadNozzleId(value: string | null | undefined): number | null {
+export function parseToolheadNozzleId(value: string | null | undefined): number | null {
   const match = value?.match(/^nozzle-(\d+)$/)
   const nozzleId = Number.parseInt(match?.[1] ?? '', 10)
   return Number.isInteger(nozzleId) && nozzleId >= 0 ? nozzleId : null

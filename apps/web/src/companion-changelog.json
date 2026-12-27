@@ -1,6 +1,102 @@
 {
   "releases": [
     {
+      "version": "1.4.1",
+      "releasedOn": "2026-12-26",
+      "changes": [
+        "Updated components with the latest security fixes.",
+        {
+          "text": "Android: scanning a spool's barcode can now use the camera.",
+          "channels": [
+            "github",
+            "in-app",
+            "play"
+          ]
+        },
+        {
+          "text": "The window no longer comes back blank or at the wrong size after it was minimized.",
+          "channels": [
+            "github",
+            "in-app",
+            "microsoft"
+          ]
+        },
+        {
+          "text": "Clicking a notification while the app is closed now opens the right page.",
+          "channels": [
+            "github",
+            "in-app",
+            "microsoft"
+          ]
+        },
+        {
+          "text": "Windows: App settings now opens on PCs where it didn't, and starting at sign-in works on Windows 10.",
+          "channels": [
+            "github",
+            "in-app",
+            "microsoft"
+          ]
+        },
+        {
+          "text": "Linux: the window now reliably comes back to the front.",
+          "channels": [
+            "github",
+            "in-app"
+          ]
+        }
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "Komponenten mit den neuesten Sicherheitskorrekturen aktualisiert.",
+          "Android: Beim Scannen des Barcodes einer Spule kann jetzt die Kamera verwendet werden.",
+          "Das Fenster erscheint nach dem Minimieren nicht mehr leer oder in der falschen Größe.",
+          "Ein Klick auf eine Benachrichtigung öffnet jetzt auch bei geschlossener App die richtige Seite.",
+          "Windows: Die App-Einstellungen lassen sich jetzt auch auf PCs öffnen, auf denen das bisher nicht ging, und der Start bei der Anmeldung funktioniert unter Windows 10.",
+          "Linux: Das Fenster kommt jetzt zuverlässig wieder in den Vordergrund."
+        ],
+        "es-ES": [
+          "Componentes actualizados con las últimas correcciones de seguridad.",
+          "Android: al escanear el código de barras de una bobina ahora se puede usar la cámara.",
+          "La ventana ya no reaparece en blanco ni con un tamaño incorrecto después de minimizarla.",
+          "Al hacer clic en una notificación con la aplicación cerrada, ahora se abre la página correcta.",
+          "Windows: la configuración de la aplicación ahora se abre en los PC en los que no lo hacía, y el arranque al iniciar sesión funciona en Windows 10.",
+          "Linux: la ventana ahora vuelve al primer plano de forma fiable."
+        ],
+        "fr-FR": [
+          "Composants mis à jour avec les derniers correctifs de sécurité.",
+          "Android : vous pouvez désormais scanner le code-barres d’une bobine avec la caméra.",
+          "La fenêtre ne réapparaît plus vide ou à la mauvaise taille après avoir été réduite.",
+          "Cliquer sur une notification lorsque l’application est fermée ouvre désormais la bonne page.",
+          "Windows : les « Paramètres de l’application » s’ouvrent désormais sur les PC où ce n’était pas le cas, et le démarrage à l’ouverture de session fonctionne sous Windows 10.",
+          "Linux : la fenêtre revient désormais au premier plan de façon fiable."
+        ],
+        "ja-JP": [
+          "コンポーネントを更新し、最新のセキュリティ修正を適用しました。",
+          "Android：スプールのバーコードのスキャンにカメラを使えるようになりました。",
+          "最小化したウィンドウを元に戻したときに、空白になったり、サイズがおかしくなったりしなくなりました。",
+          "アプリを閉じているときに通知をクリックしても、正しいページが開くようになりました。",
+          "Windows：「アプリの設定」が開かなかった PC でも開くようになり、Windows 10 でサインイン時の自動起動が機能するようになりました。",
+          "Linux：ウィンドウが確実に前面に戻るようになりました。"
+        ],
+        "pt-BR": [
+          "Componentes atualizados com as correções de segurança mais recentes.",
+          "Android: agora você pode escanear o código de barras de um carretel com a câmera.",
+          "A janela não volta mais em branco ou com o tamanho errado depois de ser minimizada.",
+          "Clicar em uma notificação com o aplicativo fechado agora abre a página certa.",
+          "Windows: as Configurações do aplicativo agora abrem em PCs onde não abriam, e a inicialização ao entrar no sistema funciona no Windows 10.",
+          "Linux: a janela agora volta para a frente de forma confiável."
+        ],
+        "zh-CN": [
+          "更新了组件，包含最新的安全修复。",
+          "Android：扫描料盘条形码时，现在可以使用摄像头。",
+          "窗口最小化后再恢复时，不再显示空白或尺寸错误。",
+          "应用关闭时点击通知，现在会打开正确的页面。",
+          "Windows：在之前无法打开“应用设置”的电脑上，现在可以正常打开；登录时自动启动现在可在 Windows 10 上正常使用。",
+          "Linux：窗口现在能可靠地回到最前面。"
+        ]
+      }
+    },
+    {
       "version": "1.4.0",
       "releasedOn": "2026-11-29",
       "changes": [

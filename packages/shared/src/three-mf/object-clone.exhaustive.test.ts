@@ -59,9 +59,11 @@ const PLACEHOLDER_SEAM_ENTRIES: Record<string, unknown[]> = {
   partFilaments: [{ objectId: PLACEHOLDER, partIndex: 0, filamentId: 1 }],
   partProcessOverrides: [{ objectId: PLACEHOLDER, partIndex: 0, settings: { wall_loops: '3' } }],
   partTypeChanges: [{ objectId: PLACEHOLDER, partIndex: 0, subtype: 'modifier_part' }],
+  partNames: [{ objectId: PLACEHOLDER, partIndex: 0, name: 'Lid' }],
   partTransforms: [{ objectId: PLACEHOLDER, partIndex: 0, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0] }],
   partMeshReplacements: [{ objectId: PLACEHOLDER, partIndex: 0, meshImportId: 'imp-simplified' }],
   removedParts: [{ objectId: PLACEHOLDER, partIndex: 0 }],
+  removedObjectBodies: [{ objectId: PLACEHOLDER }],
   partOrder: [{ objectId: PLACEHOLDER, order: [1, 0] }],
   supportPaint: [{ objectId: PLACEHOLDER, componentObjectId: 1, triangles: { '0': '8' } }],
   seamPaint: [{ objectId: PLACEHOLDER, componentObjectId: 1, triangles: { '0': '8' } }],
@@ -100,9 +102,7 @@ function objectKeyedSeams(): string[] {
   const unwrap = (schema: z.ZodTypeAny): z.ZodTypeAny => (
     schema instanceof z.ZodOptional || schema instanceof z.ZodNullable ? unwrap(schema.unwrap()) : schema
   )
-  // `sceneEditSchema` carries a `superRefine`, so it is a ZodEffects wrapping the object.
-  const root = sceneEditSchema instanceof z.ZodEffects ? sceneEditSchema.innerType() : sceneEditSchema
-  const shape = (root as z.ZodObject<z.ZodRawShape>).shape
+  const shape = sceneEditSchema.shape
   const seams: string[] = []
   for (const [key, raw] of Object.entries(shape)) {
     if (EXCLUDED_SEAMS.has(key)) continue

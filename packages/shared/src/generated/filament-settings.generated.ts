@@ -108,6 +108,11 @@ export const filamentSettingsCatalog: ProcessSettingsCatalog = {
             },
             {
               "keys": [
+                "fins_extrude_safe_temp"
+              ]
+            },
+            {
+              "keys": [
                 "filament_printable"
               ]
             },
@@ -167,6 +172,11 @@ export const filamentSettingsCatalog: ProcessSettingsCatalog = {
               "keys": [
                 "filament_pre_cooling_temperature",
                 "filament_pre_cooling_temperature_nc"
+              ]
+            },
+            {
+              "keys": [
+                "filament_idle_travel_cooling_enabled"
               ]
             },
             {
@@ -248,6 +258,11 @@ export const filamentSettingsCatalog: ProcessSettingsCatalog = {
               "keys": [
                 "filament_ramming_volumetric_speed",
                 "filament_ramming_volumetric_speed_nc"
+              ]
+            },
+            {
+              "keys": [
+                "filament_prime_tower_speed_factor_curve"
               ]
             }
           ]
@@ -395,6 +410,25 @@ export const filamentSettingsCatalog: ProcessSettingsCatalog = {
           ]
         },
         {
+          "title": "Auxiliary part cooling fan (left)",
+          "lines": [
+            {
+              "label": "Initial layer fan",
+              "keys": [
+                "close_optional_fan_first_x_layers",
+                "first_x_layer_optional_fan_speed"
+              ]
+            },
+            {
+              "label": "Linear ramp up",
+              "keys": [
+                "optional_fan_full_speed_layer",
+                "optional_cooling_fan_speed"
+              ]
+            }
+          ]
+        },
+        {
           "title": "Exhaust fan",
           "lines": [
             {
@@ -493,6 +527,16 @@ export const filamentSettingsCatalog: ProcessSettingsCatalog = {
             {
               "keys": [
                 "filament_retraction_distances_when_cut"
+              ]
+            },
+            {
+              "keys": [
+                "filament_retract_length_toolchange"
+              ]
+            },
+            {
+              "keys": [
+                "filament_retract_restart_extra_toolchange"
               ]
             }
           ]
@@ -618,12 +662,22 @@ export const filamentSettingsCatalog: ProcessSettingsCatalog = {
             },
             {
               "keys": [
+                "filament_preheat_temperature_delta"
+              ]
+            },
+            {
+              "keys": [
                 "long_retractions_when_ec"
               ]
             },
             {
               "keys": [
                 "retraction_distances_when_ec"
+              ]
+            },
+            {
+              "keys": [
+                "filament_pre_heating_enabled"
               ]
             }
           ]
@@ -839,6 +893,17 @@ export const filamentSettingsCatalog: ProcessSettingsCatalog = {
       "mode": "simple",
       "default": "100"
     },
+    "fins_extrude_safe_temp": {
+      "type": "int",
+      "vector": true,
+      "label": "Fin extrude safe temperature",
+      "tooltip": "Safe hotend temperature for fin extrusion. 0 means disabled. Accessible in custom G-code via fins_extrude_safe_temp.",
+      "sidetext": "°C",
+      "mode": "advanced",
+      "min": 0,
+      "max": 350,
+      "default": "0"
+    },
     "filament_printable": {
       "type": "int",
       "vector": true,
@@ -986,6 +1051,14 @@ export const filamentSettingsCatalog: ProcessSettingsCatalog = {
       "min": 0,
       "default": "0"
     },
+    "filament_idle_travel_cooling_enabled": {
+      "type": "bool",
+      "vector": true,
+      "label": "Idle travel cooling",
+      "tooltip": "When filament change length is zero, perform idle travel cooling to help the nozzle cool down. Disabling this will turn off the heater directly without idle travel, which saves print time but may cause stringing for some materials.",
+      "mode": "advanced",
+      "default": "1"
+    },
     "nozzle_temperature_range_low": {
       "type": "int",
       "vector": true,
@@ -994,6 +1067,7 @@ export const filamentSettingsCatalog: ProcessSettingsCatalog = {
       "sidetext": "°C",
       "mode": "simple",
       "min": 0,
+      "max": 360,
       "default": "190"
     },
     "nozzle_temperature_range_high": {
@@ -1004,6 +1078,7 @@ export const filamentSettingsCatalog: ProcessSettingsCatalog = {
       "sidetext": "°C",
       "mode": "simple",
       "min": 0,
+      "max": 360,
       "default": "240"
     },
     "chamber_temperatures": {
@@ -1134,7 +1209,8 @@ export const filamentSettingsCatalog: ProcessSettingsCatalog = {
       "tooltip": "Nozzle temperature to print initial layer when using this filament",
       "sidetext": "°C",
       "mode": "simple",
-      "min": 0,
+      "min": 165,
+      "max": 360,
       "default": "200"
     },
     "nozzle_temperature": {
@@ -1144,7 +1220,8 @@ export const filamentSettingsCatalog: ProcessSettingsCatalog = {
       "tooltip": "Nozzle temperature for layers after the initial one",
       "sidetext": "°C",
       "mode": "simple",
-      "min": 0,
+      "min": 165,
+      "max": 360,
       "default": "200"
     },
     "filament_adaptive_volumetric_speed": {
@@ -1162,7 +1239,7 @@ export const filamentSettingsCatalog: ProcessSettingsCatalog = {
       "tooltip": "This setting stands for how much volume of filament can be melted and extruded per second. Printing speed is limited by max volumetric speed, in case of too high and unreasonable speed setting. Can't be zero",
       "sidetext": "mm³/s",
       "mode": "advanced",
-      "min": 0,
+      "min": 0.5,
       "max": 200,
       "default": "2"
     },
@@ -1187,6 +1264,14 @@ export const filamentSettingsCatalog: ProcessSettingsCatalog = {
       "min": -1,
       "max": 200,
       "default": "-1"
+    },
+    "filament_prime_tower_speed_factor_curve": {
+      "type": "string",
+      "vector": true,
+      "label": "Prime tower speed factor curve",
+      "tooltip": "Controls the speed factor ramp when priming on the wipe tower after a tool change. Enter comma-separated multipliers of the target speed, one per wipe line. For example: \"0.33,0.375,0.458,0.875,0.875\" means the 1st line runs at 33%, the 2nd at 37.5%, and so on. If fewer than 5 values are given, the last value is reused for remaining lines. Each value is clamped to 0.01 ~ 5.0. Leave empty to use the built-in default curve (0.33, 0.375, 0.458, 0.875, 0.875).",
+      "mode": "develop",
+      "default": ""
     },
     "filament_scarf_seam_type": {
       "type": "enum",
@@ -1505,6 +1590,49 @@ export const filamentSettingsCatalog: ProcessSettingsCatalog = {
       "max": 100,
       "default": "0"
     },
+    "close_optional_fan_first_x_layers": {
+      "type": "int",
+      "vector": true,
+      "label": "For the first",
+      "tooltip": "Set special optional auxiliary cooling fan for the first certain layers.",
+      "sidetext": "layers",
+      "mode": "simple",
+      "min": 0,
+      "max": 100000,
+      "default": "1"
+    },
+    "first_x_layer_optional_fan_speed": {
+      "type": "float",
+      "vector": true,
+      "label": "Fan speed",
+      "tooltip": "Special optional auxiliary cooling fan speed, effective only for the first x layers",
+      "sidetext": "%",
+      "mode": "simple",
+      "min": 0,
+      "max": 100,
+      "default": "0"
+    },
+    "optional_fan_full_speed_layer": {
+      "type": "int",
+      "vector": true,
+      "label": "Full fan speed at layer",
+      "tooltip": "Optional auxiliary fan speed will be ramped up linearly from layer \"For the first\" to maximum at layer \"Full fan speed at layer\". \"Full fan speed at layer\" will be ignored if lower than \"For the first\", in which case the fan will be running at maximum allowed speed at layer \"For the first\" + 1.",
+      "mode": "simple",
+      "min": 0,
+      "max": 100000,
+      "default": "0"
+    },
+    "optional_cooling_fan_speed": {
+      "type": "int",
+      "vector": true,
+      "label": "Fan speed",
+      "tooltip": "Speed of the optional auxiliary part cooling fan. It will run at this speed during printing except the first several layers which are defined by no cooling layers",
+      "sidetext": "%",
+      "mode": "simple",
+      "min": 0,
+      "max": 100,
+      "default": "0"
+    },
     "activate_air_filtration": {
       "type": "bool",
       "vector": true,
@@ -1674,6 +1802,24 @@ export const filamentSettingsCatalog: ProcessSettingsCatalog = {
       "max": 18,
       "default": "18"
     },
+    "filament_retract_length_toolchange": {
+      "type": "float",
+      "vector": true,
+      "label": "Filament switch retraction length",
+      "tooltip": "",
+      "sidetext": "mm",
+      "mode": "simple",
+      "default": "10"
+    },
+    "filament_retract_restart_extra_toolchange": {
+      "type": "float",
+      "vector": true,
+      "label": "Filament switch extra length on restart",
+      "tooltip": "When the retraction is compensated after changing tool, the extruder will push this additional amount of filament.",
+      "sidetext": "mm",
+      "mode": "simple",
+      "default": "0"
+    },
     "override_process_overhang_speed": {
       "type": "bool",
       "vector": true,
@@ -1739,7 +1885,7 @@ export const filamentSettingsCatalog: ProcessSettingsCatalog = {
       "type": "float",
       "vector": true,
       "label": "100%",
-      "tooltip": "Speed of 100%% overhang wall which has 0 overlap with the lower layer.",
+      "tooltip": "Speed of 100% overhang wall which has 0 overlap with the lower layer.",
       "sidetext": "mm/s",
       "category": "Speed",
       "mode": "advanced",
@@ -1796,6 +1942,7 @@ export const filamentSettingsCatalog: ProcessSettingsCatalog = {
       "sidetext": "°C",
       "mode": "advanced",
       "min": 0,
+      "max": 360,
       "default": "0"
     },
     "filament_flush_temp_fast": {
@@ -1806,6 +1953,7 @@ export const filamentSettingsCatalog: ProcessSettingsCatalog = {
       "sidetext": "°C",
       "mode": "advanced",
       "min": 0,
+      "max": 360,
       "default": "0"
     },
     "filament_flush_volumetric_speed": {
@@ -1817,6 +1965,15 @@ export const filamentSettingsCatalog: ProcessSettingsCatalog = {
       "mode": "advanced",
       "min": 0,
       "max": 200,
+      "default": "0"
+    },
+    "filament_preheat_temperature_delta": {
+      "type": "float",
+      "vector": true,
+      "label": "Preheat temperature delta",
+      "tooltip": "Temperature delta applied during pre-heating before tool change.",
+      "sidetext": "°C",
+      "mode": "develop",
       "default": "0"
     },
     "long_retractions_when_ec": {
@@ -1837,6 +1994,14 @@ export const filamentSettingsCatalog: ProcessSettingsCatalog = {
       "min": 0,
       "max": 10,
       "default": "10"
+    },
+    "filament_pre_heating_enabled": {
+      "type": "bool",
+      "vector": true,
+      "label": "Pre-heating when extruder change",
+      "tooltip": "Pre-heat the hotend during the idle period before an extruder change.",
+      "mode": "advanced",
+      "default": "1"
     }
   }
 }

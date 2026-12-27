@@ -18,13 +18,15 @@ interface EditorObjectProcessSettingsDialogProps {
   perObject: NonNullable<SliceSettingsController['perObjectSettings']>
   recordSliceConfigHistory: () => void
   resolveConfig: ProcessSettingsDialogProps['resolveConfig']
+  /** The project's materials, marked with the ones these objects print in. */
+  filamentChoices: ProcessSettingsDialogProps['filamentChoices']
   onClose: () => void
 }
 
 /** Apply the dialog's shared values to each selected object in one history step. */
 export function EditorObjectProcessSettingsDialog(props: EditorObjectProcessSettingsDialogProps) {
   const { tr } = useTr()
-  const { target, perObject, recordSliceConfigHistory, resolveConfig, onClose } = props
+  const { target, perObject, recordSliceConfigHistory, resolveConfig, filamentChoices, onClose } = props
   const memberOverrides = readEditorObjectProcessOverrides(perObject.value, target)
 
   return (
@@ -40,6 +42,7 @@ export function EditorObjectProcessSettingsDialog(props: EditorObjectProcessSett
       initialOverridesByMember={memberOverrides}
       visibilityContext={{ ...perObject.visibilityContext, isGlobalConfig: false }}
       allowedKeys={PER_OBJECT_PROCESS_KEYS}
+      filamentChoices={filamentChoices}
       baseOverlay={perObject.globalOverrides}
       resolveConfig={resolveConfig}
       titlePrefix={tr('editor.dialogs.process-settings.object-title')}

@@ -145,11 +145,11 @@ test('assessAmsDryingRisk falls back to the filament type when occupancy is unre
 test('formatAmsDryingRiskLabel names the slot the way the AMS grid does', () => {
   assert.equal(
     english(formatAmsDryingRiskLabel(1, { slot: 2, filamentType: 'PLA', maxSafeTemperature: 45 })),
-    'B3 PLA: safe up to 45 °C'
+    'Slot B3, PLA: safe up to 45 °C'
   )
   assert.equal(
     english(formatAmsDryingRiskLabel(0, { slot: 0, filamentType: null, maxSafeTemperature: 45 })),
-    'A1 Unidentified filament: safe up to 45 °C'
+    'Slot A1, Unidentified filament: safe up to 45 °C'
   )
 })
 
@@ -176,7 +176,7 @@ test('validateAmsDryingStart rejects a risky temperature unless the caller ackno
   })
   const rejection = english(validateAmsDryingStart(unit, { temperature: 65, acknowledgeRisks: false }))
   assert.match(rejection ?? '', /can deform loaded filament/)
-  assert.match(rejection ?? '', /A2 PLA: safe up to 45 °C/)
+  assert.match(rejection ?? '', /Slot A2, PLA: safe up to 45 °C/)
   // The acknowledged retry (what the web modal sends after warning) passes.
   assert.equal(english(validateAmsDryingStart(unit, { temperature: 65, acknowledgeRisks: true })), null)
   // A safe temperature never needed the acknowledgement.

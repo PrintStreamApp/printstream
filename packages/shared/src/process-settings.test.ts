@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  processSettingAdvice,
   FILAMENT_INDEX_PROCESS_KEYS,
   PER_OBJECT_PROCESS_KEYS,
+  PER_PART_PROCESS_KEYS,
+  parseStoredProcessSettings,
+  serializeProcessSettingValue,
   applyProcessConfigDefaults,
   computeProcessFieldStates,
   defaultProcessVisibilityContext,
@@ -117,7 +121,12 @@ test('arachne-only wall transition lines gated by wall_generator', () => {
 
 test('validation clamps out-of-range layer height to 0.2', () => {
   assert.deepEqual(validateProcessConfig({ layer_height: '0' }).map((issue) => issue.fix), [{ layer_height: '0.2' }])
-  assert.deepEqual(validateProcessConfig({ layer_height: '0.8' }).map((issue) => issue.fix), [{ layer_height: '0.2' }])
+  const heightAfter = (layer_height: string, nozzleDiameter: string | null, preset?: string) =>
+    validateProcessConfig({ layer_height }, { nozzleDiameter, defaults: preset ? { layer_height: preset } : null })[0]?.fix.layer_height ?? layer_height
+  assert.equal(heightAfter('0.5', '0.4', '0.24'), '0.24', 'back to the preset')
+  assert.equal(heightAfter('0.5', '0.4', '0.5'), '0.2', 'unless the preset is too thick as well')
+  assert.equal(heightAfter('0.64', '0.8'), '0.64', 'a wide nozzle prints thick layers')
+  assert.equal(heightAfter('0.8', null), '0.8', 'nothing to judge by')
   assert.equal(validateProcessConfig({ layer_height: '0.2' }).length, 0)
 })
 
@@ -387,4 +396,73 @@ test('a carried per-nozzle override equal to the new preset is not counted as mo
   const response = { config: x2d, baseConfig: x2d }
   assert.deepEqual(resolvedProcessModifiedKeys(response, { outer_wall_speed: ['200', '500'] }), [])
   assert.deepEqual(resolvedProcessModifiedKeys(response, { outer_wall_speed: ['250', '500'] }), ['outer_wall_speed'])
+})
+
+test('new settings stay out of the way until the setting or part they belong to is chosen', () => {
+  const visible = (config: Record<string, string>, key: string, context: Parameters<typeof computeProcessFieldStates>[1] = defaultProcessVisibilityContext) =>
+    getProcessFieldState(computeProcessFieldStates(applyProcessConfigDefaults(config), context).states, key).visible
+  const zag = { sparse_infill_pattern: 'crosszag', sparse_infill_density: '15%' }
+  assert.equal(visible({ ...zag, sparse_infill_pattern: 'gyroid' }, 'conformal_infill'), false)
+  assert.equal(visible(zag, 'conformal_infill'), true)
+  assert.equal(visible(zag, 'conformal_ray_count'), false)
+  assert.equal(visible({ ...zag, conformal_infill: '1' }, 'conformal_ray_count'), true)
+
+  const tower = { enable_prime_tower: '1' }
+  assert.equal(visible(tower, 'prime_tower_side_scrape_speed'), false)
+  assert.equal(visible(tower, 'wipe_tower_no_sparse_layers'), true)
+  assert.equal(visible({ enable_prime_tower: '0' }, 'wipe_tower_no_sparse_layers'), false)
+  assert.equal(visible({ ...tower, prime_tower_side_scrape: '1' }, 'prime_tower_side_scrape_speed'), true)
+  const on = (printerModel: string) => ({ ...defaultProcessVisibilityContext, printerModel })
+  assert.equal(visible(tower, 'prime_tower_tail_speed_factor', on('X1C')), false)
+  assert.equal(visible(tower, 'prime_tower_tail_speed_factor', on('P3C')), true)
+  assert.equal(visible({}, 'enable_wrapping_detection', on('H2D')), true)
+  assert.equal(visible({}, 'enable_wrapping_detection', on('H3C')), false)
+  assert.equal(visible({ enable_wrapping_detection: '1' }, 'enable_wrapping_detection', on('H3C')), true, 'left on by another printer')
+
+  const part = (partKind: 'modifier' | 'model' | null) => ({ ...defaultProcessVisibilityContext, isGlobalConfig: false, partKind })
+  assert.equal(visible({}, 'periodic_modifier'), false, 'the project itself is not a modifier')
+  assert.equal(visible({}, 'periodic_modifier', part('modifier')), true)
+  assert.equal(visible({}, 'periodic_modifier_skip_layers', part('modifier')), false)
+  assert.equal(visible({ periodic_modifier: '1' }, 'periodic_modifier_skip_layers', part('modifier')), true)
+  assert.equal(visible({}, 'cross_part_color_penetration', part('modifier')), false)
+  assert.equal(visible({}, 'cross_part_color_penetration', part('model')), true)
+})
+
+test('loud infill is pointed out only on racked-hotend printers at high acceleration', () => {
+  const advice = (config: Record<string, string>, printerModel = 'H3C') => processSettingAdvice({
+    sparse_infill_density: '15%', sparse_infill_pattern: 'gyroid', default_acceleration: '20000', sparse_infill_acceleration: '100%', ...config
+  }, { printerModel }).map((entry) => entry.key)
+  assert.deepEqual(advice({}), ['process.advice.noisy-infill'])
+  assert.deepEqual(advice({}, 'P3C'), ['process.advice.noisy-infill'])
+  assert.deepEqual(advice({}, 'H2C'), [])
+  assert.deepEqual(advice({ sparse_infill_pattern: 'grid' }), [])
+  assert.deepEqual(advice({ sparse_infill_density: '0%' }), [])
+  assert.deepEqual(advice({ sparse_infill_acceleration: '40%' }), [])
+  assert.deepEqual(advice({ sparse_infill_acceleration: '8001' }), ['process.advice.noisy-infill'])
+})
+
+test('objects take every setting the engine reads from one, and parts only what applies to part of an object', () => {
+  for (const key of ['seam_gap', 'outer_wall_speed', 'support_interface_filament', 'layer_height']) {
+    assert.ok(PER_OBJECT_PROCESS_KEYS.includes(key), key)
+  }
+  for (const key of ['enable_prime_tower', 'spiral_mode', 'travel_speed']) assert.ok(!PER_OBJECT_PROCESS_KEYS.includes(key), key)
+  assert.ok(PER_PART_PROCESS_KEYS.includes('interlocking_beam') && PER_PART_PROCESS_KEYS.includes('wall_loops'))
+  for (const key of ['layer_height', 'enable_support', 'wall_filament']) assert.ok(!PER_PART_PROCESS_KEYS.includes(key), key)
+})
+
+test('a value per extruder is stored with commas, which the engine splits, and reads back as a list', () => {
+  assert.equal(serializeProcessSettingValue('outer_wall_speed', ['200', '150']), '200,150')
+  assert.equal(serializeProcessSettingValue('wall_loops', '3'), '3')
+  assert.deepEqual(
+    parseStoredProcessSettings({ outer_wall_speed: '200,150', inner_wall_speed: '200;150', wall_loops: '3', brim_type: 'no_brim' }),
+    { outer_wall_speed: ['200', '150'], inner_wall_speed: ['200', '150'], wall_loops: '3', brim_type: 'no_brim' }
+  )
+})
+
+test('a periodic modifier is not offered under spiral vase, but can still be turned off there', () => {
+  const isEnabled = (config: Record<string, string>): boolean =>
+    getProcessFieldState(computeProcessFieldStates(config).states, 'periodic_modifier').enabled
+  assert.equal(isEnabled({ spiral_mode: '0', periodic_modifier: '0' }), true)
+  assert.equal(isEnabled({ spiral_mode: '1', periodic_modifier: '0' }), false)
+  assert.equal(isEnabled({ spiral_mode: '1', periodic_modifier: '1' }), true)
 })

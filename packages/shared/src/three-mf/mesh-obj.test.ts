@@ -76,10 +76,10 @@ test('trailing vertex colours stay aligned to face corners', () => {
     'v 0 0 0 1 0 0', 'v 1 0 0 0 1 0', 'v 0 1 0 0 0 1', 'f 1 2 3'
   ].join('\n')))
   assert.deepEqual(mesh.bounds, { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 0 } })
-  assert.deepEqual(mesh.triangleCornerColors, [
-    1, 0, 0, 1,
-    0, 1, 0, 1,
-    0, 0, 1, 1
+  assert.deepEqual(Array.from(mesh.triangleCornerColors ?? []), [
+    255, 0, 0, 255,
+    0, 255, 0, 255,
+    0, 0, 255, 255
   ])
 })
 
@@ -87,10 +87,10 @@ test('OBJ colour channels clamp like BambuStudio and missing colours remain unde
   const mesh = parseObjMesh(encode([
     'v 0 0 0 2 -1 0.5 0.25', 'v 1 0 0', 'v 0 1 0 0 0 1', 'f 1 2 3'
   ].join('\n')))
-  assert.deepEqual(mesh.triangleCornerColors, [
-    1, 0, 0.5, 0.25,
+  assert.deepEqual(Array.from(mesh.triangleCornerColors ?? []), [
+    255, 0, 128, 64,
     0, 0, 0, 0,
-    0, 0, 1, 1
+    0, 0, 255, 255
   ])
 })
 
@@ -108,9 +108,13 @@ test('MTL diffuse colours paint each face through its active material', () => {
   ].join('\n')), { materialColors: materials })
 
   assert.equal(mesh.sourceColorMode, 'material')
-  assert.deepEqual(mesh.triangleCornerColors, [
-    1, 0, 0.25, 1, 1, 0, 0.25, 1, 1, 0, 0.25, 1,
-    0, 0.5, 1, 0.5, 0, 0.5, 1, 0.5, 0, 0.5, 1, 0.5
+  assert.deepEqual(Array.from(mesh.triangleCornerColors ?? []), [
+    255, 0, 64, 255,
+    255, 0, 64, 255,
+    255, 0, 64, 255,
+    0, 128, 255, 128,
+    0, 128, 255, 128,
+    0, 128, 255, 128
   ])
 })
 
@@ -121,10 +125,10 @@ test('vertex colours take precedence while MTL fills otherwise-uncoloured corner
   ].join('\n')), { materialColors: materials })
 
   assert.equal(mesh.sourceColorMode, 'vertex')
-  assert.deepEqual(mesh.triangleCornerColors, [
-    1, 0, 0, 1,
-    0, 0, 1, 1,
-    0, 0, 1, 1
+  assert.deepEqual(Array.from(mesh.triangleCornerColors ?? []), [
+    255, 0, 0, 255,
+    0, 0, 255, 255,
+    0, 0, 255, 255
   ])
 })
 
@@ -180,7 +184,7 @@ test('OBJ map_Kd textures use independent UV indices and flip the OBJ V axis', a
   assert.equal(mesh.triangleCornerColors?.length, mesh.indices.length * 4)
   const colors = new Set<string>()
   for (let offset = 0; offset < mesh.triangleCornerColors!.length; offset += 4) {
-    colors.add(mesh.triangleCornerColors!.slice(offset, offset + 3).map((value) => Math.round(value * 16)).join(','))
+    colors.add(Array.from(mesh.triangleCornerColors!.subarray(offset, offset + 3), (value) => Math.round(value / 16)).join(','))
   }
   assert.ok(colors.size > 4, 'subdivision should retain texture detail beyond the original corners')
 })
@@ -208,10 +212,10 @@ test('colours stay aligned when welding drops a degenerate triangle', () => {
     'v 0 1 0 1 1 0', 'f 1 2 3', 'f 1 3 4'
   ].join('\n')))
   assert.equal(mesh.indices.length, 3)
-  assert.deepEqual(mesh.triangleCornerColors, [
-    1, 0, 0, 1,
-    0, 0, 1, 1,
-    1, 1, 0, 1
+  assert.deepEqual(Array.from(mesh.triangleCornerColors ?? []), [
+    255, 0, 0, 255,
+    0, 0, 255, 255,
+    255, 255, 0, 255
   ])
 })
 
@@ -224,8 +228,8 @@ test('mesh merging preserves colours and inserts undefined corners for uncoloure
   ].join('\n')))
   const merged = mergeImportedMeshes([plain, coloured])
   assert.equal(merged.triangleCornerColors?.length, merged.indices.length * 4)
-  assert.deepEqual(merged.triangleCornerColors?.slice(0, 12), new Array(12).fill(0))
-  assert.deepEqual(merged.triangleCornerColors?.slice(12), coloured.triangleCornerColors)
+  assert.deepEqual(Array.from(merged.triangleCornerColors?.subarray(0, 12) ?? []), new Array(12).fill(0))
+  assert.deepEqual(merged.triangleCornerColors?.subarray(12), coloured.triangleCornerColors)
 })
 
 test('object and group markers do not split the mesh', () => {

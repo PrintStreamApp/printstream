@@ -32,7 +32,7 @@ const JPEG_START = Buffer.from([0xff, 0xd8])
 const JPEG_END = Buffer.from([0xff, 0xd9])
 
 const TLS_CAMERA_MODELS = new Set<Printer['model']>(['P1S', 'P1P', 'A1', 'A1mini'])
-const RTSP_CAMERA_MODELS = new Set<Printer['model']>(['X1', 'X1C', 'X1E', 'X2D', 'P2S', 'H2D', 'H2DPRO', 'H2C', 'H2S'])
+const RTSP_CAMERA_MODELS = new Set<Printer['model']>(['X1', 'X1C', 'X1E', 'X2D', 'P2S', 'H2D', 'H2DPRO', 'H2C', 'H2S', 'H3C', 'P3C'])
 let hasFfmpegCache: boolean | null = null
 const preferredRtspCameraUrls = new Map<string, string>()
 

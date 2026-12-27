@@ -685,7 +685,10 @@ export function createAppTheme(palette: PrintStreamThemePalette) {
             minWidth: 0,
             maxWidth: 'calc(100vw - 24px)',
             maxHeight: 'min(40vh, 280px)',
-            overflow: 'auto'
+            overflow: 'auto',
+            // Swiping a dialog moves an open list along with its field. Once the field is out of sight the
+            // list would cover the dialog's header, or hang off the screen. Hidden, it loses focus and closes.
+            '&[data-popper-reference-hidden]': { visibility: 'hidden', pointerEvents: 'none' }
           }
         }
       },

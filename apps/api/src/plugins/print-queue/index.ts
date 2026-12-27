@@ -28,9 +28,13 @@ export function createPrintQueuePlugin(): ApiPlugin {
       })
       context.printerEvents.on('print-job.started', handlers.onStarted)
       context.printerEvents.on('print-job.finished', handlers.onFinished)
+      context.printerEvents.on('print-dispatch.refused-busy', handlers.onRefusedBusy)
+      context.printerEvents.on('print-dispatch.retried', handlers.onRetried)
       context.onShutdown(() => {
         context.printerEvents.off('print-job.started', handlers.onStarted)
         context.printerEvents.off('print-job.finished', handlers.onFinished)
+        context.printerEvents.off('print-dispatch.refused-busy', handlers.onRefusedBusy)
+        context.printerEvents.off('print-dispatch.retried', handlers.onRetried)
       })
     }
   }

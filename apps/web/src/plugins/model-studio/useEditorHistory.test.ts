@@ -202,7 +202,7 @@ test('a saved project is clean, and undoing a saved settings edit is dirty again
 
   act(() => { result.current.sliceConfigForPanel!.selectPrinter({ id: 'printer-b' } as never) })
   refresh()
-  act(() => { result.current.markSaved() })
+  act(() => { result.current.markSaved(result.current.captureSavePoint()) })
   assert.equal(result.current.hasUnsavedChanges, false)
 
   act(() => { result.current.undo() })
@@ -265,7 +265,7 @@ test('saving re-baselines the target so Save greys and stays grey', () => {
   refresh()
   assert.equal(result.current.hasUnsavedChanges, true)
 
-  act(() => { result.current.markSaved() })
+  act(() => { result.current.markSaved(result.current.captureSavePoint()) })
   refresh()
   assert.equal(result.current.hasUnsavedChanges, false, 'the save baked exactly this target')
 
@@ -281,7 +281,7 @@ test('an editor-born project counts its seeded target as unsaved work until the 
   refresh()
   assert.equal(result.current.hasUnsavedChanges, true, 'a scaffold has no machine: the seed must be saved')
 
-  act(() => { result.current.markSaved() })
+  act(() => { result.current.markSaved(result.current.captureSavePoint()) })
   refresh()
   assert.equal(result.current.hasUnsavedChanges, false, 'saved: the target is now what the file carries')
 })
@@ -309,6 +309,47 @@ test('a material colour change is undoable, and a drag collapses into one step',
   act(() => { result.current.undo() })
   assert.deepEqual(coloursOf(controller.read().sessionSlots), { 1: '#ff0000' }, 'one undo returns to the colour before the drag')
   assert.equal(result.current.canUndo, false, 'the whole drag was a single step')
+})
+
+test('every edit of one material run moves the revision, and a save in between ends the run', () => {
+  const controller = makeController({ ...START, sessionSlots: [slot(1, 0, '#ff0000')] })
+  const { result, refresh } = renderHistory(controller)
+  const setColor = (color: string) => {
+    act(() => { result.current.sliceConfigForPanel!.setFilamentColors({ 1: color }) })
+    refresh()
+  }
+  setColor('#00ff00')
+  const started = result.current.projectRevisionRef.current
+  setColor('#00fe00')
+  assert.equal(result.current.projectRevisionRef.current, started + 1, 'folded into the step before, and still a change')
+
+  let written!: ReturnType<typeof result.current.captureSavePoint>
+  act(() => { written = result.current.captureSavePoint() })
+  setColor('#00fd00')
+  const afterEdit = result.current.projectRevisionRef.current
+  act(() => { result.current.markSaved(written) })
+  assert.equal(result.current.hasUnsavedChanges, true, 'the last colour is not in the file')
+  assert.equal(result.current.projectRevisionRef.current, afterEdit, 'saving is no change')
+})
+
+test('a printer picked while a save is being written stays unsaved, and undoing it is clean again', () => {
+  const controller = makeController(START)
+  const { result, refresh } = renderHistory(controller)
+  controller.setRetargetTarget({ printerProfileId: 'a', printerModel: 'C11' })
+  refresh()
+  let written!: ReturnType<typeof result.current.captureSavePoint>
+  act(() => { written = result.current.captureSavePoint() })
+
+  act(() => { result.current.sliceConfigForPanel!.selectPrinter({ id: 'printer-b' } as never) })
+  controller.setRetargetTarget({ printerProfileId: 'b', printerModel: 'H3C' })
+  refresh()
+  act(() => { result.current.markSaved(written) })
+  assert.equal(result.current.hasUnsavedChanges, true)
+
+  act(() => { result.current.undo() })
+  controller.setRetargetTarget({ printerProfileId: 'a', printerModel: 'C11' })
+  refresh()
+  assert.equal(result.current.hasUnsavedChanges, false)
 })
 
 test('undo past a save that removed a material puts the material back', () => {
@@ -469,5 +510,46 @@ test('an unused material with a verified unpainted source removes without replac
   assert.equal(view.result.current.sliceConfigForPanel!.filamentRemovalNeedsReplacement!(2), false)
   act(() => view.result.current.sliceConfigForPanel!.onRemoveFilament(2))
   assert.deepEqual(controller.read().sessionSlots?.map((entry) => entry.projectFilamentId), [1])
+  view.unmount()
+})
+
+test('using a mix instead of a material is one combined undo step', () => {
+  type EditorState = import('./lib/editorModel').EditorState
+  const controller = makeController({ ...START, sessionSlots: [slot(1, 0), slot(2, 1)] })
+  // One triangle painted with material 2, the material the mix will stand in for.
+  const stateRef: { current: EditorState | null } = { current: { plates: [], colorPaint: { '1:0': { 0: '8' } } } }
+  const recipe = { componentIds: [1, 4], ratios: [0.5, 0.5], gradient: false, gradientRange: [0.1, 0.9] as [number, number], gradientCurve: null, gradientPerPart: false, issues: [] }
+  const build = (): SliceSettingsController => ({
+    ...controller.build(),
+    projectFilaments: (controller.read().sessionSlots ?? []).map((entry) => ({ ...entry, usedOnSelectedPlate: true })),
+    // What the material list does: tell the host the mix's id, then add it and drop the material.
+    onReplaceWithMixedFilament: (_choice, replacedId, beforeCommit) => {
+      beforeCommit?.(3)
+      controller.setSessionSlots([...(controller.read().sessionSlots ?? []).filter((entry) => entry.projectFilamentId !== replacedId), slot(3, 0)])
+    }
+  })
+  const view = renderHook(({ config }) => useEditorHistory({
+    stateRef,
+    setState: (value) => { stateRef.current = typeof value === 'function' ? value(stateRef.current) : value },
+    setSelectedKey: () => {}, setActivePlateIndex: () => {}, setRebuildToken: () => {},
+    sliceConfig: config, usedFilamentIds: new Set([2]), supportOnlyFilamentIds: new Set()
+  }), { initialProps: { config: build() } })
+
+  let gradientSteps = 0
+  act(() => view.result.current.sliceConfigForPanel!.onReplaceWithMixedFilament(
+    { projectFilamentId: null, color: '#808080', type: 'PLA', mixedFilament: recipe }, 2, () => { gradientSteps += 1 }
+  ))
+  act(() => view.rerender({ config: build() }))
+  // The paint now names the mix (3) and the list holds it in place of material 2.
+  assert.notEqual(stateRef.current?.colorPaint?.['1:0']?.[0], '8')
+  assert.deepEqual(controller.read().sessionSlots?.map((entry) => entry.projectFilamentId), [1, 3])
+  assert.equal(gradientSteps, 1, 'the caller\'s own step runs inside the same edit')
+
+  // One undo puts back both the material and the paint that used it; nothing is left to undo.
+  act(() => view.result.current.undo())
+  act(() => view.rerender({ config: build() }))
+  assert.equal(stateRef.current?.colorPaint?.['1:0']?.[0], '8')
+  assert.deepEqual(controller.read().sessionSlots?.map((entry) => entry.projectFilamentId), [1, 2])
+  assert.equal(view.result.current.canUndo, false)
   view.unmount()
 })

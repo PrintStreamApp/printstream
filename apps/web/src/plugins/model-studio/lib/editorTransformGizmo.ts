@@ -1,5 +1,7 @@
 /**
- * Configures the editor's TransformControls handles for bed-bound manipulation.
+ * Configures the editor's TransformControls handles like BambuStudio's: Move has an arrow per axis
+ * and the bed plane, Scale no centre handle. The Z arrow sinks a model into the bed; a model left
+ * above the bed drops back onto it (`bedRest.ts`).
  * The three-stdlib gizmo is internal, so absent internals leave the stock control usable.
  * The viewport releases the update wrapper before disposing the control.
  */
@@ -14,13 +16,16 @@ type GizmoLayers = {
 }
 
 const REMOVED_HANDLES = {
-  translate: new Set(['XYZ', 'Z', 'YZ', 'XZ']),
+  translate: new Set(['XYZ', 'YZ', 'XZ']),
   scale: new Set(['XYZ'])
 }
 
-/** Keep the editor's fixed-direction translate handles after the library updates them. */
-function pinTranslateHandles(gizmo: GizmoLayers): void {
-  for (const group of [gizmo.gizmo?.translate, gizmo.picker?.translate]) {
+/**
+ * Keep the handles of Move and Scale on the positive side after the library updates them. Scaling one
+ * side relies on it: the side opposite a handle is the low one (`editorMultiSelectionDrag.ts`).
+ */
+function pinHandles(gizmo: GizmoLayers): void {
+  for (const group of [gizmo.gizmo?.translate, gizmo.picker?.translate, gizmo.gizmo?.scale, gizmo.picker?.scale]) {
     if (!group) continue
 
     for (const handle of group.children) {
@@ -43,7 +48,7 @@ function pinTranslateHandles(gizmo: GizmoLayers): void {
 }
 
 /**
- * Remove out-of-bed handles and pin translation arrows to positive X/Y.
+ * Remove the extra handles and pin the others to the positive axes.
  * Returns cleanup for the internal matrix update wrapper. The wrapper must run after the
  * library update because rendering invokes that update after the viewport's frame callback.
  */
@@ -70,7 +75,7 @@ export function configureEditorTransformGizmo(transform: TransformControls): () 
   const libraryUpdate = gizmo.updateMatrixWorld
   gizmo.updateMatrixWorld = (force?: boolean) => {
     libraryUpdate.call(gizmo, force)
-    pinTranslateHandles(gizmo)
+    pinHandles(gizmo)
   }
 
   return () => { gizmo.updateMatrixWorld = libraryUpdate }

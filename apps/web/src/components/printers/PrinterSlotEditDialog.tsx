@@ -32,6 +32,7 @@ export function PrinterSlotEditDialog({
     return (
       <ExternalSpoolEditModal
         printerId={printer.id}
+        printerModel={printer.model}
         status={status}
         spool={live.spool}
         spoolCount={status?.externalSpools.length ?? 0}

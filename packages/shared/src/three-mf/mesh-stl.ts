@@ -60,6 +60,10 @@ export function rebaseImportedMesh(mesh: ImportedMesh): { offset: { x: number; y
       target.positions[i + 2] = (target.positions[i + 2] ?? 0) - offset.z
     }
     target.bounds = computeMeshBounds(target.positions)
+    if (target.sourceOffset !== null) {
+      const { x, y, z } = target.sourceOffset ?? { x: 0, y: 0, z: 0 }
+      target.sourceOffset = { x: x + offset.x, y: y + offset.y, z: z + offset.z }
+    }
   }
   shift(mesh)
   for (const part of mesh.parts ?? []) shift(part.mesh)
@@ -100,19 +104,25 @@ export function weldImportedMeshVertices(mesh: ImportedMesh): ImportedMesh {
   }
   if (positions.length === mesh.positions.length) return mesh
   const indices: number[] = []
-  const triangleCornerColors = mesh.triangleCornerColors ? [] as number[] : undefined
+  // Colours move along with the triangles that stay; a dropped triangle takes its twelve bytes with it.
+  const sourceColors = mesh.triangleCornerColors
+  const keptColors = sourceColors ? new Uint8Array(sourceColors.length) : undefined
   for (let triangle = 0; triangle + 2 < mesh.indices.length; triangle += 3) {
     const a = remap[mesh.indices[triangle] ?? 0] ?? 0
     const b = remap[mesh.indices[triangle + 1] ?? 0] ?? 0
     const c = remap[mesh.indices[triangle + 2] ?? 0] ?? 0
     if (a === b || b === c || c === a) continue
-    indices.push(a, b, c)
-    if (triangleCornerColors) {
-      const colorOffset = triangle * 4
-      triangleCornerColors.push(...mesh.triangleCornerColors!.slice(colorOffset, colorOffset + 12))
+    if (sourceColors && keptColors) {
+      keptColors.set(sourceColors.subarray(triangle * 4, triangle * 4 + 12), indices.length * 4)
     }
+    indices.push(a, b, c)
   }
-  return { ...mesh, positions, indices, ...(triangleCornerColors ? { triangleCornerColors } : {}) }
+  return {
+    ...mesh,
+    positions,
+    indices,
+    ...(keptColors ? { triangleCornerColors: keptColors.slice(0, indices.length * 4) } : {})
+  }
 }
 
 /**
@@ -204,7 +214,9 @@ export function mergeImportedMeshes(meshes: ImportedMesh[]): ImportedMesh {
   const positions: number[] = []
   const indices: number[] = []
   const hasTriangleCornerColors = meshes.some((mesh) => mesh.triangleCornerColors != null)
-  const triangleCornerColors = hasTriangleCornerColors ? [] as number[] : undefined
+  const cornerCount = meshes.reduce((sum, mesh) => sum + mesh.indices.length, 0)
+  // Zero-filled, so an uncoloured sibling's corners read as "no colour" and later parts stay aligned.
+  const triangleCornerColors = hasTriangleCornerColors ? new Uint8Array(cornerCount * 4) : undefined
   const sourceColorMode = meshes.some((mesh) => mesh.sourceColorMode === 'texture')
     ? 'texture' as const
     : meshes.some((mesh) => mesh.sourceColorMode === 'vertex')
@@ -220,17 +232,10 @@ export function mergeImportedMeshes(meshes: ImportedMesh[]): ImportedMesh {
       positions.push(x, y, z)
       accumulator.add(x, y, z)
     }
-    for (const index of mesh.indices) indices.push(base + index)
-    if (triangleCornerColors) {
-      if (mesh.triangleCornerColors?.length === mesh.indices.length * 4) {
-        for (const channel of mesh.triangleCornerColors) triangleCornerColors.push(channel)
-      } else {
-        // An uncoloured sibling still needs explicit undefined corners so later parts stay aligned.
-        for (let channel = 0; channel < mesh.indices.length * 4; channel += 1) {
-          triangleCornerColors.push(0)
-        }
-      }
+    if (triangleCornerColors && mesh.triangleCornerColors?.length === mesh.indices.length * 4) {
+      triangleCornerColors.set(mesh.triangleCornerColors, indices.length * 4)
     }
+    for (const index of mesh.indices) indices.push(base + index)
   }
   return {
     positions,

@@ -24,6 +24,8 @@ test('every named role indexes the label it is named for', () => {
     brim: 'Brim',
     support: 'Support',
     supportInterface: 'Support interface',
+    supportTransition: 'Support transition',
+    supportIroning: 'Support ironing',
     primeTower: 'Prime tower',
     custom: 'Custom',
     flush: 'Flush'

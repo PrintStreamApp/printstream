@@ -11,10 +11,11 @@ import type { Router } from 'express'
 import {
   getPrinterPrintStartOptions,
   isDirectPrintableFileName,
-  printerModelHasDualNozzles,
+  printerModelHasMultipleExternalSpools,
   printerStoragePrintSchema,
   printStartOptionSelectionSchema,
   PRINTS_DISPATCH_PRINTER_STORAGE_SCOPE,
+  type LocalizedText,
   type Printer,
   type PrinterStatus,
   text
@@ -23,7 +24,8 @@ import { annotateRequestAuditLog, printOverrideAuditMetadata } from '../lib/audi
 import { requireRequestPermission } from '../lib/authorization.js'
 import { badRequest, conflict, notFound } from '../lib/http-error.js'
 import { requireWorkspaceOwnedConnectedPrinter } from '../lib/printer-access.js'
-import { assertAutomaticPrintCompatibility } from '../lib/print-filament-compatibility.js'
+import { assertAutomaticPrintCompatibility, assertPrintTraysUsable } from '../lib/print-filament-compatibility.js'
+import { printStartNeeds, printStartRefusal } from '../lib/print-start-checks.js'
 import {
   buildProjectFilePrintCommand,
   getPrintSourceKind,
@@ -106,6 +108,14 @@ export function registerPrinterStoragePrintRoute(router: Router): void {
         )
         throw error
       }
+    } else {
+      assertPrintTraysUsable(null, {
+        plate: parsed.data.plate,
+        printerModel: printer.model,
+        printerStatus: printerManager.getStatus(printer.id),
+        amsMapping: parsed.data.amsMapping,
+        isProject: false
+      })
     }
 
     // Resolve deselected objects to the instance identify_ids the firmware skips on,
@@ -152,6 +162,7 @@ export function registerPrinterStoragePrintRoute(router: Router): void {
     const blocked = printGuards.evaluate({ printerId: printer.id, source: 'reprint' })
     if (blocked) throw conflict(blocked.reason ?? text('error.printing.blocked-by-plugin'))
     printDispatcher.assertNoActiveDispatchForPrinter(printer.id)
+    printDispatcher.assertPrinterAllowsPrintStart(printer.id)
     // Pre-generate the tracked job id so the post-start skip fallback can be armed
     // BEFORE the start command publishes (a fast printer status cannot slip through the
     // gap) with the same strong job-id match the dispatcher uses: `print-job.started`
@@ -166,7 +177,18 @@ export function registerPrinterStoragePrintRoute(router: Router): void {
         objectIds: skipIdentifyIds
       })
       : null
-    const trackedJobId = await startTrackedPrintJob({
+    // Size and flow stay ungraded for a file from the printer's own storage, as in BambuStudio.
+    const startNeeds = printStartNeeds({
+      printerModel: printer.model,
+      index: storageThreeMfIndex,
+      plate: parsed.data.plate,
+      amsMapping: parsed.data.amsMapping,
+      isProject: sourceKind === '3mf',
+      gradeNozzles: false
+    })
+    // Looked at once more in the call that publishes, because recording the job waits on the database.
+    let lateRefusal: LocalizedText | null = null
+    const trackedJobId = await printDispatcher.startWhileReserved(printer.id, () => startTrackedPrintJob({
       jobId,
       printerId: printer.id,
       jobName,
@@ -188,33 +210,37 @@ export function registerPrinterStoragePrintRoute(router: Router): void {
         skippedInstanceIds: skipIdentifyIds,
         calibrationOption: null
       },
-      publish: () => printerManager.publishCommand(printer.id, {
-        print: buildProjectFilePrintCommand({
-          remoteName,
-          param: printParam,
-          subtaskName: jobName,
-          submissionId,
-          bedLevel: normalizedOptions.bedLevel,
-          flowCalibration: normalizedOptions.flowCalibration,
-          vibrationCompensation: normalizedOptions.vibrationCompensation,
-          firstLayerInspection: normalizedOptions.firstLayerInspection,
-          filamentDynamicsCalibration: normalizedOptions.filamentDynamicsCalibration,
-          nozzleOffsetCalibration: normalizedOptions.nozzleOffsetCalibration,
-          timelapse: normalizedOptions.timelapse,
-          timelapseStorage: normalizedOptions.timelapseStorage,
-          externalFilamentChangeAssist: normalizedOptions.externalFilamentChangeAssist,
-          useAms: parsed.data.useAms,
-          amsMapping: parsed.data.amsMapping,
-          dualNozzles: printerModelHasDualNozzles(printer.model),
-          skipObjects: skipIdentifyIds
+      publish: () => {
+        lateRefusal = printStartRefusal(startNeeds, printerManager.getStatus(printer.id))
+        return lateRefusal ? 'refused' : printerManager.publishCommand(printer.id, {
+          print: buildProjectFilePrintCommand({
+            remoteName,
+            param: printParam,
+            subtaskName: jobName,
+            submissionId,
+            bedLevel: normalizedOptions.bedLevel,
+            flowCalibration: normalizedOptions.flowCalibration,
+            vibrationCompensation: normalizedOptions.vibrationCompensation,
+            firstLayerInspection: normalizedOptions.firstLayerInspection,
+            filamentDynamicsCalibration: normalizedOptions.filamentDynamicsCalibration,
+            nozzleOffsetCalibration: normalizedOptions.nozzleOffsetCalibration,
+            timelapse: normalizedOptions.timelapse,
+            timelapseStorage: normalizedOptions.timelapseStorage,
+            externalFilamentChangeAssist: normalizedOptions.externalFilamentChangeAssist,
+            useAms: parsed.data.useAms,
+            amsMapping: parsed.data.amsMapping,
+            multipleExternalSpools: printerModelHasMultipleExternalSpools(printer.model),
+            skipObjects: skipIdentifyIds
+          })
         })
-      })
-    }).catch((error: unknown) => {
+      }
+    })).catch((error: unknown) => {
       disarmPostStartSkip?.()
       throw error
     })
     if (!trackedJobId) {
       disarmPostStartSkip?.()
+      if (lateRefusal) throw conflict(lateRefusal)
       throw badRequest(text('error.printers.command-not-delivered'))
     }
     annotateRequestAuditLog(request, {

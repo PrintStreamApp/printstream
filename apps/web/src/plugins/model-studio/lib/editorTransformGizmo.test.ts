@@ -11,7 +11,7 @@ function handle(name: string, tag?: string): THREE.Object3D {
   return object
 }
 
-test('editor gizmo removes out-of-bed handles from every layer and restores its update on release', () => {
+test('editor gizmo keeps an arrow per axis in every layer and restores its update on release', () => {
   const modes = () => ({ translate: new THREE.Group(), scale: new THREE.Group() })
   const gizmo = {
     gizmo: modes(),
@@ -39,6 +39,9 @@ test('editor gizmo removes out-of-bed handles from every layer and restores its 
   edgeOn.visible = false
   gizmo.gizmo.translate.add(forward, backward, edgeOn)
 
+  const scaleHandle = gizmo.gizmo.scale.children.find((child) => child.name === 'X')!
+  scaleHandle.scale.x = -1
+
   const transform = {
     gizmo,
     setSpace(next: string) { space = next }
@@ -47,13 +50,14 @@ test('editor gizmo removes out-of-bed handles from every layer and restores its 
 
   assert.equal(space, 'world')
   for (const layer of [gizmo.gizmo, gizmo.picker, gizmo.helper]) {
-    assert.deepEqual(layer.translate.children.slice(0, 3).map((child) => child.name), ['X', 'Y', 'XY'])
+    assert.deepEqual(layer.translate.children.slice(0, 4).map((child) => child.name), ['Z', 'X', 'Y', 'XY'])
     assert.deepEqual(layer.scale.children.map((child) => child.name), ['X', 'Y'])
   }
 
   gizmo.updateMatrixWorld(true)
   assert.equal(gizmo.gizmo.translate.position.x, 1)
   assert.equal(forward.scale.x, 1)
+  assert.equal(scaleHandle.scale.x, 1, 'the side opposite a scale handle is always the low one')
   assert.equal(forward.visible, true)
   assert.equal(backward.visible, false)
   assert.equal(edgeOn.scale.x, -1e-10)

@@ -84,6 +84,41 @@ export const machineSettingsCatalog: ProcessSettingsCatalog = {
             },
             {
               "keys": [
+                "default_ams_type"
+              ]
+            },
+            {
+              "keys": [
+                "ams_filament_load_time_ams"
+              ]
+            },
+            {
+              "keys": [
+                "ams_filament_unload_time_ams"
+              ]
+            },
+            {
+              "keys": [
+                "ams_filament_load_time_ams_lite"
+              ]
+            },
+            {
+              "keys": [
+                "ams_filament_unload_time_ams_lite"
+              ]
+            },
+            {
+              "keys": [
+                "ams_filament_load_time_n3f_s"
+              ]
+            },
+            {
+              "keys": [
+                "ams_filament_unload_time_n3f_s"
+              ]
+            },
+            {
+              "keys": [
                 "machine_switch_extruder_time"
               ]
             },
@@ -122,11 +157,6 @@ export const machineSettingsCatalog: ProcessSettingsCatalog = {
         {
           "title": "Accessory",
           "lines": [
-            {
-              "keys": [
-                "nozzle_type"
-              ]
-            },
             {
               "keys": [
                 "auxiliary_fan"
@@ -452,6 +482,18 @@ export const machineSettingsCatalog: ProcessSettingsCatalog = {
           ]
         },
         {
+          "title": "Printing by object G-code",
+          "lines": [
+            {
+              "keys": [
+                "printing_by_object_gcode"
+              ],
+              "code": true,
+              "height": 5
+            }
+          ]
+        },
+        {
           "title": "Before layer change G-code",
           "lines": [
             {
@@ -481,6 +523,18 @@ export const machineSettingsCatalog: ProcessSettingsCatalog = {
             {
               "keys": [
                 "time_lapse_gcode"
+              ],
+              "code": true,
+              "height": 5
+            }
+          ]
+        },
+        {
+          "title": "Clumping Detection G-code",
+          "lines": [
+            {
+              "keys": [
+                "wrapping_detection_gcode"
               ],
               "code": true,
               "height": 5
@@ -669,6 +723,77 @@ export const machineSettingsCatalog: ProcessSettingsCatalog = {
       "min": 0,
       "default": "0"
     },
+    "default_ams_type": {
+      "type": "enum",
+      "label": "Default AMS type",
+      "tooltip": "The default AMS type used to estimate filament load/unload time, stored as the AMS timing type enum value. It comes from the printer preset and does not reflect the AMS currently attached to the machine.",
+      "mode": "advanced",
+      "default": "-1",
+      "enumValues": [
+        "0",
+        "1",
+        "2"
+      ],
+      "enumLabels": [
+        "AMS",
+        "AMS Lite",
+        "AMS 2 Pro/AMS HT"
+      ]
+    },
+    "ams_filament_load_time_ams": {
+      "type": "float",
+      "label": "AMS load time",
+      "tooltip": "Filament load time when printing with an AMS. For statistics only",
+      "sidetext": "s",
+      "mode": "advanced",
+      "min": 0,
+      "default": "0"
+    },
+    "ams_filament_unload_time_ams": {
+      "type": "float",
+      "label": "AMS unload time",
+      "tooltip": "Filament unload time when printing with an AMS. For statistics only",
+      "sidetext": "s",
+      "mode": "advanced",
+      "min": 0,
+      "default": "0"
+    },
+    "ams_filament_load_time_ams_lite": {
+      "type": "float",
+      "label": "AMS Lite load time",
+      "tooltip": "Filament load time when printing with an AMS Lite. For statistics only",
+      "sidetext": "s",
+      "mode": "advanced",
+      "min": 0,
+      "default": "0"
+    },
+    "ams_filament_unload_time_ams_lite": {
+      "type": "float",
+      "label": "AMS Lite unload time",
+      "tooltip": "Filament unload time when printing with an AMS Lite. For statistics only",
+      "sidetext": "s",
+      "mode": "advanced",
+      "min": 0,
+      "default": "0"
+    },
+    "ams_filament_load_time_n3f_s": {
+      "type": "float",
+      "label": "AMS 2 Pro/AMS HT load time",
+      "tooltip": "Filament load time when printing with an N3F or N3S. For statistics only",
+      "sidetext": "s",
+      "mode": "advanced",
+      "min": 0,
+      "default": "0"
+    },
+    "ams_filament_unload_time_n3f_s": {
+      "type": "float",
+      "label": "AMS 2 Pro/AMS HT unload time",
+      "tooltip": "Filament unload time when printing with an N3F or N3S. For statistics only",
+      "sidetext": "s",
+      "mode": "advanced",
+      "min": 0,
+      "default": "0"
+    },
     "machine_switch_extruder_time": {
       "type": "float",
       "label": "Extruder switch time",
@@ -722,27 +847,6 @@ export const machineSettingsCatalog: ProcessSettingsCatalog = {
       "mode": "advanced",
       "min": 0,
       "default": "120"
-    },
-    "nozzle_type": {
-      "type": "enum",
-      "vector": true,
-      "label": "Nozzle type",
-      "tooltip": "The metallic material of nozzle. This determines the abrasive resistance of nozzle, and what kind of filament can be printed",
-      "enumValues": [
-        "undefine",
-        "hardened_steel",
-        "stainless_steel",
-        "tungsten_carbide",
-        "brass"
-      ],
-      "enumLabels": [
-        "Undefine",
-        "Hardened steel",
-        "Stainless steel",
-        "Tungsten carbide",
-        "Brass"
-      ],
-      "mode": "develop"
     },
     "auxiliary_fan": {
       "type": "bool",
@@ -821,12 +925,13 @@ export const machineSettingsCatalog: ProcessSettingsCatalog = {
       "type": "enum",
       "vector": true,
       "label": "Default Nozzle Volume Type",
-      "tooltip": "Default Nozzle volume type for extruders in this printer",
+      "tooltip": "Default nozzle volume type for the nozzles in this printer",
       "enumValues": [
         "Standard",
         "High Flow",
         "Hybrid",
         "TPU High Flow",
+        "TPU285",
         "E3D High Flow"
       ],
       "enumLabels": [
@@ -834,6 +939,7 @@ export const machineSettingsCatalog: ProcessSettingsCatalog = {
         "High Flow",
         "Hybrid",
         "TPU High Flow",
+        "TPU285",
         "E3D High Flow"
       ],
       "mode": "develop",
@@ -1239,6 +1345,16 @@ export const machineSettingsCatalog: ProcessSettingsCatalog = {
       "default": "M104 S0 ; turn off temperature\nG28 X0  ; home X axis\nM84     ; disable motors\n",
       "isCode": true
     },
+    "printing_by_object_gcode": {
+      "type": "string",
+      "label": "Between Object Gcode",
+      "tooltip": "Insert Gcode between objects. This parameter will only come into effect when you print your models object by object",
+      "mode": "advanced",
+      "fullWidth": true,
+      "height": 5,
+      "default": "",
+      "isCode": true
+    },
     "before_layer_change_gcode": {
       "type": "string",
       "label": "Before layer change G-code",
@@ -1262,6 +1378,16 @@ export const machineSettingsCatalog: ProcessSettingsCatalog = {
     "time_lapse_gcode": {
       "type": "string",
       "label": "Time lapse G-code",
+      "tooltip": "",
+      "mode": "advanced",
+      "fullWidth": true,
+      "height": 5,
+      "default": "",
+      "isCode": true
+    },
+    "wrapping_detection_gcode": {
+      "type": "string",
+      "label": "Clumping detection G-code",
       "tooltip": "",
       "mode": "advanced",
       "fullWidth": true,

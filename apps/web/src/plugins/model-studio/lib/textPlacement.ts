@@ -6,15 +6,160 @@
  */
 import * as THREE from 'three'
 import type { Font } from 'opentype.js'
-import { isAddedPartMesh, isViewportAidMesh, printableMeshBox, rotorOf } from '../editorGeometry'
-import { dotVec, nearestSurfaceAt, worldTrianglesOf } from './textSceneGeometry'
-import { buildSurfaceTextSoup, buildTextSoup, glyphAdvances } from './textGeometry'
+import type { SceneEditPartSubtype } from '@printstream/shared'
 import {
-  arcOffsetNearest, loopLength, loopNearest, nearestFrame, reverseLoop, seatGlyphs, sliceSegments,
-  suggestUp
-} from './textSurfaceProjection'
+  isAddedPartMesh, isViewportAidMesh, partGroupRef, printableMeshBox, rotorOf, worldFaceNormal
+} from '../editorGeometry'
+import { nearestSurfaceAt, worldTrianglesOf } from './textSceneGeometry'
+import { buildSurfaceTextSoup, buildTextSoup } from './textGeometry'
+import { layoutText } from './textLayout'
+import { seatTextLines } from './textSurfaceLines'
+import { suggestUp } from './textSurfaceProjection'
+import { placeSoupExactly } from './threeMfPartTransform'
 import type { TextFontFace } from './textFonts'
-import type { TextToolValue } from './textToolValue'
+import { textGeometryOptions, type TextToolValue } from './textToolValue'
+
+/**
+ * A built placement as its consumers take it: the mesh, and the part transform that goes with it.
+ * `wrapped` absent reads as one flat block, which is what a caller that builds its own supplies.
+ * `block` is there when a flat text's `soup` is already in the host's frame, and is the same text as
+ * a plain block, for a part whose own transform counters the host.
+ */
+export type TextPlacement =
+  Omit<NonNullable<ReturnType<typeof buildTextPlacement>>, 'wrapped' | 'block'>
+  & { wrapped?: boolean; block?: Float32Array }
+
+/** Where a text's body lies against the surface it was placed on. */
+export type TextSeat = 'raised' | 'sunk'
+
+/**
+ * What a rebuild of EXISTING text knows that the builder's arguments cannot say.
+ *
+ * `buildTextPlacement` is reached through the editor's own callback, whose arguments are the host,
+ * an anchor and a normal. The commit sets this on the host group for the length of one build
+ * ({@link withTextRebuildContext}) instead of widening that callback.
+ */
+export interface TextRebuildContext {
+  /**
+   * Ordinals of the host's saved parts that are text. They are never a surface to place text on,
+   * as in BambuStudio (`EmbossJob.cpp:1588`): a saved Join text is printed geometry, so the text
+   * being re-edited would otherwise be projected onto its own old letters.
+   */
+  textPartIndices: ReadonlySet<number>
+  /** The seat the text being rebuilt takes, when its operation alone does not decide it. */
+  modifierSeat?: TextSeat
+  /** Our own text being rebuilt: the settings that build what is drawn, and what is drawn. */
+  standing?: { value: TextToolValue; node: THREE.Object3D }
+}
+
+/** Two unit normals this close are one direction. */
+const SAME_NORMAL = 1e-4
+
+const REBUILD_CONTEXT_KEY = 'textRebuildContext'
+
+/** Run one placement build with `context` visible to it, and take it away again whatever happens. */
+export async function withTextRebuildContext<T>(
+  group: THREE.Object3D,
+  context: TextRebuildContext,
+  build: () => Promise<T>
+): Promise<T> {
+  group.userData[REBUILD_CONTEXT_KEY] = context
+  try {
+    return await build()
+  } finally {
+    // A later rebuild that started while this one waited for its font has set its own.
+    if (group.userData[REBUILD_CONTEXT_KEY] === context) delete group.userData[REBUILD_CONTEXT_KEY]
+  }
+}
+
+function rebuildContextOf(group: THREE.Object3D): TextRebuildContext | null {
+  return (group.userData[REBUILD_CONTEXT_KEY] as TextRebuildContext | undefined) ?? null
+}
+
+/** Is this mesh drawn by one of the saved parts named in `partIndices`? */
+function belongsToPart(mesh: THREE.Object3D, partIndices: ReadonlySet<number>): boolean {
+  for (let node: THREE.Object3D | null = mesh; node; node = node.parent) {
+    const ref = partGroupRef(node)
+    if (ref) return partIndices.has(ref.partIndex)
+  }
+  return false
+}
+
+/**
+ * The host meshes text may be placed on.
+ *
+ * Viewport aids and helper volumes print nothing. ADDED parts are not landing surfaces either, and
+ * the text's OWN mesh is the one that matters: a rebuild would otherwise drop the ray onto the text
+ * placed by the previous rebuild and stack the new one on top of it, climbing by a thickness per
+ * keystroke until it floated clear of the model. That is what "floating over the middle of a bowl"
+ * was. A rebuild of existing text also names the host's SAVED text parts, for the same reason.
+ */
+function landingTargets(group: THREE.Object3D, context: TextRebuildContext | null): THREE.Mesh[] {
+  const targets: THREE.Mesh[] = []
+  group.traverse((node) => {
+    const mesh = node as THREE.Mesh
+    if (!mesh.isMesh || isViewportAidMesh(mesh)) return
+    if (isAddedPartMesh(mesh)) return
+    if (context && belongsToPart(mesh, context.textPartIndices)) return
+    targets.push(mesh)
+  })
+  return targets
+}
+
+/**
+ * The seat a text takes from its operation.
+ *
+ * A Join stands on the surface and a Cut lies in it. Everything else (a modifier, a support
+ * volume) changes how the model inside it is printed, so it belongs IN the surface too, as
+ * BambuStudio places every type but the Join (`EmbossJob.cpp:678`). It used to stand on the
+ * surface like a Join, where it modified nothing; text placed that way keeps its seat on a rebuild
+ * that is not a drag (`remembered`), so an edit of the form never moves it.
+ */
+export function textSeatFor(
+  operation: SceneEditPartSubtype,
+  placedAnew: boolean,
+  remembered?: TextSeat
+): TextSeat {
+  if (operation === 'normal_part') return 'raised'
+  if (operation === 'negative_part') return 'sunk'
+  return remembered ?? (placedAnew ? 'sunk' : 'raised')
+}
+
+/**
+ * How far the middle of a text's thickness sits from the surface along its normal, mm.
+ *
+ * A raised text reaches from its sink depth below the surface to its thickness above it, and a sunk
+ * one from the two together below up to the surface, as in BambuStudio (`EmbossJob.cpp:1287-1289`,
+ * `:2096`). The mesh is extruded symmetrically about its own middle, which is what this places.
+ */
+export function textSeatDepth(
+  value: Pick<TextToolValue, 'thickness' | 'embeddedDepth'>,
+  seat: TextSeat
+): number {
+  const { thickness, embeddedDepth } = value
+  return seat === 'sunk' ? -(thickness + embeddedDepth) / 2 : (thickness - embeddedDepth) / 2
+}
+
+/** The render node of the text being edited: a session-added part by key, else a saved one by ordinal. */
+export function textPartNode(
+  group: THREE.Object3D,
+  addedPartKey: string | null,
+  bakedPartIndex: number | null
+): THREE.Object3D | null {
+  let found: THREE.Object3D | null = null
+  if (addedPartKey) {
+    rotorOf(group).traverse((node) => {
+      if (node.userData.addedPartKey === addedPartKey) found = node
+    })
+  }
+  if (!found && bakedPartIndex != null) {
+    rotorOf(group).traverse((node) => {
+      const ref = node.userData.partRef as { partIndex: number } | undefined
+      if (ref?.partIndex === bakedPartIndex) found = node
+    })
+  }
+  return found
+}
 
 /**
  * Find the current world anchor when rebuilding text. A pointer hit wins; otherwise an added
@@ -28,29 +173,182 @@ export function textAnchorForEdit(
   bakedPartIndex: number | null
 ): THREE.Vector3 | null {
   if (pointed) return pointed.clone()
+  const node = textPartNode(group, addedPartKey, bakedPartIndex)
+  return node ? node.getWorldPosition(new THREE.Vector3()) : null
+}
 
-  let anchor: THREE.Vector3 | null = null
-  if (addedPartKey) {
-    rotorOf(group).traverse((node) => {
-      if (node.userData.addedPartKey === addedPartKey) {
-        anchor = node.getWorldPosition(new THREE.Vector3())
-      }
-    })
+/** A point on a surface and the direction the surface faces there, on the plate. */
+export interface SurfacePoint {
+  point: THREE.Vector3
+  normal: THREE.Vector3
+}
+
+/**
+ * The host surface nearest a point on the plate, or null for a host with no surface of its own.
+ *
+ * `context` names the saved text parts, so the text being rebuilt is not found as its own host.
+ */
+export function hostSurfaceNear(
+  group: THREE.Object3D,
+  point: THREE.Vector3,
+  context: TextRebuildContext | null = null
+): SurfacePoint | null {
+  return nearestSurfaceAt(point, landingTargets(group, context), printableMeshBox(group))
+}
+
+/**
+ * Whether an existing text's body lies in the surface it was placed on or stands on it, measured.
+ *
+ * Needed for one case only: a modifier, whose seat changed from raised to sunk. A file cannot say
+ * which rule built it, but the mesh can. The letters nearest the surface point are measured along
+ * its normal: a raised text reaches from its sink depth below the surface to its thickness above
+ * it, a sunk one from the two together below up to the surface, and the middle
+ * of what was measured is matched to the nearer of the two. Only the nearest letters are read, so a
+ * surface that curves away under the rest of the text does not enter into it.
+ *
+ * `thickness` and `embeddedDepth` are the existing text's, in plate millimetres. Null when the
+ * text has no mesh to measure.
+ */
+export function measuredTextSeat(
+  textNode: THREE.Object3D,
+  surface: SurfacePoint,
+  existing: Pick<TextToolValue, 'thickness' | 'embeddedDepth'>
+): TextSeat | null {
+  const normal = surface.normal.clone().normalize()
+  const offsets: Array<{ along: number; aside: number }> = []
+  let nearest = Infinity
+  forEachWorldVertex(textNode, (vertex) => {
+    const along = vertex.sub(surface.point).dot(normal)
+    const aside = vertex.addScaledVector(normal, -along).length()
+    offsets.push({ along, aside })
+    nearest = Math.min(nearest, aside)
+  })
+  if (offsets.length === 0) return null
+
+  // One thickness past the nearest vertex takes in both faces of the nearest letter and no more.
+  const reach = nearest + existing.thickness + existing.embeddedDepth
+  let lowest = Infinity
+  let highest = -Infinity
+  for (const offset of offsets) {
+    if (offset.aside > reach) continue
+    lowest = Math.min(lowest, offset.along)
+    highest = Math.max(highest, offset.along)
   }
-  if (!anchor && bakedPartIndex != null) {
-    rotorOf(group).traverse((node) => {
-      const ref = node.userData.partRef as { partIndex: number } | undefined
-      if (ref?.partIndex === bakedPartIndex) {
-        anchor = node.getWorldPosition(new THREE.Vector3())
-      }
-    })
+  const middle = (lowest + highest) / 2
+  const sunk = Math.abs(middle - textSeatDepth(existing, 'sunk'))
+  const raised = Math.abs(middle - textSeatDepth(existing, 'raised'))
+  return sunk < raised ? 'sunk' : 'raised'
+}
+
+/**
+ * The face normal a wrapped text of ours was built along, so a rebuild reads the same way.
+ *
+ * Released versions carried a face's normal onto the plate as if it were a direction, which is not
+ * square to the face on a host that is turned and then scaled unevenly. Text placed there was cut
+ * along a tilted plane, and rebuilding it along the true normal turns it about its anchor. Nothing
+ * in the record tells the two apart, so on such a host the text is built both ways with the settings
+ * it has and the one nearer to what is drawn wins. Everywhere else the two normals are the same.
+ */
+function normalOfStandingText(
+  surface: SurfacePoint & { object: THREE.Object3D },
+  standing: NonNullable<TextRebuildContext['standing']>,
+  build: (normal: THREE.Vector3) => TextPlacement | null
+): THREE.Vector3 {
+  const toPlate = new THREE.Matrix3().setFromMatrix4(surface.object.matrixWorld)
+  const released = surface.normal.clone().applyMatrix3(toPlate.clone().transpose()).applyMatrix3(toPlate).normalize()
+  if (released.distanceTo(surface.normal) < SAME_NORMAL) return surface.normal
+
+  const drawn: THREE.Vector3[] = []
+  forEachWorldVertex(standing.node, (vertex) => { drawn.push(vertex) })
+  const drawnReach = reachOf(drawn)
+
+  /** How far a build along `normal` ends up from what is drawn, mm. */
+  const missBy = (normal: THREE.Vector3): number => {
+    const built = build(normal)
+    if (!built) return Infinity
+    const matrix = new THREE.Matrix4()
+      .compose(built.position, new THREE.Quaternion().setFromEuler(built.rotation), built.scale)
+      .premultiply(built.rotor.matrixWorld)
+    const vertices: THREE.Vector3[] = []
+    for (let index = 0; index < built.soup.length; index += 3) {
+      vertices.push(new THREE.Vector3().fromArray(built.soup, index).applyMatrix4(matrix))
+    }
+    return Math.max(...reachOf(vertices).map((reach, index) => Math.abs(reach - drawnReach[index]!)))
   }
-  return anchor
+  return missBy(released) < missBy(surface.normal) ? released : surface.normal
+}
+
+/**
+ * How far a cloud of points reaches along each axis, edge and corner direction of a cube.
+ *
+ * Enough to tell a text from the same text turned a little, whatever order a file kept its
+ * vertices in and even when the font it was made in is not the one at hand.
+ */
+function reachOf(points: readonly THREE.Vector3[]): number[] {
+  const steps = [-1, 0, 1]
+  const directions = steps.flatMap((x) => steps.flatMap((y) => steps.map((z) => new THREE.Vector3(x, y, z))))
+    .filter((direction) => direction.lengthSq() > 0)
+    .map((direction) => direction.normalize())
+  return directions.map((direction) =>
+    points.reduce((most, point) => Math.max(most, point.dot(direction)), -Infinity))
+}
+
+/** Call `visit` with every vertex of a node's meshes, on the plate. The vector is the caller's to change. */
+function forEachWorldVertex(node: THREE.Object3D, visit: (vertex: THREE.Vector3) => void): void {
+  node.traverse((child) => {
+    const mesh = child as THREE.Mesh
+    const position = mesh.isMesh ? mesh.geometry.getAttribute('position') : null
+    if (!position) return
+    mesh.updateWorldMatrix(true, false)
+    for (let index = 0; index < position.count; index += 1) {
+      visit(new THREE.Vector3()
+        .fromBufferAttribute(position as THREE.BufferAttribute, index)
+        .applyMatrix4(mesh.matrixWorld))
+    }
+  })
+}
+
+/**
+ * Where something new lands on a host: its uppermost real surface near the middle.
+ *
+ * SAMPLE the footprint rather than betting on one ray. A single ray down the exact centre is what
+ * left text floating: measured on a divided storage box it returned NO hit at all, because the centre
+ * line passes through a gap between dividers, and the bounding box's top is thin air on any open or
+ * concave model. The highest hit wins, so nothing drops into a well beside that surface. Null when no
+ * ray hits anything, which a closed model cannot do.
+ */
+export function defaultSurfacePoint(
+  group: THREE.Object3D,
+  targets: readonly THREE.Mesh[] = landingTargets(group, null)
+): SurfacePoint | null {
+  const box = printableMeshBox(group)
+  if (box.isEmpty()) return null
+  const centre = box.getCenter(new THREE.Vector3())
+  const spanX = (box.max.x - box.min.x) / 4
+  const spanY = (box.max.y - box.min.y) / 4
+  const above = box.max.z + Math.max(box.max.z - box.min.z, 1)
+  const offsets: ReadonlyArray<readonly [number, number]> = [
+    [0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1], [-1, 1], [1, -1]
+  ]
+
+  let landing: THREE.Intersection | undefined
+  for (const [dx, dy] of offsets) {
+    const ray = new THREE.Raycaster(
+      new THREE.Vector3(centre.x + dx * spanX, centre.y + dy * spanY, above),
+      new THREE.Vector3(0, 0, -1)
+    )
+    const hit = ray.intersectObjects(targets as THREE.Mesh[], false)[0]
+    if (hit?.face && (!landing || hit.point.z > landing.point.z)) landing = hit
+  }
+  return landing?.face
+    ? { point: landing.point.clone(), normal: worldFaceNormal(landing.object, landing.face.normal) }
+    : null
 }
 
 /**
  * Build text on a host or re-seat it on the pointed surface during a drag.
  * The returned mesh coordinates are local to the host's rotor; null means no glyphs were built.
+ * `wrapped` says the mesh was built lying on the surface rather than as one flat block.
  */
 export function buildTextPlacement(
   group: THREE.Object3D,
@@ -60,60 +358,19 @@ export function buildTextPlacement(
   anchorWorld?: THREE.Vector3 | null,
   pointedNormal?: THREE.Vector3 | null
 ) {
-  const geometryOptions = {
-    text: textTool.text,
-    fontSize: textTool.fontSize,
-    thickness: textTool.thickness,
-    textGap: textTool.textGap,
-    rotateAngle: textTool.rotateAngle
-  }
+  const geometryOptions = textGeometryOptions(textTool)
   const soup = buildTextSoup(font, geometryOptions)
   if (soup.length === 0) return null
   const rotor = rotorOf(group)
   rotor.updateWorldMatrix(true, false)
-  // Land on real geometry. The bounding box's top is only a surface if the model HAS one at its
-  // XY centre; an open box or any concave shape has nothing there, and text placed on the box
-  // alone floats in mid air. So drop a ray from above the centre and take the first face it hits,
-  // falling back to the box only when the ray misses everything (which a closed model cannot do).
+  const context = rebuildContextOf(group)
+  // Land on real geometry, falling back to the top of the bounding box only when there is none.
   const box = printableMeshBox(group)
   const centre = box.isEmpty()
     ? new THREE.Vector3()
     : new THREE.Vector3((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, box.max.z)
-  const targets: THREE.Mesh[] = []
-  group.traverse((node) => {
-    const mesh = node as THREE.Mesh
-    if (!mesh.isMesh || isViewportAidMesh(mesh)) return
-    // ADDED parts are not landing surfaces, and the text's OWN mesh is the one that matters: a
-    // rebuild would otherwise drop the ray onto the text placed by the previous rebuild and stack
-    // the new one on top of it, climbing by a thickness per keystroke until it floated clear of
-    // the model. That is what "floating over the middle of a bowl" was.
-    if (isAddedPartMesh(mesh)) return
-    targets.push(mesh)
-  })
-  // SAMPLE the footprint rather than betting on one ray. A single ray down the exact centre is
-  // what left text floating: measured on a divided storage box it returned NO hit at all, because
-  // the centre line passes through a gap between dividers, so the code fell back to the bounding
-  // box top -- which on any open or concave model is thin air above the rim.
-  //
-  // The highest hit wins, so the text lands on the uppermost real surface near the middle rather
-  // than dropping into a well beside it.
-  const spanX = (box.max.x - box.min.x) / 4
-  const spanY = (box.max.y - box.min.y) / 4
-  const above = box.max.z + Math.max(box.max.z - box.min.z, 1)
-  let landing: THREE.Intersection | undefined
-  const offsets: ReadonlyArray<readonly [number, number]> = [
-    [0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1], [-1, 1], [1, -1]
-  ]
-  if (!anchorWorld) {
-    for (const [dx, dy] of offsets) {
-      const ray = new THREE.Raycaster(
-        new THREE.Vector3(centre.x + dx * spanX, centre.y + dy * spanY, above),
-        new THREE.Vector3(0, 0, -1)
-      )
-      const hit = ray.intersectObjects(targets, false)[0]
-      if (hit && (!landing || hit.point.z > landing.point.z)) landing = hit
-    }
-  }
+  const targets = landingTargets(group, context)
+  const landing = anchorWorld ? null : defaultSurfacePoint(group, targets)
   // TEXT LIVES ON A SURFACE. Both of these end at a point the model actually has geometry at,
   // because everything downstream -- the normal, the flat-versus-wrap decision, the cut contour --
   // is meaningless for a point floating in space. Measured on this project's hole insert, the
@@ -152,27 +409,21 @@ export function buildTextPlacement(
   // soup is extruded symmetrically about its own centre, so a Cut left on the surface would remove
   // only half its depth -- is applied along world UP rather than the host's local Z, which on a
   // flipped part pointed into the model instead of out of it.
-  const depth = textTool.operation === 'negative_part'
-    ? -(textTool.thickness / 2)
-    : textTool.thickness / 2 - textTool.embeddedDepth
+  //
+  // Which way that offset goes is the text's SEAT. A fresh text and a pointed one are placed anew;
+  // a rebuild around an anchor alone keeps the seat the text already has.
+  const placedAnew = !anchorWorld || Boolean(pointedNormal)
+  const depth = textSeatDepth(textTool, textSeatFor(textTool.operation, placedAnew, context?.modifierSeat))
   /** One flat block on the surface: the mode's own answer, and every surface path's fallback. */
   const flatPlacement = () => {
     const desiredWorld = new THREE.Matrix4().makeTranslation(
       worldPoint.x, worldPoint.y, worldPoint.z + depth
     )
     const local = new THREE.Matrix4().copy(rotor.matrixWorld).invert().multiply(desiredWorld)
-    const position = new THREE.Vector3()
-    const quaternion = new THREE.Quaternion()
-    const scale = new THREE.Vector3()
-    local.decompose(position, quaternion, scale)
-    return {
-      face,
-      soup,
-      position,
-      rotation: new THREE.Euler().setFromQuaternion(quaternion),
-      scale,
-      rotor
-    }
+    // A host stretched and then turned can only be countered with a slant, which goes into the mesh,
+    // as for a wrapped text.
+    const placed = placeSoupExactly(soup, local)
+    return { face, ...placed, ...(placed.soup === soup ? {} : { block: soup }), rotor, wrapped: false }
   }
   // SURFACE modes do not place a flat block at all: the text is built already lying on the
   // surface, so the geometry carries the placement and the part sits at the host's own origin.
@@ -183,10 +434,11 @@ export function buildTextPlacement(
   // would wrap around the entire perimeter instead of sitting where the user is looking.
   // BambuStudio's surface text likewise reads as flat on a flat face, so the flat path IS the
   // right answer here rather than a fallback.
-  const landedNormal = nearby?.normal
-    ?? (landing?.face
-      ? landing.face.normal.clone().transformDirection(landing.object.matrixWorld).normalize()
-      : new THREE.Vector3(0, 0, 1))
+  const standingNormal = textTool.surfaceMode !== 'horizontal' && context?.standing && !pointedNormal && snapped
+    ? normalOfStandingText(snapped, context.standing, (normal) =>
+      buildTextPlacement(group, context.standing!.value, face, font, anchorWorld, normal))
+    : null
+  const landedNormal = standingNormal ?? nearby?.normal ?? landing?.normal ?? new THREE.Vector3(0, 0, 1)
   // No flat-face gate: with the cut plane taken from the surface's own up direction, a flat face
   // yields a straight contour by construction, exactly as it does in Studio. The gate that used to
   // sit here was papering over the world-Z plane below it.
@@ -235,78 +487,40 @@ export function buildTextPlacement(
           .applyAxisAngle(landedNormal.clone().normalize(), THREE.MathUtils.degToRad(textTool.rotateAngle))
         return { x: rotated.x, y: rotated.y, z: rotated.z }
       })()
-    // The contour the POINTED point sits on, not the longest in the cut: a cut through a real part
-    // yields several (outer silhouette, recess wall, every bore) and the longest is almost always
-    // the silhouette, which is what made the text wrap "something invisible".
-    const loop = loopNearest(sliceSegments(hostSoup, seat, surfaceUp), seat)
-    // Orient the loop before anything is measured along it. Which way `chainLongestLoop` walked is
-    // an accident of its seed triangle, and that direction becomes the text's reading direction --
-    // walked the wrong way the glyph basis inverts (`yAxis = zAxis x xAxis`), so the letters come
-    // out mirrored AND laid down back to front. Both symptoms, one sign.
+    // One contour PER LINE, each cut at that line's own height, so a second line follows the
+    // surface where it is instead of repeating the first line's curve. Which contour of a cut,
+    // which way it reads, where the line starts on it and what a line does when its plane misses
+    // the object are all `seatTextLines`' rules.
     //
-    // `landedNormal` is the reference for which way is OUT, because it comes from the raycast's
-    // own face normal -- the value three.js RENDERS with -- rather than from a cross product,
-    // which is winding dependent and silently inverts on a mesh wound inconsistently.
-    const reference = nearestFrame(loop, worldPoint)
-    let reading = loop
-    if (reference) {
-      const facing = dotVec(reference.normal, landedNormal) < 0 ? -1 : 1
-      const outward = new THREE.Vector3(reference.normal.x, reference.normal.y, reference.normal.z)
-        .multiplyScalar(facing)
-      // Upright text reads along up x out. Degenerate on a floor or ceiling, where "upright" means
-      // nothing and the loop's own direction is as good an answer as any.
-      const desired = new THREE.Vector3(surfaceUp.x, surfaceUp.y, surfaceUp.z).cross(outward)
-      if (desired.lengthSq() > 0.01) {
-        desired.normalize()
-        const tangent = new THREE.Vector3(
-          reference.tangent.x, reference.tangent.y, reference.tangent.z
-        )
-        if (tangent.dot(desired) < 0) reading = reverseLoop(loop)
-      }
-    }
-    const advances = glyphAdvances(font, geometryOptions)
-    // Centred on the point the text was placed at, NOT on the loop's start. The loop begins at
-    // whichever triangle the chainer seeded from, so seating from zero wrapped the text properly
-    // and then put it on the far side of the model from the pointer.
-    const runLength = advances.reduce((sum, advance) => sum + advance, 0)
-    // Keep the WHOLE run on the contour by sliding it, rather than letting the ends fall off:
-    // `seatGlyphs` drops any glyph running past the end of an OPEN contour, which loses letters
-    // from text placed near one. A closed contour is exempt -- a bore wraps, so there is no end to
-    // slide from, and clamping would drag the text off the point the user placed it at.
-    let start = arcOffsetNearest(reading, worldPoint) - runLength / 2
-    const first = reading[0]
-    const last = reading[reading.length - 1]
-    const closed = first != null && last != null
-      && Math.hypot(last.b.x - first.a.x, last.b.y - first.a.y, last.b.z - first.a.z) < 1e-3
-    const spanLength = loopLength(reading)
-    if (!closed && spanLength > runLength) {
-      start = Math.min(Math.max(start, 0), spanLength - runLength)
-    }
-    // A contour SHORTER than the run cannot hold it: a closed one wraps the text over itself and
-    // a knot of overlapping letters is what reaches the user. Falling through to flat placement is
-    // the honest answer -- text that is visibly not wrapped beats text tangled into a ball.
-    if (spanLength < runLength) return flatPlacement()
-    const frames = seatGlyphs(reading, advances, start)
-    if (frames.some(Boolean)) {
-      // Same outward reference as the loop orientation above, for the same reason.
-      const facing = reference && dotVec(reference.normal, landedNormal) < 0 ? -1 : 1
+    // Null means the text cannot be seated as a whole: no contour at that height, or one shorter
+    // than a line. Falling through to flat placement is the honest answer -- text that is visibly
+    // not wrapped beats text tangled into a ball, or silently adding nothing.
+    const layout = layoutText(font, geometryOptions)
+    const lineFrames = seatTextLines({
+      hostSoup,
+      seat,
+      up: surfaceUp,
+      outward: { x: landedNormal.x, y: landedNormal.y, z: landedNormal.z },
+      lines: layout.lines.map((line) => ({
+        offset: line.offsetY,
+        advances: line.glyphs.map((glyph) => glyph.advance)
+      })),
+      align: textTool.horizontalAlign ?? 'center'
+    })
+    if (lineFrames) {
       // Stand each glyph off along the surface it sits on. The soup is extruded symmetrically
       // about its own centre, so a glyph left exactly on the contour is half inside the wall --
       // which on a Cut removes only half the depth asked for, and on a Join buries half the
       // letterform. Along the NORMAL, not world up, because that is the only direction that means
       // "out of the surface" for a wall as well as a floor.
-      const seated = frames.map((frame) => {
+      const seated = lineFrames.flat().map((frame) => {
         if (!frame) return null
-        const normal = {
-          x: frame.normal.x * facing, y: frame.normal.y * facing, z: frame.normal.z * facing
-        }
         return {
           ...frame,
-          normal,
           position: {
-            x: frame.position.x + normal.x * depth,
-            y: frame.position.y + normal.y * depth,
-            z: frame.position.z + normal.z * depth
+            x: frame.position.x + frame.normal.x * depth,
+            y: frame.position.y + frame.normal.y * depth,
+            z: frame.position.z + frame.normal.z * depth
           }
         }
       })
@@ -334,12 +548,12 @@ export function buildTextPlacement(
           position: localAnchor,
           rotation: new THREE.Euler(),
           scale: new THREE.Vector3(1, 1, 1),
-          rotor
+          rotor,
+          wrapped: true
         }
       }
     }
-    // No contour at that height (the plane missed, or the text is longer than an open arc):
-    // fall through to flat placement rather than silently adding nothing.
+    // Not seated, or seated and built nothing: fall through to flat placement.
   }
 
   return flatPlacement()

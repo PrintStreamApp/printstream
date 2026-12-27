@@ -2,28 +2,28 @@
  * Leaf presentational sub-components for the 3MF plate editor.
  *
  * These render no editor state of their own beyond trivial local UI state (drag
- * highlight, a focused field's draft string): the plate thumbnail strip, the gizmo
- * toolbar and its buttons, the keyboard-shortcut help popup, the manual transform
- * panel and its axis inputs, and the object list. The per-plate filament-change/
+ * highlight): the plate thumbnail strip, the gizmo toolbar and its buttons, and the
+ * object list. The manual transform panel is in ./TransformPanel and the shortcut
+ * help in ./KeyboardHelpButton. The per-plate filament-change/
  * pause sections and the filament option row live in the CORE
  * `components/library/PlateGcodeSections` (the prepare-print dialog renders them
  * too, and core must not import a plugin). Shared editor types/consts come from
  * ./editorGeometry; the filament-option shape is a type-only import from
  * ./EditorView (erased, no runtime cycle).
  */
-import { Fragment, memo, useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent, type MutableRefObject } from 'react'
+import { Fragment, memo, useMemo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import {
   Badge,
   Box,
   Button,
   buttonClasses,
   ButtonGroup,
+  Checkbox,
   Chip,
   CircularProgress,
   Dropdown,
   IconButton,
   iconButtonClasses,
-  Input,
   List,
   ListDivider,
   ListItem,
@@ -37,9 +37,11 @@ import {
   Tooltip,
   Typography
 } from '@mui/joy'
+import type { SxProps } from '@mui/joy/styles/types'
 import { listItemDecoratorClasses } from '@mui/joy/ListItemDecorator'
 import { partMemberKey, type PartMember, type PartRef, type PartSelection } from './lib/selectionModel'
 import AddRoundedIcon from '@mui/icons-material/AddRounded'
+import LibraryAddCheckRoundedIcon from '@mui/icons-material/LibraryAddCheckRounded'
 import CategoryRoundedIcon from '@mui/icons-material/CategoryRounded'
 import ContentCutRoundedIcon from '@mui/icons-material/ContentCutRounded'
 import DeleteRoundedIcon from '@mui/icons-material/DeleteRounded'
@@ -59,13 +61,12 @@ import ThreeSixtyRoundedIcon from '@mui/icons-material/ThreeSixtyRounded'
 import AspectRatioRoundedIcon from '@mui/icons-material/AspectRatioRounded'
 import VerticalAlignBottomRoundedIcon from '@mui/icons-material/VerticalAlignBottomRounded'
 import AutoFixHighRoundedIcon from '@mui/icons-material/AutoFixHighRounded'
-import HelpOutlineRoundedIcon from '@mui/icons-material/HelpOutlineRounded'
 import FlipRoundedIcon from '@mui/icons-material/FlipRounded'
 import JoinInnerRoundedIcon from '@mui/icons-material/JoinInnerRounded'
 import CompressRoundedIcon from '@mui/icons-material/CompressRounded'
 import LockRoundedIcon from '@mui/icons-material/LockRounded'
-import LockOpenRoundedIcon from '@mui/icons-material/LockOpenRounded'
 import GridViewRoundedIcon from '@mui/icons-material/GridViewRounded'
+import WarningRoundedIcon from '@mui/icons-material/WarningRounded'
 import AdjustRoundedIcon from '@mui/icons-material/AdjustRounded'
 import BlurOnRoundedIcon from '@mui/icons-material/BlurOnRounded'
 import BrushRoundedIcon from '@mui/icons-material/BrushRounded'
@@ -82,7 +83,7 @@ import { SettingsTuneButton } from '../../components/SettingsTuneButton'
 import { ActionMenuButton } from '../../components/ActionMenuButton'
 import { type ContextMenuAnchor } from './contextMenuChrome'
 import { EDITOR_POPUP_Z_INDEX } from './editorLayers'
-import { partSubtypeOptions, RESTING_GIZMO_MODE, type GizmoMode, type SelectedTransform, type TransformGizmoMode } from './editorGeometry'
+import { partSubtypeOptions, RESTING_GIZMO_MODE, type GizmoMode } from './editorGeometry'
 import { HELPER_VOLUME_SPECS, helperVolumeCssColor } from './lib/helperVolumes'
 import { BODY_PART_INDEX, addedPartHostId, effectivePartFilamentId, instanceVolumeRows, summarizeInstanceMaterial } from './lib/editorModel'
 import type { EditorAddedPart, EditorInstance, EditorPlate } from './lib/editorModel'
@@ -113,12 +114,6 @@ export const RAIL_HOVER_LABEL_SX = {
   }
 } as const
 
-/** Shared height for the axis-group headers so Scale's lock button cannot misalign the row. */
-const AXIS_HEADER_HEIGHT = 24
-
-/** Floor for one axis field: fits a signed two-decimal value plus its axis letter. */
-const AXIS_FIELD_MIN_WIDTH = 74
-
 /** Width of the vertical tool rail (sm+): icon buttons plus the button group's own border. */
 export const TOOL_RAIL_WIDTH = 40
 
@@ -129,6 +124,9 @@ export const TOOL_RAIL_WIDTH = 40
  */
 const OBJECT_LIST_GROUP = 'objects'
 const partListGroup = (instanceKey: string): string => `parts:${instanceKey}`
+
+/** The tool rail, a 320 px tool panel and the gaps around them: what has to fit beside the undo strip. */
+export const TOOL_PANEL_ROOM_PX = TOOL_RAIL_WIDTH + 12 + 320 + 16
 
 /**
  * Anchor for the floating tool panels (cut / measure / paint / brim ears / added part) so they
@@ -142,8 +140,18 @@ export const TOOL_PANEL_ANCHOR = {
   // second row the moment the tools group needed two. `EditorView` measures the strip and publishes
   // `--editor-chrome-height` on the viewport; the fallback is one row, for the frame before the
   // first measurement lands.
-  top: { xs: 'calc(var(--editor-chrome-height, 44px) + 12px)', sm: 8 },
+  // From `sm` up the panel stands beside the strip, or below it in a viewport too narrow for both.
+  top: { xs: 'calc(var(--editor-chrome-height, 44px) + 12px)', sm: 'var(--editor-tool-panel-top, 8px)' },
   left: { xs: 8, sm: TOOL_RAIL_WIDTH + 12 }
+} as const
+
+/**
+ * The room a tool panel has: on a phone what is left between the strip above it and the tools along
+ * the bottom edge, which would cover its last buttons. A panel that can be taller scrolls.
+ */
+export const TOOL_PANEL_FIT = {
+  maxHeight: { xs: 'calc(100% - var(--editor-chrome-height, 44px) - 64px)', sm: 'calc(100% - var(--editor-tool-panel-top, 8px) - 8px)' },
+  overflowY: 'auto'
 } as const
 
 
@@ -196,6 +204,8 @@ export function PlateThumbnailStrip({
   onRenamePlate,
   onEditPlateSettings,
   onReorderPlate,
+  onArrangeAllPlates,
+  arrangeAllPlatesDisabled = false,
   orientation = 'horizontal'
 }: {
   plates: EditorPlate[]
@@ -212,6 +222,14 @@ export function PlateThumbnailStrip({
   onEditPlateSettings: (index: number) => void
   /** Drop a plate into insertion gap `insertAt` (0-based, 0 = before the first plate). */
   onReorderPlate: (fromIndex: number, insertAt: number) => void
+  /**
+   * Arrange every plate of the project. Offered in each tile's menu, the plates' own menu, and in
+   * the tool rail's Arrange, which opens a choice when there are several plates. Left
+   * out, the row is not shown.
+   */
+  onArrangeAllPlates?: () => void
+  /** While the viewport is busy, as the tool rail's Auto-arrange is. */
+  arrangeAllPlatesDisabled?: boolean
   /**
    * Which way the strip runs. Vertical is a rail beside the viewport, chosen by
    * `choosePlateStripOrientation` when a horizontal band would letterbox the 3D area. Only the
@@ -290,6 +308,8 @@ export function PlateThumbnailStrip({
             // switch plates (a full scene rebuild) on top of the reorder's own switch.
             onClick={() => { if (!shouldSuppressClick()) onSelect(plate.index) }}
             onKeyDown={(event) => {
+              // Keys pressed on the options button or in its menu bubble here and are theirs.
+              if (event.target !== event.currentTarget) return
               if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(plate.index) }
             }}
             // Right-click opens this tile's options menu WITHOUT selecting the plate, matching the
@@ -437,6 +457,12 @@ export function PlateThumbnailStrip({
                     <Chip size="sm" variant="soft" color="primary" sx={{ ml: 'auto' }}>{overrideCount}</Chip>
                   )}
                 </MenuItem>
+                {onArrangeAllPlates && (
+                  <MenuItem disabled={arrangeAllPlatesDisabled} onClick={(event) => { event.stopPropagation(); onArrangeAllPlates() }}>
+                    <ListItemDecorator><GridViewRoundedIcon fontSize="small" /></ListItemDecorator>
+                    {tr('editor.plate-strip.arrange-all-plates')}
+                  </MenuItem>
+                )}
                 {plates.length > 1 && (
                   <MenuItem color="danger" onClick={(event) => { event.stopPropagation(); onRemovePlate(plate.index) }}>
                     <ListItemDecorator><DeleteRoundedIcon fontSize="small" /></ListItemDecorator>
@@ -481,7 +507,10 @@ interface ToolbarEntry {
   icon: JSX.Element
   active?: boolean
   disabled: boolean
-  onClick: () => void
+  /** Absent for a button that opens a `menu`. */
+  onClick?: () => void
+  /** Rows to choose from; the button then opens them instead of acting. */
+  menu?: ReactNode
 }
 
 /**
@@ -513,25 +542,15 @@ function ToolbarButton({ entry, layout, ...groupAttrs }: {
   // In the rail the label is already on screen while hovering, so a tooltip repeating it is
   // just noise: keep one only where the full label says more than the short caption.
   const tooltipTitle = layout === 'rail' && railLabel === entry.label ? '' : entry.label
-  return (
+  const rootProps = { ...groupAttrs, variant, color, disabled: entry.disabled, 'aria-label': entry.label }
+  const Root = (layout === 'icon' ? IconButton : Button) as typeof Button
+  const button = (content: ReactNode, sx?: SxProps) => (entry.menu
+    ? <MenuButton slots={{ root: Root }} slotProps={{ root: { ...rootProps, sx } }}>{content}</MenuButton>
+    : <Root {...rootProps} sx={sx} onClick={entry.onClick}>{content}</Root>)
+  const control = (
     <Tooltip title={tooltipTitle} placement={layout === 'rail' ? 'right' : 'bottom'}>
-      {layout === 'rail' ? (
-        <Button
-          {...groupAttrs}
-          variant={variant}
-          color={color}
-          disabled={entry.disabled}
-          onClick={entry.onClick}
-          aria-label={entry.label}
-          sx={{
-            justifyContent: 'flex-start',
-            gap: 0,
-            px: 0.75,
-            py: 0.5,
-            minWidth: 0,
-            '--Icon-fontSize': '1.125rem'
-          }}
-        >
+      {layout === 'rail' ? button(
+        <>
           {entry.icon}
           <Box
             component="span"
@@ -551,35 +570,25 @@ function ToolbarButton({ entry, layout, ...groupAttrs }: {
           >
             {railLabel}
           </Box>
-        </Button>
-      ) : layout === 'icon' ? (
-        <IconButton {...groupAttrs} variant={variant} color={color} disabled={entry.disabled} onClick={entry.onClick} aria-label={entry.label}>
-          {entry.icon}
-        </IconButton>
-      ) : (
-        <Button
-          {...groupAttrs}
-          variant={variant}
-          color={color}
-          disabled={entry.disabled}
-          onClick={entry.onClick}
-          aria-label={entry.label}
-          sx={{
-            flexDirection: 'column',
-            gap: 0.25,
-            minWidth: 0,
-            px: 1,
-            py: 0.5,
-            '--Icon-fontSize': '1.125rem'
-          }}
-        >
+        </>,
+        { justifyContent: 'flex-start', gap: 0, px: 0.75, py: 0.5, minWidth: 0, '--Icon-fontSize': '1.125rem' }
+      ) : layout === 'icon' ? button(entry.icon) : button(
+        <>
           {entry.icon}
           <Box component="span" sx={{ fontSize: '0.625rem', lineHeight: 1.1, whiteSpace: 'nowrap' }}>
             {entry.short ?? entry.label}
           </Box>
-        </Button>
+        </>,
+        { flexDirection: 'column', gap: 0.25, minWidth: 0, px: 1, py: 0.5, '--Icon-fontSize': '1.125rem' }
       )}
     </Tooltip>
+  )
+  if (!entry.menu) return control
+  return (
+    <Dropdown>
+      {control}
+      <Menu placement={layout === 'rail' ? 'right-start' : 'top'} sx={{ zIndex: EDITOR_POPUP_Z_INDEX }}>{entry.menu}</Menu>
+    </Dropdown>
   )
 }
 
@@ -591,7 +600,9 @@ export function GizmoToolbar({
   onChange,
   onDropToBed,
   onAutoOrient,
-  onArrangeAll,
+  onArrangePlate,
+  onArrangeAllPlates,
+  touchSelection,
   orientation = 'horizontal'
 }: {
   mode: GizmoMode
@@ -603,7 +614,14 @@ export function GizmoToolbar({
   onChange: (mode: GizmoMode) => void
   onDropToBed: () => void
   onAutoOrient: () => void
-  onArrangeAll: () => void
+  onArrangePlate: () => void
+  /**
+   * Arrange every plate. Given only when the project has several: Arrange then opens a choice of this
+   * plate or all of them, as Slice does, instead of a second button in the rail.
+   */
+  onArrangeAllPlates?: () => void
+  /** Selecting several objects by tapping them. Given only on a touch screen, which has no Ctrl. */
+  touchSelection?: { isActive: boolean; toggle: () => void } | null
   /**
    * `vertical` is the photo-editor left rail (sm+): icon-only buttons stacked down the
    * viewport's left edge. `horizontal` is the phone layout, a wrapping strip across the top.
@@ -630,6 +648,14 @@ export function GizmoToolbar({
       disabled: busy,
       onClick: () => onChange(RESTING_GIZMO_MODE)
     },
+    ...(touchSelection ? [{
+      key: 'selectSeveral',
+      label: tr('editor.tools.select-several'),
+      icon: <LibraryAddCheckRoundedIcon />,
+      active: touchSelection.isActive,
+      disabled: busy,
+      onClick: touchSelection.toggle
+    }] : []),
     ...([
       { value: 'translate', label: tr('editor.tools.move'), icon: <OpenWithRoundedIcon /> },
       { value: 'rotate', label: tr('editor.tools.rotate'), icon: <ThreeSixtyRoundedIcon /> },
@@ -667,7 +693,18 @@ export function GizmoToolbar({
   // Utilities that work without a selection: plate-wide arrange and measure
   // (still a mode, it highlights while active, but it never edits the scene).
   const utilities: ToolbarEntry[] = [
-    { key: 'arrange', label: tr('editor.tools.arrange'), short: tr('editor.tools.arrange-short'), icon: <GridViewRoundedIcon />, disabled: arrangeDisabled, onClick: onArrangeAll },
+    { key: 'arrange', label: tr('editor.tools.arrange'), short: tr('editor.tools.arrange-short'), icon: <GridViewRoundedIcon />, ...(onArrangeAllPlates
+      ? {
+        label: tr('editor.tools.arrange-short'),
+        disabled: busy,
+        menu: (
+          <>
+            <MenuItem disabled={arrangeDisabled} onClick={onArrangePlate}>{tr('editor.tools.arrange-this-plate')}</MenuItem>
+            <MenuItem onClick={onArrangeAllPlates}>{tr('editor.plate-strip.arrange-all-plates')}</MenuItem>
+          </>
+        )
+      }
+      : { disabled: arrangeDisabled, onClick: onArrangePlate }) },
     { key: 'measure', label: tr('editor.tools.measure'), icon: <StraightenRoundedIcon />, active: mode === 'measure', disabled: busy, onClick: () => onChange(mode === 'measure' ? RESTING_GIZMO_MODE : 'measure') },
     // Text needs no selection: with nothing selected it makes a model of its own, so it belongs
     // with the utilities rather than the selection tools.
@@ -705,307 +742,6 @@ export function GizmoToolbar({
   // Vertical: own the column layout so the two groups stack with a gap. Horizontal: stay
   // wrapper-free so the caller's flex-wrap strip can break the groups onto separate rows.
   return orientation === 'vertical' ? <Stack spacing={1}>{groups}</Stack> : groups
-}
-
-/** A small "?" affordance documenting the editor keyboard shortcuts. */
-/** A single keyboard-key chip, styled like markdown `code`/`<kbd>`. */
-function KeyCap({ children }: { children: React.ReactNode }) {
-  return (
-    <Box
-      component="kbd"
-      sx={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        px: 0.5,
-        minWidth: '1.4em',
-        justifyContent: 'center',
-        borderRadius: 'xs',
-        border: '1px solid',
-        borderColor: 'neutral.outlinedBorder',
-        borderBottomWidth: 2,
-        bgcolor: 'background.level1',
-        fontFamily: 'code',
-        fontSize: '0.7rem',
-        lineHeight: 1.7,
-        whiteSpace: 'nowrap'
-      }}
-    >
-      {children}
-    </Box>
-  )
-}
-
-export function KeyboardHelpButton() {
-  const { tr } = useTr()
-  const shortcuts: Array<{ keys: string[]; description: string }> = [
-    { keys: ['↑', '↓', '←', '→'], description: tr('editor.shortcuts.move-on-bed') },
-    { keys: ['Shift', '↑↓←→'], description: tr('editor.shortcuts.move-farther') },
-    { keys: ['Ctrl/Cmd', '↑↓←→'], description: tr('editor.shortcuts.fine-move') },
-    { keys: ['[', ']'], description: tr('editor.shortcuts.rotate-about-z') },
-    { keys: ['Del'], description: tr('editor.shortcuts.remove') },
-    { keys: ['Shift'], description: tr('editor.shortcuts.snap-rotation') }
-  ]
-  // Click-driven popup (not a hover Tooltip) so it also opens on touch devices.
-  return (
-    <Dropdown>
-      <MenuButton
-        slots={{ root: IconButton }}
-        slotProps={{ root: { size: 'sm', variant: 'soft', color: 'neutral', 'aria-label': tr('editor.shortcuts.title') } }}
-      >
-        <HelpOutlineRoundedIcon />
-      </MenuButton>
-      <Menu placement="bottom-start" sx={{ zIndex: EDITOR_POPUP_Z_INDEX, p: 1.25, maxWidth: 280 }}>
-        <Typography level="title-sm" sx={{ mb: 0.75 }}>{tr('editor.shortcuts.title')}</Typography>
-        <Stack spacing={0.5}>
-          {shortcuts.map((shortcut) => (
-            <Stack key={shortcut.description} direction="row" spacing={0.75} alignItems="center">
-              <Stack direction="row" spacing={0.25} sx={{ flexShrink: 0 }}>
-                {shortcut.keys.map((key, index) => (
-                  <KeyCap key={`${shortcut.description}-${index}`}>{key}</KeyCap>
-                ))}
-              </Stack>
-              <Typography level="body-xs">{shortcut.description}</Typography>
-            </Stack>
-          ))}
-        </Stack>
-      </Menu>
-    </Dropdown>
-  )
-}
-
-/**
- * Manual transform readout for the selected object: position (mm), rotation (deg), or per-axis
- * scale (%) with a uniform-lock toggle. Editing a field updates the live object + gizmo; values
- * reflect the current gizmo state.
- *
- * Shows the ONE group the active tool edits, not all three. BambuStudio does show all three at
- * once, but its panel is a docked sidebar with room for them; ours floats over the viewport, where
- * two-thirds of the widest chrome on screen being inert readouts costs the user real bed space and
- * invites edits that the current gizmo will not reflect.
- */
-export function TransformPanel({
-  transform,
-  mode,
-  heading,
-  uniformScale,
-  onToggleUniformScale,
-  onPosition,
-  onRotation,
-  onScale,
-  floating = false
-}: {
-  transform: SelectedTransform
-  /** Which tool is active, and therefore which axis group this panel shows. */
-  mode: TransformGizmoMode
-  /**
-   * Shown above the rows when the values describe something other than the selected
-   * object: e.g. a selected PART's object-local placement (BambuStudio's "Volume
-   * Operations" title). Omitted for the plain object transform.
-   */
-  heading?: string
-  uniformScale: boolean
-  onToggleUniformScale: (value: boolean) => void
-  onPosition: (axis: 'x' | 'y' | 'z', value: number) => void
-  onRotation: (axis: 'x' | 'y' | 'z', value: number) => void
-  onScale: (axis: 'x' | 'y' | 'z', value: number) => void
-  /**
-   * Floating over the viewport (the sm+ placement, top-centre) rather than docked in the
-   * sidebar: an elevated soft card with a shadow so it reads over the 3D scene, and tighter
-   * gaps so it stays compact.
-   */
-  floating?: boolean
-}) {
-  const { tr } = useTr()
-  return (
-    <Sheet
-      variant={floating ? 'soft' : 'outlined'}
-      sx={{
-        p: floating ? 0.75 : 1,
-        borderRadius: 'sm',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: floating ? 0.5 : 1,
-        ...(floating ? { boxShadow: 'md' } : {})
-      }}
-    >
-      {heading && <Typography level="body-xs" sx={{ fontWeight: 600 }}>{heading}</Typography>}
-      {mode === 'translate' && (
-        <AxisGroup label={tr('editor.transform.position')} values={transform.position} step={1} onChange={onPosition} />
-      )}
-      {mode === 'rotate' && (
-        <AxisGroup label={tr('editor.transform.rotation')} values={transform.rotationDeg} step={1} onChange={onRotation} />
-      )}
-      {mode === 'scale' && (
-        <AxisGroup
-          label={tr('editor.transform.scale')}
-          values={transform.scalePct}
-          step={1}
-          onChange={onScale}
-          action={
-            <Tooltip title={uniformScale ? tr('editor.transform.uniform-scale-locked') : tr('editor.transform.independent-axes')}>
-              <IconButton
-                size="sm"
-                variant={uniformScale ? 'solid' : 'outlined'}
-                color={uniformScale ? 'primary' : 'neutral'}
-                onClick={() => onToggleUniformScale(!uniformScale)}
-                aria-label={tr('editor.transform.toggle-uniform-scale')}
-                aria-pressed={uniformScale}
-                sx={{ flexShrink: 0, '--IconButton-size': `${AXIS_HEADER_HEIGHT}px` }}
-              >
-                {uniformScale ? <LockRoundedIcon fontSize="small" /> : <LockOpenRoundedIcon fontSize="small" />}
-              </IconButton>
-            </Tooltip>
-          }
-        />
-      )}
-    </Sheet>
-  )
-}
-
-/**
- * Performance wrapper around {@link TransformPanel} that OWNS the live transform values.
- *
- * The readout updates at drag frequency (~30x/sec). If those values lived in EditorView's state,
- * every tick would re-render the whole editor, including the object/part sidebar, which for a
- * many-part model is hundreds of Joy rows and janks the drag. Instead this component holds the
- * value locally and exposes its setter through `setterRef`, so the render loop pushes live values
- * straight here without touching EditorView. `initial` seeds it (and re-seeds on selection change,
- * which is low-frequency); during a drag `initial` is stable, so the seed effect never fights the
- * live pushes. Returns null until a value exists (mirrors the old `selectedTransform && …` gate).
- */
-export function LiveTransformPanel({
-  initial,
-  setterRef,
-  ...panelProps
-}: {
-  initial: SelectedTransform | null
-  /** EditorView-owned ref the render loop calls to push live values without a React re-render. */
-  setterRef: MutableRefObject<((value: SelectedTransform | null) => void) | null>
-} & Omit<Parameters<typeof TransformPanel>[0], 'transform'>) {
-  const [transform, setTransform] = useState<SelectedTransform | null>(initial)
-  // Re-seed when the selection changes (new `initial`); stable during a drag so live pushes win.
-  useEffect(() => { setTransform(initial) }, [initial])
-  // Publish the setter so EditorView's throttled panel sync can drive values imperatively.
-  useEffect(() => {
-    setterRef.current = setTransform
-    return () => { if (setterRef.current === setTransform) setterRef.current = null }
-  }, [setterRef])
-  if (!transform) return null
-  return <TransformPanel transform={transform} {...panelProps} />
-}
-
-/**
- * One labelled axis group (Position / Rotation / Scale).
- *
- * The header is a fixed-height row so every group's inputs sit on the same baseline:
- * Scale carries the uniform-lock button, and without a pinned height that one button made
- * its header taller and pushed the Scale fields out of line with the other two.
- */
-function AxisGroup({
-  label,
-  action,
-  values,
-  step,
-  onChange
-}: {
-  label: string
-  /** Optional header control (Scale's uniform-lock toggle); must fit AXIS_HEADER_HEIGHT. */
-  action?: React.ReactNode
-  values: { x: number; y: number; z: number }
-  step: number
-  onChange: (axis: 'x' | 'y' | 'z', value: number) => void
-}) {
-  return (
-    <Stack spacing={0.5} sx={{ minWidth: 0 }}>
-      <Stack
-        direction="row"
-        justifyContent="space-between"
-        alignItems="center"
-        spacing={0.5}
-        sx={{ minHeight: AXIS_HEADER_HEIGHT }}
-      >
-        <Typography level="body-xs" textColor="text.tertiary" noWrap>{label}</Typography>
-        {action}
-      </Stack>
-      <AxisInputs values={values} step={step} onChange={onChange} />
-    </Stack>
-  )
-}
-
-function AxisInputs({
-  values,
-  step,
-  onChange
-}: {
-  values: { x: number; y: number; z: number }
-  step: number
-  onChange: (axis: 'x' | 'y' | 'z', value: number) => void
-}) {
-  const axes: Array<'x' | 'y' | 'z'> = ['x', 'y', 'z']
-  return (
-    <Stack direction="row" spacing={0.5}>
-      {axes.map((axis) => (
-        <NumberField
-          key={axis}
-          axis={axis}
-          value={values[axis]}
-          step={step}
-          onCommit={(value) => onChange(axis, value)}
-        />
-      ))}
-    </Stack>
-  )
-}
-
-/**
- * A controlled numeric field that shows the live value but commits the user's edit
- * on change/blur. Keeps a local string while focused so dragging the gizmo does
- * not overwrite mid-edit, then snaps back to the live value on blur.
- */
-function NumberField({
-  axis,
-  value,
-  step,
-  onCommit
-}: {
-  axis: 'x' | 'y' | 'z'
-  value: number
-  step: number
-  onCommit: (value: number) => void
-}) {
-  const [draft, setDraft] = useState<string | null>(null)
-  const display = draft ?? roundForDisplay(value)
-  return (
-    <Input
-      size="sm"
-      type="number"
-      slotProps={{ input: { step, 'aria-label': `${axis.toUpperCase()} axis` } }}
-      value={display}
-      onFocus={() => setDraft(roundForDisplay(value))}
-      onChange={(event) => {
-        setDraft(event.target.value)
-        const parsed = Number.parseFloat(event.target.value)
-        if (Number.isFinite(parsed)) onCommit(parsed)
-      }}
-      onBlur={() => setDraft(null)}
-      startDecorator={<Typography level="body-xs" textColor="text.tertiary">{axis.toUpperCase()}</Typography>}
-      sx={{
-        // Room for a signed two-decimal value ("-152.57") plus the axis letter. Without a
-        // floor the flex row squeezed these until every value ellipsised to "1…".
-        flex: 1,
-        minWidth: AXIS_FIELD_MIN_WIDTH,
-        '--Input-decoratorChildHeight': '1rem',
-        '--Input-paddingInline': '0.375rem',
-        '--Input-gap': '0.25rem',
-        // An <input> should scroll its value, never ellipsise it.
-        '& input': { minWidth: 0, textOverflow: 'clip' }
-      }}
-    />
-  )
-}
-
-function roundForDisplay(value: number): string {
-  return (Math.round(value * 100) / 100).toString()
 }
 
 /**
@@ -1164,6 +900,7 @@ export function SliceMenuButton({
   slicing,
   disabled,
   disabledReason,
+  allPlatesDisabledReason = null,
   plateCount,
   onSliceAll,
   onSlicePlate
@@ -1171,6 +908,11 @@ export function SliceMenuButton({
   slicing: boolean
   disabled: boolean
   disabledReason?: string
+  /**
+   * Why only slicing every plate is unavailable: another plate has something that stops it. Shown in
+   * the row itself, because a disabled row gets no hover and a phone has none to give.
+   */
+  allPlatesDisabledReason?: string | null
   /** How many plates the project has; 1 collapses the menu to a plain button. */
   plateCount: number
   onSliceAll: () => void
@@ -1204,8 +946,8 @@ export function SliceMenuButton({
       : button
   }
   return (
-    // Soft: Save (solid, rightmost) is the footer's primary action. Both rows gate together:
-    // slicing one plate and slicing all of them are unavailable for the same reasons. Deliberately
+    // Soft: Save (solid, rightmost) is the footer's primary action. Both rows gate together, except
+    // where only another plate is the problem, which closes "all plates" alone. Deliberately
     // NOT disabled while a slice runs -- queueing another plate mid-slice is legitimate, which is
     // why `loading` and `disabled` are separate.
     <ActionMenuButton
@@ -1220,7 +962,15 @@ export function SliceMenuButton({
       menuSx={{ zIndex: EDITOR_POPUP_Z_INDEX }}
     >
       <MenuItem onClick={onSlicePlate}>{tr('editor.footer.slice-this-plate')}</MenuItem>
-      <MenuItem onClick={onSliceAll}>{tr('editor.footer.slice-all-plates')}</MenuItem>
+      <MenuItem disabled={allPlatesDisabledReason !== null} onClick={onSliceAll}>
+        {allPlatesDisabledReason === null ? tr('editor.footer.slice-all-plates') : (
+          <Stack sx={{ maxWidth: 280 }}>
+            <span>{tr('editor.footer.slice-all-plates')}</span>
+            {/* Not a Typography: the theme cuts those to one line inside a menu. */}
+            <Box component="span" sx={{ fontSize: 'xs', color: 'text.tertiary', whiteSpace: 'normal' }}>{allPlatesDisabledReason}</Box>
+          </Stack>
+        )}
+      </MenuItem>
     </ActionMenuButton>
   )
 }
@@ -1545,6 +1295,8 @@ interface ObjectListRowProps {
   /** This row is the primary selection; `extraSelected` is a Ctrl/Cmd-click member. */
   primarySelected: boolean
   extraSelected: boolean
+  /** Objects are being picked by tapping, so the row leads with a checkbox. */
+  isPicking?: boolean
   /**
    * The selected parts' member KEYS, ONLY when the selection belongs to this object.
    *
@@ -1592,6 +1344,8 @@ interface ObjectListRowProps {
    * ex-partners reading `xN`). Same reason `addedPartsSignature` exists.
    */
   linkedCount?: number
+  /** Marks an object whose mesh has reversed faces. */
+  hasReversedFaces?: boolean
   onSelect: (key: string, modifiers?: { additive?: boolean; range?: boolean }) => void
   onSelectPart?: (objectId: number, member: PartMember, modifiers: { additive: boolean; range: boolean }, instanceKey: string) => void
   onObjectContextMenu?: (key: string, position: ContextMenuAnchor) => void
@@ -1617,6 +1371,7 @@ const ObjectListRow = memo(function ObjectListRow({
   instance,
   primarySelected,
   extraSelected,
+  isPicking = false,
   selectedPartKeys,
   addedParts,
   bodyRow,
@@ -1628,6 +1383,7 @@ const ObjectListRow = memo(function ObjectListRow({
   resolveFilamentId,
   filamentOptions,
   linkedCount,
+  hasReversedFaces = false,
   onSelect,
   onSelectPart,
   onObjectContextMenu,
@@ -1706,15 +1462,25 @@ const ObjectListRow = memo(function ObjectListRow({
               }}
             >
               <Stack direction="row" spacing={0.5} alignItems="center" sx={{ width: '100%', minWidth: 0 }}>
-                <Tooltip title={printing ? tr('editor.objects.printable-toggle') : tr('editor.objects.skipped-toggle')} variant="soft">
-                  <Switch
+                {isPicking ? (
+                  <Checkbox
                     size="sm"
-                    checked={printing}
-                    onChange={() => onTogglePrintable(instance.key)}
-                    slotProps={{ input: { 'aria-label': tr('editor.objects.print-name', { name: instance.name }) } }}
+                    checked={primarySelected || extraSelected}
+                    onChange={() => onSelect(instance.key, { additive: true })}
+                    slotProps={{ input: { 'aria-label': tr('editor.objects.select-name', { name: instance.name }) } }}
                     sx={{ flexShrink: 0 }}
                   />
-                </Tooltip>
+                ) : (
+                  <Tooltip title={printing ? tr('editor.objects.printable-toggle') : tr('editor.objects.skipped-toggle')} variant="soft">
+                    <Switch
+                      size="sm"
+                      checked={printing}
+                      onChange={() => onTogglePrintable(instance.key)}
+                      slotProps={{ input: { 'aria-label': tr('editor.objects.print-name', { name: instance.name }) } }}
+                      sx={{ flexShrink: 0 }}
+                    />
+                  </Tooltip>
+                )}
                 <Typography
                   level="body-sm"
                   noWrap
@@ -1744,6 +1510,18 @@ const ObjectListRow = memo(function ObjectListRow({
                 >
                   {instance.name}
                 </Typography>
+                {hasReversedFaces && (
+                  <Tooltip title={tr('editor.objects.reversed-faces')}>
+                    <Box
+                      component="span"
+                      role="img"
+                      aria-label={tr('editor.objects.reversed-faces')}
+                      sx={{ display: 'inline-flex', flexShrink: 0, '--Icon-color': 'var(--joy-palette-warning-plainColor)' }}
+                    >
+                      <WarningRoundedIcon fontSize="small" />
+                    </Box>
+                  </Tooltip>
+                )}
                 {linkedCount != null && linkedCount > 1 && (
                   // Linkage is otherwise invisible: users discover it by editing one copy and
                   // watching another change. BambuStudio has the same ambiguity; we name it.
@@ -2098,11 +1876,13 @@ export const ObjectList = memo(function ObjectList({
   instances,
   selectedKey,
   extraSelectedKeys,
+  isPicking = false,
   partSelection,
   gizmoPart,
   onSelect,
   onSelectPart,
   linkedCopyCountFor,
+  reversedFaceKeys,
   onObjectContextMenu,
   onPartContextMenu,
   filamentColors,
@@ -2127,6 +1907,8 @@ export const ObjectList = memo(function ObjectList({
   selectedKey: string | null
   /** Additional multi-selected instance keys (Ctrl/Cmd-click). */
   extraSelectedKeys?: ReadonlyArray<string>
+  /** Objects are being picked by tapping (`useEditorTouchSelection`), so every row gets a checkbox. */
+  isPicking?: boolean
   /** Selected PARTS of one object (mutually exclusive with the object selection). */
   partSelection?: PartSelection | null
   /** The baked part currently holding the transform gizmo (row highlight). */
@@ -2142,6 +1924,8 @@ export const ObjectList = memo(function ObjectList({
    * the only place the editor tells the user that editing this object also edits its copies.
    */
   linkedCopyCountFor?: (instanceKey: string) => number
+  /** Instance keys whose mesh has reversed faces (`useEditorReversedFaces`). */
+  reversedFaceKeys?: ReadonlySet<string>
   /** Right-click on an object row: open the object context menu at the pointer. */
   onObjectContextMenu?: (key: string, position: ContextMenuAnchor) => void
   /** Right-click on a part row: open the part context menu at the pointer. */
@@ -2282,6 +2066,7 @@ export const ObjectList = memo(function ObjectList({
             primarySelected={instance.key === selectedKey
               && !(perObjectId != null && perObjectId === selectedPartsObjectId && selectedPartKeys.length > 0)}
             extraSelected={extraSelectedKeys?.includes(instance.key) ?? false}
+            isPicking={isPicking}
             selectedPartKeys={perObjectId != null && perObjectId === selectedPartsObjectId ? selectedPartKeys : null}
             bodyRow={instanceVolumeRows(instance, addedParts.length).showBodyRow}
             bodySubtype={bodySubtypeFor?.(instance) ?? null}
@@ -2294,6 +2079,7 @@ export const ObjectList = memo(function ObjectList({
             resolveFilamentId={resolveFilamentId}
             filamentOptions={filamentOptions}
             linkedCount={linkedCopyCountFor?.(instance.key) ?? 1}
+            hasReversedFaces={reversedFaceKeys?.has(instance.key)}
             onSelect={onSelect}
             onSelectPart={onSelectPart}
             onObjectContextMenu={onObjectContextMenu}

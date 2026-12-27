@@ -5,9 +5,10 @@
  * piece reconciliation plan. The caller publishes the changed state and refreshes the scene.
  */
 import { threeMfPartSubtypeCarriesFilament, type SceneEditPartSubtype } from '@printstream/shared'
-import * as THREE from 'three'
-import { decomposeThreeMfPartTransform } from './threeMfPartTransform'
-import { nextInstanceKey, type EditorState, type SvgArtworkPart } from './editorModel'
+import type * as THREE from 'three'
+import { centeredExtent, measuredExtent, reseatedPlacement } from './svgReseat'
+import { decomposeThreeMfPartTransform, type PartPlacement } from './threeMfPartTransform'
+import { nextInstanceKey, type EditorAddedPart, type EditorState, type SvgArtworkPart } from './editorModel'
 import type { StagedAddedPartGeometry } from './addedParts'
 import type { prepareSvgArtwork } from './svgArtworkPreparation'
 import type { planSvgReextrude } from './editorModel'
@@ -23,11 +24,16 @@ interface SvgReextrudeCommitOptions {
   state: EditorState
   hostId: number
   operation: SceneEditPartSubtype
+  /** The depth the pieces were extruded at, mm. */
+  thickness: number
   prepared: PreparedSvgArtwork
   plan: SvgReextrudePlan
   safety: SvgReextrudeSafety
   stagedPieces: ReadonlyArray<{ piece: SvgPieceSoup; staged: StagedAddedPartGeometry }>
-  dropPosition: THREE.Vector3
+  /** Where artwork with no piece left in the project goes. */
+  dropPlacement: PartPlacement
+  /** A saved part's own mesh, for artwork BambuStudio made, whose record does not describe it fully. */
+  savedPartBox?: (partIndex: number) => THREE.Box3 | null
   fallbackFilamentId: number
 }
 
@@ -38,11 +44,32 @@ export interface SvgReextrudeCommitResult {
   bakedStateChanged: boolean
 }
 
+/**
+ * Where a piece goes once it is extruded again: its own place, with the side that was on the surface
+ * still on it. `parts` are the host's session-added parts.
+ */
+function placementAfter(
+  options: SvgReextrudeCommitOptions, survivor: SvgArtworkPart, parts: readonly EditorAddedPart[]
+): PartPlacement | null {
+  const added = survivor.kind === 'added' ? parts.find((entry) => entry.key === survivor.key) : null
+  if (survivor.kind === 'added' && !added) return null
+  const isStudioMade = survivor.kind === 'baked' && survivor.record.widthMm === 0
+  const box = isStudioMade ? options.savedPartBox?.(survivor.partIndex) : null
+
+  return reseatedPlacement({
+    placement: survivor.kind === 'baked' ? decomposeThreeMfPartTransform(survivor.transform) : added!,
+    before: box ? measuredExtent(box) : centeredExtent(survivor.record.thickness),
+    operationBefore: survivor.operation,
+    operation: options.operation,
+    thickness: options.thickness
+  })
+}
+
 /** Mutate the live session only after staging and refusal checks have succeeded. */
 export function applyEditorSvgReextrude(options: SvgReextrudeCommitOptions): SvgReextrudeCommitResult {
   const {
     state, hostId, operation, prepared, plan, safety, stagedPieces,
-    dropPosition, fallbackFilamentId
+    dropPlacement, fallbackFilamentId
   } = options
   if (safety.refused) {
     console.error('[editor] refused SVG re-extrusion reached the commit stage')
@@ -56,6 +83,10 @@ export function applyEditorSvgReextrude(options: SvgReextrudeCommitOptions): Svg
   const survivorByPiece = new Map<number, SvgArtworkPart>(
     plan.replace.map(({ pieceIndex, survivor }) => [pieceKey(pieceIndex), survivor])
   )
+  // Every piece shares one origin, so a piece that comes back takes the place of any other.
+  const placements = new Map([...plan.replace.map(({ survivor }) => survivor), ...plan.remove]
+    .map((survivor) => [survivor, placementAfter(options, survivor, parts)]))
+  const sharedPlacement = [...placements.values()].find((placement) => placement != null) ?? dropPlacement
   let replacedCount = 0
   let addedCount = 0
 
@@ -66,7 +97,9 @@ export function applyEditorSvgReextrude(options: SvgReextrudeCommitOptions): Svg
 
     if (survivor?.kind === 'added') {
       const existing = parts.find((entry) => entry.key === survivor.key)
-      if (!existing) continue
+      const moved = placements.get(survivor)
+      if (!existing || !moved) continue
+      existing.position.copy(moved.position)
       existing.importId = staged.importId
       existing.soup = staged.soup
       existing.subtype = operation
@@ -82,7 +115,7 @@ export function applyEditorSvgReextrude(options: SvgReextrudeCommitOptions): Svg
 
     // A baked survivor has no editable soup. Its replacement inherits the part's own material
     // and full placement, not the host object's material or a translation alone.
-    const placement = survivor ? decomposeThreeMfPartTransform(survivor.transform) : null
+    const placement = (survivor && placements.get(survivor)) ?? sharedPlacement
     if (survivor) replacedCount += 1
     else addedCount += 1
     const inheritedFilament = survivor?.kind === 'baked' ? survivor.filamentId : null
@@ -94,9 +127,9 @@ export function applyEditorSvgReextrude(options: SvgReextrudeCommitOptions): Svg
       ...(threeMfPartSubtypeCarriesFilament(operation)
         ? { filamentId: inheritedFilament ?? fallbackFilamentId }
         : {}),
-      position: placement?.position ?? dropPosition.clone(),
-      rotation: placement?.rotation ?? new THREE.Euler(),
-      scale: placement?.scale ?? new THREE.Vector3(1, 1, 1),
+      position: placement.position.clone(),
+      rotation: placement.rotation.clone(),
+      scale: placement.scale.clone(),
       soup: staged.soup,
       ...(record ? { svgPart: record } : {}),
       ...(shape ? { bambuShape: shape } : {})

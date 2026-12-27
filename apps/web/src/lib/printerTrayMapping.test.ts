@@ -7,8 +7,8 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { fileNozzleLayout, withPrintNozzleIds, type PrinterStatus, type ThreeMfProjectFilament } from '@printstream/shared'
-import { buildPrinterTrayGroups, mappedTrayLabel } from './libraryViewHelpers'
+import { fileNozzleLayout, withPrintNozzleIds, type FilamentCompatibilityIssue, type PrinterStatus, type ThreeMfProjectFilament } from '@printstream/shared'
+import { buildPrinterTrayGroups, formatCompatibilityIssue, mappedTrayLabel, requiredMaterialLabel } from './libraryViewHelpers'
 import { printerSlotLabeller } from './lowFilament'
 import { amsSlotMenuLabel, amsSlotName, amsSlotTitle, amsUnitName, filterTrayGroupsForFilament } from './printerTrayMapping'
 
@@ -53,17 +53,17 @@ function offeredTrays(filaments: ThreeMfProjectFilament[]): number[] {
 
 test('a P1S file on an X2D is offered only the right-nozzle trays: Ext-R and the AMS HT', () => {
   const layout = fileNozzleLayout({ projectExtruderCount: 1, compatiblePrinterModels: ['P1S'] })
-  assert.deepEqual(offeredTrays(withPrintNozzleIds([pla(null)], layout, 'X2D')), [255, 128])
+  assert.deepEqual(offeredTrays(withPrintNozzleIds([pla(null)], layout, 'X2D')), [128, 255])
   // H2D and H2C follow the same rule.
-  assert.deepEqual(offeredTrays(withPrintNozzleIds([pla(null)], layout, 'H2D')), [255, 128])
-  assert.deepEqual(offeredTrays(withPrintNozzleIds([pla(null)], layout, 'H2C')), [255, 128])
+  assert.deepEqual(offeredTrays(withPrintNozzleIds([pla(null)], layout, 'H2D')), [128, 255])
+  assert.deepEqual(offeredTrays(withPrintNozzleIds([pla(null)], layout, 'H2C')), [128, 255])
 })
 
 test('an X2D-sliced file keeps its own bindings, and an unknown file is unrestricted', () => {
   const dual = fileNozzleLayout({ projectExtruderCount: 2, compatiblePrinterModels: ['X2D'] })
-  assert.deepEqual(offeredTrays(withPrintNozzleIds([pla(1)], dual, 'X2D')), [254, 0, 1, 2, 3])
-  assert.deepEqual(offeredTrays(withPrintNozzleIds([pla(null)], dual, 'X2D')), [254, 255, 0, 1, 2, 3, 128])
-  assert.deepEqual(offeredTrays(withPrintNozzleIds([pla(null)], fileNozzleLayout({}), 'X2D')), [254, 255, 0, 1, 2, 3, 128])
+  assert.deepEqual(offeredTrays(withPrintNozzleIds([pla(1)], dual, 'X2D')), [0, 1, 2, 3, 254])
+  assert.deepEqual(offeredTrays(withPrintNozzleIds([pla(null)], dual, 'X2D')), [0, 1, 2, 3, 128, 254, 255])
+  assert.deepEqual(offeredTrays(withPrintNozzleIds([pla(null)], fileNozzleLayout({}), 'X2D')), [0, 1, 2, 3, 128, 254, 255])
 })
 
 test('an AMS HT is labelled HT-A in the picker heading, its badge and its slot name', () => {
@@ -103,4 +103,19 @@ test('sentences that say "AMS A" name an AMS HT without the "AMS"', async () => 
   assert.equal(formatSwitchInputFeeds([0, 1]), 'feeds AMS A, B')
   assert.equal(formatSwitchInputFeeds([0, 128]), 'feeds AMS A, HT-A')
   assert.equal(formatSwitchInputFeeds([]), null)
+})
+
+test('a unit of a one-nozzle printer is headed by its own name alone', () => {
+  const status = { ...x2dStatus, nozzles: x2dStatus.nozzles.slice(0, 1) }
+  assert.equal(buildPrinterTrayGroups(status).find((group) => group.key === 'ams-0')?.label, 'AMS A')
+})
+
+test('a material mismatch names the sliced type as the AMS does', () => {
+  const issue = { filamentId: 2, requiredFilamentName: 'Bambu PLA Basic', requiredFilamentType: 'PLA-BASIC', trayLabel: 'AMS A Slot 1', selectedFilamentType: 'ABS', typeMismatch: true, nozzleMismatch: false }
+  assert.equal(formatCompatibilityIssue(issue as unknown as FilamentCompatibilityIssue), '#2 Bambu PLA Basic: AMS A Slot 1 has ABS, expected PLA')
+})
+
+test('a sliced material without a preset name goes by its type as the AMS writes it', () => {
+  assert.equal(requiredMaterialLabel({ filamentName: null, filamentType: 'PLA-BASIC' }, 'White'), 'PLA \u00b7 White')
+  assert.equal(requiredMaterialLabel({ filamentName: 'Bambu PLA Basic', filamentType: 'PLA-BASIC' }, null), 'Bambu PLA Basic')
 })

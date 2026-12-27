@@ -36,7 +36,15 @@ import {
 } from './printer.js'
 import { amsTrayIndex, isPhysicalAmsTrayIndex } from './ams-tray-index.js'
 import { effectiveAmsNozzleId } from './filament-track-switch.js'
-import { isPrinterModelCompatible } from './print-compatibility.js'
+import { getPrintStartAvailability } from './printer-actions.js'
+import {
+  isPrinterModelCompatible,
+  normalizeNozzleDiameter,
+  type PrinterNozzleDiameterSelection
+} from './print-compatibility.js'
+import { findPrintNozzleDiameterIssues, hasDirectFeedRack, nozzleDiameterIssueText, rackHotendFedByTray, trustedRackHotendDiameter, trustedRackHotendFlow } from './nozzle-rack.js'
+import { findRackPrintIssues, printTrayIssueText, slotCannotPrint } from './print-tray-checks.js'
+import { printerNozzleFlowSchema, type PrinterNozzleFlow } from './printer-contracts.js'
 import {
   fileNozzleLayout,
   printsOnRightNozzleOnly,
@@ -48,6 +56,7 @@ import { normalizeHexColor } from './filament-color.js'
 import { isGenuineBambuTray } from './filament-identity.js'
 import { filamentPresetNameFromId } from './bambu-filament-presets.js'
 import { filamentPresetFamilyName } from './filament-rebind.js'
+import { amsBackupGroupKey } from './ams-backups.js'
 import { gradeSlotSufficiency, type SlotSufficiency } from './slot-remaining.js'
 import { chainTexts, text, type LocalizedText } from './messages/catalogs.js'
 import { localizedTextSchema } from './messages/text-schema.js'
@@ -89,6 +98,16 @@ export interface QueueRequiredFilament {
    * leaves the filament unmatched rather than crossing it.
    */
   nozzleId?: number | null
+  /**
+   * Nozzle size this filament was sliced for (`0.4`); null/absent = unknown. Only narrows the
+   * choice on a printer whose slots each feed their own hotend (see `QueueLoadedSlot.hotendDiameter`).
+   */
+  nozzleDiameter?: string | null
+  /**
+   * Flow of the nozzle this filament was sliced for; null/absent = the file does not say. Narrows
+   * the choice exactly as `nozzleDiameter` does, and only where the slot's hotend states a flow too.
+   */
+  nozzleFlow?: PrinterNozzleFlow | null
 }
 
 /** A filament currently loaded on a printer, flattened across AMS units + external spools. */
@@ -104,11 +123,22 @@ export interface QueueLoadedSlot {
    * by any extruder (single-nozzle machine, Filament Track Switch unit, unknown).
    */
   nozzleId: number | null
+  /**
+   * Size of the hotend this slot feeds on a direct-feed nozzle rack (H3C, P3C). Absent everywhere
+   * else and when the hotend or its size is unknown, which keeps the slot eligible.
+   */
+  hotendDiameter?: string | null
+  /** The hotend this slot feeds is reported missing, or another tool sits there, so nothing prints from it. */
+  hotendUnusable?: true
+  /** Flow of that hotend, on the same terms: absent when unknown, which keeps the slot eligible. */
+  hotendFlow?: PrinterNozzleFlow | null
   /** RFID tray uuid; the percent-based remaining estimate is only trusted when this reads as a real tag. */
   trayUuid?: string | null
   /** Bambu preset id (`GFA00`); feeds the genuine-identity tie-break and auto-refill pooling. */
   trayInfoIdx?: string | null
   trayName?: string | null
+  /** The backup group the printer reports for this slot, for auto-refill pooling (`amsBackupGroupKey`). */
+  backupGroup?: string | null
   /** Full tray palette, for auto-refill pooling. */
   colors?: readonly string[]
   /**
@@ -140,6 +170,23 @@ export interface QueueMatchResult {
 
 /** Flatten a printer's AMS units and external spools into a list of loaded slots. */
 export function loadedSlotsFromStatus(status: PrinterStatus): QueueLoadedSlot[] {
+  return withRackHotendDiameters(status, flattenLoadedSlots(status))
+}
+
+/** On a direct-feed rack, note the size of the hotend each slot feeds so the matcher can use it. */
+function withRackHotendDiameters(status: PrinterStatus, slots: QueueLoadedSlot[]): QueueLoadedSlot[] {
+  if (!hasDirectFeedRack(status)) return slots
+  return slots.map((slot) => {
+    if (slotCannotPrint(status, slot.trayIndex)) return { ...slot, hotendUnusable: true }
+    const hotend = rackHotendFedByTray(status, slot.trayIndex)
+    const hotendDiameter = trustedRackHotendDiameter(hotend)
+    const hotendFlow = trustedRackHotendFlow(hotend)
+    if (!hotendDiameter) return slot
+    return hotendFlow ? { ...slot, hotendDiameter, hotendFlow } : { ...slot, hotendDiameter }
+  })
+}
+
+function flattenLoadedSlots(status: PrinterStatus): QueueLoadedSlot[] {
   const slots: QueueLoadedSlot[] = []
   for (const unit of status.ams) {
     // A unit behind a Filament Track Switch is reachable by BOTH extruders; the
@@ -157,7 +204,8 @@ export function loadedSlotsFromStatus(status: PrinterStatus): QueueLoadedSlot[] 
         nozzleId: unitNozzleId,
         trayUuid: slot.trayUuid,
         trayInfoIdx: slot.trayInfoIdx,
-        trayName: slot.trayName
+        trayName: slot.trayName,
+        backupGroup: amsBackupGroupKey(status, { amsId: unit.unitId, slotId: slot.slot })
       })
     }
   }
@@ -172,21 +220,27 @@ export function loadedSlotsFromStatus(status: PrinterStatus): QueueLoadedSlot[] 
       nozzleId: spool.nozzleId,
       trayUuid: spool.trayUuid,
       trayInfoIdx: spool.trayInfoIdx,
-      trayName: spool.trayName
+      trayName: spool.trayName,
+      backupGroup: amsBackupGroupKey(status, { amsId: spool.amsId, slotId: 0 })
     })
   }
   return slots
 }
 
 /**
- * Canonical form for display-type comparison: the `-BASIC` suffix is dropped because it IS the
+ * A material type as the AMS names it: the `-BASIC` suffix is dropped because it IS the
  * plain grade: Studio 2.7.1.62 writes "PLA-BASIC" into a sliced file where the AMS wire (and
  * older Studio catalogues) say "PLA" for the same material. Only BASIC collapses: HF, CF, MATTE
  * and friends are real material/flow differences and must never equal the plain type by text
  * (a Bambu-branded variant still matches its own spools through the identity leg in `pickSlot`).
  */
+export function plainFilamentType(type: string): string {
+  return type.trim().replace(/-BASIC$/i, '')
+}
+
+/** {@link plainFilamentType}, for comparing. */
 function canonicalDisplayType(type: string): string {
-  return type.trim().toLowerCase().replace(/-basic$/, '')
+  return plainFilamentType(type).toLowerCase()
 }
 
 function typeMatches(required: string | null, slot: string | null): boolean {
@@ -215,13 +269,28 @@ function nozzleCompatible(requiredNozzleId: number | null, slotNozzleId: number 
 }
 
 /**
+ * On a direct-feed rack a slot prints through its own hotend, so a slot whose hotend is another size
+ * is never suggested: the print check would refuse it. BambuStudio bars it from auto mapping the
+ * same way (`NozzleMatchWeight::Require`). Either size unknown leaves the slot eligible.
+ */
+function hotendSizeCompatible(required: QueueRequiredFilament, slot: QueueLoadedSlot): boolean {
+  const requiredDiameter = normalizeNozzleDiameter(required.nozzleDiameter)
+  if (requiredDiameter && slot.hotendDiameter && requiredDiameter !== slot.hotendDiameter) return false
+  // The same bar for the flow the file was sliced for: a High Flow slice printed by a Standard
+  // hotend under-extrudes, and the print check refuses it.
+  if (required.nozzleFlow && slot.hotendFlow && required.nozzleFlow !== slot.hotendFlow) return false
+  return true
+}
+
+/**
  * The physical AMS slots the printer's auto-refill could chain a filament's tray to:
  * occupied, and on the right side of the nozzle binding.
  *
  * Includes the mapped tray itself, which is why a real pool is `length > 1`. It does
  * NOT filter on material: `traysMatchForAutoRefill` is the far stricter identity test
  * and applying a looser type check first would only mask which rule rejected a mate.
- * External spools are excluded because the printer cannot refill from them.
+ * External spools are excluded because the printer cannot refill from them, unless it lists one in
+ * a backup group, as a rack printer can.
  *
  * Exported for `print-filament-sufficiency.ts`, so the dialog's low-filament warning
  * pools exactly the trays this matcher pools.
@@ -232,7 +301,7 @@ export function refillCandidateSlots(
 ): QueueLoadedSlot[] {
   return slots.filter((slot) =>
     slot.occupied
-    && isPhysicalAmsTrayIndex(slot.trayIndex)
+    && (isPhysicalAmsTrayIndex(slot.trayIndex) || slot.backupGroup != null)
     && nozzleCompatible(required.nozzleId ?? null, slot.nozzleId))
 }
 
@@ -245,6 +314,8 @@ function slotGenuinePresetFamily(slot: QueueLoadedSlot): string | null {
 
 interface GradedSlotCandidate {
   slot: QueueLoadedSlot
+  /** 0 = the slot's hotend is KNOWN to be the size the filament was sliced for; 1 = not known. Always 1 off a direct-feed rack. */
+  hotendRank: number
   /** 0 = the slot's genuine identity names the required preset; 1 = plain type+colour match. */
   identityRank: number
   /** How the slot (or its refill pool) measures up against the plate's stated usage. */
@@ -274,10 +345,17 @@ function gradeCandidate(
     requiredGrams: required.usedGrams ?? null,
     autoRefillEnabled: options.autoRefillEnabled
   })
-  return { slot, identityRank, ...grade }
+  const requiredDiameter = normalizeNozzleDiameter(required.nozzleDiameter)
+  const sizeKnownToFit = requiredDiameter != null && slot.hotendDiameter === requiredDiameter
+  const flowKnownToFit = required.nozzleFlow == null || slot.hotendFlow === required.nozzleFlow
+  const hotendRank = sizeKnownToFit && flowKnownToFit ? 0 : 1
+  return { slot, hotendRank, identityRank, ...grade }
 }
 
 function compareCandidates(left: GradedSlotCandidate, right: GradedSlotCandidate): number {
+  // A hotend known to fit beats one we cannot place: the print check would only warn about the
+  // second, and the print could come out of the wrong nozzle.
+  if (left.hotendRank !== right.hotendRank) return left.hotendRank - right.hotendRank
   if (left.identityRank !== right.identityRank) return left.identityRank - right.identityRank
   const leftSufficiency = SUFFICIENCY_PREFERENCE[left.sufficiency]
   const rightSufficiency = SUFFICIENCY_PREFERENCE[right.sufficiency]
@@ -329,8 +407,10 @@ function pickSlot(
     || (requiredPresetFamily != null && slotGenuinePresetFamily(slot) === requiredPresetFamily)
   const compatible = slots.filter((slot) =>
     slot.occupied
+    && slot.hotendUnusable !== true
     && typeSatisfied(slot)
-    && nozzleCompatible(required.nozzleId ?? null, slot.nozzleId))
+    && nozzleCompatible(required.nozzleId ?? null, slot.nozzleId)
+    && hotendSizeCompatible(required, slot))
   if (compatible.length === 0) return null
   const exact = compatible.filter((slot) => colorSatisfied(required.color, slot.color))
   const pool = exact.length > 0 ? exact : options.allowTypeOnlyMatch ? compatible : []
@@ -404,6 +484,8 @@ export interface QueuePrinterContext {
   printerId: string
   model: string
   status: PrinterStatus
+  /** Sizes saved on the printer, for an extruder whose size the printer does not report. */
+  savedNozzleDiameters?: readonly PrinterNozzleDiameterSelection[] | null
 }
 
 /** What the matcher needs to know about a queued item to place it. */
@@ -420,6 +502,8 @@ export interface QueueItemPlacement {
    * to `compatibleModels` to tell a single-nozzle file apart (see `fileNozzleLayout`).
    */
   projectExtruderCount?: number | null
+  /** Every nozzle size the plate was sliced for, for filaments that do not name one of their own. */
+  nozzleDiameters?: readonly string[]
   /**
    * The person consented to printing on a model the file was not sliced for, so placement skips
    * the `compatibleModels` check. The list still classifies the file's nozzle layout: a
@@ -442,6 +526,10 @@ export interface QueuePrinterEligibility {
    * `missing` is then empty, so no surface asks for a spool that is already there.
    */
   wrongNozzle?: boolean
+  /** The spools are there and only an installed nozzle of another size or flow stands in the way. */
+  onlyNozzleMisfits?: boolean
+  /** The item is not meant for this printer at all, see {@link QueuePlacementConstraints.wrongTarget}. */
+  wrongTarget?: boolean
 }
 
 /** Non-material placement check for one printer: target pin, model pin, sliced-model fit, online. */
@@ -449,6 +537,8 @@ export interface QueuePlacementConstraints {
   eligible: boolean
   idle: boolean
   reason: LocalizedText | null
+  /** The item is pinned elsewhere or sliced for another model, so nothing done to this printer helps. */
+  wrongTarget?: boolean
 }
 
 /**
@@ -471,20 +561,53 @@ export function evaluateQueuePlacementConstraints(
   item: QueueItemPlacement,
   printer: QueuePrinterContext
 ): QueuePlacementConstraints {
-  const idle = printer.status.online && !isPrinterActiveJobStage(printer.status.stage)
+  // A filament change, or a nozzle rack that is moving a hotend, counts as busy: the dispatch would be
+  // refused, and a queue should wait for it rather than record a failed start.
+  const idle = printer.status.online
+    && !isPrinterActiveJobStage(printer.status.stage)
+    && getPrintStartAvailability(printer.status).allowed
   if (item.targetKind === 'printer' && item.targetPrinterId && printer.printerId !== item.targetPrinterId) {
-    return { eligible: false, idle, reason: text('queue.blocked.pinned-other-printer') }
+    return { eligible: false, idle, wrongTarget: true, reason: text('queue.blocked.pinned-other-printer') }
   }
   if (item.targetKind === 'model' && item.targetModel && printer.model !== item.targetModel) {
-    return { eligible: false, idle, reason: text('queue.blocked.pinned-model', { model: item.targetModel }) }
+    return { eligible: false, idle, wrongTarget: true, reason: text('queue.blocked.pinned-model', { model: item.targetModel }) }
   }
   if (!item.allowPrinterModelMismatch && item.compatibleModels.length > 0 && !isPrinterModelCompatible(item.compatibleModels as PrinterModel[], printer.model as PrinterModel)) {
-    return { eligible: false, idle, reason: text('queue.blocked.sliced-for', { models: item.compatibleModels.join(' / ') }) }
+    return { eligible: false, idle, wrongTarget: true, reason: text('queue.blocked.sliced-for', { models: item.compatibleModels.join(' / ') }) }
   }
   if (!printer.status.online) {
     return { eligible: false, idle: false, reason: text('queue.blocked.printer-offline') }
   }
+  // Nothing would start on such a rack until someone sees to it, so the queue says why and tries
+  // another printer, rather than sending a job that is refused every time.
+  const [rackIssue] = findRackPrintIssues(printer.status)
+  if (rackIssue) return { eligible: false, idle, reason: printTrayIssueText(rackIssue) }
   return { eligible: true, idle, reason: null }
+}
+
+/**
+ * Why the printer's nozzles do not fit the sliced file, or null. The API refuses such a start on every
+ * path, so it is said here and another printer gets its chance. The same rule as the print dialog and
+ * the API (`findPrintNozzleDiameterIssues`), so an H2C's parked hotends count as well, and a size
+ * nobody knows holds nothing back. On a direct-feed rack the slots decide, and the material matching
+ * leaves out the ones that do not fit.
+ *
+ * @param filaments The plate's filaments, bound to the nozzles they print from on this printer.
+ */
+function nozzleBlockedReason(
+  item: QueueItemPlacement,
+  printer: QueuePrinterContext,
+  filaments: QueueRequiredFilament[]
+): LocalizedText | null {
+  const issue = findPrintNozzleDiameterIssues({
+    // An older cached status may not list its nozzles.
+    status: { ...printer.status, nozzles: printer.status.nozzles ?? [] },
+    savedNozzleDiameters: printer.savedNozzleDiameters,
+    plateFilaments: filaments,
+    plateNozzleSizes: item.nozzleDiameters ?? null,
+    amsMapping: null
+  }).find((entry) => entry.selectedDiameter !== null)
+  return issue ? nozzleDiameterIssueText(issue, printer.model) : null
 }
 
 /** Evaluate whether one printer can run a queued item, and how (tray mapping). */
@@ -495,7 +618,7 @@ export function evaluateQueueItemForPrinter(
 ): QueuePrinterEligibility {
   const base = evaluateQueuePlacementConstraints(item, printer)
   if (!base.eligible) {
-    return { printerId: printer.printerId, eligible: false, idle: base.idle, amsMapping: null, reason: base.reason, missing: [] }
+    return { printerId: printer.printerId, eligible: false, idle: base.idle, amsMapping: null, reason: base.reason, missing: [], wrongTarget: base.wrongTarget }
   }
   // A single-nozzle file prints only on the right nozzle of a dual-nozzle printer, so its
   // unbound filaments are bound to that nozzle for THIS candidate before matching. The model list
@@ -515,6 +638,10 @@ export function evaluateQueueItemForPrinter(
     autoRefillEnabled: printer.status.amsSettings?.autoRefill === true
   }
   const { matched, amsMapping, missing: unmatched } = evaluateQueueMatch(required, loadedSlots, matchOptions)
+  const nozzleReason = nozzleBlockedReason(item, printer, required)
+  if (nozzleReason) {
+    return { printerId: printer.printerId, eligible: false, idle: base.idle, amsMapping: null, reason: nozzleReason, missing: [], onlyNozzleMisfits: matched }
+  }
   if (!matched) {
     // A filament that matches once the right-nozzle binding is lifted is loaded, only on the wrong
     // side, so it is never reported as needed. When that is all that stands in the way, say which
@@ -567,7 +694,8 @@ export function summarizeQueueItemEligibility(
   // "Needs ..." chip; a non-material block (model/nozzle/offline) leaves missingFilaments empty, and so
   // does a printer with everything loaded on the wrong nozzle, since nothing then needs loading.
   const wrongNozzleBlock = blocked ? evaluations.find((entry) => entry.wrongNozzle) ?? null : null
-  const materialBlock = blocked && !wrongNozzleBlock ? evaluations.find((entry) => entry.missing.length > 0) ?? null : null
+  const nozzleBlock = blocked && evaluations.some((entry) => entry.onlyNozzleMisfits)
+  const materialBlock = blocked && !wrongNozzleBlock && !nozzleBlock ? evaluations.find((entry) => entry.missing.length > 0) ?? null : null
   return {
     eligiblePrinterIds: eligible.map((entry) => entry.printerId),
     idlePrinterIds: idleEligible.map((entry) => entry.printerId),
@@ -585,9 +713,21 @@ function pickBlockedReason(printers: QueuePrinterContext[], evaluations: QueuePr
   // A spool that only has to move to the right nozzle is the closest to printing, so it comes first.
   const wrongNozzle = evaluations.find((entry) => entry.wrongNozzle)
   if (wrongNozzle) return wrongNozzle.reason ?? text('queue.blocked.no-eligible-printer')
+  // Next a printer with every spool loaded and another nozzle fitted. One that lacks the spools too is no
+  // closer than the printers that only need a spool, so it does not come before them.
+  const nozzleMisfit = evaluations.find((entry) => entry.onlyNozzleMisfits)
+  if (nozzleMisfit) return nozzleMisfit.reason ?? text('queue.blocked.no-eligible-printer')
   // Then a material block: the one thing a person can fix by loading a spool.
   const materialMiss = evaluations.find((entry) => entry.missing.length > 0)
-  return materialMiss?.reason ?? evaluations[0]?.reason ?? text('queue.blocked.no-eligible-printer')
+  if (materialMiss) return materialMiss.reason ?? text('queue.blocked.no-eligible-printer')
+  // Then a printer the item is meant for, one that is online first: "Printer offline" hides what stands in
+  // the way on the others. One of another model comes last: "Sliced for H2D" explains nothing when an H2D
+  // is right there.
+  const online = new Set(printers.filter((printer) => printer.status.online).map((printer) => printer.printerId))
+  const closest = evaluations.find((entry) => !entry.wrongTarget && online.has(entry.printerId))
+    ?? evaluations.find((entry) => !entry.wrongTarget)
+    ?? evaluations[0]
+  return closest?.reason ?? text('queue.blocked.no-eligible-printer')
 }
 
 // ---------------------------------------------------------------------------
@@ -637,7 +777,10 @@ export const queueRequiredFilamentSchema = z.object({
   /** Grams this filament needs on the plate (from the slice); guards the lowest-remaining tie-break. */
   usedGrams: z.number().nullable().optional(),
   /** Extruder binding (0 = right/main, 1 = left/deputy); a HARD matching constraint. Absent on rows queued before it existed. */
-  nozzleId: z.number().int().nullable().optional()
+  nozzleId: z.number().int().nullable().optional(),
+  /** Nozzle size the filament was sliced for; narrows the choice only on a direct-feed nozzle rack. */
+  nozzleDiameter: z.string().nullable().optional(),
+  nozzleFlow: printerNozzleFlowSchema.nullable().optional()
 })
 
 /**
@@ -654,6 +797,8 @@ export function queueRequiredFilamentFromPlate(filament: {
   color: string | null
   usedGrams?: number | null
   nozzleId?: number | null
+  nozzleDiameter?: string | null
+  nozzleFlow?: PrinterNozzleFlow | null
 }): QueueRequiredFilament {
   return {
     id: filament.id,
@@ -661,7 +806,10 @@ export function queueRequiredFilamentFromPlate(filament: {
     filamentName: filament.filamentName ?? null,
     color: filament.color,
     usedGrams: filament.usedGrams ?? null,
-    nozzleId: filament.nozzleId ?? null
+    nozzleId: filament.nozzleId ?? null,
+    // Left off entirely when unknown, so rows and requests from before it existed compare equal.
+    ...(filament.nozzleDiameter ? { nozzleDiameter: filament.nozzleDiameter } : {}),
+    ...(filament.nozzleFlow ? { nozzleFlow: filament.nozzleFlow } : {})
   }
 }
 
@@ -791,6 +939,13 @@ export type QueueDryRunResult = z.infer<typeof queueDryRunResultSchema>
 export const queueItemSchema = z.object({
   id: z.string(),
   libraryFileId: z.string().nullable(),
+  /**
+   * The archived version this item prints, when the library file was replaced after it was queued.
+   * Null while the file still holds what was queued. Optional so a client keeps parsing an older
+   * server's items.
+   */
+  libraryFileVersionId: z.string().nullish(),
+  /** False when the file is gone, or the version this item was queued with. */
   fileAvailable: z.boolean(),
   fileName: z.string(),
   kind: z.enum(['gcode', '3mf']),

@@ -52,7 +52,7 @@ import { invalidRequest } from '../lib/validation-error.js'
 export const printersRouter = Router()
 
 const printerConnectionValidationRequestSchema = printerConnectionValidationInputSchema.extend({
-  bridgeId: z.string({ required_error: validationMessage('validation.printers.bridge-required') }).trim().min(1, validationMessage('validation.printers.bridge-required'))
+  bridgeId: z.string({ error: (issue) => issue.input === undefined ? validationMessage('validation.printers.bridge-required') : undefined }).trim().min(1, validationMessage('validation.printers.bridge-required'))
 })
 
 async function assertBridgeAssignmentExists(bridgeId: string | null | undefined): Promise<void> {

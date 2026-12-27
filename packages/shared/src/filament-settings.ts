@@ -20,8 +20,11 @@
  */
 import type { SettingsBaselineOrigin } from './settings-baseline.js'
 import { z } from 'zod'
+import { canonicalBambuModelKey } from './bambu-model-keys.js'
 import { firstErrorRecord } from './first-error-record.js'
+import { printerModelHasDirectRack } from './printer-capabilities.js'
 import {
+  isNilSettingValue,
   diffProcessConfig,
   processConfigValuesEqual,
   type ProcessConfig,
@@ -78,6 +81,35 @@ export function isFilamentSettingKey(key: string): boolean {
   return FILAMENT_SETTING_KEYS.has(key)
 }
 
+/** Settings only a machine that swaps racked hotends reads (Tab.cpp, `handle_hotend_as_extruder`). */
+const RACKED_HOTEND_FILAMENT_KEYS: ReadonlySet<string> = new Set([
+  'filament_idle_travel_cooling_enabled',
+  'filament_pre_heating_enabled',
+  'filament_preheat_temperature_delta',
+  'filament_retract_length_toolchange',
+  'filament_retract_restart_extra_toolchange'
+])
+
+/** Settings for a second auxiliary fan driven on its own, which only the H3C has. */
+const LEFT_AUX_FAN_FILAMENT_KEYS: ReadonlySet<string> = new Set([
+  'close_optional_fan_first_x_layers',
+  'first_x_layer_optional_fan_speed',
+  'optional_fan_full_speed_layer',
+  'optional_cooling_fan_speed'
+])
+
+/**
+ * Whether a filament setting means anything on a printer, so the dialog can leave out the few that
+ * only newer machines read. `printer` is anything that names the model: a model key, a printer
+ * preset, or a filament preset's full name ("... @BBL H3C"). Unknown printers do not get them.
+ */
+export function isFilamentSettingRelevant(key: string, printer: string | null | undefined): boolean {
+  const model = canonicalBambuModelKey(printer)
+  if (RACKED_HOTEND_FILAMENT_KEYS.has(key)) return model !== null && printerModelHasDirectRack(model)
+  if (LEFT_AUX_FAN_FILAMENT_KEYS.has(key)) return model === 'H3C'
+  return true
+}
+
 /**
  * Keys that say WHICH material a slot holds, not how it is tuned. They are excluded from the
  * "changed vs preset" math: a saved project always records them (the writer keeps them as the
@@ -122,6 +154,46 @@ export const filamentSettingOverridesSchema = firstErrorRecord(
 export type FilamentSettingOverridesMap = z.infer<typeof filamentSettingOverridesSchema>
 
 /**
+ * Overrides that a preset leaves off by not naming them. The catalogue's default for these is the
+ * value to start from when one is switched on, and filling it in would switch them on for every
+ * preset that never mentions them.
+ */
+const OVERRIDES_OFF_BY_DEFAULT: ReadonlySet<string> = new Set([
+  'filament_retract_length_toolchange',
+  'filament_retract_restart_extra_toolchange'
+])
+
+/**
+ * The printer's own values for a filament override, which is where the override starts when it is
+ * switched on. BambuStudio does the same (`seed_filament_override_from_printer`, `Tab.cpp`).
+ *
+ * @param key the override, such as `filament_z_hop`; its printer setting has the same name without `filament_`
+ * @param filament the filament's settings, which say which nozzle types it has values for
+ * @returns one entry per nozzle type of the filament, null where the printer has none of that type; or
+ *   null when the printer has no such setting
+ */
+export function printerValuesForFilamentOverride(
+  key: string,
+  filament: Readonly<Record<string, unknown>>,
+  printer: Readonly<Record<string, unknown>>
+): Array<string | null> | null {
+  if (!key.startsWith('filament_')) return null
+  const value = printer[key.slice('filament_'.length)]
+  const types = [filament.filament_extruder_variant].flat()
+  const usable = (entry: unknown): string | null =>
+    typeof entry === 'string' && entry !== '' && !isNilSettingValue(entry) ? entry : null
+  if (typeof value === 'string') return usable(value) === null ? null : types.map(() => value)
+  if (!Array.isArray(value)) return null
+
+  const printerTypes = printer.printer_extruder_variant
+  const values = types.map((type) => {
+    const column = Array.isArray(printerTypes) && typeof type === 'string' ? printerTypes.indexOf(type) : 0
+    return column < 0 ? null : usable(value[column])
+  })
+  return values.some((entry) => entry !== null) ? values : null
+}
+
+/**
  * Overlays a resolved filament preset config on top of every catalog option's PrintConfig default,
  * returning the full effective config BambuStudio would display. Preset values always win; only
  * keys the preset leaves unset are filled from `option.default`. Mirrors
@@ -133,7 +205,8 @@ export function applyFilamentConfigDefaults(config: ProcessConfig): ProcessConfi
   const catalog: ProcessSettingsCatalog = filamentSettingsCatalog
   for (const [key, option] of Object.entries(catalog.options)) {
     if (result[key] !== undefined) continue
-    if (option.default !== undefined) result[key] = option.default
+    if (OVERRIDES_OFF_BY_DEFAULT.has(key)) result[key] = 'nil'
+    else if (option.default !== undefined) result[key] = option.default
   }
   return result
 }

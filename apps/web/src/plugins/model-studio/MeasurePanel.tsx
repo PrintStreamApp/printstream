@@ -5,9 +5,8 @@
  * `measurementRows`, so the rule lives beside the measurement rather than in the layout. Mirrors
  * BambuStudio's own panel (`GLGizmoMeasure.cpp:2155-2406`).
  */
-import { Button, IconButton, Sheet, Stack, Tooltip, Typography } from '@mui/joy'
-import { TOOL_PANEL_ANCHOR } from './editorPanels'
-import { TOOL_PANEL_Z_INDEX } from './editorLayers'
+import { Button, IconButton, Stack, Tooltip, Typography } from '@mui/joy'
+import { EditorToolPanelFrame } from './EditorToolPanelFrame'
 import { MEASURE_POINT_COLORS } from './editorGeometry'
 import { measureFeatureLabel } from './lib/measureFeatures'
 import { measurementRows, type MeasurementResult } from './lib/measureBetween'
@@ -73,17 +72,11 @@ export function MeasurePanel({ picks, result, onClear, onResetSlot, onDone }: Me
   const rows = result && first && second ? measurementRows(first.feature, second.feature, result) : []
 
   return (
-    <Sheet
-      variant="soft"
-      sx={{
-        position: 'absolute', ...TOOL_PANEL_ANCHOR, zIndex: TOOL_PANEL_Z_INDEX,
-        p: 1.25, borderRadius: 'sm', boxShadow: 'sm',
-        width: 'min(260px, calc(100% - 16px))',
-        display: 'flex', flexDirection: 'column', gap: 0.75
-      }}
+    <EditorToolPanelFrame
+      title={tr('editor.tools.measure')}
+      width={260}
+      gap={0.75}
     >
-      <Typography level="title-sm">{tr('editor.tools.measure')}</Typography>
-
       <Stack spacing={0.5}>
         {[0, 1].map((slot) => {
           const pick = picks[slot]
@@ -150,6 +143,6 @@ export function MeasurePanel({ picks, result, onClear, onResetSlot, onDone }: Me
           {tr('common.done')}
         </Button>
       </Stack>
-    </Sheet>
+    </EditorToolPanelFrame>
   )
 }

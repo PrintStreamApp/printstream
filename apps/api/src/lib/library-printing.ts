@@ -7,6 +7,7 @@
  * and run plate/filament compatibility checks. Centralizing that logic
  * keeps new print entrypoints aligned with the existing library route.
  */
+import type { LibraryFileVersion } from '@prisma/client'
 import type { PrintDispatchJob, PrintFromLibrary } from '@printstream/shared'
 import { printerModelSchema, text } from '@printstream/shared'
 import { getPrintSourceKind, printDispatcher } from './print-dispatcher.js'
@@ -17,7 +18,8 @@ import { prisma } from './prisma.js'
 import { printerManager } from './printer-manager.js'
 import { readLibraryThreeMfIndex } from './library-three-mf.js'
 import { printGuards } from './print-guards.js'
-import { assertLibraryPrintCompatibilityForIndex } from './print-filament-compatibility.js'
+import { assertLibraryPrintCompatibilityForIndex, assertPrintTraysUsable } from './print-filament-compatibility.js'
+import { printStartNeeds } from './print-start-checks.js'
 import { ensureLibrarySnapshotRecord, type SnapshotLibraryFile } from './print-file-snapshots.js'
 import { captureJobTags, readJobTagSnapshot } from './job-tag-snapshots.js'
 import { visibleLibraryFilesWhere } from './library-visibility.js'
@@ -47,23 +49,66 @@ interface LibraryFilePrintRow extends SnapshotLibraryFile {
   sliceSettingsJson?: string | null
 }
 
-/** Dispatch a library file, optionally carrying a history job's original source identity. */
+/**
+ * Where a history job's file came from. The job is the only record of it: what a re-print dispatches
+ * is the job's print snapshot, which is shared by every print of the same bytes and so names no
+ * library file, project or slice settings of its own.
+ */
+export type HistoryPrintLineage = Pick<
+  LibraryPrintSource,
+  'sourceLibraryFileId' | 'sourceProjectFileId' | 'sliceSettingsJson'
+>
+
+/** Dispatch a library file. A re-print passes the history job's `lineage` for the new job to keep. */
 export async function enqueueLibraryPrint(
   input: PrintFromLibrary,
   workspaceId: string,
-  sourceLibraryFileId?: string | null
+  lineage?: HistoryPrintLineage
 ): Promise<PrintDispatchJob> {
   const source = await resolveLibraryPrintSource(input.fileId, workspaceId)
-  if (sourceLibraryFileId !== undefined) source.sourceLibraryFileId = sourceLibraryFileId
-  return enqueueLibraryPrintSource(input, source)
+  return enqueueLibraryPrintSource(input, lineage ? { ...source, ...lineage } : source)
 }
 
-/** Resolve a library file id to a connected print source (preferring a connected duplicate when the
- *  owning bridge is offline), or throw 'File not found'. Shared by real dispatch and dry-run validation. */
-async function resolveLibraryPrintSource(fileId: string, workspaceId: string): Promise<LibraryPrintSource> {
+/**
+ * Resolve a library file id to a connected print source (preferring a connected duplicate when the
+ * owning bridge is offline), or throw 'File not found'. Shared by real dispatch and dry-run validation.
+ *
+ * @param storedPath The bytes to print, when a caller recorded them earlier (the print queue). Once the
+ *   file has been replaced they live on as an archived version, which is printed instead; when that
+ *   version is gone too, this throws 'Version not found' rather than printing something else.
+ */
+export async function resolveLibraryPrintSource(
+  fileId: string,
+  workspaceId: string,
+  storedPath?: string | null
+): Promise<LibraryPrintSource> {
   const file = await prisma.libraryFile.findFirst({ where: { id: fileId, workspaceId } })
   if (!file) throw notFound(text('error.library.file-not-found'))
-  return toLibraryPrintSource(await resolveConnectedLibrarySource(file))
+  if (!storedPath || storedPath === file.storedPath) return toLibraryPrintSource(await resolveConnectedLibrarySource(file))
+
+  const version = await prisma.libraryFileVersion.findFirst({ where: { libraryFileId: fileId, workspaceId, storedPath } })
+  if (!version) throw notFound(text('error.library.version-not-found'))
+  return toLibraryVersionPrintSource(version)
+}
+
+/** An archived version as a print source. */
+export function toLibraryVersionPrintSource(version: LibraryFileVersion): LibraryPrintSource {
+  return {
+    fileId: version.libraryFileId,
+    id: version.id,
+    workspaceId: version.workspaceId,
+    name: version.name,
+    ownerBridgeId: version.ownerBridgeId,
+    storedPath: version.storedPath,
+    sizeBytes: version.sizeBytes,
+    kind: version.kind,
+    snapshotKey: null,
+    // An archived version has no preserved project of its own: the re-slice link is
+    // recorded per sliced output, and this dispatches historical bytes instead.
+    sourceTagSnapshotJson: version.sourceTagSnapshotJson ?? null,
+    sourceProjectFileId: null,
+    sliceSettingsJson: null
+  }
 }
 
 /**
@@ -71,9 +116,15 @@ async function resolveLibraryPrintSource(fileId: string, workspaceId: string): P
  * printer connected, print guards, and 3MF plate/filament compatibility, WITHOUT uploading or starting.
  * Throws the same HttpErrors `enqueueLibraryPrint` would (e.g. 'File missing on bridge'), so a "dry run"
  * surfaces exactly what a real Start would hit. Used by the print-queue dry-run/"Check" action.
+ *
+ * @param storedPath The bytes the print is pinned to; see {@link resolveLibraryPrintSource}.
  */
-export async function validateLibraryPrint(input: PrintFromLibrary, workspaceId: string): Promise<void> {
-  await assertLibraryPrintSourceReady(input, await resolveLibraryPrintSource(input.fileId, workspaceId))
+export async function validateLibraryPrint(
+  input: PrintFromLibrary,
+  workspaceId: string,
+  storedPath?: string | null
+): Promise<void> {
+  await assertLibraryPrintSourceReady(input, await resolveLibraryPrintSource(input.fileId, workspaceId, storedPath))
 }
 
 async function resolveConnectedLibrarySource(file: LibraryFilePrintRow): Promise<LibraryFilePrintRow> {
@@ -174,7 +225,15 @@ export async function enqueueLibraryPrintSource(
       sourceProjectFileId: source.sourceProjectFileId,
       sliceSettingsJson: source.sliceSettingsJson,
       plateName,
-      isMultiPlate: index ? index.plates.length > 1 : true
+      isMultiPlate: index ? index.plates.length > 1 : true,
+      startNeeds: printStartNeeds({
+        printerModel: printer.model,
+        index,
+        plate: input.plate,
+        amsMapping: input.amsMapping,
+        isProject: index !== null,
+        savedNozzleDiameters: input.currentNozzleDiameters
+      })
     }, printer)
   } catch (error) {
     console.warn(
@@ -227,6 +286,14 @@ async function assertLibraryPrintSourceReady(input: PrintFromLibrary, source: Li
       allowBlacklistedFilament: input.allowBlacklistedFilament,
       currentPlateType: input.currentPlateType,
       currentNozzleDiameters: input.currentNozzleDiameters
+    })
+  } else {
+    assertPrintTraysUsable(null, {
+      plate: input.plate,
+      printerModel: printerModelSchema.safeParse(printer.model).data ?? 'unknown',
+      printerStatus: printerManager.getStatus(printer.id),
+      amsMapping: input.amsMapping,
+      isProject: false
     })
   }
 

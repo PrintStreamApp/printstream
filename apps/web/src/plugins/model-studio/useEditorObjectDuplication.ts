@@ -7,20 +7,21 @@
 import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from 'react'
 import { toast } from '../../lib/toast'
 import type { usePromptDialog } from '../../components/PromptDialogProvider'
-import { addedPartHostId, duplicateInstance, findFreePlatePosition, instanceLinkageKey,
+import { assertAddedPartLimit } from './lib/addedPartLimit'
+import { addedPartHostId, duplicateInstance, effectiveAddedParts, findFreePlatePosition, instanceLinkageKey,
   makeInstanceIndependent, placeInstanceAt, type EditorInstance, type EditorPlate, type EditorState } from './lib/editorModel'
-import type { createEditorIndependentCopyImports } from './lib/editorIndependentCopyImports'
+import type { createEditorIndependentCopyImports, ProcessOverrideCopy } from './lib/editorIndependentCopyImports'
+import { promptForCopyCount } from './lib/copyCountPrompt'
 import { tr } from '../../localization/i18n'
-
-/** BambuStudio's own upper limit for its number-of-copies prompt. */
-const MAX_CLONE_COPIES = 1000
 
 interface ObjectDuplicationOptions {
   activePlateIndex: number
   state: EditorState | null
   stateRef: { current: EditorState | null }
   selectionFor: (key: string) => string[]
-  updatePlates: (updater: (plates: EditorPlate[]) => EditorPlate[]) => void
+  updatePlates: (
+    updater: (plates: EditorPlate[]) => EditorPlate[], kind?: 'structure', options?: { recordHistory?: boolean }
+  ) => void
   selectExclusive: (key: string | null) => void
   independentCopyImports: ReturnType<typeof createEditorIndependentCopyImports>
   promptText: ReturnType<typeof usePromptDialog>['promptText']
@@ -48,63 +49,76 @@ export function useEditorObjectDuplication(options: ObjectDuplicationOptions) {
     }
   }, [independentCopyImports, state])
 
+  /** Whether the project can hold independent copies of these objects. Says why not. */
+  const hasRoomForCopies = useCallback((keys: readonly string[], copies: number): boolean => {
+    const current = stateRef.current
+    const instances = current?.plates.flatMap((plate) => plate.instances) ?? []
+    const changes = instances.filter((instance) => keys.includes(instance.key)).map((instance) => ({
+      hostId: null, count: copies * effectiveAddedParts(current, instance).length
+    }))
+    try {
+      if (current) assertAddedPartLimit(current, changes)
+      return true
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error))
+      return false
+    }
+  }, [stateRef])
+
+  /**
+   * Give one copy an object and added volumes of its own, in place. Returns whose settings it takes:
+   * the caller copies them for every new object in one change.
+   */
+  const detachInstance = useCallback((state: EditorState, instance: EditorInstance): ProcessOverrideCopy[] => {
+    // A fresh import's identity lives in replacedObjectId, not objectId (which is 0).
+    const sourceObjectId = addedPartHostId(instance)
+    makeInstanceIndependent(state, instance)
+    const cloneObjectId = addedPartHostId(instance)
+    if (cloneObjectId == null) return []
+    independentCopyImports.separateVolumes(cloneObjectId)
+    return sourceObjectId == null ? [] : [{ sourceObjectId, cloneObjectId }]
+  }, [independentCopyImports])
+
   /** Duplicate the current object selection as linked instances or independent objects. */
   const handleDuplicate = useCallback((key: string, independent = false, copies = 1) => {
     const keys = selectionFor(key)
-    let cloneKey: string | null = null
-    updatePlates((plates) => plates.map((plate) => {
-      if (plate.index !== activePlateIndex) return plate
-      let next = plate
-      for (const target of keys) {
-        const source = next.instances.find((entry) => entry.key === target)
-        if (!source) continue
-        for (let copy = 0; copy < copies; copy += 1) {
-          const clone = duplicateInstance(source)
-          if (independent && stateRef.current) {
-            // A fresh import's identity lives in replacedObjectId, not objectId (which is 0).
-            const sourceObjectId = addedPartHostId(clone)
-            makeInstanceIndependent(stateRef.current, clone)
-            const cloneObjectId = addedPartHostId(clone)
-            if (sourceObjectId != null && cloneObjectId != null) {
-              independentCopyImports.copyProcessOverrides(sourceObjectId, cloneObjectId)
-            }
-            if (cloneObjectId != null) void independentCopyImports.restageVolumes(cloneObjectId)
-            // The clone is absent from stateRef during this updater. Its mesh starts staging only
-            // after React commits it; a clone removed before that commit has nothing to re-home.
-            if (clone.source.kind === 'import') {
-              pendingMeshRestagesRef.current.set(clone.key, stateRef.current)
-            }
-          }
-          // Search against the plate with earlier copies, so a batch does not stack them.
-          const spot = findFreePlatePosition(next)
-          placeInstanceAt(clone, spot.x, spot.y)
-          cloneKey = clone.key
-          next = { ...next, instances: [...next.instances, clone] }
-        }
+    if (independent && !hasRoomForCopies(keys, copies)) return
+    const state = stateRef.current
+    const activePlate = state?.plates.find((plate) => plate.index === activePlateIndex)
+    if (!state || !activePlate) return
+    recordHistoryRef.current?.()
+
+    // Made here rather than in the updater below, which React may run while it renders: giving a copy
+    // its own settings changes another component.
+    const clones: EditorInstance[] = []
+    const settingsCopies: ProcessOverrideCopy[] = []
+    for (const target of keys) {
+      const source = activePlate.instances.find((entry) => entry.key === target)
+      if (!source) continue
+      for (let copy = 0; copy < copies; copy += 1) {
+        const clone = duplicateInstance(source)
+        if (independent) settingsCopies.push(...detachInstance(state, clone))
+        // The clone is not on the live plate yet. Its mesh starts staging only after React commits
+        // it; a clone removed before that commit has nothing to re-home.
+        if (independent && clone.source.kind === 'import') pendingMeshRestagesRef.current.set(clone.key, state)
+        // Search against the plate with earlier copies, so a batch does not stack them.
+        const spot = findFreePlatePosition({ ...activePlate, instances: [...activePlate.instances, ...clones] })
+        placeInstanceAt(clone, spot.x, spot.y)
+        clones.push(clone)
       }
-      return next
-    }))
-    if (cloneKey) selectExclusive(cloneKey)
-  }, [activePlateIndex, independentCopyImports, selectExclusive, selectionFor, stateRef, updatePlates])
+    }
+    independentCopyImports.copyProcessOverrides(settingsCopies)
+    updatePlates((plates) => plates.map((plate) => (
+      plate.index === activePlateIndex ? { ...plate, instances: [...plate.instances, ...clones] } : plate
+    )), 'structure', { recordHistory: false })
+    const lastClone = clones.at(-1)
+    if (lastClone) selectExclusive(lastClone.key)
+  }, [activePlateIndex, detachInstance, hasRoomForCopies, independentCopyImports, recordHistoryRef, selectExclusive, selectionFor, stateRef, updatePlates])
 
   /** Prompt for BambuStudio's independent Clone count, then make that many copies. */
   const handleCloneWithCount = useCallback(async (key: string) => {
-    const answer = await promptText({
-      title: tr('editor.clone.title'),
-      label: tr('editor.clone.count-label'),
-      initialValue: '1',
-      confirmLabel: tr('editor.clone.title'),
-      validateValue: (value) => {
-        const count = Number(value.trim())
-        if (!Number.isInteger(count) || count < 1) return tr('editor.clone.whole-number')
-        if (count > MAX_CLONE_COPIES) return tr('editor.clone.too-many', { max: MAX_CLONE_COPIES })
-        return null
-      }
-    })
-    if (answer === null) return
-    const count = Number(answer.trim())
-    if (!Number.isInteger(count) || count < 1 || count > MAX_CLONE_COPIES) return
-    handleDuplicate(key, true, count)
+    const count = await promptForCopyCount(promptText)
+    if (count !== null) handleDuplicate(key, true, count)
   }, [handleDuplicate, promptText])
 
   /** Count placed instances that still share this object's editable identity. */
@@ -118,19 +132,13 @@ export function useEditorObjectDuplication(options: ObjectDuplicationOptions) {
   }, [stateRef])
 
   /**
-   * Split one copy off into its own object and start re-staging what it no longer shares.
+   * Split copies off into objects of their own and start re-staging what they no longer share.
    * Mutates `state` in place; the caller records the undo checkpoint and commits the state.
    */
-  const unlinkInstance = useCallback((state: EditorState, instance: EditorInstance) => {
-    const sourceObjectId = addedPartHostId(instance)
-    makeInstanceIndependent(state, instance)
-    const cloneObjectId = addedPartHostId(instance)
-    if (sourceObjectId != null && cloneObjectId != null) {
-      independentCopyImports.copyProcessOverrides(sourceObjectId, cloneObjectId)
-    }
-    if (cloneObjectId != null) void independentCopyImports.restageVolumes(cloneObjectId)
-    void independentCopyImports.restageMesh(instance.key)
-  }, [independentCopyImports])
+  const unlinkInstances = useCallback((state: EditorState, instances: readonly EditorInstance[]) => {
+    independentCopyImports.copyProcessOverrides(instances.flatMap((instance) => detachInstance(state, instance)))
+    for (const instance of instances) void independentCopyImports.restageMesh(instance.key)
+  }, [detachInstance, independentCopyImports])
 
   /** Repaint and commit after one or more copies were unlinked in place. */
   const commitUnlinked = useCallback(() => {
@@ -151,11 +159,12 @@ export function useEditorObjectDuplication(options: ObjectDuplicationOptions) {
       toast.error(tr('editor.copies.already-independent'))
       return
     }
+    if (!hasRoomForCopies([key], 1)) return
     recordHistoryRef.current?.()
-    unlinkInstance(state, instance)
+    unlinkInstances(state, [instance])
     commitUnlinked()
     toast.success(tr('editor.copies.now-independent'))
-  }, [commitUnlinked, recordHistoryRef, stateRef, unlinkInstance])
+  }, [commitUnlinked, hasRoomForCopies, recordHistoryRef, stateRef, unlinkInstances])
 
   /**
    * Make every copy in `keys` except the first an independent object, as one undo step.
@@ -171,14 +180,14 @@ export function useEditorObjectDuplication(options: ObjectDuplicationOptions) {
     const targets = keys.slice(1)
       .map((key) => instances.find((entry) => entry.key === key))
       .filter((entry): entry is EditorInstance => entry != null)
-    if (targets.length === 0) return
+    if (targets.length === 0 || !hasRoomForCopies(targets.map((instance) => instance.key), 1)) return
 
     recordHistoryRef.current?.()
-    for (const instance of targets) unlinkInstance(state, instance)
+    unlinkInstances(state, targets)
     commitUnlinked()
 
     toast.success(tr('editor.copies.made-independent', { count: targets.length }))
-  }, [commitUnlinked, recordHistoryRef, stateRef, unlinkInstance])
+  }, [commitUnlinked, hasRoomForCopies, recordHistoryRef, stateRef, unlinkInstances])
 
   return { handleDuplicate, handleCloneWithCount, linkedCopyCountFor, handleMakeIndependent, handleMakeCopiesIndependent }
 }

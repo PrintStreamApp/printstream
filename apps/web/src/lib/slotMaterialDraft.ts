@@ -8,6 +8,26 @@ export function slotMaterialDraft(tray: Parameters<typeof resolveFilamentIdentit
   return { brand: identity.brand, filamentType: identity.type ?? 'PLA', materialSubtype: identity.subtype, colorName: identity.colorName }
 }
 
+/** What a slot editor can change about a material, as the printer had it or as the form has it now. */
+export interface SlotMaterialForm {
+  type: string
+  trayInfoIdx: string
+  color: string
+  identity: SlotMaterialIdentity
+}
+
+/** Whether a slot form differs from what it opened with. An empty field and an absent one are the same. */
+export function slotMaterialFormChanged(original: SlotMaterialForm, current: SlotMaterialForm): boolean {
+  const comparable = ({ type, trayInfoIdx, color, identity }: SlotMaterialForm) => [
+    type,
+    trayInfoIdx,
+    color.trim().toUpperCase(),
+    ...[identity.brand, identity.filamentType, identity.materialSubtype, identity.colorName].map((value) => value?.trim() ?? '')
+  ]
+  const before = comparable(original)
+  return comparable(current).some((value, index) => value !== before[index])
+}
+
 /** Unknown types require an explicit compatibility choice; reinforced materials never fall back to a base polymer. */
 export function genericSlotMaterial(type: string): { type: string; presetId: string } | null {
   const supported = knownSlotMaterialType(type)

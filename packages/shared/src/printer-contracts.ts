@@ -14,12 +14,21 @@ import { z } from 'zod'
 import { printerFaultSchema } from './printer-faults.js'
 import { slotMaterialIdentitySchema } from './slot-material.js'
 import { auditLogEntrySchema } from './logs.js'
-import { preservedSliceSettingsSchema, sceneEditSvgPartSchema, sceneEditTextInfoSchema } from './slicing.js'
-import { AMS_TRAY_UNMAPPED, AMS_UNIT_TYPES, isPhysicalAmsTrayIndex, type AmsUnitType } from './ams-tray-index.js'
+import { preservedSliceSettingsSchema, sceneEditBambuShapeSchema, sceneEditMeshSourceSchema, sceneEditSvgPartSchema, sceneEditTextInfoSchema } from './slicing.js'
+import {
+  AMS_TRAY_UNMAPPED,
+  AMS_UNIT_TYPES,
+  VIRTUAL_TRAY_MAIN_ID,
+  VIRTUAL_TRAY_MIN_ID,
+  isPhysicalAmsTrayIndex,
+  type AmsUnitType
+} from './ams-tray-index.js'
 import { printPauseScheduleSchema } from './print-pause-schedule.js'
 import { mixedFilamentConfigSchema } from './mixed-filament.js'
 import { plateLayerFilamentSequenceSchema } from './plate-filament-sequence.js'
 import { validationMessage } from './messages/validation.js'
+import { partialWithoutDefaults } from './partial-without-defaults.js'
+import { isPressureAdvanceProfileKValue, MAX_PA_K_VALUE, PRESSURE_ADVANCE_PROFILE_NAME_MAX_LENGTH } from './pressure-advance-limits.js'
 
 /**
  * AMS generation for a unit. Derived by the status parser from the MQTT
@@ -45,6 +54,8 @@ export const printerModelSchema = z.enum([
   'H2DPRO',
   'H2C',
   'H2S',
+  'H3C',
+  'P3C',
   'unknown'
 ])
 export type PrinterModel = z.infer<typeof printerModelSchema>
@@ -119,7 +130,11 @@ export type PrinterDetectionOptionState = z.infer<typeof printerDetectionOptionS
 export const printerPurifyAirModeSchema = z.enum(['off', 'internal', 'exhaust'])
 export type PrinterPurifyAirMode = z.infer<typeof printerPurifyAirModeSchema>
 
-export const printerDoorDetectionModeSchema = z.enum(['off', 'notify', 'pause'])
+/**
+ * What the printer does when its door opens during a print. `slow` keeps printing at reduced speed;
+ * only firmware that reports the capability (`fun2` bit 27) accepts it.
+ */
+export const printerDoorDetectionModeSchema = z.enum(['off', 'notify', 'pause', 'slow'])
 export type PrinterDoorDetectionMode = z.infer<typeof printerDoorDetectionModeSchema>
 
 export const printerSmartNozzleBlobModeSchema = z.enum(['off', 'on', 'auto'])
@@ -135,7 +150,9 @@ export const printerPurifyAirOptionStateSchema = z.object({
 
 export const printerDoorDetectionOptionStateSchema = z.object({
   supported: z.boolean(),
-  current: printerDoorDetectionModeSchema.nullable()
+  current: printerDoorDetectionModeSchema.nullable(),
+  /** Whether the printer accepts the `slow` mode. Absent on status from before the mode existed. */
+  slowDownSupported: z.boolean().optional()
 })
 
 export const printerSmartNozzleBlobOptionStateSchema = z.object({
@@ -155,6 +172,7 @@ export const printerPrintOptionKeySchema = z.enum([
   'purgeChutePileupDetection',
   'nozzleClumpingDetection',
   'airPrintingDetection',
+  'sensorAirPrintingDetection',
   'firstLayerInspection',
   'autoRecovery',
   'promptSound',
@@ -188,6 +206,8 @@ export const printerPrintOptionsSchema = z.object({
   printStatusSnapshot: printerPrintOptionStateSchema.default({ supported: false, enabled: null }),
   storeSentFilesOnExternalStorage: printerPrintOptionStateSchema.default({ supported: false, enabled: null }),
   cameraAutoRecord: printerPrintOptionStateSchema.default({ supported: false, enabled: null }),
+  /** Air-printing detection that works without the camera (`fun2` bit 32, state in `cfg` bit 41). */
+  sensorAirPrintingDetection: printerPrintOptionStateSchema.default({ supported: false, enabled: null }),
   purifyAirAtPrintEnd: printerPurifyAirOptionStateSchema.default({ supported: false, current: null }),
   openDoorDetection: printerDoorDetectionOptionStateSchema.default({ supported: false, current: null }),
   smartNozzleBlobDetection: printerSmartNozzleBlobOptionStateSchema.default({ supported: false, current: null }),
@@ -222,6 +242,7 @@ export function createUnsupportedPrinterPrintOptions(): PrinterPrintOptions {
     printStatusSnapshot: { supported: false, enabled: null },
     storeSentFilesOnExternalStorage: { supported: false, enabled: null },
     cameraAutoRecord: { supported: false, enabled: null },
+    sensorAirPrintingDetection: { supported: false, enabled: null },
     purifyAirAtPrintEnd: { supported: false, current: null },
     openDoorDetection: { supported: false, current: null },
     smartNozzleBlobDetection: { supported: false, current: null },
@@ -247,7 +268,9 @@ export type PrinterNozzleMaterial = z.infer<typeof printerNozzleMaterialSchema>
 export const printerNozzleFlowSchema = z.enum([
   'standard',
   'high',
-  'tpu-high'
+  'tpu-high',
+  'e3d-high',
+  'tpu-285'
 ])
 export type PrinterNozzleFlow = z.infer<typeof printerNozzleFlowSchema>
 
@@ -344,6 +367,8 @@ export const amsSlotSchema = z.object({
   color: z.string().nullable(),
   /** Full normalized tray palette (`#RRGGBB`), including Bambu multi-color spools. */
   colors: z.array(z.string()),
+  /** How solid a translucent filament's colour is, 0 to 1. Absent for an opaque one. Only for drawing it. */
+  opacity: z.number().min(0).max(1).optional(),
   remainPercent: z.number().min(0).max(100).nullable(),
   /** Whether this slot is currently routed to an active extruder. */
   active: z.boolean(),
@@ -362,6 +387,8 @@ export const amsSlotSchema = z.object({
    * CLEARS a slot is gated on the bits actually arriving.
    */
   occupied: z.boolean().optional(),
+  /** Whether the running job draws from this slot. Meaningful only during a print; absent when the printer does not say. */
+  usedByPrint: z.boolean().optional(),
   /** Bambu filament preset id reported by the printer, e.g. `GFA00`. */
   trayInfoIdx: z.string().nullable(),
   /** Selected pressure-advance calibration index; `-1` means printer default. */
@@ -377,7 +404,9 @@ export const amsSlotSchema = z.object({
    * Used by the UI to lock down editable fields (filament type, color,
    * temps come from the spool itself).
    */
-  trayUuid: z.string().nullable()
+  trayUuid: z.string().nullable(),
+  /** The spool's full weight in grams as the printer knows it (`tray_weight`); absent when not reported. */
+  totalWeightGrams: z.number().nullable().optional()
 })
 export type AmsSlot = z.infer<typeof amsSlotSchema>
 
@@ -390,6 +419,53 @@ export const printerAmsDryingPhaseSchema = z.enum([
   'unknown'
 ])
 export type PrinterAmsDryingPhase = z.infer<typeof printerAmsDryingPhaseSchema>
+
+/**
+ * What is wrong with a running drying cycle. A field of its own rather than two more phases: a client
+ * older than the server rejects a status with a phase it does not know, and ignores a field it does not.
+ */
+export const printerAmsDryingFaultSchema = z.enum(['error', 'heatOutOfControl'])
+export type PrinterAmsDryingFault = z.infer<typeof printerAmsDryingFaultSchema>
+
+/**
+ * Why the printer will not start a drying cycle now, from `dry_sf_reason` (an AMS or one of its
+ * zones) or the drying module's `forbid_reason`. Mirrors BambuStudio's `DevAms::CannotDryReason`;
+ * a code this list does not know reads as `busy`, the text Studio shows for one.
+ */
+export const printerAmsDryingBlockedReasonSchema = z.enum([
+  'taskOccupied',
+  'insufficientPower',
+  'amsBusy',
+  'filamentAtOutlet',
+  'starting',
+  'unsupportedIn2dMode',
+  'dryingInProgress',
+  'upgrading',
+  'powerNotConnected',
+  'stopping',
+  'filamentAtOutletManualUnload',
+  'busy'
+])
+export type PrinterAmsDryingBlockedReason = z.infer<typeof printerAmsDryingBlockedReasonSchema>
+
+/** A reading taken inside the part of a unit that is heated for drying. */
+export const amsDryingChamberSchema = z.object({
+  temperature: z.number().nullable(),
+  humidityPercent: z.number().min(0).max(100).nullable()
+})
+
+/**
+ * The P3C's optional drying module (`print.device.ht`), which heats two slots of the AMS-3P. It is
+ * not an AMS: its cycle is reported through the unit's ordinary drying fields, and this adds what
+ * only the module has.
+ */
+export const amsDryingModuleSchema = z.object({
+  /** Whether the module's own power adapter is plugged in; null when the printer does not say. */
+  powerConnected: z.boolean().nullable(),
+  /** Target temperature of the running cycle, in C. */
+  targetTemperature: z.number().nullable()
+})
+export type AmsDryingModule = z.infer<typeof amsDryingModuleSchema>
 
 export const amsUnitSchema = z.object({
   unitId: z.number().int().min(0),
@@ -417,6 +493,8 @@ export const amsUnitSchema = z.object({
   dryingActive: z.boolean(),
   /** Best-effort phase label derived from the AMS drying status bits. */
   dryingPhase: printerAmsDryingPhaseSchema.optional(),
+  /** Set while the unit reports that its drying cycle went wrong. A value from a newer server reads as none. */
+  dryingFault: printerAmsDryingFaultSchema.nullable().optional().catch(null),
   /** Current/last reported drying filament profile identifier. */
   dryFilament: z.string().nullable(),
   /** Current/last reported drying target temperature, in C. */
@@ -436,38 +514,84 @@ export const amsUnitSchema = z.object({
    */
   humidityLevel: z.number().int().min(1).max(5).nullable(),
   temperature: z.number().nullable(),
+  /**
+   * Zone the start-drying command names, on a unit that reports drying zones (`zone_info`). Absent
+   * on a unit that dries as a whole, which is every AMS 2 Pro and AMS HT seen so far.
+   */
+  dryingZoneId: z.number().int().min(0).optional(),
+  /** Zero-based slots a drying cycle heats, when that is not every slot of the unit. */
+  dryingSlots: z.array(z.number().int().min(0)).optional(),
+  /** Readings inside the heated zone or module, when the unit's own readings are of the rest. */
+  dryingChamber: amsDryingChamberSchema.optional(),
+  /** Why the printer refuses to start drying now; absent when it reports nothing. */
+  dryingBlockedReasons: z.array(printerAmsDryingBlockedReasonSchema).optional(),
+  /** Present when the P3C's drying module is what dries this unit. */
+  dryingModule: amsDryingModuleSchema.optional(),
   slots: z.array(amsSlotSchema)
 })
 export type AmsUnit = z.infer<typeof amsUnitSchema>
+
+/** One AMS slot, or an external spool by its virtual tray id with slot 0. */
+export const amsSlotAddressSchema = z.object({
+  amsId: z.number().int().min(0).max(255),
+  slotId: z.number().int().min(0).max(15)
+})
+export type AmsSlotAddress = z.infer<typeof amsSlotAddressSchema>
 
 export const printerAmsSettingsSchema = z.object({
   detectOnInsert: z.boolean().nullable(),
   detectOnPowerup: z.boolean().nullable(),
   remainEnabled: z.boolean().nullable(),
   autoRefill: z.boolean().nullable(),
-  supportFilamentBackup: z.boolean().nullable()
+  supportFilamentBackup: z.boolean().nullable(),
+  /** Whether the user may choose backup spools by hand; absent when the printer does not say. */
+  canChooseBackups: z.boolean().optional(),
+  /** Groups of spools that take over from each other, first used first; absent when not reported. */
+  backupGroups: z.array(z.object({
+    /** The printer's own name for the group, which resetting it needs. */
+    id: z.string().min(1).optional(),
+    slots: z.array(amsSlotAddressSchema.extend({
+      /** Added by hand (true) or grouped by the printer itself (false); absent when it does not say. */
+      manual: z.boolean().optional()
+    }))
+  })).optional()
 })
 export type PrinterAmsSettings = z.infer<typeof printerAmsSettingsSchema>
 
 export const printerFilamentChangeSchema = z.object({
   currentStepIndex: z.number().int().min(0).nullable(),
   currentStepLabel: z.string().nullable(),
-  steps: z.array(z.string())
+  steps: z.array(z.string()),
+  /** The slots this change covers, in order; absent when the printer does not name them. */
+  slots: z.array(amsSlotAddressSchema).optional(),
+  /** Which of `slots` is under way; null while none is, as when several are pulled out together. */
+  currentSlotIndex: z.number().int().min(0).nullable().optional(),
+  /** The steps of each slot, kept so a report that only moves on to the next one can use them. */
+  slotSteps: z.array(z.array(z.string())).optional(),
+  direction: z.enum(['load', 'unload']).optional(),
+  /** The change stopped on a problem and can be retried (`print.ams.stat`). */
+  failed: z.boolean().optional(),
+  /**
+   * Older protocol only: the printer's own stage (`stg_cur`) says it is loading or unloading, and
+   * `finishing` once its last step ended while that stage did not. Absent in any other stage.
+   */
+  printerStage: z.enum(['changing', 'finishing']).optional()
 })
 export type PrinterFilamentChange = z.infer<typeof printerFilamentChangeSchema>
 
 /**
  * Bambu models the built-in manual spool holder as a virtual tray rather than
  * as part of an AMS. `255` is the main/right extruder's external spool and
- * `254` is the deputy/left extruder's external spool on dual-nozzle machines.
+ * `254` is the deputy/left extruder's external spool on dual-nozzle machines. A printer whose rack
+ * feeds each hotend directly (H3C, P3C) reports one per hotend, counting down from `255`.
  */
-export const virtualTrayAmsIdSchema = z.union([z.literal(254), z.literal(255)])
+export const virtualTrayAmsIdSchema = z.number().int().min(VIRTUAL_TRAY_MIN_ID).max(VIRTUAL_TRAY_MAIN_ID)
 export type VirtualTrayAmsId = z.infer<typeof virtualTrayAmsIdSchema>
 
 export const externalSpoolSchema = z.object({
   /** PS identity; MQTT type/preset fields remain the hardware compatibility settings. */
   materialIdentity: slotMaterialIdentitySchema.nullable().optional(),
-  /** Virtual tray id (`255` main/right, `254` deputy/left). */
+  /** Virtual tray id: `255` main/right, `254` deputy/left, or `255 - n` for racked hotend `n`. */
   amsId: virtualTrayAmsIdSchema,
   /** Physical extruder/nozzle this external spool feeds, when known. */
   nozzleId: z.number().int().min(0).nullable(),
@@ -476,6 +600,8 @@ export const externalSpoolSchema = z.object({
   color: z.string().nullable(),
   /** Full normalized tray palette (`#RRGGBB`), including Bambu multi-color spools. */
   colors: z.array(z.string()),
+  /** How solid a translucent filament's colour is, 0 to 1. Absent for an opaque one. Only for drawing it. */
+  opacity: z.number().min(0).max(1).optional(),
   remainPercent: z.number().min(0).max(100).nullable(),
   /** Whether this manual spool is currently routed to an active extruder. */
   active: z.boolean(),
@@ -486,7 +612,9 @@ export const externalSpoolSchema = z.object({
   /** Reported pressure-advance K value, when present. */
   k: z.number().nullable(),
   /** RFID/Bambu tray UUID. Usually null for manual external spools. */
-  trayUuid: z.string().nullable()
+  trayUuid: z.string().nullable(),
+  /** The spool's full weight in grams as the printer knows it (`tray_weight`); absent when not reported. */
+  totalWeightGrams: z.number().nullable().optional()
 })
 export type ExternalSpool = z.infer<typeof externalSpoolSchema>
 
@@ -498,9 +626,14 @@ export const printerPressureAdvanceProfileSchema = z.object({
   kValue: z.number(),
   nCoef: z.number().nullable(),
   nozzleDiameter: z.string().nullable(),
-  confidence: z.number().int().nullable()
+  confidence: z.number().int().nullable(),
+  /** The nozzle the printer filed it under, such as `HH00-0.4`; what a delete has to name. */
+  nozzleId: z.string().nullable().optional()
 })
 export type PrinterPressureAdvanceProfile = z.infer<typeof printerPressureAdvanceProfileSchema>
+
+/** A listed profile's own `nozzleId`, as a command names it back to the printer. */
+const pressureAdvanceNozzleIdSchema = z.string().regex(/^[\w.-]{1,40}$/).nullable().optional()
 
 export const printerPressureAdvanceProfilesResponseSchema = z.object({
   profiles: z.array(printerPressureAdvanceProfileSchema)
@@ -565,9 +698,9 @@ export type PrinterNozzle = z.infer<typeof printerNozzleSchema>
  * motion state). Only H2C-class machines report a rack; on everything else
  * `PrinterStatus.nozzleRack` stays `null` and no rack UI renders.
  *
- * Firmware does not expose a direct "load nozzle N" command; swaps remain
- * automatic during prints. The separate `controlNozzleRack` command only homes
- * or raises the A/B rack carriage and re-reads the parked hotend metadata.
+ * On the H2C swaps are automatic during prints, and `controlNozzleRack` only homes or raises the
+ * rack and re-reads the parked hotend metadata. A direct-feed rack (H3C, P3C) can also be asked to
+ * pick one hotend up or put it back (`moveNozzleRackHotend`).
  *
  * NOTE: the wire shapes here mirror BambuStudio's `DevNozzleSystemParser`
  * (`DevNozzleSystem.cpp`) but have NOT yet been verified against a live H2C
@@ -578,12 +711,15 @@ export const nozzleRackStatusSchema = z.enum([
   'hotendCentre',
   'toolheadCentre',
   'calibrateHotendRack',
+  'waitHotendHeating',
   'cutMaterial',
   'unlockHotend',
   'liftHotendRack',
   'placeHotend',
   'pickHotend',
   'lockHotend',
+  'move',
+  'refreshHotendInfo',
   'unknown'
 ])
 export type NozzleRackStatus = z.infer<typeof nozzleRackStatusSchema>
@@ -591,12 +727,43 @@ export type NozzleRackStatus = z.infer<typeof nozzleRackStatusSchema>
 export const nozzleRackPositionSchema = z.enum(['unknown', 'aTop', 'bTop', 'centre'])
 export type NozzleRackPosition = z.infer<typeof nozzleRackPositionSchema>
 
+/**
+ * How the rack is built. `ab` is the H2C's: two rows of spares beside a fixed left nozzle, fed
+ * through the toolhead. `direct` is the H3C's and P3C's: one row where every hotend keeps its own
+ * filament path, so a filament source decides which hotend prints it.
+ */
+export const nozzleRackLayoutSchema = z.enum(['ab', 'direct'])
+export type NozzleRackLayout = z.infer<typeof nozzleRackLayoutSchema>
+
+/** What a hotend says about itself. `unknown` is the printer's own word: it could not identify it. */
+export const nozzleRackHotendHealthSchema = z.enum(['normal', 'abnormal', 'unknown'])
+export type NozzleRackHotendHealth = z.infer<typeof nozzleRackHotendHealthSchema>
+
+export const nozzleRackFilamentEngagementSchema = z.enum(['none', 'suspect', 'engaged'])
+export type NozzleRackFilamentEngagement = z.infer<typeof nozzleRackFilamentEngagementSchema>
+
+/**
+ * What a rack position holds, from the first letter of its type code. Only a `nozzle` is a hotend: a
+ * cutter, pen, laser or fan takes no filament. `other` is a code BambuStudio reads as no tool at all.
+ */
+export const rackToolKindSchema = z.enum(['nozzle', 'cutter', 'pen', 'laser', 'fan', 'other'])
+export type RackToolKind = z.infer<typeof rackToolKindSchema>
+
 /** A single hotend, whether currently mounted on a toolhead or parked in the rack. */
 export const nozzleRackSlotSchema = z.object({
   /** Physical nozzle id (`device.nozzle.info[].id` low nibble). */
   nozzleId: z.number().int().min(0),
   /** True when parked in the rack (a spare); false when mounted on a toolhead. */
   onRack: z.boolean(),
+  /**
+   * Zero-based rack position this hotend belongs to, which it keeps while mounted. Null on a rack
+   * that does not report one (H2C), where `nozzleId` is the position of a parked hotend.
+   */
+  address: z.number().int().min(0).nullable().default(null),
+  /** False when the printer reports the position as empty. */
+  present: z.boolean().default(true),
+  /** What sits here. Absent reads as a nozzle (see `isRackHotend`): the printer named no type. */
+  tool: rackToolKindSchema.optional(),
   /** Nozzle diameter in mm as a string, e.g. `0.4`. */
   diameter: z.string().nullable(),
   /** Raw Bambu nozzle type token/code when present (e.g. `hardened_steel` or `HH01`). */
@@ -606,11 +773,39 @@ export const nozzleRackSlotSchema = z.object({
   /** Raw wear metric the printer reports for the nozzle, if any (units unverified). */
   wear: z.number().nullable(),
   /** Normalized `#RRGGBB` of the filament last associated with this nozzle, if reported. */
-  loadedFilamentColor: z.string().nullable()
+  loadedFilamentColor: z.string().nullable(),
+  /** Bambu preset id (`GFA00`) of the filament last used in this nozzle (`fila_id`), if reported. */
+  loadedFilamentId: z.string().nullable().optional(),
+  /**
+   * True only when the printer's `exist` bitmap covered this hotend. `present` reads true when the
+   * bitmap is missing, so a rule that must KNOW the hotend is there asks for both.
+   */
+  presenceReported: z.boolean().optional(),
+  /** Whether the hotend's electronics answer (`device.nozzle.hc`, by position); null when not reported. */
+  toolConnected: z.boolean().nullable().optional(),
+  /** Health from `stat` bits 1-2; null when the printer sent no `stat`, which is not "normal". */
+  health: nozzleRackHotendHealthSchema.nullable().optional(),
+  /** `stat` bit 0 clear: the printer vouches for the size and type it reports. Null when not reported. */
+  infoReliable: z.boolean().nullable().optional(),
+  /** Filament sits at this hotend's inlet (`stat` bit 5, or any engagement). Direct-feed racks only. */
+  filamentAtInlet: z.boolean().nullable().optional(),
+  /** How well that filament is seated (`stat` bits 6-8). `suspect` means it may not be fully loaded. */
+  filamentEngagement: nozzleRackFilamentEngagementSchema.nullable().optional(),
+  /** The slot or external spool feeding this hotend now (`snow`); null when none or not reported. */
+  feedingSlot: amsSlotAddressSchema.nullable().optional(),
+  /** Ids of the AMS units plugged into this hotend beside the rack (`bind_ams`). */
+  boundAmsIds: z.array(z.number().int().min(0)).optional(),
+  /** Seconds this hotend has printed (`p_t`), if reported. */
+  printSeconds: z.number().nullable().optional(),
+  /** How often this hotend has been picked up (`c_t`), if reported. */
+  switchCount: z.number().nullable().optional(),
+  /** The hotend's serial number (`sn`), if reported. */
+  serialNumber: z.string().nullable().optional()
 })
 export type NozzleRackSlot = z.infer<typeof nozzleRackSlotSchema>
 
 export const nozzleRackSchema = z.object({
+  layout: nozzleRackLayoutSchema.default('ab'),
   /** Current rack motion state. */
   status: nozzleRackStatusSchema,
   /** Reported rack carriage position. */
@@ -620,7 +815,23 @@ export const nozzleRackSchema = z.object({
   /** Nozzle id being swapped in during an in-progress change, when reported. */
   replacingToNozzleId: z.number().int().min(0).nullable(),
   /** Every known hotend, mounted and parked, sorted by nozzle id. */
-  nozzles: z.array(nozzleRackSlotSchema)
+  nozzles: z.array(nozzleRackSlotSchema),
+  /** How many hotends this re-read covers (`device.nozzle.state` bits 4-7), 0 when none runs; null when not reported. */
+  readingCount: z.number().int().min(0).nullable().optional(),
+  /** Which of those hotends is being read now, counted from 1 (`device.nozzle.state` bits 8-11). */
+  readingIndex: z.number().int().min(0).nullable().optional(),
+  /** The motions of the rack change now running, in order (`device.holder.step`); empty or absent when it lists none. */
+  steps: z.array(nozzleRackStatusSchema).optional(),
+  /**
+   * The job the rack is running (`device.holder.job`): 0 none, 1 picking, 2 placing, 3 changing.
+   * Null or absent when the printer has not said, which is not the same as none.
+   */
+  job: z.number().int().nullable().optional(),
+  /**
+   * The zero-based positions that have completed docking calibration (`device.holder.info2` bits 5-20),
+   * empty when none has. Null or absent when the printer has not said. Direct-feed racks only.
+   */
+  dockingCalibratedPositions: z.array(z.number().int().min(0)).nullable().optional()
 })
 export type NozzleRack = z.infer<typeof nozzleRackSchema>
 
@@ -778,6 +989,11 @@ export const printerStatusSchema = z.object({
   lastJobName: z.string().nullable(),
   /** Raw MQTT `print.gcode_file`, used to locate externally-started job files on printer storage. */
   gcodeFile: z.string().nullable(),
+  /**
+   * The firmware says a spool load or unload can be stopped (`flag3` bit 13). Absent when it has not
+   * said; some models can by design (`printerModelSupportsFilamentChangeAbort`).
+   */
+  filamentChangeAbortSupported: z.boolean().optional(),
   bedTemp: z.number().nullable(),
   bedTarget: z.number().nullable(),
   /** Legacy primary/right nozzle temperature fields kept for compatibility. */
@@ -870,12 +1086,20 @@ export type PrinterFanId = z.infer<typeof printerFanIdSchema>
 export const printerSpeedLevelSchema = z.number().int().min(1).max(4)
 export type PrinterSpeedLevel = z.infer<typeof printerSpeedLevelSchema>
 
+/** Limits of a spool weight the printer accepts, from BambuStudio's `DevFilamentWeight`. */
+export const FILAMENT_WEIGHT_MIN_GRAMS = 1
+export const FILAMENT_WEIGHT_MAX_GRAMS = 10000
+/** A Bambu-tagged spool may not be said to hold more than this. */
+export const FILAMENT_WEIGHT_RFID_MAX_REMAIN_GRAMS = 1000
+
 export const printerCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('pause') }),
   z.object({ type: z.literal('resume') }),
   z.object({ type: z.literal('ignoreHmsError') }),
   z.object({ type: z.literal('retryAmsFilamentChange') }),
   z.object({ type: z.literal('confirmAmsFilamentExtruded') }),
+  /** Stop a spool load or unload that is running outside a print. */
+  z.object({ type: z.literal('stopAmsFilamentChange') }),
   z.object({ type: z.literal('stop') }),
   z.object({ type: z.literal('light'), node: printerControllableLightNodeSchema, on: z.boolean() }),
   z.object({ type: z.literal('setAirductMode'), mode: printerSelectableAirductModeSchema }),
@@ -891,8 +1115,20 @@ export const printerCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('setCameraResolution'), resolution: printerCameraResolutionSchema }),
   z.object({
     type: z.literal('controlNozzleRack'),
-    action: z.enum(['home', 'raiseA', 'raiseB', 'refreshAll'])
+    /** `raiseA`/`raiseB` move the H2C's two rows; `raise`/`lower` move a direct-feed rack's one row. */
+    action: z.enum(['home', 'raiseA', 'raiseB', 'raise', 'lower', 'refreshAll'])
   }),
+  /**
+   * Pick a hotend up from a direct-feed rack, or put the mounted one back. `address` is the
+   * zero-based rack position; for `place` it must be the mounted hotend's own position.
+   */
+  z.object({
+    type: z.literal('moveNozzleRackHotend'),
+    action: z.enum(['pick', 'place']),
+    address: z.number().int().min(0).max(15)
+  }),
+  /** Read one hotend's details again. `address` is its zero-based rack position, on either rack layout. */
+  z.object({ type: z.literal('rereadNozzleRackHotend'), address: z.number().int().min(0).max(15) }),
   z.object({ type: z.literal('refresh') }),
   z.object({
     type: z.literal('setNozzleTemperature'),
@@ -937,6 +1173,24 @@ export const printerCommandSchema = z.discriminatedUnion('type', [
     type: z.literal('setAmsFilamentBackup'),
     enabled: z.boolean()
   }),
+  /** Make `backup` take over when `main`, or the last spool already behind it, runs out. */
+  z.object({ type: z.literal('addAmsBackup'), main: amsSlotAddressSchema, backup: amsSlotAddressSchema }),
+  z.object({ type: z.literal('removeAmsBackup'), spool: amsSlotAddressSchema }),
+  /** Move `spool` within its group: right behind `member`, or in front of it to be used first. */
+  z.object({
+    type: z.literal('moveAmsBackup'),
+    spool: amsSlotAddressSchema,
+    member: amsSlotAddressSchema,
+    asFirst: z.boolean()
+  }),
+  /** Take every spool added by hand out of a group again. `groupId` is the printer's name for it. */
+  z.object({ type: z.literal('resetAmsBackups'), groupId: z.string().min(1).max(200) }),
+  /** Load or unload several slots at once, on a printer with a hotend per slot. */
+  z.object({
+    type: z.literal('changeAmsSpools'),
+    action: z.enum(['load', 'unload']),
+    slots: z.array(amsSlotAddressSchema).min(1).max(16)
+  }),
   /**
    * Flash the AMS chain onto a different firmware (AMS Lite vs AMS/AMS 2 Pro/AMS HT).
    *
@@ -960,9 +1214,11 @@ export const printerCommandSchema = z.discriminatedUnion('type', [
     amsId: z.number().int().min(0),
     filamentType: z.string().trim().min(1).max(64),
     temperature: z.number().int().min(30).max(90),
-    durationHours: z.number().int().min(1).max(24),
+    // BambuStudio 2.9 raised its own limit from 24 to 72 hours (`AMS_DRY_MAX_HOUR`).
+    durationHours: z.number().int().min(1).max(72),
     rotateTray: z.boolean().default(false),
-    coolingTemp: z.number().int().min(0).max(90).default(50),
+    // Up to 165: a nozzle rack's AMS is sent the material's softening point, which is 150 for nylon.
+    coolingTemp: z.number().int().min(0).max(165).default(50),
     closePowerConflict: z.boolean().default(false),
     /**
      * Caller has seen the heat-distortion warnings for the filament loaded in
@@ -979,6 +1235,17 @@ export const printerCommandSchema = z.discriminatedUnion('type', [
     type: z.literal('rescanAmsSlot'),
     amsId: z.number().int().min(0),
     slotId: z.number().int().min(0).max(15)
+  }),
+  /**
+   * Tell the printer how much a spool weighs in grams, on models that keep the figure (H3C, P3C).
+   * An external spool is addressed by its virtual tray id with slot 0.
+   */
+  z.object({
+    type: z.literal('setFilamentWeight'),
+    amsId: z.number().int().min(0).max(255),
+    slotId: z.number().int().min(0).max(15),
+    totalGrams: z.number().int().min(FILAMENT_WEIGHT_MIN_GRAMS).max(FILAMENT_WEIGHT_MAX_GRAMS),
+    remainGrams: z.number().int().min(FILAMENT_WEIGHT_MIN_GRAMS).max(FILAMENT_WEIGHT_MAX_GRAMS)
   }),
   /**
    * Start the printer's built-in calibration routine. Firmware expects a
@@ -1038,7 +1305,9 @@ export const printerCommandSchema = z.discriminatedUnion('type', [
     amsId: z.number().int().min(0),
     slotId: z.number().int().min(0).max(15),
     extruderId: z.number().int().min(0).max(1).optional(),
-    nozzleTemp: z.number().int().min(0).max(500).default(220)
+    nozzleTemp: z.number().int().min(0).max(500).default(220),
+    /** What the filament now in the nozzle is cut and pulled back at; left out when nothing is loaded. */
+    currentNozzleTemp: z.number().int().min(0).max(500).optional()
   }),
   z.object({
     type: z.literal('unloadAmsFilament'),
@@ -1071,7 +1340,9 @@ export const printerCommandSchema = z.discriminatedUnion('type', [
     type: z.literal('loadExternalSpool'),
     amsId: virtualTrayAmsIdSchema,
     extruderId: z.number().int().min(0).max(1).optional(),
-    nozzleTemp: z.number().int().min(0).max(500).default(220)
+    nozzleTemp: z.number().int().min(0).max(500).default(220),
+    /** What the filament now in the nozzle is cut and pulled back at; left out when nothing is loaded. */
+    currentNozzleTemp: z.number().int().min(0).max(500).optional()
   }),
   z.object({
     type: z.literal('unloadExternalSpool'),
@@ -1092,12 +1363,21 @@ export const printerCommandSchema = z.discriminatedUnion('type', [
     type: z.literal('createAmsPressureAdvanceProfile'),
     amsId: z.number().int().min(0),
     slotId: z.number().int().min(0).max(15),
-    kValue: z.number().min(0).max(2),
+    kValue: z.number().refine(isPressureAdvanceProfileKValue),
     filamentId: z.string().max(32).default(''),
     settingId: z.string().max(64).default(''),
-    profileName: z.string().trim().min(1).max(64),
+    profileName: z.string().trim().min(1).max(PRESSURE_ADVANCE_PROFILE_NAME_MAX_LENGTH),
     nozzleDiameter: z.string().max(8).default('0.4'),
-    extruderId: z.number().int().min(0).max(1).default(0)
+    extruderId: z.number().int().min(0).max(1).default(0),
+    /**
+     * The stored profile to overwrite, as Bambu Studio's Edit does. It keeps its index, so other slots
+     * that use it keep working, and nothing is lost if the printer refuses. Absent for a new profile.
+     */
+    replaces: z.object({
+      caliIdx: z.number().int().min(0),
+      nozzleId: pressureAdvanceNozzleIdSchema,
+      nCoef: z.number().nullable().optional()
+    }).optional()
   }),
   z.object({
     type: z.literal('deleteAmsPressureAdvanceProfile'),
@@ -1106,7 +1386,9 @@ export const printerCommandSchema = z.discriminatedUnion('type', [
     caliIdx: z.number().int().min(0),
     filamentId: z.string().max(32).default(''),
     nozzleDiameter: z.string().max(8).default('0.4'),
-    extruderId: z.number().int().min(0).max(1).default(0)
+    extruderId: z.number().int().min(0).max(1).default(0),
+    /** The listed profile's own `nozzleId`. Without it the slot's nozzle is named. */
+    nozzleId: pressureAdvanceNozzleIdSchema
   }),
   /**
    * Directly set the pressure-advance K value for an AMS slot. Sends
@@ -1126,7 +1408,7 @@ export const printerCommandSchema = z.discriminatedUnion('type', [
     amsId: z.number().int().min(0),
     slotId: z.number().int().min(0).max(15),
     /** Pressure-advance K value, typical range 0..0.3. */
-    kValue: z.number().min(0).max(2),
+    kValue: z.number().min(0).max(MAX_PA_K_VALUE),
     /** Filament preset id to associate with the K profile. Optional. */
     filamentId: z.string().max(32).default(''),
     /** Optional nozzle diameter string (e.g. `0.4`). */
@@ -1304,7 +1586,7 @@ export const printJobSchema = z.object({
    * options were persisted carry at most `bedLevel`, and externally started prints carry
    * nothing, since their options were never ours to see.
    */
-  printOptions: printStartOptionSelectionSchema.partial().nullable().default(null),
+  printOptions: partialWithoutDefaults(printStartOptionSelectionSchema).nullable().default(null),
   /**
    * Instance `identify_id`s this print left out at start (the print dialog's object
    * deselection), so a re-print can start from the same selection. They name placements in this
@@ -1563,6 +1845,10 @@ export const libraryThreeMfSceneInstancePartSchema = z.object({
   textInfo: sceneEditTextInfoSchema.optional(),
   /** What an SVG part was extruded from. Declared here for the same reason `textInfo` is. */
   svgPart: sceneEditSvgPartSchema.optional(),
+  /** BambuStudio's own record of the same artwork, written back when the part is created again. */
+  bambuShape: sceneEditBambuShapeSchema.optional(),
+  /** Which file the mesh came from. Declared here for the same reason `textInfo` is. */
+  meshSource: sceneEditMeshSourceSchema.optional(),
   /**
    * True when `cut_information.xml` names this volume a cut connector. Declared here for the same
    * reason the two above are: without it a SAVED cut reopens with its connectors as ordinary
@@ -1658,7 +1944,14 @@ export const libraryThreeMfPrimeTowerSizingSchema = z.object({
    * forcing conditions above: BambuStudio returns early for those). Defaulted so a scene produced
    * before this field existed still parses as "not vase mode", which is the common case.
    */
-  spiralMode: z.boolean().default(false)
+  spiralMode: z.boolean().default(false),
+  /** `prime_tower_brim_width` in mm; negative leaves it to the tower's height. Absent from an older server. */
+  brimWidth: z.number().optional(),
+  /** The four below are absent from an older server, which sizes the tower as it always did. */
+  changeVolume: z.number().nonnegative().optional(),
+  changesHotends: z.boolean().optional(),
+  hasWrappingDetection: z.boolean().optional(),
+  hasSmoothTimelapse: z.boolean().optional()
 })
 export type LibraryThreeMfPrimeTowerSizing = z.infer<typeof libraryThreeMfPrimeTowerSizingSchema>
 
@@ -1918,7 +2211,7 @@ export const printFromLibrarySchema = z.object({
    */
   allowBlacklistedFilament: z.boolean().default(false),
   currentPlateType: z.string().trim().min(1).nullable().optional(),
-  currentNozzleDiameters: printerBaseSchema.shape.currentNozzleDiameters.optional(),
+  currentNozzleDiameters: printerBaseSchema.shape.currentNozzleDiameters.unwrap().optional(),
   /** 1-based plate index inside a multi-plate 3MF. Defaults to 1. */
   plate: z.number().int().positive().default(1),
   /**
@@ -2012,7 +2305,16 @@ export const threeMfFilamentSchema = z.object({
   nozzleDiameter: z.string().nullable(),
   chamberTemperature: z.number().nullable(),
   usedGrams: z.number().nullable(),
-  usedMeters: z.number().nullable()
+  usedMeters: z.number().nullable(),
+  /**
+   * Seconds the slice spends loading and unloading this filament. Absent when the file does not say:
+   * it was never sliced, or an engine before 2.9 sliced it.
+   */
+  changeSeconds: z.number().nonnegative().nullable().optional(),
+  /** Flow of the nozzle the slice prints this filament with. Absent when the file does not say. */
+  nozzleFlow: printerNozzleFlowSchema.optional(),
+  /** False when the plate uses this filament only as part of a mixed one. Absent means it is used directly. */
+  directlyUsed: z.boolean().optional()
 })
 export type ThreeMfFilament = z.infer<typeof threeMfFilamentSchema>
 
@@ -2051,6 +2353,14 @@ export const printerActivePrintObjectSchema = z.object({
   previewBounds: printerActivePrintObjectPreviewBoundsSchema.nullable()
 })
 export type PrinterActivePrintObject = z.infer<typeof printerActivePrintObjectSchema>
+
+/**
+ * What a sliced plate says about recording a timelapse. `surfaceMarks`: instant mode can mark the
+ * surface. `noVideo...`: the printer records nothing, with the reason where the engine names one.
+ * `smoothNeedsTower`: smooth mode was sliced without a prime tower.
+ */
+export const slicedTimelapseIssueSchema = z.enum(['surfaceMarks', 'noVideoSpiralVase', 'noVideoByObject', 'noVideo', 'smoothNeedsTower'])
+export type SlicedTimelapseIssue = z.infer<typeof slicedTimelapseIssueSchema>
 
 export const threeMfPlateSchema = z.object({
   index: z.number().int().positive(),
@@ -2091,7 +2401,9 @@ export const threeMfPlateSchema = z.object({
    * Filament Track Switch machine's slice produces one; absent everywhere else, and on payloads
    * from an older server. See `bridgeLibraryThreeMfPlateSchema`.
    */
-  optimalAssignment: z.array(z.number().int()).optional()
+  optimalAssignment: z.array(z.number().int()).optional(),
+  /** What the slice says about recording a timelapse. Absent when nothing, and on older servers. */
+  timelapseIssues: z.array(slicedTimelapseIssueSchema).optional()
 })
 export type ThreeMfPlate = z.infer<typeof threeMfPlateSchema>
 
@@ -2115,7 +2427,11 @@ export const threeMfProjectFilamentSchema = z.object({
    */
   filamentVendor: z.string().nullable().optional(),
   color: z.string().nullable(),
+  /** How solid the colour is, 0 to 1, for a see-through filament. Absent for an opaque one. */
+  opacity: z.number().min(0).max(1).optional(),
   nozzleId: z.number().int().min(0).nullable(),
+  /** The slot's nozzle size in a project that mixes sizes; absent when it uses one throughout. */
+  nozzleDiameter: z.string().nullable().optional(),
   chamberTemperature: z.number().nullable(),
   /**
    * The project's `filament_is_support` / `filament_soluble` flags for this slot. Null when the
@@ -2139,6 +2455,8 @@ export type ThreeMfProjectFilament = z.infer<typeof threeMfProjectFilamentSchema
 export const threeMfIndexSchema = z.object({
   plates: z.array(threeMfPlateSchema),
   projectFilaments: z.array(threeMfProjectFilamentSchema),
+  /** Whether the file's nozzle grouping was made by hand; see the bridge index schema. */
+  filamentGroupingByHand: z.boolean().optional(),
   /**
    * The project-global `curr_bed_type`, or null when the project states none. Read THIS for "what
    * is the project set to"; a plate's `plateType` resolves its own override ahead of the global,
@@ -2148,6 +2466,8 @@ export const threeMfIndexSchema = z.object({
   compatiblePrinterModels: z.array(printerModelSchema),
   /** Project filaments designated as support material; used as "in use" for the remove-guard even when no object references them directly. */
   supportFilamentIds: z.array(z.number().int().positive()).default([]),
+  /** Materials the whole project prints its walls or infill with; absent when it names none. */
+  featureFilamentIds: z.array(z.number().int().positive()).optional(),
   printerProfileName: z.string().nullable().default(null),
   /**
    * The CUSTOM printer preset's own parent (the machine slot of `inherits_group`). Counterpart of the
@@ -2189,7 +2509,12 @@ export const threeMfIndexSchema = z.object({
    * Extruders in the project's printer preset. Null when the file does not say; absent from an
    * older server. Both read as "unknown" (`fileNozzleLayout` then falls back to the model list).
    */
-  projectExtruderCount: z.number().int().positive().nullable().optional()
+  projectExtruderCount: z.number().int().positive().nullable().optional(),
+  /**
+   * The nozzle flow each printer extruder (0 right or only, 1 left) is set to in the project. Absent
+   * when it states none, or when its printer has a nozzle rack.
+   */
+  projectNozzleFlows: z.array(z.object({ extruderId: z.number().int().min(0).max(1), flow: printerNozzleFlowSchema })).optional()
 })
 export type ThreeMfIndex = z.infer<typeof threeMfIndexSchema>
 

@@ -652,3 +652,69 @@ test('isPlatePreviewEntry matches exactly the per-plate preview assets and nothi
     assert.equal(isPlatePreviewEntry(name), false, `${name} must not be dropped`)
   }
 })
+
+test('a hand-made grouping in the source survives unless the request leaves the grouping to the engine', () => {
+  const source = {
+    physical_extruder_map: ['1', '0'],
+    filament_colour: ['#ffffff', '#000000'],
+    filament_map_mode: 'Manual',
+    filament_map: ['2', '1']
+  }
+  const request = (target: Record<string, unknown>) => buildSlicedArtifactMetadata({
+    sourceFileId: 'source-file',
+    target: {
+      mode: 'manualProfile',
+      printerModel: 'H2D',
+      printerProfileId: 'machine-profile',
+      filamentMappings: [
+        { projectFilamentId: 1, material: 'PLA', color: '#ffffff', source: 'manual' },
+        { projectFilamentId: 2, material: 'PLA', color: '#000000', source: 'manual' }
+      ],
+      ...target
+    },
+    outputFileName: 'example.gcode.3mf',
+    plate: 0
+  } as never, [{ id: 'machine-profile', kind: 'machine', name: 'Bambu Lab H2D 0.4 nozzle' }])
+  const twoNozzles = [{ id: 'nozzle-1', label: 'Left nozzle' }, { id: 'nozzle-0', label: 'Right nozzle' }]
+
+  // A caller that says nothing about nozzles: the file's own grouping stands.
+  const silent = request({})
+  assert.ok(silent)
+  assert.equal(silent.groupingLeftToEngine, false)
+  assert.equal(rewriteProjectSettingsMetadata(source, silent).filament_map_mode, 'Manual')
+
+  // The slice dialog, with no nozzle picked: the engine groups, and the map keeps its length.
+  const automatic = request({ toolheads: twoNozzles })
+  assert.ok(automatic)
+  assert.equal(automatic.groupingLeftToEngine, true)
+  const regrouped = rewriteProjectSettingsMetadata(source, automatic)
+  assert.deepEqual([regrouped.filament_map_mode, regrouped.filament_map], [undefined, ['2', '1']])
+
+  // The slice dialog, with nozzles picked: a hand-made grouping is authored.
+  const picked = request({
+    toolheads: twoNozzles,
+    filamentMappings: [
+      { projectFilamentId: 1, material: 'PLA', color: '#ffffff', source: 'manual', toolheadId: 'nozzle-1' },
+      { projectFilamentId: 2, material: 'PLA', color: '#000000', source: 'manual', toolheadId: 'nozzle-1' }
+    ]
+  })
+  assert.ok(picked)
+  assert.equal(picked.groupingLeftToEngine, false)
+  assert.deepEqual(rewriteProjectSettingsMetadata(source, picked).filament_map, ['1', '1'])
+})
+
+test('materials the project does not hold are not written into it', () => {
+  // Four names over one colour made the engine count four materials and read past its other arrays.
+  const metadata = {
+    printerModel: null,
+    printerProfileName: null,
+    processProfileName: null,
+    filamentByProjectId: new Map([1, 2, 3, 4].map((id) => [id, { type: 'PETG', color: '#112233', profileName: `Pick ${id}`, nozzleId: null }]))
+  }
+  const one = rewriteProjectSettingsMetadata({ filament_colour: ['#FFFFFF'], filament_type: ['PLA'], filament_settings_id: ['Old'] }, metadata)
+  assert.deepEqual(one.filament_settings_id, ['Pick 1'])
+  assert.deepEqual(one.filament_type, ['PETG'])
+
+  // Settings that name no materials leave only the request to go by.
+  assert.equal((rewriteProjectSettingsMetadata({}, metadata).filament_settings_id as string[]).length, 4)
+})

@@ -6,7 +6,23 @@
  */
 import { printerCommandSchema, PRINTERS_CONTROL_CALIBRATE_SCOPE, PRINTERS_CONTROL_HMS_CLEAR_SCOPE, PRINTERS_CONTROL_MANUAL_CONTROLS_SCOPE, PRINTERS_CONTROL_REFRESH_SCOPE, PRINTERS_MANAGE_AMS_SCOPE, PRINTERS_MANAGE_SETTINGS_SCOPE, type PermissionScope } from '@printstream/shared'
 
-export function getPrinterCommandPermission(
+/**
+ * The permissions that allow a command; holding any one of them is enough.
+ *
+ * Only Stop lists two. It ends a spool change, which the AMS permission starts, and a hotend change,
+ * which the manual controls start, with one and the same command. Whoever can start a movement must be
+ * able to stop it, and stopping is never the more dangerous of the two.
+ */
+export function getPrinterCommandPermissions(
+  command: ReturnType<typeof printerCommandSchema.parse>
+): readonly [PermissionScope, ...PermissionScope[]] {
+  return command.type === 'stopAmsFilamentChange'
+    ? [PRINTERS_MANAGE_AMS_SCOPE, PRINTERS_CONTROL_MANUAL_CONTROLS_SCOPE]
+    : [getPrinterCommandPermission(command)]
+}
+
+/** The one permission a command other than Stop needs. */
+function getPrinterCommandPermission(
   command: ReturnType<typeof printerCommandSchema.parse>
 ): PermissionScope {
   switch (command.type) {
@@ -24,6 +40,12 @@ export function getPrinterCommandPermission(
       return PRINTERS_MANAGE_SETTINGS_SCOPE
     case 'setAmsUserSettings':
     case 'setAmsFilamentBackup':
+    case 'addAmsBackup':
+    case 'removeAmsBackup':
+    case 'moveAmsBackup':
+    case 'resetAmsBackups':
+    case 'changeAmsSpools':
+    case 'setFilamentWeight':
     case 'switchAmsFirmware':
     case 'resetAmsOrder':
     case 'startAmsDrying':
@@ -70,6 +92,8 @@ export function describePrinterCommandAudit(
       return { action: 'resume-print', resource: 'filament change', summary: 'Retried filament change step' }
     case 'confirmAmsFilamentExtruded':
       return { action: 'resume-print', resource: 'filament change', summary: 'Confirmed filament extrusion and continued change' }
+    case 'stopAmsFilamentChange':
+      return { action: 'stop-filament-change', resource: 'filament change', summary: 'Stopped a spool load or unload' }
     case 'stop':
       return { action: 'stop-print', resource: 'print job', summary: 'Stopped print' }
     case 'skipObjects':
@@ -94,6 +118,12 @@ export function describePrinterCommandAudit(
       return { action: 'set-camera-resolution', resource: 'printer', summary: `Changed camera resolution to ${command.resolution}` }
     case 'controlNozzleRack':
       return { action: 'control-nozzle-rack', resource: 'printer', summary: `Requested nozzle rack action ${command.action}` }
+    case 'moveNozzleRackHotend':
+      return { action: `${command.action}-nozzle-rack-hotend`, resource: 'printer', summary: `Requested to ${command.action} hotend ${command.address + 1}` }
+    case 'rereadNozzleRackHotend':
+      return { action: 'reread-nozzle-rack-hotend', resource: 'printer', summary: `Requested to re-read hotend ${command.address + 1}` }
+    case 'setFilamentWeight':
+      return { action: 'set-filament-weight', resource: 'ams', summary: `Set a spool's weight to ${command.remainGrams} g of ${command.totalGrams} g` }
     case 'setNozzleTemperature':
       return { action: 'set-nozzle-temperature', resource: 'printer', summary: `Set nozzle temperature to ${command.target}C` }
     case 'setBedTemperature':
@@ -114,6 +144,16 @@ export function describePrinterCommandAudit(
       return { action: 'set-ams-settings', resource: 'ams', summary: 'Updated AMS user settings' }
     case 'setAmsFilamentBackup':
       return { action: 'set-ams-filament-backup', resource: 'ams', summary: `Turned AMS filament backup ${command.enabled ? 'on' : 'off'}` }
+    case 'addAmsBackup':
+      return { action: 'add-ams-backup', resource: 'ams', summary: 'Chose a backup spool' }
+    case 'removeAmsBackup':
+      return { action: 'remove-ams-backup', resource: 'ams', summary: 'Removed a backup spool' }
+    case 'moveAmsBackup':
+      return { action: 'move-ams-backup', resource: 'ams', summary: 'Changed the order of backup spools' }
+    case 'resetAmsBackups':
+      return { action: 'reset-ams-backups', resource: 'ams', summary: 'Removed the backup spools added by hand' }
+    case 'changeAmsSpools':
+      return { action: `${command.action}-ams-spools`, resource: 'ams', summary: `${command.action === 'load' ? 'Loaded' : 'Unloaded'} ${command.slots.length} AMS slots` }
     case 'switchAmsFirmware':
       return { action: 'switch-ams-firmware', resource: 'ams', summary: `Switched the AMS chain to firmware ${command.firmwareId}` }
     case 'resetAmsOrder':
@@ -143,7 +183,7 @@ export function describePrinterCommandAudit(
     case 'selectAmsPressureAdvanceProfile':
       return { action: 'select-ams-pressure-advance-profile', resource: 'ams', summary: 'Selected an AMS pressure-advance profile' }
     case 'createAmsPressureAdvanceProfile':
-      return { action: 'create-ams-pressure-advance-profile', resource: 'ams', summary: `Created AMS pressure-advance profile ${command.profileName}` }
+      return { action: 'create-ams-pressure-advance-profile', resource: 'ams', summary: `${command.replaces ? 'Changed' : 'Created'} AMS pressure-advance profile ${command.profileName}` }
     case 'deleteAmsPressureAdvanceProfile':
       return { action: 'delete-ams-pressure-advance-profile', resource: 'ams', summary: 'Deleted an AMS pressure-advance profile' }
     case 'setAmsKValue':
@@ -176,6 +216,12 @@ export function describePrinterCommandAuditMetadata(
       return { resolution: command.resolution }
     case 'controlNozzleRack':
       return { action: command.action }
+    case 'moveNozzleRackHotend':
+      return { action: command.action, address: command.address }
+    case 'rereadNozzleRackHotend':
+      return { address: command.address }
+    case 'setFilamentWeight':
+      return { amsId: command.amsId, slotId: command.slotId, totalGrams: command.totalGrams, remainGrams: command.remainGrams }
     case 'setFanSpeed':
       return { fan: command.fan, percent: command.percent }
     case 'setNozzleTemperature':
@@ -191,6 +237,16 @@ export function describePrinterCommandAuditMetadata(
       return { distanceMm: command.distanceMm, extruderId: command.extruderId }
     case 'setAmsFilamentBackup':
       return { enabled: command.enabled }
+    case 'addAmsBackup':
+      return { main: command.main, backup: command.backup }
+    case 'removeAmsBackup':
+      return { spool: command.spool }
+    case 'moveAmsBackup':
+      return { spool: command.spool, member: command.member, asFirst: command.asFirst }
+    case 'resetAmsBackups':
+      return { groupId: command.groupId }
+    case 'changeAmsSpools':
+      return { slots: command.slots }
     case 'switchAmsFirmware':
       return { firmwareId: command.firmwareId }
     case 'startAmsDrying':

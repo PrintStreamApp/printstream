@@ -7,25 +7,39 @@
  */
 import type { Router } from 'express'
 import { z } from 'zod'
-import { hasBambuRfidTag, printerCommandSchema, printerPressureAdvanceProfilesResponseSchema, PRINTERS_MANAGE_AMS_SCOPE, extractErrorMessage, text } from '@printstream/shared'
+import {
+  amsBackupObstaclesResponseSchema,
+  extractErrorMessage,
+  getAmsBackupEditAvailability,
+  hasBambuRfidTag,
+  hasDirectFeedRack,
+  printerCommandSchema,
+  printerPressureAdvanceProfilesResponseSchema,
+  PRINTERS_MANAGE_AMS_SCOPE,
+  text,
+  type PrinterCommand,
+  type PrinterStatus
+} from '@printstream/shared'
 import { saveSlotMaterial } from '../lib/slot-materials.js'
 import { validateSlotMaterialCommand } from '../lib/slot-material-command.js'
 import { slotFilamentResolvers } from '../lib/slot-filament-registry.js'
 import { annotateRequestAuditLog } from '../lib/audit-logs.js'
 import { prisma } from '../lib/prisma.js'
-import { toPrinterDto } from '../lib/printer-record.js'
+import { parseStoredPrinterNozzleDiameters, toPrinterDto } from '../lib/printer-record.js'
 import { printerManager } from '../lib/printer-manager.js'
 import { reconnectPrinter } from '../lib/printer-reconnect.js'
 import { resolveRelevantPrintJobId } from '../lib/print-job-recorder.js'
 import { badRequest, conflict, notFound } from '../lib/http-error.js'
-import { assertRequestPermission, requireRequestPermission } from '../lib/authorization.js'
+import { assertAnyRequestPermission, requireRequestPermission } from '../lib/authorization.js'
+import { printDispatcher } from '../lib/print-dispatcher.js'
 import { printGuards } from '../lib/print-guards.js'
+import { isRackCommand, pendingRackCommandRefusal, rackCommandLatch } from '../lib/rack-command-gate.js'
 import { calibrationOption } from '../lib/printer-calibration.js'
 import { commandToMqttPayloads, resolvePressureAdvanceCommandContext } from '../lib/printer-command-payloads.js'
 import { observePrinterSettingConfirmation } from '../lib/printer-setting-confirmation.js'
 import { startCalibrationJob } from '../lib/calibration-jobs.js'
 import { requireRouteParam } from '../lib/request-helpers.js'
-import { describePrinterCommandAudit, describePrinterCommandAuditMetadata, getPrinterCommandPermission } from '../lib/printer-command-audit.js'
+import { describePrinterCommandAudit, describePrinterCommandAuditMetadata, getPrinterCommandPermissions } from '../lib/printer-command-audit.js'
 import { requireLiveControlConnection, validateCalibrationCommand, validatePrinterControlCommand } from '../lib/printer-command-policy.js'
 import { invalidRequest } from '../lib/validation-error.js'
 
@@ -35,6 +49,57 @@ const pressureAdvanceProfilesQuerySchema = z.object({
   filamentId: z.string().max(32).default('')
 })
 
+/** The spool the backup goes behind; left out to ask which spools may head a chain. */
+const amsBackupObstaclesQuerySchema = z.object({
+  amsId: z.coerce.number().int().min(0).max(255).optional(),
+  slotId: z.coerce.number().int().min(0).max(15).optional()
+})
+
+/**
+ * Last look before a command that moves or feeds a nozzle rack goes out: it is judged again on the
+ * newest report, and refused while a print is on its way to the printer or the last rack command is
+ * unanswered. Returns whether the rack is now held for this command.
+ *
+ * Every other command passes untouched, Stop above all. The H2C's rack is kept clear of a print start
+ * but not held between commands, since its reports have never been compared with a real printer.
+ */
+function claimRackForCommand(
+  printer: { id: string; model: string },
+  status: PrinterStatus | undefined,
+  command: PrinterCommand
+): boolean {
+  if (!isRackCommand(command, status)) return false
+  validatePrinterControlCommand(printer.model, status, command)
+  if (printDispatcher.hasActiveDispatchForPrinter(printer.id)) throw conflict(text('error.printer-commands.print-being-sent'))
+  if (!hasDirectFeedRack(status)) return false
+
+  const pending = pendingRackCommandRefusal(printer.id)
+  if (pending) throw conflict(pending)
+  rackCommandLatch.hold(printer.id)
+  return true
+}
+
+/** Commands whose refusal is told: the printer's own reply is the only sign that nothing will happen. */
+const REFUSAL_IS_TOLD: readonly PrinterCommand['type'][] = [
+  'loadAmsFilament', 'unloadAmsFilament', 'loadExternalSpool', 'unloadExternalSpool', 'changeAmsSpools',
+  'stopAmsFilamentChange', 'retryAmsFilamentChange'
+]
+
+/** Send a command's messages, and for a spool change also hear whether the printer turned it down. */
+async function publishPayloads(printerId: string, command: PrinterCommand, payloads: Array<Record<string, unknown>>): Promise<'undelivered' | 'refused' | 'accepted'> {
+  const [only] = payloads
+  const print = only?.print as ({ command: string } & Record<string, unknown>) | undefined
+  if (REFUSAL_IS_TOLD.includes(command.type) && payloads.length === 1 && print) {
+    return await printerManager.publishCommandHearingRefusal(printerId, print)
+  }
+
+  let anySent = false
+  for (const payload of payloads) {
+    if (printerManager.publishCommand(printerId, payload)) anySent = true
+  }
+  return anySent ? 'accepted' : 'undelivered'
+}
+
 /** Register command routes at their original printer-router position. */
 export function registerPrinterCommandRoutes(router: Router): void {
   router.post('/:id/command', async (request, response) => {
@@ -42,7 +107,7 @@ export function registerPrinterCommandRoutes(router: Router): void {
     if (!parsed.success) {
       throw invalidRequest(parsed.error)
     }
-    assertRequestPermission(request, getPrinterCommandPermission(parsed.data))
+    assertAnyRequestPermission(request, getPrinterCommandPermissions(parsed.data))
     const printerId = requireRouteParam(request.params.id, 'Printer id')
     const existing = await prisma.printer.findUnique({ where: { id: printerId } })
     if (!existing) throw notFound(text('error.printers.not-found'))
@@ -87,14 +152,20 @@ export function registerPrinterCommandRoutes(router: Router): void {
       return
     }
 
-    const payloads = commandToMqttPayloads(existing.model, parsed.data, status)
+    // From here to the publish nothing waits, so a rack command is judged on the latest report.
+    const currentStatus = printerManager.getStatus(existing.id)
+    const holdsRack = claimRackForCommand(existing, currentStatus, parsed.data)
+    const payloads = commandToMqttPayloads(existing.model, parsed.data, currentStatus, parseStoredPrinterNozzleDiameters(existing.currentNozzleDiameters))
     const settingConfirmation = observePrinterSettingConfirmation(existing.id, parsed.data)
     if (payloads.length > 0) {
-      let anySent = false
-      for (const payload of payloads) {
-        if (printerManager.publishCommand(existing.id, payload)) anySent = true
+      const outcome = await publishPayloads(existing.id, parsed.data, payloads)
+      const anySent = outcome !== 'undelivered'
+      if (outcome === 'refused') {
+        if (holdsRack) rackCommandLatch.release(existing.id)
+        throw conflict(text('error.printers.spool-change-refused'))
       }
       if (!anySent) {
+        if (holdsRack) rackCommandLatch.release(existing.id)
         settingConfirmation?.cancel()
         if (parsed.data.type === 'refresh') {
           await reconnectPrinter(toPrinterDto(existing))
@@ -149,19 +220,40 @@ export function registerPrinterCommandRoutes(router: Router): void {
 
     const status = printerManager.getStatus(existing.id)
     requireLiveControlConnection(status, text('error.printer-commands.needs-connection.pressure-advance-profiles'))
-    const context = resolvePressureAdvanceCommandContext(status, parsed.data.amsId)
+    const context = resolvePressureAdvanceCommandContext(status, parsed.data.amsId, parsed.data.slotId, {
+      savedNozzleDiameters: parseStoredPrinterNozzleDiameters(existing.currentNozzleDiameters)
+    })
 
     try {
       const profiles = await printerManager.requestPressureAdvanceProfiles(existing.id, {
         filamentId: parsed.data.filamentId,
         extruderId: context.extruderId,
         nozzleDiameter: context.nozzleDiameter,
-        nozzleTypeCode: context.nozzleTypeCode
+        nozzleFlow: context.nozzleFlow,
+        hotendPosition: context.hotendPosition,
+        hotendMounted: context.hotendMounted
       })
       response.json(printerPressureAdvanceProfilesResponseSchema.parse({ profiles }))
     } catch (error) {
       throw badRequest(extractErrorMessage(error, '') || text('error.printer-commands.could-not-load-pa-profiles'))
     }
+  })
+
+  // What the printer has against each spool as a backup. A printer that does not answer is not an error:
+  // the dialog then offers what it can judge itself.
+  router.get('/:id/ams-backup-obstacles', requireRequestPermission(PRINTERS_MANAGE_AMS_SCOPE), async (request, response) => {
+    const parsed = amsBackupObstaclesQuerySchema.safeParse(request.query)
+    if (!parsed.success) throw invalidRequest(parsed.error)
+
+    const printerId = requireRouteParam(request.params.id, 'Printer id')
+    const existing = await prisma.printer.findUnique({ where: { id: printerId } })
+    if (!existing) throw notFound(text('error.printers.not-found'))
+
+    const { amsId, slotId } = parsed.data
+    const main = amsId !== undefined && slotId !== undefined ? { amsId, slotId } : null
+    const mayAsk = getAmsBackupEditAvailability(printerManager.getStatus(existing.id)).allowed
+    const obstacles = mayAsk ? await printerManager.requestAmsBackupObstacles(existing.id, main) : null
+    response.json(amsBackupObstaclesResponseSchema.parse({ obstacles }))
   })
 
 }

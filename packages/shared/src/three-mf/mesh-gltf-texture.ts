@@ -8,6 +8,7 @@
  */
 import { ModelImportError } from './imported-mesh.js'
 import { text } from '../messages/localized-text.js'
+import { linearToSrgb } from './source-color-bytes.js'
 import type { DecodedTextureImage, TexturedTriangle, TextureWrapMode } from './mesh-texture.js'
 import { MAX_MODEL_TEXTURE_PIXELS } from './texture-resources.js'
 import type { GltfDocument, GltfPrimitive, GltfTextureTransform } from './mesh-gltf.js'
@@ -53,24 +54,36 @@ export function gltfPrimitiveAppearance(
   return { factor, hasExplicitFactor: pbr?.baseColorFactor != null, texture: image, uvs, ...wrapping }
 }
 
-/** Convert indexed glTF geometry and UVs into input for the shared texture sampler. */
+/**
+ * Convert a primitive into input for the shared texture sampler. One without a texture takes part
+ * too, in its flat colour (or none), so it is split alongside the textured primitives it touches.
+ */
 export function texturedTrianglesFromGltfPrimitive(
   positions: readonly number[],
   indices: readonly number[],
-  uvs: readonly number[],
-  texture: DecodedTextureImage,
-  factor: readonly [number, number, number, number],
-  wrapping: { wrapU?: TextureWrapMode; wrapV?: TextureWrapMode } = {}
+  appearance: GltfPrimitiveAppearance | null
 ): TexturedTriangle[] {
+  const { texture, uvs, factor, wrapU, wrapV } = appearance ?? {}
+  const flatColor = appearance?.hasExplicitFactor ? factor : undefined
   const triangles: TexturedTriangle[] = []
   for (let offset = 0; offset + 2 < indices.length; offset += 3) {
     const corners = [indices[offset]!, indices[offset + 1]!, indices[offset + 2]!] as const
+    const trianglePositions = [
+      meshPoint(positions, corners[0]),
+      meshPoint(positions, corners[1]),
+      meshPoint(positions, corners[2])
+    ] as const
+    if (!texture || !uvs) {
+      triangles.push({ positions: trianglePositions, ...(flatColor ? { fallbackColor: flatColor } : {}) })
+      continue
+    }
     triangles.push({
-      positions: [meshPoint(positions, corners[0]), meshPoint(positions, corners[1]), meshPoint(positions, corners[2])],
+      positions: trianglePositions,
       uvs: [texturePoint(uvs, corners[0]), texturePoint(uvs, corners[1]), texturePoint(uvs, corners[2])],
       texture,
       textureFactor: factor,
-      ...wrapping
+      wrapU,
+      wrapV
     })
   }
   return triangles
@@ -95,26 +108,23 @@ function gltfWrapMode(value: number | undefined): TextureWrapMode {
   throw new ModelImportError(text('editor.import.gltf-texture-wrap-invalid'))
 }
 
-/** Count decoded textured primitive instances so the parser can share its subdivision target. */
-export function countTexturedGltfPrimitiveInstances(
+/** Count the placed meshes with a decoded texture, so the parser can share its subdivision target. */
+export function countTexturedGltfNodes(
   json: GltfDocument,
   nodes: readonly { mesh: number }[],
   decodedImages: ReadonlyMap<number, DecodedTextureImage> | undefined
 ): number {
   if (!decodedImages || decodedImages.size === 0) return 0
-  let count = 0
-  for (const node of nodes) {
-    for (const primitive of (json.meshes ?? [])[node.mesh]?.primitives ?? []) {
-      if (!isPrintableGltfPrimitive(primitive)) continue
-      const info = primitive.material == null
-        ? undefined
-        : (json.materials ?? [])[primitive.material]?.pbrMetallicRoughness?.baseColorTexture
-      const source = info == null ? undefined : gltfTextureSource(json, info.index)
-      const texCoord = info?.extensions?.KHR_texture_transform?.texCoord ?? info?.texCoord ?? 0
-      if (source != null && decodedImages.has(source) && primitive.attributes?.[`TEXCOORD_${texCoord}`] != null) count += 1
-    }
+  const isTextured = (primitive: GltfPrimitive): boolean => {
+    if (!isPrintableGltfPrimitive(primitive)) return false
+    const info = primitive.material == null
+      ? undefined
+      : (json.materials ?? [])[primitive.material]?.pbrMetallicRoughness?.baseColorTexture
+    const source = info == null ? undefined : gltfTextureSource(json, info.index)
+    const texCoord = info?.extensions?.KHR_texture_transform?.texCoord ?? info?.texCoord ?? 0
+    return source != null && decodedImages.has(source) && primitive.attributes?.[`TEXCOORD_${texCoord}`] != null
   }
-  return count
+  return nodes.filter((node) => (json.meshes ?? [])[node.mesh]?.primitives?.some(isTextured)).length
 }
 
 /** Decode only embedded images reached by printable primitives in the active scene. */
@@ -220,6 +230,11 @@ function gltfImageName(index: number, mimeType: string | undefined): string {
   throw new ModelImportError(text('editor.import.gltf-texture-format'))
 }
 
+/**
+ * A base-colour factor as a screen colour. The format states it as linear light. BambuStudio takes
+ * the numbers as they are and gets darker filaments than the model shows; that is deliberately not
+ * followed. A texture is multiplied by the converted factor, which is the same to within rounding.
+ */
 function normalizedColorFactor(value: readonly number[] | undefined): [number, number, number, number] {
   if (value == null) return [1, 1, 1, 1]
   if (value.length !== 4 || value.some((channel) => !Number.isFinite(channel))) {
@@ -227,9 +242,9 @@ function normalizedColorFactor(value: readonly number[] | undefined): [number, n
   }
   // Filament paint is opaque, so glTF alpha cannot erase an otherwise printable base colour.
   return [
-    Math.max(0, Math.min(1, value[0]!)),
-    Math.max(0, Math.min(1, value[1]!)),
-    Math.max(0, Math.min(1, value[2]!)),
+    linearToSrgb(value[0]!),
+    linearToSrgb(value[1]!),
+    linearToSrgb(value[2]!),
     1
   ]
 }

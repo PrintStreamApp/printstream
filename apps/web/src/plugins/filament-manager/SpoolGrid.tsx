@@ -102,6 +102,9 @@ export function SpoolGrid({
             {loaded && (
               <Typography level="body-xs" textColor="text.tertiary" noWrap>{tr('spools.grid.loaded-at', { location: loaded })}</Typography>
             )}
+            {spool.notes?.trim() && (
+              <Typography level="body-xs" textColor="text.tertiary" noWrap title={spool.notes}>{tr('spools.note', { note: spool.notes.trim() })}</Typography>
+            )}
           </Card>
         )
       })}

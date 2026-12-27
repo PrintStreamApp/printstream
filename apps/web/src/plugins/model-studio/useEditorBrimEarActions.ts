@@ -20,9 +20,23 @@ import {
 } from './editorGeometry'
 
 export type BrimEarEdit =
+  /** Adding leaves a spot that has an ear already alone. */
   | { kind: 'add'; group: THREE.Group; worldPoint: THREE.Vector3 }
   | { kind: 'remove'; index: number }
+  /** Ears on several spots of the bed at once, in plate coordinates. */
+  | { kind: 'addAll'; group: THREE.Group; spots: ReadonlyArray<{ x: number; y: number }> }
   | { kind: 'clear' }
+
+/** Two ears this close together are the same ear. */
+const SAME_SPOT_MM = 0.01
+
+/** An ear under a point of the plate, in the object's own space. Ears lie on the bed, so a click on a wall counts for the spot below it. */
+function earAt(group: THREE.Group, point: { x: number; y: number }, radius: number): EditorBrimEar {
+  const rotor = (group.userData.rotor as THREE.Group | undefined) ?? group
+  rotor.updateWorldMatrix(true, false)
+  const { x, y, z } = rotor.worldToLocal(new THREE.Vector3(point.x, point.y, -0.0001))
+  return { x, y, z, radius }
+}
 
 interface BrimEarActionOptions {
   stateRef: MutableRefObject<EditorState | null>
@@ -93,23 +107,23 @@ export function useEditorBrimEarActions(options: BrimEarActionOptions) {
     const hostId = instance ? addedPartHostId(instance) : null
     if (!state || !instance || hostId == null) return
 
-    recordHistoryRef.current?.()
     const current = effectiveBrimEars(state, instance)
     let next: EditorBrimEar[]
-    if (edit.kind === 'add') {
-      const rotor = (edit.group.userData.rotor as THREE.Group | undefined) ?? edit.group
-      rotor.updateWorldMatrix(true, false)
-      // Brim ears are first-layer features, so a side-wall click projects down to the bed.
-      const world = edit.worldPoint.clone()
-      world.z = -0.0001
-      const local = rotor.worldToLocal(world)
-      next = [...current, { x: local.x, y: local.y, z: local.z, radius: brimEarDiameterRef.current / 2 }]
+    if (edit.kind === 'add' || edit.kind === 'addAll') {
+      const radius = brimEarDiameterRef.current / 2
+      const spots = edit.kind === 'add' ? [edit.worldPoint] : edit.spots
+      const added = spots.map((spot) => earAt(edit.group, spot, radius))
+        .filter((ear) => !current.some((known) => Math.hypot(known.x - ear.x, known.y - ear.y, known.z - ear.z) < SAME_SPOT_MM))
+      next = [...current, ...added]
     } else if (edit.kind === 'remove') {
       next = current.filter((_, index) => index !== edit.index)
     } else {
       next = []
     }
 
+    // Every spot has its ear already, or there was none to clear: no undo step for nothing.
+    if (next.length === current.length) return
+    recordHistoryRef.current?.()
     if (!state.brimEars) state.brimEars = {}
     state.brimEars[hostId] = next
     refreshBrimEarMarkers()

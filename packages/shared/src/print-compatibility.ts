@@ -3,7 +3,7 @@
  * printer tray selections chosen in the UI or enforced by the API.
  */
 import type { PrinterModel } from './printer.js'
-import { amsUnitLetter, isAmsHtUnitId } from './ams-tray-index.js'
+import { amsUnitCode, amsUnitLetter, isAmsHtUnitId, isRackAmsUnitId, VIRTUAL_TRAY_MAIN_ID } from './ams-tray-index.js'
 import { text, type LocalizedText } from './messages/localized-text.js'
 
 export interface FilamentCompatibilityRequirement {
@@ -26,6 +26,7 @@ export interface PrinterNozzleDiameterSelection {
 }
 
 import type { PrinterStatus } from './printer.js'
+import type { PrinterNozzleFlow } from './printer-contracts.js'
 
 export interface FilamentCompatibilityIssue {
   filamentId: number
@@ -189,17 +190,23 @@ export function resolvePrinterNozzleDiameters(
     .sort((left, right) => left.extruderId - right.extruderId)
 }
 
+/** What showing a printer's nozzle size needs of its status. */
+type ShownNozzleStatus = Pick<PrinterStatus, 'nozzles'> & Partial<Pick<PrinterStatus, 'nozzleRack'>>
+
 /**
  * Distinct formatted nozzle-size labels for a machine ("0.4 mm"), resolved detected-over-saved
  * like `resolvePrinterNozzleDiameters` and deduped so a dual-extruder machine with matching
  * nozzles reads as one size. Order follows extruder id, so the first label is extruder 0's.
  */
 export function resolvePrinterNozzleSizeLabels(
-  status: Pick<PrinterStatus, 'nozzles'> | null | undefined,
+  status: ShownNozzleStatus | null | undefined,
   savedSelections: readonly PrinterNozzleDiameterSelection[] | null | undefined
 ): string[] {
+  // On a rack that feeds its hotends directly (H3C, P3C) the toolhead can be empty, and a size saved
+  // on the printer would then name a hotend that is not there.
+  const fallback = status?.nozzleRack?.layout === 'direct' ? null : savedSelections
   return Array.from(new Set(
-    resolvePrinterNozzleDiameters(status, savedSelections)
+    resolvePrinterNozzleDiameters(status, fallback)
       .map((selection) => formatNozzleDiameterLabel(selection.diameter))
       .filter((label): label is string => Boolean(label))
   ))
@@ -211,7 +218,7 @@ export function resolvePrinterNozzleSizeLabels(
  * reads identically on both. Null when no nozzle size is known from status or saved selections.
  */
 export function formatPrinterNozzleSizesLabel(
-  status: Pick<PrinterStatus, 'nozzles'> | null | undefined,
+  status: ShownNozzleStatus | null | undefined,
   savedSelections: readonly PrinterNozzleDiameterSelection[] | null | undefined
 ): string | null {
   const labels = resolvePrinterNozzleSizeLabels(status, savedSelections)
@@ -243,9 +250,43 @@ export function buildRequiredNozzleDiametersByExtruder(
 }
 
 export interface NozzleDiameterCompatibilityIssue {
+  /** On a direct-feed rack, the zero-based position of the hotend the filament would print from. */
+  hotendAddress?: number
   extruderId: number
   requiredDiameter: string
   selectedDiameter: string | null
+  /**
+   * Set when the size fits and the FLOW does not: the file was sliced for a hotend of
+   * `requiredFlow`, and the printer would print it with one of `selectedFlow`. Only raised when both
+   * the file and the printer state a flow.
+   */
+  requiredFlow?: PrinterNozzleFlow
+  selectedFlow?: PrinterNozzleFlow
+  /**
+   * Set on an H2C's right extruder when none of its hotends has the size: the sizes it does have,
+   * mounted and parked, smallest first.
+   */
+  rackDiameters?: string[]
+}
+
+/** The name of a nozzle's flow, as catalog text. */
+export function nozzleFlowLabelText(flow: PrinterNozzleFlow): LocalizedText {
+  switch (flow) {
+    case 'standard': return text('printer.nozzle.flow-standard')
+    case 'high': return text('printer.nozzle.flow-high')
+    case 'tpu-high': return text('printer.nozzle.flow-tpu-high')
+    case 'e3d-high': return text('printer.nozzle.flow-e3d-high')
+    case 'tpu-285': return text('printer.nozzle.flow-tpu-285')
+  }
+}
+
+/**
+ * How a nozzle issue names one side of the mismatch: the size alone, or size and flow together when
+ * the flow is what differs ("0.4 mm, High Flow").
+ */
+export function nozzleIssueSpecLabel(diameter: string, flow: PrinterNozzleFlow | undefined): LocalizedText | string {
+  const size = formatNozzleDiameterLabel(diameter) ?? diameter
+  return flow ? text('printer.nozzle.size-and-flow', { size, flow: nozzleFlowLabelText(flow) }) : size
 }
 
 export function findNozzleDiameterCompatibilityIssues(
@@ -293,9 +334,11 @@ export function formatNozzleLabel(
 }
 
 /**
- * The name of one AMS unit ("AMS A", or "HT-A" for an AMS HT), as catalog text.
+ * The name of one AMS unit ("AMS A", "HT-A" for an AMS HT, "AMS-3H" for one built into a nozzle
+ * rack), as catalog text.
  */
 export function amsUnitNameText(unitId: number): LocalizedText {
+  if (isRackAmsUnitId(unitId)) return text('printer.ams.rack-unit-name', { code: amsUnitCode(unitId) })
   return isAmsHtUnitId(unitId)
     ? text('printer.ams.ht-unit-name', { letter: amsUnitLetter(unitId) })
     : text('printer.ams.unit-name', { letter: amsUnitLetter(unitId) })
@@ -308,14 +351,17 @@ export function amsUnitNameText(unitId: number): LocalizedText {
  */
 export function amsSlotLabelText(unitId: number, slotIndex: number): LocalizedText {
   if (isAmsHtUnitId(unitId)) return amsUnitNameText(unitId)
+  if (isRackAmsUnitId(unitId)) return text('printer.ams.rack-slot-label', { code: amsUnitCode(unitId), slot: slotIndex + 1 })
   return text('printer.ams.slot-label', { letter: amsUnitLetter(unitId), slot: slotIndex + 1 })
 }
 
 /**
  * The short name of an external spool holder ("Ext", or "Ext-L" and "Ext-R" when the printer has
- * two), as catalog text. `amsId` 255 is the main (right) holder.
+ * two), as catalog text. `amsId` 255 is the main (right) holder. A nozzle rack has one holder per
+ * hotend, named by the hotend's number ("Ext-3").
  */
 export function externalSpoolLabelText(amsId: number, spoolCount: number): LocalizedText {
+  if (spoolCount > 2) return text('printer.external-spool.numbered', { number: VIRTUAL_TRAY_MAIN_ID - amsId + 1 })
   if (spoolCount > 1) return amsId === 255 ? text('printer.external-spool.right') : text('printer.external-spool.left')
   return text('printer.external-spool.single')
 }

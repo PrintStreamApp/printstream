@@ -12,6 +12,7 @@ import {
   type CalibrationFilamentIdentity,
   type CalibrationResult
 } from '@printstream/shared'
+import { formatNozzleFlow } from '../../lib/printersViewHelpers'
 import { useSlotFilamentIdentityLookup } from '../../lib/slotFilamentIdentity'
 import { calibrationKeys, fetchCalibrationResults } from './api'
 import { calibrationKindLabel, calibrationValueLabel } from './runPresentation'
@@ -52,17 +53,24 @@ export function AmsCalibrationIndicator(props: Record<string, unknown>) {
     const target = query.data ?? []
     const groups = new Map<string, CalibrationResult[]>()
     for (const result of target) {
-      const key = `${result.kind}:${result.nozzleDiameter}`
+      const key = `${result.kind}:${result.nozzleDiameter}:${result.nozzleFlow ?? ''}`
       groups.set(key, [...(groups.get(key) ?? []), result])
     }
     return [...groups.values()]
-      .map((candidates) => resolveTargetedCalibrationValue(candidates, filament, { printerId, printerModel, nozzleDiameter: candidates[0]!.nozzleDiameter }))
+      .map((candidates) => resolveTargetedCalibrationValue(candidates, filament, {
+        printerId, printerModel, nozzleDiameter: candidates[0]!.nozzleDiameter, nozzleFlow: candidates[0]!.nozzleFlow
+      }))
       .filter((result): result is CalibrationResult => result != null)
   }, [filament, printerId, printerModel, query.data])
 
   if (matches.length === 0) return null
   const details = matches
-    .map((result) => tr('calibration.indicator.detail', { kind: calibrationKindLabel(result.kind), value: calibrationValueLabel(result.kind, result.value), diameter: result.nozzleDiameter }))
+    .map((result) => {
+      const values = { kind: calibrationKindLabel(result.kind), value: calibrationValueLabel(result.kind, result.value), diameter: result.nozzleDiameter }
+      return result.nozzleFlow
+        ? tr('calibration.indicator.detail-flow', { ...values, flow: formatNozzleFlow(result.nozzleFlow) ?? '' })
+        : tr('calibration.indicator.detail', values)
+    })
     .join(', ')
   return (
     <Tooltip title={tr('calibration.indicator.tooltip', { details })}>

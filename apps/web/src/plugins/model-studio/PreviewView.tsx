@@ -23,16 +23,23 @@ import { OrbitControls } from 'three-stdlib'
 import { apiFetch } from '../../lib/apiClient'
 import { buildApiUrl } from '../../lib/apiUrl'
 import { useLocalStorageState } from '../../hooks/useLocalStorageState'
-import { fitPerspectiveDepthRange, previewDepthRadius } from './lib/previewDepthRange'
-import { previewChromeLayout, VIEW_CUBE_FOOTPRINT_PX } from './lib/previewChromeLayout'
-import { buildLayeredGcodePreview, parseGcodeLayers, type GcodeMarkerVisibility, type GcodeStats, type GcodeValueRanges, type LayeredGcodePreview } from './lib/gcodePreview'
+import { contentCentreDepth, fitPerspectiveDepthRange, previewDepthRadius } from './lib/previewDepthRange'
+import { previewChromeLayout, VIEW_CUBE_FOOTPRINT_PX, VIEWPORT_CONTROL_SIZE_PX } from './lib/previewChromeLayout'
+import { buildLayeredGcodePreview, parseGcodeLayers, type GcodeHiddenLines, type GcodeMarkerVisibility, type GcodeStats, type GcodeValueRanges, type LayeredGcodePreview } from './lib/gcodePreview'
 import type { ParsedGcodeLayers } from './lib/gcodePreview'
-import { gcodeViewModeMetric, isGcodeViewMode, type GcodeViewMode } from './lib/gcodeViewModes'
+import { availableGcodeViewModes, gcodeViewModeMetric, isGcodeViewMode, layerTimeValueRange, type GcodeViewMode } from './lib/gcodeViewModes'
 import { scanGcodeToolpathConflicts, type GcodeToolpathConflict } from './lib/gcodeConflicts'
 import WarningRoundedIcon from '@mui/icons-material/WarningRounded'
 import PrintRoundedIcon from '@mui/icons-material/PrintRounded'
 import QueryStatsRoundedIcon from '@mui/icons-material/QueryStatsRounded'
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import { GcodeToolpathPanel } from './GcodeToolpathPanel'
+import { GcodeMoveReadout } from './GcodeMoveReadout'
+import { gcodeLayerSeconds, gcodeTimeBudget } from './lib/gcodeUsage'
+import { aggregatePlateFilaments, summarizeAllPlates } from './lib/allPlatesStats'
+import { formatMoney } from '../../lib/money'
+import { useWorkspaceCurrency } from '../../lib/workspaceCurrency'
+import { gcodeNozzleCount } from './lib/gcodeNozzles'
 import { AllPlatesStatsDialog } from './AllPlatesStatsDialog'
 import { BackAwareModal as Modal } from '../../components/BackAwareModal'
 import { DialogFileTitle } from '../../components/DialogFileTitle'
@@ -47,7 +54,7 @@ import {
   createPreviewPlateSurface,
   disposeObject3D
 } from './lib/threeMfScene'
-import { fetchModelBytes, fetchModelText } from './lib/modelFetch'
+import { fetchModelBytes } from './lib/modelFetch'
 import { acquireOverlayViewerHold } from './lib/overlayViewerHold'
 import { MESH_PREVIEW_COLOR } from './lib/meshThumbnail'
 import { parseStlGeometryAsync } from './lib/meshParseClient'
@@ -69,15 +76,19 @@ import {
   type OrbitPivotBounds
 } from './lib/viewportCamera'
 import { guardTouchOrbitTransition } from './lib/touchOrbitGesture'
+import { installViewportPointer } from './lib/viewportPointer'
+import { useViewportPointerPreferencesRef } from '../../lib/viewportPointerPreferences'
 import { safeFullscreenControlTop } from '../../lib/dialogPresentation'
 import { ViewportBuildOverlay } from './ViewportBuildOverlay'
 import { GCODE_SLIDER_END_INSET_PX, GcodeLayerSlider } from './GcodeLayerSlider'
 import { GcodeScrubberValueChip } from './GcodeScrubberValueChip'
 import { buildGcodeLayerEventMarkers, maxGcodeLayerHeightReference, type GcodeLayerEventMarker } from './lib/gcodeLayerEvents'
 import { toThreeMfIndexDto } from '@printstream/shared/three-mf'
-import { readInMemoryPlateGcode, type InMemoryGcodePreviewSource } from './lib/inMemoryGcodePreview'
+import type { InMemoryGcodePreviewSource } from './lib/inMemoryGcodePreview'
+import { deviceGcodePreviewLimit } from './lib/gcodePreviewLimit'
+import { fetchPlateGcode, readHeldPlateGcode } from './lib/plateGcodeLoader'
 import { useMobileViewport } from '../../components/useMobileViewport'
-import { previewGcodeMarkersKey, previewGcodeShowTravelKey, previewGcodeStatsOpenKey, previewGcodeViewModeKey, previewPlateStripCollapsedKey } from './storageKeys'
+import { previewGcodeMarkersKey, previewGcodeMoveReadoutKey, previewGcodeShowTravelKey, previewGcodeStatsOpenKey, previewGcodeViewModeKey, previewPlateStripCollapsedKey } from './storageKeys'
 import { previewMaximizedKey } from '../../lib/storageKeys'
 import { tr, useTr } from '../../localization/i18n'
 
@@ -179,6 +190,9 @@ const PREVIEW_LOAD_ERRORS = {
   unsupportedFile: () => tr('editor.preview.unsupported-file')
 }
 
+/** Every line on screen: the legend's state for a freshly opened plate. */
+const NO_HIDDEN_LINES: Required<GcodeHiddenLines> = { features: new Set(), filaments: new Set() }
+
 /**
  * Modal 3D previewer for STL files, plated 3MF projects, and
  * plate-scoped printer-ready 3MF/G-code files.
@@ -233,10 +247,14 @@ export function PreviewView(props: Record<string, unknown>) {
   // Layered G-code preview (sliced-file navigation): the built preview is held in a ref
   // so the layer slider adjusts draw ranges without re-running the heavy viewer effect.
   const gcodePreviewRef = useRef<LayeredGcodePreview | null>(null)
+  const pointerPreferencesRef = useViewportPointerPreferencesRef()
   const [gcodeLayerCount, setGcodeLayerCount] = useState(0)
   const [gcodeTopLayer, setGcodeTopLayer] = useState(0)
   const [gcodeLayerHeightWidthReference, setGcodeLayerHeightWidthReference] = useState<string | null>(null)
+  // The lowest layer shown. Kept while `gcodeSingleLayer` is on, so leaving it brings the range back.
+  const [gcodeBottomLayer, setGcodeBottomLayer] = useState(0)
   const [gcodeSingleLayer, setGcodeSingleLayer] = useState(false)
+  const [gcodeHiddenLines, setGcodeHiddenLines] = useState(NO_HIDDEN_LINES)
   const [mobileLegendOpen, setMobileLegendOpen] = useState(false)
   const [gcodeLayerEventMarkers, setGcodeLayerEventMarkers] = useState<GcodeLayerEventMarker[]>([])
   // Within-layer scrub (Bambu's horizontal move slider): null shows the whole top layer.
@@ -269,6 +287,14 @@ export function PreviewView(props: Record<string, unknown>) {
   )
   const [gcodeShowTravel, setGcodeShowTravel] = useLocalStorageState(
     previewGcodeShowTravelKey,
+    false,
+    (raw) => (raw === 'true' ? true : raw === 'false' ? false : null),
+    String
+  )
+  // The readout of the move under the slider, with its pointer in the scene. Off until asked for:
+  // it covers a corner of the viewport, which on a phone is most of the screen.
+  const [gcodeMoveReadoutOpen, setGcodeMoveReadoutOpen] = useLocalStorageState(
+    previewGcodeMoveReadoutKey,
     false,
     (raw) => (raw === 'true' ? true : raw === 'false' ? false : null),
     String
@@ -497,6 +523,7 @@ export function PreviewView(props: Record<string, unknown>) {
     // rotation stops swinging around the plate centre once you have zoomed into a detail.
     controls.zoomToCursor = true
     const releaseTouchOrbitGuard = guardTouchOrbitTransition(renderer.domElement, controls)
+    const releaseViewportPointer = installViewportPointer(renderer.domElement, controls, camera, () => pointerPreferencesRef.current)
 
     let needsRender = true
     const rigState: PreviewRig = {
@@ -635,7 +662,11 @@ export function PreviewView(props: Record<string, unknown>) {
         // tenth of a millimetre at the framed distance: coarser than a layer, and far coarser than
         // the 0.01mm the grid and nozzle-only zones sit above the plate. Everything z-fought.
         if (camera instanceof THREE.PerspectiveCamera && rigState.contentRadius > 0) {
-          const { near, far } = fitPerspectiveDepthRange(camera.position.distanceTo(controls.target), rigState.contentRadius)
+          const { near, far } = fitPerspectiveDepthRange(
+            contentCentreDepth(camera),
+            rigState.contentRadius,
+            camera.position.distanceTo(controls.target)
+          )
           if (camera.near !== near || camera.far !== far) {
             camera.near = near
             camera.far = far
@@ -696,6 +727,7 @@ export function PreviewView(props: Record<string, unknown>) {
       resizeObserver?.disconnect()
       controls.removeEventListener('change', rigState.invalidate)
       releaseTouchOrbitGuard()
+      releaseViewportPointer()
       releaseOrbitPivotBehavior()
       cameraRig.dispose()
       controls.dispose()
@@ -708,7 +740,7 @@ export function PreviewView(props: Record<string, unknown>) {
       container.removeChild(renderer.domElement)
       viewCubeContainer.replaceChildren()
     }
-  }, [open, previewMode, viewerContainer, viewCubeContainer, rigGeneration])
+  }, [open, previewMode, viewerContainer, viewCubeContainer, rigGeneration, pointerPreferencesRef])
 
   // Content lifecycle: fetch/parse/attach the previewed object into the persistent rig's
   // scene. Runs per plate switch and per query resolution; never touches the renderer.
@@ -883,11 +915,12 @@ export function PreviewView(props: Record<string, unknown>) {
       // A library preview uses the stall-guarded web->API->bridge reader. The public editor
       // already holds the output archive, so it reads that private artifact directly in the tab.
       const gcodeText = inMemoryGcode
-        ? Promise.resolve().then(() => readInMemoryPlateGcode(inMemoryGcode, selectedPlate))
-        : fetchModelText(buildApiUrl(`${resourceBase}/plate-gcode?plate=${selectedPlate}`), {
-            credentials: 'include',
-            signal: loadAbortController.signal
-          })
+        ? Promise.resolve().then(() => readHeldPlateGcode(inMemoryGcode, selectedPlate, deviceGcodePreviewLimit()))
+        : fetchPlateGcode(
+            buildApiUrl(`${resourceBase}/plate-gcode?plate=${selectedPlate}`),
+            loadAbortController.signal,
+            deviceGcodePreviewLimit()
+          )
       void gcodeText
         .then((text) => {
           if (cancelled) return
@@ -907,7 +940,9 @@ export function PreviewView(props: Record<string, unknown>) {
             filamentChangeLayers: parsed.filamentChangeLayers
           }))
           setGcodeTopLayer(preview.layerCount - 1)
+          setGcodeBottomLayer(0)
           setGcodeSingleLayer(false)
+          setGcodeHiddenLines(NO_HIDDEN_LINES)
           setGcodeMoveEnd(null)
           // The visibility-aware effect below immediately replaces this baseline after the layer
           // count lands, without making a visibility toggle rebuild the parsed preview.
@@ -985,6 +1020,25 @@ export function PreviewView(props: Record<string, unknown>) {
     bedModel
   ])
 
+  // Switch lines off in the scene. First of the three effects, because the move count and the draw
+  // ranges below are worked out from the lines that remain. The filaments apply to the Filament view
+  // alone, the line types to every other one, as in BambuStudio.
+  const gcodeHiddenInView = useMemo<GcodeHiddenLines>(
+    () => (gcodeViewMode === 'filament' ? { filaments: gcodeHiddenLines.filaments } : { features: gcodeHiddenLines.features }),
+    [gcodeViewMode, gcodeHiddenLines]
+  )
+  const gcodeHidesLines = (gcodeHiddenInView.features ?? gcodeHiddenInView.filaments)!.size > 0
+  // What the built preview hides. State, so what is read from the preview during a render (the move
+  // under the slider) is read again once the preview has caught up.
+  const [gcodeAppliedHidden, setGcodeAppliedHidden] = useState<GcodeHiddenLines | null>(null)
+  useEffect(() => {
+    // Nothing hidden before or now: a fresh preview needs no pass over its segments.
+    const applied = gcodeHidesLines ? gcodeAppliedHidden === gcodeHiddenInView : gcodeAppliedHidden === null
+    if (gcodeLayerCount === 0 || applied) return
+    gcodePreviewRef.current?.setHidden(gcodeHiddenInView)
+    setGcodeAppliedHidden(gcodeHidesLines ? gcodeHiddenInView : null)
+  }, [gcodeHiddenInView, gcodeHidesLines, gcodeAppliedHidden, gcodeLayerCount, gcodeStats])
+
   // Track the chronological moves represented by the current visibility choices. Changing the
   // layer or the visible path kinds resets the within-layer scrub to "whole layer".
   useEffect(() => {
@@ -994,20 +1048,32 @@ export function PreviewView(props: Record<string, unknown>) {
       showTravel: gcodeShowTravel,
       markers: gcodeMarkers
     }) ?? 0)
-  }, [gcodeTopLayer, gcodeLayerCount, gcodeShowTravel, gcodeMarkers])
+  }, [gcodeTopLayer, gcodeLayerCount, gcodeShowTravel, gcodeMarkers, gcodeAppliedHidden])
 
   // Apply the layer + move sliders to the built G-code preview (draw-range only; cheap).
   useEffect(() => {
     if (gcodeLayerCount === 0) return
     gcodePreviewRef.current?.setVisibleLayers(gcodeTopLayer, {
-      single: gcodeSingleLayer,
+      bottomLayer: gcodeSingleLayer ? gcodeTopLayer : gcodeBottomLayer,
       showTravel: gcodeShowTravel,
       markers: gcodeMarkers,
-      moveEnd: gcodeMoveEnd == null ? undefined : Math.max(GCODE_REPLAY_START, gcodeMoveEnd)
+      moveEnd: gcodeMoveEnd == null ? undefined : Math.max(GCODE_REPLAY_START, gcodeMoveEnd),
+      toolhead: gcodeMoveReadoutOpen
     })
     // Draw ranges change what's on screen without a camera move; redraw.
     rig?.invalidate()
-  }, [gcodeTopLayer, gcodeSingleLayer, gcodeShowTravel, gcodeMarkers, gcodeMoveEnd, gcodeLayerCount, rig])
+    // `gcodeStats` stands for the built preview: a plate with the same layer count is still a new one.
+  }, [gcodeTopLayer, gcodeBottomLayer, gcodeSingleLayer, gcodeAppliedHidden, gcodeShowTravel, gcodeMarkers, gcodeMoveEnd, gcodeMoveReadoutOpen, gcodeLayerCount, gcodeStats, rig])
+
+  // The move the slider rests on, for the readout. Looked up only while the readout is open, and not
+  // memoized: it is two binary searches over a list the preview caches.
+  const gcodeMove = gcodeMoveReadoutOpen && gcodeLayerCount > 0
+    ? gcodePreviewRef.current?.moveAt(gcodeTopLayer, {
+        showTravel: gcodeShowTravel,
+        markers: gcodeMarkers,
+        moveEnd: gcodeMoveEnd == null ? undefined : Math.max(GCODE_REPLAY_START, gcodeMoveEnd)
+      }) ?? null
+    : null
 
   // Look for toolpath conflicts, in TIME SLICES after the preview has painted.
   //
@@ -1048,12 +1114,54 @@ export function PreviewView(props: Record<string, unknown>) {
   // one metric whose range depends on it (`gcodeMetricRange`). Depending on it unconditionally
   // made every Travel toggle in the default Feature view rewrite all 460k segments with the
   // colours they already had and re-upload the buffer, for no visible change at all.
-  const gcodeViewModeTravelKey = gcodeViewModeMetric(gcodeViewMode) === 'feedrate' ? gcodeShowTravel : false
+  // The remembered view may not suit this file (one object, no auxiliary fan), so it is kept as the
+  // preference and the feature view is shown instead.
+  const gcodePlate = useMemo(() => plates.find((plate) => plate.index === selectedPlate) ?? null, [plates, selectedPlate])
+  // The time to show per layer, shared out of the slicer's print time. The Layer time view is
+  // painted from these, and its legend labelled from their range, so the two cannot disagree.
+  const gcodeLayerTimes = useMemo(
+    () => (gcodeStats ? gcodeLayerSeconds(gcodeStats, gcodePlate) : null),
+    [gcodeStats, gcodePlate]
+  )
+  const shownGcodeRanges = useMemo(
+    () => (gcodeRanges && gcodeLayerTimes ? { ...gcodeRanges, layerTime: layerTimeValueRange(gcodeLayerTimes) } : gcodeRanges),
+    [gcodeRanges, gcodeLayerTimes]
+  )
+  const shownGcodeViewMode: GcodeViewMode = gcodeStats && shownGcodeRanges
+    && availableGcodeViewModes({
+      objectCount: gcodeStats.objectLabelIds.length,
+      auxFanSpeed: shownGcodeRanges.auxFanSpeed,
+      layerTime: shownGcodeRanges.layerTime
+    })
+      .some((entry) => entry.mode === gcodeViewMode)
+    ? gcodeViewMode
+    : 'feature'
+  /** Switch the colouring. The Filament view starts with every line type back on, as in BambuStudio. */
+  const changeGcodeViewMode = (mode: GcodeViewMode) => {
+    if (mode === 'filament') setGcodeHiddenLines((hidden) => ({ ...hidden, features: NO_HIDDEN_LINES.features }))
+    setGcodeViewMode(mode)
+  }
+  const currency = useWorkspaceCurrency()
+  // Priced the way the all-plates statistics prices the whole project.
+  const gcodePlateCost = useMemo(() => {
+    if (!gcodePlate) return null
+    const { cost } = summarizeAllPlates([gcodePlate], aggregatePlateFilaments([gcodePlate], platesData?.projectFilaments ?? []))
+    return cost == null ? null : formatMoney(cost, currency)
+  }, [gcodePlate, platesData?.projectFilaments, currency])
+  const gcodeFilamentColors = useMemo(() => {
+    const filaments = plates.find((plate) => plate.index === selectedPlate)?.filaments ?? []
+    return Object.fromEntries(filaments.flatMap((filament) => {
+      const hex = /^#([0-9a-f]{6})/i.exec(filament.color ?? '')?.[1]
+      return hex ? [[filament.id - 1, Number.parseInt(hex, 16)]] : []
+    }))
+  }, [plates, selectedPlate])
+  const gcodeViewModeTravelKey = gcodeViewModeMetric(shownGcodeViewMode) === 'feedrate' ? gcodeShowTravel : false
   useEffect(() => {
     if (gcodeLayerCount === 0) return
-    gcodePreviewRef.current?.setViewMode(gcodeViewMode, { showTravel: gcodeViewModeTravelKey })
+    if (gcodeLayerTimes) gcodePreviewRef.current?.setLayerTimes(gcodeLayerTimes)
+    gcodePreviewRef.current?.setViewMode(shownGcodeViewMode, { showTravel: gcodeViewModeTravelKey, filamentColors: gcodeFilamentColors })
     rig?.invalidate()
-  }, [gcodeViewMode, gcodeViewModeTravelKey, gcodeLayerCount, rig])
+  }, [shownGcodeViewMode, gcodeViewModeTravelKey, gcodeFilamentColors, gcodeLayerTimes, gcodeLayerCount, rig])
 
   // A stale failure overlay must not survive a close/reopen of the modal. Reopening genuinely is
   // a fresh attempt even for 'refused': the block is per document, and the browser may have
@@ -1112,12 +1220,27 @@ export function PreviewView(props: Record<string, unknown>) {
   const showsGcodeLayerColumn = gcodeOverlaysReady && gcodeLayerCount > 1
   // Every parsed preview layer owns at least one extrusion move. Keep the rail present for that
   // one-move case: hiding it made the first layer look as though it contained no moves at all.
-  const showsGcodeMovesStrip = gcodeOverlaysReady && gcodeMoveCount > 0
-  const gcodeLayerCounterWidthReference = `${gcodeLayerCount}/${gcodeLayerCount}`
+  // Hiding every line of a layer empties the rail but keeps it, or the scene would resize.
+  const showsGcodeMovesStrip = gcodeOverlaysReady && (gcodeMoveCount > 0 || gcodeHidesLines)
+  // The layers on screen as "12/40", or "5-12/40" once the lower handle has cut some away.
+  const gcodeShowsRange = !gcodeSingleLayer && gcodeBottomLayer > 0 && gcodeBottomLayer < gcodeTopLayer
+  const gcodeLayerCounter = `${gcodeShowsRange ? `${gcodeBottomLayer + 1}-` : ''}${gcodeTopLayer + 1}/${gcodeLayerCount}`
+  const gcodeLayerCounterWidthReference = `${gcodeShowsRange ? `${gcodeLayerCount}-` : ''}${gcodeLayerCount}/${gcodeLayerCount}`
   const gcodeMoveCounterWidthReference = `${gcodeMoveCount}/${gcodeMoveCount}`
-  const visibleGcodeMoveEnd = Math.max(GCODE_REPLAY_START, gcodeMoveEnd ?? gcodeMoveCount)
+  const visibleGcodeMoveEnd = Math.min(gcodeMoveCount, Math.max(GCODE_REPLAY_START, gcodeMoveEnd ?? gcodeMoveCount))
   const gcodeLayerHeight = gcodePreviewRef.current?.layerZ(gcodeTopLayer)
-  const showMobileLegendButton = isMobile && gcodeOverlaysReady && Boolean(gcodeStats && gcodeRanges)
+  const gcodeLayerSecondsShown = gcodeLayerTimes?.[gcodeTopLayer] ?? null
+  const gcodeElapsedSeconds = gcodeMoveReadoutOpen && gcodeStats && gcodeLayerTimes
+    ? gcodeLayerTimes.slice(0, gcodeTopLayer + 1).reduce((sum, seconds) => sum + seconds, gcodeTimeBudget(gcodeStats, gcodePlate).prepareSeconds)
+    : null
+  // A material is worth naming only where there is more than one, or more than one nozzle to put it on.
+  const gcodeNamesMaterial = Boolean(gcodeStats
+    && (gcodeStats.filamentFeatureMm.filter((row) => row.length > 0).length > 1 || gcodeNozzleCount(gcodeStats.nozzleLayout) > 1))
+  const gcodeMaterialLabel = (filament: number) => {
+    const known = gcodePlate?.filaments.find((entry) => entry.id === filament + 1)
+    return known?.filamentName ?? known?.filamentType ?? tr('editor.preview.toolpath.filament-number', { id: filament + 1 })
+  }
+  const showMobileLegendButton = isMobile && gcodeOverlaysReady && Boolean(gcodeStats && shownGcodeRanges)
   // Reserve the eventual scrubber tracks while G-code parses so their arrival populates chrome
   // instead of resizing the WebGL canvas. Once loaded, a genuinely one-layer/empty file may drop
   // an inapplicable track, while normal multi-layer G-code keeps the exact reserved geometry.
@@ -1283,8 +1406,9 @@ export function PreviewView(props: Record<string, unknown>) {
                   </Typography>
                   <Slider
                     size="sm"
-                    min={GCODE_REPLAY_START}
+                    min={Math.min(GCODE_REPLAY_START, gcodeMoveCount)}
                     max={gcodeMoveCount}
+                    disabled={gcodeMoveCount === 0}
                     value={visibleGcodeMoveEnd}
                     onChange={(_event, value) => {
                       const next = typeof value === 'number' ? value : value[0] ?? GCODE_REPLAY_START
@@ -1303,6 +1427,18 @@ export function PreviewView(props: Record<string, unknown>) {
                       widthReference={gcodeMoveCounterWidthReference}
                     />
                   )}
+                  <Tooltip title={gcodeMoveReadoutOpen ? tr('editor.preview.move.hide') : tr('editor.preview.move.show')}>
+                    <IconButton
+                      size="sm"
+                      variant={gcodeMoveReadoutOpen ? 'soft' : 'plain'}
+                      color={gcodeMoveReadoutOpen ? 'primary' : 'neutral'}
+                      aria-pressed={gcodeMoveReadoutOpen}
+                      aria-label={gcodeMoveReadoutOpen ? tr('editor.preview.move.hide') : tr('editor.preview.move.show')}
+                      onClick={() => setGcodeMoveReadoutOpen(!gcodeMoveReadoutOpen)}
+                    >
+                      <InfoOutlinedIcon />
+                    </IconButton>
+                  </Tooltip>
                 </Sheet>
               )}
               <Sheet
@@ -1326,7 +1462,7 @@ export function PreviewView(props: Record<string, unknown>) {
                   sx={{ position: 'absolute', top: 8, left: 8, zIndex: 1, flexWrap: 'wrap' }}
                 >
                   <GcodeScrubberValueChip
-                    value={tr('editor.preview.layer-chip', { value: `${gcodeTopLayer + 1}/${gcodeLayerCount}` })}
+                    value={tr('editor.preview.layer-chip', { value: gcodeLayerCounter })}
                     widthReference={tr('editor.preview.layer-chip', { value: gcodeLayerCounterWidthReference })}
                   />
                   {gcodeLayerHeight != null && gcodeLayerHeightWidthReference != null && (
@@ -1373,6 +1509,23 @@ export function PreviewView(props: Record<string, unknown>) {
                   variant="soft"
                 />
               </Stack>
+              {gcodeOverlaysReady && gcodeMove && gcodeStats && (
+                // Under the viewport's own top-right controls, the one corner nothing else uses:
+                // the legend is top-left, the view cube and the conflict warning along the bottom.
+                <GcodeMoveReadout
+                  move={gcodeMove}
+                  nozzleLayout={gcodeStats.nozzleLayout}
+                  materialLabel={gcodeNamesMaterial ? gcodeMaterialLabel : null}
+                  layerSeconds={gcodeLayerSecondsShown}
+                  elapsedSeconds={gcodeElapsedSeconds}
+                  sx={{
+                    position: 'absolute',
+                    top: safeFullscreenControlTop(fullScreen, chrome.fullScreenToggle.top + VIEWPORT_CONTROL_SIZE_PX + 8),
+                    right: chrome.fullScreenToggle.right,
+                    zIndex: 1
+                  }}
+                />
+              )}
               {viewerState.loading && (
                 <ViewportBuildOverlay />
               )}
@@ -1380,7 +1533,16 @@ export function PreviewView(props: Record<string, unknown>) {
                 <ViewportBuildOverlay progress={sceneProgress} />
               )}
               {viewerState.error && !viewerState.loading && (
-                <Alert color="warning" variant="soft" sx={{ position: 'absolute', top: 16, left: 16, right: 16, zIndex: 1 }}>
+                <Alert
+                  color="warning"
+                  variant="soft"
+                  sx={{
+                    position: 'absolute',
+                    ...chrome.loadFailure,
+                    top: safeFullscreenControlTop(fullScreen, chrome.loadFailure.top),
+                    zIndex: 1
+                  }}
+                >
                   {viewerState.error}
                 </Alert>
               )}
@@ -1417,16 +1579,19 @@ export function PreviewView(props: Record<string, unknown>) {
                   )}
                 </Stack>
               )}
-              {!isMobile && previewMode === 'plate-gcode' && gcodeStats && gcodeRanges && !viewerState.loading && !viewerState.error && (
+              {!isMobile && previewMode === 'plate-gcode' && gcodeStats && shownGcodeRanges && !viewerState.loading && !viewerState.error && (
                 <GcodeToolpathPanel
                   stats={gcodeStats}
-                  ranges={gcodeRanges}
-                  plate={plates.find((plate) => plate.index === selectedPlate) ?? null}
+                  ranges={shownGcodeRanges}
+                  plate={gcodePlate}
                   layerCount={gcodeLayerCount}
                   open={gcodeStatsOpen}
                   onToggle={() => setGcodeStatsOpen(!gcodeStatsOpen)}
-                  viewMode={gcodeViewMode}
-                  onViewModeChange={setGcodeViewMode}
+                  viewMode={shownGcodeViewMode}
+                  onViewModeChange={changeGcodeViewMode}
+                  hidden={gcodeHiddenLines}
+                  onHiddenChange={setGcodeHiddenLines}
+                  cost={gcodePlateCost}
                   showTravel={gcodeShowTravel}
                   onShowTravelChange={setGcodeShowTravel}
                   markers={gcodeMarkers}
@@ -1436,16 +1601,19 @@ export function PreviewView(props: Record<string, unknown>) {
                   bottomReservePx={gcodeConflict ? GCODE_CONFLICT_ALERT_RESERVE_PX : 0}
                 />
               )}
-              {showMobileLegendButton && mobileLegendOpen && gcodeStats && gcodeRanges && (
+              {showMobileLegendButton && mobileLegendOpen && gcodeStats && shownGcodeRanges && (
                 <GcodeToolpathPanel
                   stats={gcodeStats}
-                  ranges={gcodeRanges}
-                  plate={plates.find((plate) => plate.index === selectedPlate) ?? null}
+                  ranges={shownGcodeRanges}
+                  plate={gcodePlate}
                   layerCount={gcodeLayerCount}
                   open
                   onToggle={() => setMobileLegendOpen(false)}
-                  viewMode={gcodeViewMode}
-                  onViewModeChange={setGcodeViewMode}
+                  viewMode={shownGcodeViewMode}
+                  onViewModeChange={changeGcodeViewMode}
+                  hidden={gcodeHiddenLines}
+                  onHiddenChange={setGcodeHiddenLines}
+                  cost={gcodePlateCost}
                   showTravel={gcodeShowTravel}
                   onShowTravelChange={setGcodeShowTravel}
                   markers={gcodeMarkers}
@@ -1515,7 +1683,7 @@ export function PreviewView(props: Record<string, unknown>) {
                   )}
                   {!isMobile && (
                     <GcodeScrubberValueChip
-                      value={`${gcodeTopLayer + 1}/${gcodeLayerCount}`}
+                      value={gcodeLayerCounter}
                       widthReference={gcodeLayerCounterWidthReference}
                       sideways
                     />
@@ -1533,6 +1701,8 @@ export function PreviewView(props: Record<string, unknown>) {
                     value={gcodeTopLayer}
                     markers={gcodeLayerEventMarkers}
                     onChange={setGcodeTopLayer}
+                    bottomValue={gcodeSingleLayer ? null : gcodeBottomLayer}
+                    onBottomChange={setGcodeBottomLayer}
                     orientation={isMobile ? 'horizontal' : 'vertical'}
                   />
                   <Box

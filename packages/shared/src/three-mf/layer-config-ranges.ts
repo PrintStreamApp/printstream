@@ -38,6 +38,7 @@
  * `min_z`/`max_z` or an unexpected root element and aborts the whole 3MF load, so a malformed
  * sidecar costs the user their file. A range we cannot read is skipped instead.
  */
+import { serializeProcessSettingValue } from '../process-settings.js'
 import { parseRootModelObjectIdOrder } from './scene-parser.js'
 import { xmlAttribute as attribute } from './xml-write.js'
 
@@ -191,7 +192,7 @@ export function serializeLayerConfigRanges(entries: ReadonlyArray<ObjectHeightRa
       if (!settings[HEIGHT_RANGE_EXTRUDER_KEY]) settings[HEIGHT_RANGE_EXTRUDER_KEY] = '0'
       const options = Object.keys(settings).sort().map((key) => {
         const value = settings[key]
-        const serialized = Array.isArray(value) ? value.join(';') : (value ?? '')
+        const serialized = serializeProcessSettingValue(key, value ?? '')
         return `    <option opt_key="${escapeXmlAttribute(key)}">${escapeXmlText(serialized)}</option>`
       })
       rangeXml.push(

@@ -12,6 +12,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { zipSync, strToU8 } from 'fflate'
 import { extractThreeMfImportMesh } from '@printstream/shared/three-mf'
+import { createLocalImportStore } from './localImportStore'
 import { openThreeMfArchive } from './threeMfArchive'
 import { extractThreeMfImportFromFile, threeMfArchiveImportSource } from './localThreeMfImport'
 
@@ -48,6 +49,20 @@ test('a vanilla 3MF (no Bambu metadata) imports its build items', async () => {
   const mesh = await extractThreeMfImportFromFile(archiveBlob({ '3D/3dmodel.model': cubeModelXml() }))
   assert.equal(mesh.indices.length / 3, 12, 'all twelve cube triangles')
   assert.equal(mesh.positions.length / 3, 8)
+})
+
+test('a 3MF added as a part is read without its colours, which nothing would map', async () => {
+  const colored = cubeModelXml()
+    .replace('<resources>', '<resources><basematerials id="5"><base name="Red" displaycolor="#FF0000"/></basematerials>')
+    .replace('<object id="1"', '<object id="1" pid="5" pindex="0"')
+  const store = createLocalImportStore()
+  try {
+    const file = new File([archiveBlob({ '3D/3dmodel.model': colored })], 'Cube.3mf')
+    assert.equal((await store.stageFile(file, 'object')).sourceColorMode, 'material')
+    assert.equal((await store.stageFile(file, 'part')).sourceColorMode, undefined)
+  } finally {
+    store.dispose()
+  }
 })
 
 test('the import is re-centred on the origin, not left at its plate coordinates', async () => {

@@ -203,14 +203,23 @@ export function hasLoadedFilament(
   )
 }
 
+/** What shows through a translucent filament, as in BambuStudio. Its two greys average to this channel value. */
+const CHECKERBOARD = 'repeating-conic-gradient(#ccc 0% 25%, #fff 0% 50%) 0 0 / 8px 8px'
+const CHECKERBOARD_CHANNEL = 230
+
+/** @param opacity a translucent filament's, which is then drawn over a checkerboard */
 export function filamentBackground(
   colors: readonly string[] | null | undefined,
   fallbackColor: string | null | undefined,
-  emptyColor = 'var(--joy-palette-neutral-800)'
+  emptyColor = 'var(--joy-palette-neutral-800)',
+  opacity = 1
 ): string {
-  const palette = normalizeFilamentPalette(colors, fallbackColor)
-  if (palette.length === 0) return emptyColor
-  if (palette.length === 1) return palette[0] ?? emptyColor
+  const solid = normalizeFilamentPalette(colors, fallbackColor)
+  if (solid.length === 0) return emptyColor
+  if (solid.length === 1 && opacity >= 1) return solid[0] ?? emptyColor
+
+  const alpha = opacity >= 1 ? '' : Math.round(opacity * 255).toString(16).padStart(2, '0')
+  const palette = solid.map((color) => `${color.slice(0, 7)}${alpha}`)
 
   const step = 100 / palette.length
   const stops = palette.flatMap((color, index) => {
@@ -218,13 +227,15 @@ export function filamentBackground(
     const end = `${((index + 1) * step).toFixed(2)}%`
     return [`${color} ${start}`, `${color} ${end}`]
   })
-  return `linear-gradient(135deg, ${stops.join(', ')})`
+  const gradient = `linear-gradient(135deg, ${stops.join(', ')})`
+  return opacity >= 1 ? gradient : `${gradient}, ${CHECKERBOARD}`
 }
 
 export function filamentTextColor(
   colors: readonly string[] | null | undefined,
   fallbackColor: string | null | undefined,
-  emptyColor = 'var(--joy-palette-text-primary)'
+  emptyColor = 'var(--joy-palette-text-primary)',
+  opacity = 1
 ): string {
   const palette = normalizeFilamentPalette(colors, fallbackColor)
   if (palette.length === 0) return emptyColor
@@ -239,8 +250,9 @@ export function filamentTextColor(
     { r: 0, g: 0, b: 0 }
   )
 
-  const count = palette.length
-  const luminance = (0.299 * (rgb.r / count) + 0.587 * (rgb.g / count) + 0.114 * (rgb.b / count)) / 255
+  // Seen through a translucent filament, the checkerboard lightens the colour the text sits on.
+  const channel = (sum: number) => sum / palette.length * opacity + CHECKERBOARD_CHANNEL * (1 - opacity)
+  const luminance = (0.299 * channel(rgb.r) + 0.587 * channel(rgb.g) + 0.114 * channel(rgb.b)) / 255
   return luminance > 0.6 ? '#1a1a1a' : '#fff'
 }
 
@@ -277,3 +289,16 @@ const COMPACT_FILAMENT_TYPE_ORDER = [
   'PHA',
   'EVA'
 ] as const
+
+/**
+ * The colour to send a printer for a slot, as `RRGGBBAA`. A translucent spool keeps its transparency
+ * as long as its colour is not changed; a newly picked colour is opaque.
+ */
+export function trayColorToSend(color: string, slot: { color: string | null; opacity?: number }): string {
+  const digits = color.replace('#', '').slice(0, 8).toUpperCase()
+  const isUnchanged = slot.color !== null && digits.slice(0, 6) === slot.color.replace('#', '').slice(0, 6).toUpperCase()
+  const alpha = isUnchanged && slot.opacity !== undefined
+    ? Math.round(slot.opacity * 255).toString(16).padStart(2, '0').toUpperCase()
+    : 'FF'
+  return digits.length === 6 ? `${digits}${alpha}` : digits.padEnd(8, 'F')
+}

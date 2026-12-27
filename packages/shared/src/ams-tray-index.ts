@@ -12,7 +12,10 @@
  *   - AMS HT (N3S, a single high-temp slot): `trayIndex = unitId`, where the
  *     unit id itself is in the 128-152 band. The slot id is always 0.
  *   - AMS Lite Mixed (N9 only): `trayIndex = 24 + slotId`.
- *   - External-spool virtual trays: 254 (deputy/left) and 255 (main/right).
+ *   - AMS-3H (`28 + slotId`, 9 slots) and AMS-3P (`37 + slotId`, 7 slots): the units built into the
+ *     H3C's and P3C's nozzle rack, one slot per hotend. Their unit ids are fixed at 32 and 33.
+ *   - External-spool virtual trays: 254 (deputy/left) and 255 (main/right), or on a machine whose
+ *     rack feeds each hotend directly, one per hotend counting down from 255 (H3C 247-255).
  *     Those are represented by `virtualTrayAmsIdSchema`, not by this module's
  *     physical-range helpers, but `trayIndexToAmsSlot` still round-trips them.
  *
@@ -39,6 +42,8 @@ export type AmsUnitType =
   | 'ams-2-pro'
   | 'ams-ht'
   | 'ams-lite-mixed'
+  | 'ams-3h'
+  | 'ams-3p'
   | 'unknown'
 
 /** All valid {@link AmsUnitType} values; used to build the Zod enum. */
@@ -49,6 +54,8 @@ export const AMS_UNIT_TYPES: readonly AmsUnitType[] = [
   'ams-2-pro',
   'ams-ht',
   'ams-lite-mixed',
+  'ams-3h',
+  'ams-3p',
   'unknown'
 ]
 
@@ -62,7 +69,9 @@ const AMS_UNIT_TYPE_BY_CODE: Record<number, AmsUnitType> = {
   2: 'ams-lite',
   3: 'ams-2-pro', // N3F
   4: 'ams-ht', // N3S
-  5: 'ams-lite-mixed'
+  5: 'ams-lite-mixed',
+  6: 'ams-3h', // ZMULTI_A
+  7: 'ams-3p' // ZMULTI_B
 }
 
 /** Map a raw DevAmsType code (or `null`/unknown) to an {@link AmsUnitType}. */
@@ -73,6 +82,30 @@ export function amsUnitTypeFromCode(code: number | null | undefined): AmsUnitTyp
 
 /** Offset applied to AMS Lite Mixed (N9) slot ids to form the global tray index. */
 export const AMS_LITE_MIXED_TRAY_INDEX_OFFSET = 24
+
+/** The unit id of the AMS built into an H3C's rack (AMS-3H). */
+export const AMS_3H_UNIT_ID = 32
+
+/**
+ * The AMS units built into a nozzle rack, by type. Slot `n` always feeds hotend `n`.
+ *
+ * Their tray indices sit inside the range the classic formula gives units 7 to 10. No Bambu machine
+ * numbers a unit that way, so the reverse lookup reads those indices as the rack unit.
+ */
+const RACK_AMS_UNITS = {
+  'ams-3h': { unitId: AMS_3H_UNIT_ID, trayIndexOffset: 28, slotCount: 9 },
+  'ams-3p': { unitId: 33, trayIndexOffset: 37, slotCount: 7 }
+} as const
+
+/** Whether an AMS type is built into the nozzle rack, so each slot belongs to one hotend. */
+export function isRackAmsType(unitType: AmsUnitType): unitType is keyof typeof RACK_AMS_UNITS {
+  return unitType in RACK_AMS_UNITS
+}
+
+/** Whether an AMS unit id names a rack-built unit, for callers that hold no type. */
+export function isRackAmsUnitId(unitId: number): boolean {
+  return Object.values(RACK_AMS_UNITS).some((unit) => unit.unitId === unitId)
+}
 
 /** Inclusive band of global tray indices reserved for AMS HT (N3S) units. */
 export const AMS_HT_TRAY_INDEX_MIN = 128
@@ -90,6 +123,17 @@ export const AMS_REGULAR_TRAY_INDEX_MAX = 127
 export const VIRTUAL_TRAY_MAIN_ID = 255
 export const VIRTUAL_TRAY_DEPUTY_ID = 254
 
+/** Lowest external-spool id: the H3C's ninth hotend (`255 - 8`). */
+export const VIRTUAL_TRAY_MIN_ID = 247
+
+/**
+ * Whether an id addresses an external spool rather than an AMS slot. Which of these ids a given
+ * printer has is the printer's to report: 255 alone, 254 and 255, or one per racked hotend.
+ */
+export function isExternalTrayIndex(trayIndex: number): boolean {
+  return Number.isInteger(trayIndex) && trayIndex >= VIRTUAL_TRAY_MIN_ID && trayIndex <= VIRTUAL_TRAY_MAIN_ID
+}
+
 /**
  * Whether a print routes more than one project filament through the same external spool.
  * BambuStudio enables its manual-change assistance only for that case: one filament on an
@@ -99,15 +143,8 @@ export const VIRTUAL_TRAY_DEPUTY_ID = 254
 export function mappingNeedsExternalSpoolChangeAssist(
   mapping: readonly number[] | null | undefined
 ): boolean {
-  let mainCount = 0
-  let deputyCount = 0
-
-  for (const trayIndex of mapping ?? []) {
-    if (trayIndex === VIRTUAL_TRAY_MAIN_ID) mainCount += 1
-    if (trayIndex === VIRTUAL_TRAY_DEPUTY_ID) deputyCount += 1
-  }
-
-  return mainCount > 1 || deputyCount > 1
+  const externalTrays = (mapping ?? []).filter(isExternalTrayIndex)
+  return new Set(externalTrays).size < externalTrays.length
 }
 
 /**
@@ -140,6 +177,9 @@ export function amsTrayIndex(unitType: AmsUnitType, unitId: number, slotId: numb
       return unitId
     case 'ams-lite-mixed':
       return AMS_LITE_MIXED_TRAY_INDEX_OFFSET + slotId
+    case 'ams-3h':
+    case 'ams-3p':
+      return RACK_AMS_UNITS[unitType].trayIndexOffset + slotId
     default:
       return unitId * 4 + slotId
   }
@@ -163,12 +203,14 @@ export interface AmsSlotRef {
  * band are handled exactly.
  */
 export function trayIndexToAmsSlot(trayIndex: number): AmsSlotRef | null {
-  if (trayIndex === VIRTUAL_TRAY_MAIN_ID || trayIndex === VIRTUAL_TRAY_DEPUTY_ID) {
-    return { amsId: trayIndex, slotId: null }
-  }
+  if (isExternalTrayIndex(trayIndex)) return { amsId: trayIndex, slotId: null }
   if (!Number.isInteger(trayIndex) || trayIndex < 0) return null
   if (trayIndex >= AMS_HT_TRAY_INDEX_MIN && trayIndex <= AMS_HT_TRAY_INDEX_MAX) {
     return { amsId: trayIndex, slotId: 0 }
+  }
+  for (const unit of Object.values(RACK_AMS_UNITS)) {
+    const slotId = trayIndex - unit.trayIndexOffset
+    if (slotId >= 0 && slotId < unit.slotCount) return { amsId: unit.unitId, slotId }
   }
   if (trayIndex <= AMS_REGULAR_TRAY_INDEX_MAX) {
     return { amsId: Math.floor(trayIndex / 4), slotId: trayIndex % 4 }
@@ -196,20 +238,24 @@ export function isAmsHtUnitId(unitId: number): boolean {
 }
 
 /**
- * The short code a unit goes by: its letter ("A") for an AMS, "HT-A" for an AMS HT. Use it where a
+ * The short code a unit goes by: its letter ("A") for an AMS, "HT-A" for an AMS HT, and "3H" or
+ * "3P" for the one built into a nozzle rack, of which a printer has only one. Use it where a
  * label template already supplies the "AMS" around the letter, so an HT unit still shows its own
  * name. A product code, never translated, like the letter itself.
  */
 export function amsUnitCode(unitId: number): string {
+  if (isRackAmsUnitId(unitId)) return unitId === RACK_AMS_UNITS['ams-3h'].unitId ? '3H' : '3P'
   const letter = amsUnitLetter(unitId)
   return isAmsHtUnitId(unitId) ? `HT-${letter}` : letter
 }
 
 /**
  * The badge naming one slot, as BambuStudio prints it on the tray: "A1" for slot 1 of AMS A, and
- * just "HT-A" for an AMS HT, which has a single slot. `slotIndex` is zero-based.
+ * just "HT-A" for an AMS HT, which has a single slot. A rack-built AMS slot is the plain number of
+ * the hotend it feeds. `slotIndex` is zero-based.
  */
 export function amsSlotBadge(unitId: number, slotIndex: number): string {
+  if (isRackAmsUnitId(unitId)) return String(slotIndex + 1)
   return isAmsHtUnitId(unitId) ? amsUnitCode(unitId) : `${amsUnitLetter(unitId)}${slotIndex + 1}`
 }
 

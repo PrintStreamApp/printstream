@@ -3,7 +3,7 @@
  * library. Kept out of the view so it stays testable and the components stay
  * focused on rendering.
  */
-import { amsUnitLetter, isAmsHtUnitId, printerModelHasDualNozzles, type FilamentSpool, type FilamentSpoolStatus } from '@printstream/shared'
+import { amsUnitLetter, isAmsHtUnitId, isExternalTrayIndex, isRackAmsUnitId, printerModelHasDualNozzles, printerModelHasMultipleExternalSpools, type FilamentSpool, type FilamentSpoolStatus } from '@printstream/shared'
 import { amsSlotName } from '../../lib/printerTrayMapping'
 import { filamentColorDisplayName, resolveProjectFilamentColorName } from '../../lib/filamentColor'
 import { tr } from '../../localization/i18n'
@@ -127,13 +127,16 @@ export interface LoadedLocationParts {
 export function loadedLocationParts(spool: FilamentSpool): LoadedLocationParts | null {
   if (spool.loadedAmsId == null && !spool.loadedPrinterId) return null
   let slot: string | null = null
-  if (spool.loadedAmsId === 255 || spool.loadedAmsId === 254) {
+  const printerModel = spool.loadedPrinterModel ?? ''
+  if (spool.loadedAmsId != null && isExternalTrayIndex(spool.loadedAmsId)) {
     // Only dual-nozzle machines have two external spools; a side label on a
-    // single-nozzle (or unknown-model) printer would be noise.
-    if (!printerModelHasDualNozzles(spool.loadedPrinterModel ?? '')) slot = tr('spools.location.external')
+    // single-nozzle (or unknown-model) printer would be noise. A nozzle rack has one per hotend.
+    if (!printerModelHasDualNozzles(printerModel) && printerModelHasMultipleExternalSpools(printerModel)) {
+      slot = tr('printer.external-spool.numbered', { number: 256 - spool.loadedAmsId })
+    } else if (!printerModelHasDualNozzles(printerModel)) slot = tr('spools.location.external')
     else slot = spool.loadedAmsId === 255 ? tr('spools.location.external-right') : tr('spools.location.external-left')
-  } else if (spool.loadedAmsId != null && isAmsHtUnitId(spool.loadedAmsId)) {
-    // An AMS HT (unit 128+) has one slot and is named "HT-A", never "AMS A".
+  } else if (spool.loadedAmsId != null && (isAmsHtUnitId(spool.loadedAmsId) || isRackAmsUnitId(spool.loadedAmsId))) {
+    // An AMS HT is "HT-A" and a rack's own AMS "AMS-3H", never "AMS" and a letter.
     slot = amsSlotName(spool.loadedAmsId, spool.loadedSlotId ?? 0)
   } else if (spool.loadedAmsId != null) {
     const unit = amsUnitLetter(spool.loadedAmsId)

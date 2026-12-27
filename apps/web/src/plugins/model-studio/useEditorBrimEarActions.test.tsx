@@ -64,6 +64,13 @@ test('an ear edit projects onto the bed, refreshes markers, and records one hist
   assert.equal(setup.thumbnails, 1)
   assert.equal(setup.group.children.filter((child) => child.name === BRIM_EAR_MARKER_NAME).length, 1)
 
+  // A wall clicked higher up is over the same spot of the bed, so it adds nothing.
+  act(() => setup.result.current.editSelectedBrimEars({
+    kind: 'add', group: setup.group, worldPoint: new THREE.Vector3(12, 23, 10)
+  }))
+  assert.equal(setup.state.brimEars?.[setup.hostId]?.length, 1)
+  assert.equal(setup.histories, 1)
+
   act(() => setup.result.current.refreshBrimEarMarkers())
   assert.equal(setup.group.children.filter((child) => child.name === BRIM_EAR_MARKER_NAME).length, 1)
 
@@ -78,4 +85,16 @@ test('an edit with no selected object leaves state and history alone', () => {
   act(() => setup.result.current.editSelectedBrimEars({ kind: 'clear' }))
   assert.equal(setup.state.brimEars, undefined)
   assert.equal(setup.histories, 0)
+})
+
+test('ears on several spots are one step, and a spot that has one is left alone', () => {
+  const setup = fixture()
+  const spots = [{ x: 12, y: 23 }, { x: 14, y: 23 }]
+  act(() => setup.result.current.editSelectedBrimEars({ kind: 'addAll', group: setup.group, spots: spots.slice(0, 1) }))
+  act(() => setup.result.current.editSelectedBrimEars({ kind: 'addAll', group: setup.group, spots }))
+  assert.deepEqual(setup.state.brimEars?.[setup.hostId]?.map((ear) => [ear.x, ear.y]), [[2, 3], [4, 3]])
+  assert.equal(setup.histories, 2)
+
+  act(() => setup.result.current.editSelectedBrimEars({ kind: 'addAll', group: setup.group, spots }))
+  assert.equal(setup.histories, 2, 'nothing was added, so there is nothing to undo')
 })

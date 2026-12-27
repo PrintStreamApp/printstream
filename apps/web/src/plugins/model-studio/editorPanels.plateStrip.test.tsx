@@ -209,3 +209,38 @@ test('the embedded fallback is asked about the plate, and answers by source inde
   assert.equal(tileImageSrc('Plate 2'), 'embedded:1')
   assert.equal(tileImageSrc('Plate 3'), null, 'a session-added plate has no embedded image at any position')
 })
+
+test('the options menu offers Arrange all plates, for the project rather than the plate', () => {
+  let arranged = 0
+  renderStrip({ onArrangeAllPlates: () => { arranged += 1 } })
+
+  fireEvent.contextMenu(screen.getByRole('button', { name: 'Select Plate 2' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Arrange all plates' }))
+
+  assert.equal(arranged, 1)
+})
+
+test('Arrange all plates is unavailable while the viewport is busy, and absent where it is not offered', () => {
+  renderStrip({ onArrangeAllPlates: () => {}, arrangeAllPlatesDisabled: true })
+  fireEvent.contextMenu(screen.getByRole('button', { name: 'Select Plate 1' }))
+  assert.equal(screen.getByRole('menuitem', { name: 'Arrange all plates' }).getAttribute('aria-disabled'), 'true')
+  cleanup()
+
+  renderStrip()
+  fireEvent.contextMenu(screen.getByRole('button', { name: 'Select Plate 1' }))
+  assert.equal(screen.queryByRole('menuitem', { name: 'Arrange all plates' }), null)
+})
+
+test('Enter and Space on a plate\'s options button open its menu instead of selecting the plate', () => {
+  const calls = renderStrip()
+  const button = screen.getByRole('button', { name: 'Plate 2 options' })
+  for (const key of ['Enter', ' ']) {
+    // `fireEvent` answers false when the event was prevented, and a prevented key press is never
+    // turned into the click that opens the menu.
+    assert.equal(fireEvent.keyDown(button, { key }), true, `"${key}" was swallowed`)
+  }
+  assert.deepEqual(calls.selected, [])
+  // On the tile itself both still select the plate.
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Select Plate 2' }), { key: 'Enter' })
+  assert.deepEqual(calls.selected, [2])
+})

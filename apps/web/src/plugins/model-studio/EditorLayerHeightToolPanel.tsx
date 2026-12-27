@@ -15,6 +15,7 @@ import { toast } from '../../lib/toast'
 import { tr } from '../../localization/i18n'
 import { printableMeshBox } from './editorGeometry'
 import { LayerHeightPanel } from './LayerHeightPanel'
+import { printedBottom } from './lib/bedRest'
 import { effectiveHeightRanges, effectiveLayerHeightProfile, type EditorState } from './lib/editorModel'
 import { collectWorldTriangles } from './lib/meshCut'
 
@@ -42,7 +43,8 @@ export function EditorLayerHeightToolPanel(props: EditorLayerHeightToolPanelProp
   if (!instance || !group) return null
 
   const box = printableMeshBox(group)
-  const objectHeight = box.max.z - box.min.z
+  const bottom = printedBottom(box)
+  const objectHeight = box.max.z - bottom
   if (!(objectHeight > 0)) return null
   const profile = effectiveLayerHeightProfile(state, instance)
 
@@ -53,7 +55,7 @@ export function EditorLayerHeightToolPanel(props: EditorLayerHeightToolPanelProp
   /** Adaptive works in the object's height frame, regardless of its plate placement. */
   const objectSoup = () => {
     const soup = collectWorldTriangles(group)
-    for (let i = 2; i < soup.length; i += 3) soup[i] = soup[i]! - box.min.z
+    for (let i = 2; i < soup.length; i += 3) soup[i] = soup[i]! - bottom
     return soup
   }
 

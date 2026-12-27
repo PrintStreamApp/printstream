@@ -17,6 +17,10 @@
  * every one of those facts had several writers and no owner, which is what made
  * "who set this value?" unanswerable.
  */
+import { useMeasuredMixes } from '../../lib/measuredMixes'
+import { randomUUID, type MeasuredMixTable } from '@printstream/shared'
+import { toolheadsForSave } from '../../lib/nozzleFlowOptions'
+import { resolveMixedNozzleTarget } from '../../lib/mixedNozzleSizes'
 import { useProcessMaterialTransactions } from './useProcessMaterialTransactions'
 import { memoizeProcessPresetResolver, projectProcessResolver } from '../../lib/projectProcessResolver'
 import type { ProcessConfigResolver } from '../ProcessSettingsDialog'
@@ -49,6 +53,10 @@ import type {
 } from '@printstream/shared'
 import { bakedObjectProcessOverrides, changedObjectProcessOverrides } from './objectProcessOverrideSubmission'
 import { PER_OBJECT_PROCESS_KEYS,
+  canonicalBambuModelKey,
+  printerModelHasDirectRack,
+  printerNozzleInventory,
+  reportedNozzleFlow,
   isFilamentTrackSwitchReady,
   isProjectNewerThanSlicer,
   isProjectSlicingPresetId,
@@ -60,6 +68,7 @@ import { apiFetch } from '../../lib/apiClient'
 import { deriveProjectCarryOverrides } from '../../lib/processCarryOverrides'
 import { withLoadedProcessFilamentReferences, permuteFilamentIndexOverrides, permutePerObjectFilamentIndexOverrides, remapFilamentIndexOverrides, remapPerObjectFilamentIndexOverrides } from '../../lib/filamentIndexOverrides'
 import { resolveSliceDisabledReason } from '../../lib/slicingPresetSelection'
+import { fileFilamentOpacities, fileFilamentTypes, findSliceBlockingMix, mixesUsedByFile, NO_MIX_IN_USE, type MixedComponentOptionInputs } from './mixedMaterialOptions'
 import {
   buildLoadedPrinterMaterialOptions,
   buildInventoryMaterialOptions,
@@ -99,6 +108,7 @@ import {
   type SliceFileSubmitInput
 } from '../../lib/libraryViewHelpers'
 import { resolveSlicerTargetId } from '../../lib/machineTargetResolution'
+import type { SliceSubmitOptions } from '../../lib/sliceJobSubmission'
 import { useUnchangedProjectFilamentPresetIds } from './useBakedPresetChanges'
 import { useProjectMachineOverrides } from './useProjectMachineOverrides'
 import { useMachineSettingOverrides } from './useMachineSettingOverrides'
@@ -111,6 +121,7 @@ import { SliceSettingsPanel, type SliceSettingsController, type SliceConfigSnaps
 import { sceneEditForPreparedSlice } from './preparedSlicePayload'
 import { SlicingPresetsDialog } from './SlicingPresetsDialog'
 import { resolveWorkspaceFilamentConfig } from './workspaceFilamentResolver'
+import { useMaterialNozzles } from './useMaterialNozzles'
 import { resolveWorkspaceProcessConfig } from '../workspaceProcessResolver'
 import type { FilamentOption } from './PlateGcodeSections'
 import { useTr } from '../../localization/i18n'
@@ -199,7 +210,7 @@ export function SliceFileModal({
   onSubmit: (
     input: SliceFileSubmitInput,
     action: SliceFileSubmitAction,
-    options?: { keepDialogOpen?: boolean; sourceFile?: LibraryFile }
+    options?: SliceSubmitOptions
   ) => void | Promise<void>
 }) {
   const { tr } = useTr()
@@ -395,7 +406,7 @@ export function SliceFileModal({
     selectedPrinterModel, manualPrinterModel, selectPrinterModel,
     printerModelOptions, printerProfileId, selectedMachineProfile, selectPrinterProfile, targetPrinterModel,
     nozzleDiameter, setNozzleDiameter, nozzleDiameterOptions, selectedNozzleDiameters,
-    nozzleFlow, setNozzleFlow,
+    nozzleFlows, setNozzleFlow, projectNozzleFlows, nozzleFlowOptions,
     plateType, handlePlateTypeChange, plateTypeOptions,
     compatibleMachineProfiles, selectableMachineProfiles, printerCompatibleProcessProfiles,
     conflicts: targetConflicts,
@@ -438,7 +449,7 @@ export function SliceFileModal({
   // not churn as the target changes.
   const [processReader, setProcessReader] = useState<{ read: () => Promise<string | null>; key: string } | null>(null)
   const setProjectProcessSettingsReader = useCallback((read: (() => Promise<string | null>) | null) => {
-    setProcessReader(read ? { read, key: crypto.randomUUID() } : null)
+    setProcessReader(read ? { read, key: randomUUID() } : null)
   }, [])
   const processProfilesRef = useRef(processProfiles)
   processProfilesRef.current = processProfiles
@@ -475,7 +486,7 @@ export function SliceFileModal({
     compatibleProcessProfiles, selectedProcessProfile,
     processProfileId, setProcessProfileId,
     processSettingOverrides, setProcessSettingOverrides,
-    processProfileSelectionTouchedRef
+    processProfileSelectionTouchedRef, replacedProcessProfileName
   } = useProcessProfileSelection({
     processProfiles,
     printerCompatibleProcessProfiles,
@@ -521,7 +532,8 @@ export function SliceFileModal({
       ? {
           ams: selectedPrinterStatus.ams,
           externalSpools: selectedPrinterStatus.externalSpools,
-          nozzleCount: selectedPrinterStatus.nozzles.length > 0 ? selectedPrinterStatus.nozzles.length : null
+          nozzleCount: selectedPrinterStatus.nozzles.length > 0 ? selectedPrinterStatus.nozzles.length : null,
+          nozzleRack: selectedPrinterStatus.nozzleRack ? { layout: selectedPrinterStatus.nozzleRack.layout } : null
         }
       : null,
     [selectedPrinterStatus, targetMode]
@@ -581,8 +593,28 @@ export function SliceFileModal({
   }, [readLoadedProcessConfig, setProcessSettingOverrides])
   // Declared BEFORE the material core: it feeds the core's nozzle-validity clamp (a stale
   // dual-nozzle assignment on a single-nozzle machine segfaults the slicer).
-  const sliceToolheads = buildSliceDialogToolheads(nozzleDiameter, nozzleFlow, targetMode === 'realPrinter' ? selectedPrinterStatus : undefined, selectedPrinterModel)
+  const sliceToolheads = useMemo(
+    () => buildSliceDialogToolheads(nozzleDiameter, nozzleFlows, targetMode === 'realPrinter' ? selectedPrinterStatus : undefined, selectedPrinterModel, projectNozzleFlows, nozzleFlowOptions),
+    [nozzleDiameter, nozzleFlows, targetMode, selectedPrinterStatus, selectedPrinterModel, projectNozzleFlows, nozzleFlowOptions]
+  )
+  // The printer's own report outranks a pick, so there is nothing to choose for a nozzle it names.
+  const reportedFlowExtruders = targetMode === 'realPrinter'
+    ? (selectedPrinterStatus?.nozzles ?? []).filter((nozzle) => reportedNozzleFlow(nozzle) !== null).map((nozzle) => nozzle.extruderId)
+    : undefined
+  const engineVersion = slicerTargets.find((target) => target.id === selectedSlicerTargetId)?.version
+  const installedHotendSizes = useMemo(
+    () => printerNozzleInventory(selectedPrinterStatus)?.nozzles.map((nozzle) => nozzle.diameter) ?? null,
+    [selectedPrinterStatus]
+  )
+  const measuredMixesRef = useRef<MeasuredMixTable | null>(null)
+  const mixedNozzles = useMemo(
+    () => resolveMixedNozzleTarget({ model: selectedPrinterModel, mainSize: nozzleDiameter, sizes: nozzleDiameterOptions, machineProfiles, engineVersion }),
+    [selectedPrinterModel, nozzleDiameter, nozzleDiameterOptions, machineProfiles, engineVersion]
+  )
   const materialSlots = useMaterialSlots({
+    mixedNozzles,
+    installedHotendSizes: targetMode === 'realPrinter' ? installedHotendSizes : null,
+    measuredMixesRef,
     catalogueReady: liveProfiles.length > 0 && machineTarget.resolved,
     file,
     bakedIndex,
@@ -592,6 +624,8 @@ export function SliceFileModal({
     materialOptions,
     selectedMachineProfile,
     toolheadOptions: sliceToolheads,
+    printNozzleSize: Number.parseFloat(nozzleDiameter) || null,
+    extruderKindsDiffer: canonicalBambuModelKey(selectedPrinterModel) === 'X2D',
     visibleFilamentsFilter: isFullProjectEditor ? undefined : visibleFilamentsFilter,
     onFilamentRemoved: handleFilamentIndexRemap,
     onFilamentReordered: handleFilamentIndexPermute
@@ -600,16 +634,25 @@ export function SliceFileModal({
     projectFilaments, visibleProjectFilaments,
     filamentMaterialOptionIds,
     filamentColors, setFilamentColors,
-    filamentToolheadIds, setFilamentToolheadIds,
+    filamentToolheadIds, setFilamentToolheadIds, filamentGroupingByHand, forcedToolheadId, handFilamentGroupingToSlicer, materialNozzleSizes,
     filamentMaterialTypeFilters, setFilamentMaterialTypeFilters,
     filamentSettingOverridesById, setFilamentSettingOverridesById,
-    handleAddFilament, handleSyncFilaments, handleUpsertMixedFilament, handleRemoveFilament, handleReorderFilament, handleMaterialOptionChange,
+    handleAddFilament, handleSyncFilaments, handleUpsertMixedFilament, handleReplaceWithMixedFilament, handleRemoveFilament, handleReorderFilament, handleMaterialOptionChange,
     materialEditListenerRef,
     desiredFilaments, filamentMappingResult,
     onProjectSaved: handleProjectSaved,
     applyBakedMaterialDefaults,
     materialSnapshot, restoreMaterialSnapshot
   } = materialSlots
+  /** What the process settings need to know about the printer, shared by every dialog and count here. */
+  const processVisibilityContext = {
+    printerModel: targetMode === 'manualProfile' ? manualPrinterModel : (selectedPrinter?.model ?? ''),
+    engineVersion,
+    nozzleDiameter,
+    mixesNozzleSizes: materialNozzleSizes?.isMixed ?? false
+  }
+  // Only a project with a mix needs the measurements before the mixing dialog opens.
+  measuredMixesRef.current = useMeasuredMixes(selectedSlicerTargetId, projectFilaments.some((filament) => filament.mixedFilament))
   const materialTransactions = useProcessMaterialTransactions({
     resolve: resolveProcessConfig,
     request: { processProfileId, targetId: selectedSlicerTargetId || null, sourceFileId: file.id },
@@ -617,7 +660,8 @@ export function SliceFileModal({
     actions: {
       onRemoveFilament: handleRemoveFilament,
       onReorderFilament: handleReorderFilament,
-      onSyncFilaments: handleSyncFilaments
+      onSyncFilaments: handleSyncFilaments,
+      onReplaceWithMixedFilament: handleReplaceWithMixedFilament
     }
   })
   // Plugins may contribute ephemeral per-material slice settings. Keep them separate from the
@@ -640,6 +684,16 @@ export function SliceFileModal({
     () => applyPluginFilamentSettings(filamentMappingResult.mappings, pluginFilamentSettings),
     [filamentMappingResult.mappings, pluginFilamentSettings]
   )
+  const materialNozzle = useMaterialNozzles({
+    materials: filamentMappingResult.mappings,
+    toolheads: sliceToolheads,
+    nozzleDiameter,
+    nozzleSizesById: materialNozzleSizes?.byId ?? null,
+    status: targetMode === 'realPrinter' ? selectedPrinterStatus : null,
+    resolveConfig: resolveWorkspaceFilamentConfig,
+    slicerTargetId: selectedSlicerTargetId,
+    sourceFileId: file.id
+  })
   const renderMaterialStatus = useCallback(({
     projectFilamentId,
     selectedOption,
@@ -655,7 +709,7 @@ export function SliceFileModal({
         projectFilamentId,
         printerModel: selectedPrinterModel,
         printerId: targetMode === 'realPrinter' ? printerId : null,
-        nozzleDiameter,
+        ...materialNozzle(projectFilamentId),
         filament: selectedOption
           ? {
               spoolId: selectedOption.spoolId ?? null,
@@ -669,7 +723,7 @@ export function SliceFileModal({
         onSettingsChange: handlePluginFilamentSettingsChange
       }}
     />
-  ), [handlePluginFilamentSettingsChange, nozzleDiameter, selectedPrinterModel, printerId, targetMode])
+  ), [handlePluginFilamentSettingsChange, materialNozzle, selectedPrinterModel, printerId, targetMode])
   // The editor's bed override. `targetPrinterModel` normalises an unresolved model to null, so an
   // unknown target simply passes nothing and the editor's scene falls back to the project's own
   // embedded settings: the accurate bed by definition. Previously this had to ask "has the guess
@@ -803,7 +857,30 @@ export function SliceFileModal({
   // latter (e.g. after a printer change rebuilt the AMS options) used to drop the
   // slot from the request silently while this gate still read as satisfied.
   const missingFilamentProfile = filamentMappingResult.unresolved.length > 0
-  const missingFilamentToolhead = materialToolheadOptions.length > 0 && visibleProjectFilaments.some((filament) => !filamentToolheadIds[filament.projectFilamentId])
+  // Only a grouping made by hand needs a nozzle per material. With none named, the slicer groups.
+  const missingFilamentToolhead = materialToolheadOptions.length > 0 && filamentGroupingByHand
+    && filamentMappingResult.mappings.some((mapping) => !mapping.toolheadId)
+  // Set by the settings panel, which resolves what each material's profile allows.
+  const [unprintableGrouping, setUnprintableGrouping] = useState(false)
+  // What the file says each material is made of, for one whose preset is not resolved.
+  const fileMaterialTypes = useMemo(() => fileFilamentTypes(bakedIndex?.projectFilaments), [bakedIndex])
+  const fileMaterialOpacities = useMemo(() => fileFilamentOpacities(bakedIndex?.projectFilaments), [bakedIndex])
+  // A mix can break after it was made (a part removed, re-typed or moved to another nozzle size).
+  // One the slicer would refuse, or that prints two material types together in what is being
+  // sliced, stops the slice here, where the reason can be given (`mixStopsSlice`).
+  const mixInputs = useMemo<MixedComponentOptionInputs>(() => ({
+    projectFilaments,
+    materialOptions,
+    materialOptionIds: filamentMaterialOptionIds,
+    materialTypeFilters: filamentMaterialTypeFilters,
+    colors: filamentColors,
+    nozzleSizes: materialNozzleSizes?.byId ?? null,
+    fileTypes: fileMaterialTypes
+  }), [projectFilaments, materialOptions, filamentMaterialOptionIds, filamentMaterialTypeFilters, filamentColors, materialNozzleSizes?.byId, fileMaterialTypes])
+  const mixInUse = useMemo(() => mixesUsedByFile(bakedIndex, selectedPlate), [bakedIndex, selectedPlate])
+  const brokenMix = useMemo(() => findSliceBlockingMix(mixInputs, mixInUse), [mixInputs, mixInUse])
+  // The editor knows what its plates print with and judges the mixes that only matter when used.
+  const editorBrokenMix = useMemo(() => findSliceBlockingMix(mixInputs, NO_MIX_IN_USE), [mixInputs])
   // Slice-config state is immutably updated, so capturing references gives a valid snapshot
   // the editor's undo/redo can restore (the Sets are copied to arrays + rebuilt). The printer
   // target contributes only the user's PICKS: the rest of it re-derives from them, so a restore
@@ -926,6 +1003,8 @@ export function SliceFileModal({
     && selectedNozzleDiameters.length > 0
     && !missingFilamentProfile
     && !missingFilamentToolhead
+    && !unprintableGrouping
+    && brokenMix === null
     && (Boolean(sceneEdit) || (!requiresSinglePlate && plateMode === 'all') || (Number.isInteger(selectedPlate) && selectedPlate > 0))
     && (Boolean(sceneEdit) || !hasPlateObjects || selectedSliceObjectIds.size > 0)
     && (targetMode === 'realPrinter' ? printerId.length > 0 : true)
@@ -1025,7 +1104,7 @@ export function SliceFileModal({
         printerModel: selectedPrinterModel,
         plateType,
         nozzleDiameters: selectedNozzleDiameters,
-        toolheads: sliceToolheads,
+        toolheads: toolheadsForSave(sliceToolheads, nozzleFlows),
         processProfileId,
         processSettingOverrides: Object.keys(processSettingOverrides).length > 0 ? processSettingOverrides : undefined,
         machineSettingOverrides: Object.keys(machineSettingOverrides).length > 0 ? machineSettingOverrides : undefined,
@@ -1071,12 +1150,12 @@ export function SliceFileModal({
     printers, selectedPrinter, lockedPreferredPrinter, targetMode, selectPrinter,
     selectedPrinterModel, selectPrinterModel, printerModelOptions, targetConflicts,
     selectedMachineProfile, selectableMachineProfiles, selectPrinterProfile,
-    nozzleDiameter, setNozzleDiameter, nozzleDiameterOptions, nozzleFlow, setNozzleFlow,
+    nozzleDiameter, setNozzleDiameter, nozzleDiameterOptions, materialNozzleSizes, toolheads: sliceToolheads, nozzleFlowOptions, reportedFlowExtruders, setNozzleFlow,
     plateType, setPlateType: handlePlateTypeChange, plateTypeOptions,
     plateMode, setPlateMode, sceneEdit, setSceneEdit, plateNumber, setPlateNumber, slicePlateOptions, setPreviewFileId,
     setProjectProcessSettingsReader,
     resolveConfig: resolveProcessConfig,
-    currentProcessProfileId: processProfileId,
+    currentProcessProfileId: processProfileId, replacedProcessProfileName,
     compatibleProcessProfiles, selectedProcessProfile, processProfileModified, setProcessProfileId, setProcessSettingOverrides,
     machineSettingOverrides, setMachineSettingOverrides, machineSettingOverridesKnown,
     machineOverridesSetAside,
@@ -1099,7 +1178,9 @@ export function SliceFileModal({
       processProfileId: selectedProcessProfile.id,
       sourceFileId: file.id,
       globalOverrides: processSettingOverrides,
-      visibilityContext: { printerModel: targetMode === 'manualProfile' ? manualPrinterModel : (selectedPrinter?.model ?? '') },
+      readProjectConfig: readLoadedProcessConfig,
+      visibilityContext: processVisibilityContext,
+      filamentChoices: processFilamentChoices,
       value: objectProcessOverrides,
       onChange: setObjectProcessOverrides,
       printSelection: selectedSliceObjectIds,
@@ -1109,12 +1190,18 @@ export function SliceFileModal({
     filamentTrackSwitchReady: selectedPrinterStatus ? isFilamentTrackSwitchReady(selectedPrinterStatus) : false,
     filamentMaterialOptionIds, filamentMaterialTypeFilters, setFilamentMaterialTypeFilters,
     filamentToolheadIds, setFilamentToolheadIds, filamentColors, setFilamentColors,
+    filamentGroupingByHand, forcedToolheadId, handFilamentGroupingToSlicer, onUnprintableGroupingChange: setUnprintableGrouping,
+    hotendGroupingHandedOver: bakedIndex?.filamentGroupingByHand === true && printerModelHasDirectRack(selectedPrinterModel),
     filamentSettingOverridesById, openFilamentSettings: setFilamentSettingsFilamentId,
     renderMaterialStatus,
     handleMaterialOptionChange,
     materialChangeError: materialTransactions.materialChangeError,
     desiredFilaments, retargetTarget, onAddFilament: handleAddFilament, onSyncFilaments: materialTransactions.onSyncFilaments,
     onUpsertMixedFilament: handleUpsertMixedFilament,
+    fileMaterialTypes, fileMaterialOpacities,
+    mixInUse,
+    nextMaterialId: materialSlots.nextMaterialId,
+    onReplaceWithMixedFilament: materialTransactions.onReplaceWithMixedFilament,
     onRemoveFilament: materialTransactions.onRemoveFilament, onReorderFilament: materialTransactions.onReorderFilament,
     configSnapshot, restoreConfig, materialEditListenerRef, onProjectSaved: handleProjectSaved, settingsEditListenerRef,
     // The editor resolves each slot's preset at SAVE time from this, so the saved project carries the
@@ -1137,6 +1224,8 @@ export function SliceFileModal({
     && selectedNozzleDiameters.length > 0
     && !missingFilamentProfile
     && !missingFilamentToolhead
+    && !unprintableGrouping
+    && editorBrokenMix === null
     && (targetMode === 'realPrinter' ? printerId.length > 0 : true)
     && !submitting
 
@@ -1161,6 +1250,8 @@ export function SliceFileModal({
       .filter((slot) => slot.reason === 'staleSelection')
       .map((slot) => projectFilaments.findIndex((filament) => filament.projectFilamentId === slot.projectFilamentId) + 1),
     missingFilamentToolhead,
+    unprintableGrouping,
+    brokenMix: editorBrokenMix,
     targetMode,
     printerId,
     submitting
@@ -1229,7 +1320,7 @@ export function SliceFileModal({
     setSceneEditContentBase(opts.contentBase)
     setPreparedSourceId(stagedFileId)
     setEditorPlatePreference(opts.plate)
-    await onSubmit(input, 'slice', { keepDialogOpen: true, sourceFile })
+    await onSubmit(input, 'slice', { keepDialogOpen: true, sourceFile, signal: opts.signal })
   }
 
   // Context handed to the 3D editor (the "full slicer"). Shared by the slim
@@ -1367,8 +1458,9 @@ export function SliceFileModal({
             processProfileName={editingSliceObject.name}
             sourceFileId={file.id}
             initialOverrides={objectProcessOverrides[String(editingSliceObject.id)] ?? EMPTY_OBJECT_OVERRIDES}
-            visibilityContext={{ printerModel: targetMode === 'manualProfile' ? manualPrinterModel : (selectedPrinter?.model ?? ''), isGlobalConfig: false }}
+            visibilityContext={{ ...processVisibilityContext, isGlobalConfig: false }}
             allowedKeys={PER_OBJECT_PROCESS_KEYS}
+            filamentChoices={processFilamentChoices}
             baseOverlay={processSettingOverrides}
             titlePrefix={tr('editor.dialogs.process-settings.object-title')}
             applyScope={editorOnly ? 'project' : 'slice'}
@@ -1396,7 +1488,7 @@ export function SliceFileModal({
             sourceFileId={file.id}
             resolveConfig={processSettingsResolver}
             initialOverrides={processSettingOverrides}
-            visibilityContext={{ printerModel: targetMode === 'manualProfile' ? manualPrinterModel : (selectedPrinter?.model ?? '') }}
+            visibilityContext={processVisibilityContext}
             profileOptions={compatibleProcessProfiles}
             filamentChoices={processFilamentChoices}
             applyScope={editorOnly ? 'project' : 'slice'}
@@ -1419,7 +1511,8 @@ export function SliceFileModal({
         </LazyDialogBoundary>
       )}
       {filamentSettingsFilamentId != null && (() => {
-        const option = materialOptions.find((entry) => entry.id === filamentMaterialOptionIds[filamentSettingsFilamentId])
+        const pickedOption = materialOptions.find((entry) => entry.id === filamentMaterialOptionIds[filamentSettingsFilamentId])
+        const option = materialNozzleSizes?.sizedOption(filamentSettingsFilamentId, pickedOption) ?? pickedOption
         // Resolve the material's slicing-profile id (see the tune button in SliceSettingsPanel).
         const profileId = option?.profileId
           ?? (option?.id.startsWith('profile:') ? option.id.slice('profile:'.length) : null)
@@ -1436,6 +1529,9 @@ export function SliceFileModal({
               filamentProfileId={profileId}
               filamentProfileName={option?.presetLabel ?? option?.material ?? option?.label ?? tr('library.materials.material-numbered', { number: filamentSettingsFilamentId })}
               filamentPresetFullName={option?.profileId ? option.material : null}
+              printerModel={targetMode === 'manualProfile' ? manualPrinterModel : selectedPrinter?.model}
+              printerProfileId={printerProfileId}
+              printerSettingOverrides={machineSettingOverrides}
               sourceFileId={file.id}
               projectFilamentId={filamentSettingsFilamentId}
               initialOverrides={filamentSettingOverridesById[filamentSettingsFilamentId] ?? {}}

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
 import { createCutConnectorHover, pickCutConnectorEdit } from './editorCutConnectorPicking'
+import { REMOVAL_HOVER_COLOR } from './editorRemovalHover'
 
 function downRay(): THREE.Raycaster {
   const raycaster = new THREE.Raycaster()
@@ -60,6 +61,7 @@ test('connector hover follows the live section and releases its copy cursor', ()
   section.updateMatrixWorld(true)
   let active = true
   let currentSection: THREE.Object3D | null = section
+  const markers: THREE.Object3D[] = []
   const hovers: Array<THREE.Vector3 | null> = []
   const hover = createCutConnectorHover({
     canvas,
@@ -67,7 +69,8 @@ test('connector hover follows the live section and releases its copy cursor', ()
     pointer: new THREE.Vector2(),
     raycaster: new THREE.Raycaster(),
     isActive: () => active,
-    getSection: () => currentSection,
+    getTargets: () => ({ section: currentSection, markers }),
+    removeTip: () => 'Click to remove',
     showHover: (point) => { hovers.push(point) }
   })
   const centre = { clientX: 50, clientY: 50 } as PointerEvent
@@ -87,7 +90,20 @@ test('connector hover follows the live section and releases its copy cursor', ()
   active = true
   hover.update(centre)
   assert.equal(canvas.style.cursor, 'copy')
-  hover.dispose()
+  const placed = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0x7fb8ff, opacity: 0.55 }))
+  placed.userData.connectorId = 'connector-1'
+  markers.push(placed)
+  hover.update(centre)
+  assert.equal(canvas.style.cursor, 'pointer')
+  assert.equal(canvas.title, 'Click to remove')
+  assert.equal(placed.material.color.getHex(), REMOVAL_HOVER_COLOR)
+  assert.equal(hovers.at(-1), null, 'no ghost of a new connector over the one that would go')
+
+  hover.clear()
   assert.equal(canvas.style.cursor, '')
+  assert.equal(canvas.title, '')
+  assert.equal(placed.material.color.getHex(), 0x7fb8ff)
+  assert.equal(placed.material.opacity, 0.55)
+  placed.geometry.dispose()
   section.geometry.dispose()
 })

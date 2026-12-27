@@ -730,7 +730,7 @@ export function TemplateLibraryFilePickerDialog({
             </Typography>
             <DialogSection
               title={tr('printer.picker.location')}
-              description={selectedFile ? tr('orders.file-picker.current-selection', { name: formatLibraryFileName(selectedFile.name) }) : undefined}
+              summary={selectedFile ? tr('orders.file-picker.current-selection', { name: formatLibraryFileName(selectedFile.name) }) : undefined}
             >
               <Stack spacing={1.25}>
                 {bridgeRootMode && (

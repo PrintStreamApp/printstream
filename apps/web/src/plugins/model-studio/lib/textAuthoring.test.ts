@@ -4,8 +4,11 @@ import path from 'node:path'
 import { test } from 'node:test'
 import opentype from 'opentype.js'
 import * as THREE from 'three'
-import { createAddedTextPart, standaloneTextSoup, textInfoForTool, updateAddedTextPart } from './textAuthoring'
-import type { TextToolValue } from './textToolValue'
+import { parseTextInfo, serializeTextInfo } from '@printstream/shared/three-mf'
+import {
+  createAddedTextPart, standaloneTextSoup, textInfoForTool, textPartName, updateAddedTextPart
+} from './textAuthoring'
+import { textToolValueFromInfo, type TextToolValue } from './textToolValue'
 
 const face = { id: 'dejavu-sans', family: 'DejaVu Sans', bold: false, italic: false }
 const value: TextToolValue = {
@@ -29,6 +32,7 @@ test('hosted text records the resolved face and pointed surface', () => {
 test('standalone text uses a horizontal record and sits on the bed', async () => {
   const record = textInfoForTool(value, face, { standalone: true })
   assert.equal(record.surfaceType, 'horizontal')
+  assert.equal(record.embeddedDepth, 0, 'a text with no surface recorded a depth below one')
   assert.deepEqual(record.hitPosition, [0, 0, 0])
   assert.deepEqual(record.hitNormal, [0, 0, 1])
 
@@ -71,13 +75,13 @@ test('live text keeps saved placement until a pointed drag supplies a new one', 
 
   updateAddedTextPart({
     part, importId: 'second', placement, value: { ...value, text: 'Edited' },
-    textInfo: record, pointed: false
+    textInfo: record, keptPlacement: part
   })
   assert.equal(part.importId, 'second')
   assert.equal(part.name, 'Edited')
   assert.deepEqual(part.position.toArray(), [10, 20, 30])
 
-  updateAddedTextPart({ part, importId: 'third', placement, value, textInfo: record, pointed: true })
+  updateAddedTextPart({ part, importId: 'third', placement, value, textInfo: record, keptPlacement: null })
   assert.deepEqual(part.position.toArray(), [1, 2, 3])
   assert.deepEqual(part.scale.toArray(), [1, 1, 1])
 
@@ -86,4 +90,58 @@ test('live text keeps saved placement until a pointed drag supplies a new one', 
     value: { ...value, operation: 'negative_part' }, textInfo: record, filamentId: 7
   })
   assert.equal(Object.hasOwn(cut, 'filamentId'), false)
+})
+
+test('a BambuStudio multi-line record survives being opened, edited and saved', () => {
+  // As Studio 2.9 writes it: line breaks as character references, the line gap in font units.
+  const studio = '<text_info text="First line&#xA;Second" font_name="DejaVu Sans" font_version="2.3" '
+    + 'style_name="" boldness="0" skew="0" font_index="0" font_size="12" thickness="1.5" embeded_depth="0" '
+    + 'rotate_angle="15" text_gap="0.5" line_gap="341" char_rotation="-30" horizontal="left" vertical="top" '
+    + 'bold="0" italic="0" surface_type="1" hit_mesh="0" hit_position="1 2 3" hit_normal="0 0 1"/>'
+  const record = parseTextInfo(studio)
+  assert.ok(record)
+  assert.equal(record.text, 'First line\nSecond')
+
+  // Opened: the panel shows the gap in mm, converted from the stored font units.
+  const opened = textToolValueFromInfo(record, 'normal_part')
+  assert.ok(Math.abs(opened.lineGap! - (341 * 12) / 2048) < 1e-12)
+  assert.equal(opened.charRotation, -30)
+  assert.equal(opened.horizontalAlign, 'left')
+  assert.equal(opened.verticalAlign, 'top', 'the alignment with no control was dropped on open')
+
+  // Edited: a field the new settings have nothing to do with.
+  const edited = { ...opened, text: 'First line\nSecond!', thickness: 2 }
+  const saved = textInfoForTool(edited, face, { standalone: false })
+  assert.equal(saved.lineGap, 341, 'the stored line gap drifted through mm and back')
+  assert.equal(saved.charRotation, -30)
+  assert.equal(saved.horizontalAlign, 'left')
+  assert.equal(saved.verticalAlign, 'top', 'the alignment with no control was dropped on save')
+
+  const xml = serializeTextInfo(saved)
+  assert.match(xml, /text="First line&#xA;Second!"/)
+  assert.match(xml, / line_gap="341" /)
+  assert.match(xml, / char_rotation="-30" /)
+  assert.match(xml, / horizontal="left" vertical="top" /)
+  assert.deepEqual(parseTextInfo(xml), { ...saved })
+})
+
+test('the line gap follows the size it is saved at, and plain text writes none of the new fields', () => {
+  // 2 mm stays 2 mm when the size changes, so the stored font units must change instead.
+  const gapped = { ...value, text: 'A\nB', lineGap: 2 }
+  assert.equal(textInfoForTool(gapped, face, { standalone: false }).lineGap, 410)
+  assert.equal(textInfoForTool({ ...gapped, fontSize: 20 }, face, { standalone: false }).lineGap, 205)
+
+  const plain = textInfoForTool({ ...value, lineGap: 0, charRotation: 0, horizontalAlign: 'center' }, face, {
+    standalone: false
+  })
+  for (const field of ['lineGap', 'charRotation', 'horizontalAlign', 'verticalAlign']) {
+    assert.equal(Object.hasOwn(plain, field), false, `${field} was written for plain text`)
+  }
+})
+
+test('a part is named after its text on one line', () => {
+  assert.equal(textPartName('First line\nSecond'), 'First line Second')
+  assert.equal(textPartName('A\r\n\tB'), 'A B')
+  assert.equal(textPartName('x'.repeat(60)).length, 40)
+  assert.equal(textPartName('\n'), '')
 })

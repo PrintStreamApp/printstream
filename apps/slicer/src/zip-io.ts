@@ -78,6 +78,16 @@ export async function readZipEntryText(filePath: string, entryName: string): Pro
 }
 
 /** Read an engine-produced archive for a bounded whole-package rewrite. */
+/** An entry's text, or null when the archive has no such entry. Any other failure is thrown. */
+export async function readOptionalZipEntryText(filePath: string, entryName: string): Promise<string | null> {
+  try {
+    return await readZipEntryText(filePath, entryName)
+  } catch (error) {
+    if ((error as Error).message === `Entry not found: ${entryName}`) return null
+    throw error
+  }
+}
+
 export async function readAllZipEntries(filePath: string): Promise<Array<{ name: string; buffer: Buffer; mtime: Date }>> {
   const zipFile = await openZip(filePath)
   return await new Promise((resolve, reject) => {

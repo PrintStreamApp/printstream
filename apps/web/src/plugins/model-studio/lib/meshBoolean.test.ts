@@ -15,7 +15,9 @@ import {
   MESH_BOOLEAN_WARNINGS,
   assignMeshBooleanList,
   evaluateMeshBoolean,
+  runMeshBoolean,
   isClosedSoup,
+  MeshBooleanOpenOperandError,
   meshBooleanOperandParticipates,
   meshBooleanPartOperandKey,
   meshBooleanTargetMode,
@@ -25,6 +27,7 @@ import {
   seedMeshBooleanLists,
   validateMeshBoolean
 } from './meshBoolean'
+import { MeshToolCancelledError } from './meshToolErrors'
 
 /** An axis-aligned box as a closed triangle soup. */
 function boxSoup(min: [number, number, number], max: [number, number, number]): Float32Array {
@@ -270,13 +273,12 @@ test('the empty lists are one shared value, so an un-seeded panel does not churn
   }), MESH_BOOLEAN_WARNINGS.minObjectsUnion, 'an un-seeded panel reads as "not enough operands"')
 })
 
-test('difference consumes A even under "keep the originals", as Studio does', () => {
-  // `GLGizmoMeshBoolean.cpp:2899` "Difference: Always delete A group objects". A has BECOME the
-  // result, so keeping it would leave the carved-away shape sitting inside its own remainder; the
-  // toggle protects B, which the operation only read.
+test('"keep the originals" keeps A in a difference too, as Studio 2.9 does', () => {
+  // Studio 2.8 always deleted A; 2.9 stopped ("Keeping the originals keeps all of them, the
+  // difference minuend A included"), and the result is a new object beside them.
   const lists = { working: ['a', 'b'], a: ['a'], b: ['b'] }
   const kept = planMeshBooleanConsumption('difference', lists, { keepOriginals: true, solidPartsOnly: true })
-  assert.deepEqual(kept.consumed, ['a'], 'A goes whatever the checkbox says')
+  assert.deepEqual(kept.consumed, [], 'nothing goes while the checkbox is on')
   const consumedBoth = planMeshBooleanConsumption('difference', lists, { keepOriginals: false, solidPartsOnly: true })
   assert.deepEqual(consumedBoth.consumed, ['a', 'b'])
 })
@@ -314,7 +316,7 @@ test("difference carries A's helper volumes and reports B's as lost", () => {
   assert.deepEqual(plan.dropped, ['b'], 'B is consumed, so its volumes go with it and must be reported')
   // With B kept, nothing of B's is lost: the volumes stay on the object that still holds them.
   const keptB = planMeshBooleanConsumption('difference', lists, { keepOriginals: true, solidPartsOnly: true })
-  assert.deepEqual(keptB.carried, ['a'])
+  assert.deepEqual(keptB.carried, [], 'A survives too, and keeps its own volumes')
   assert.deepEqual(keptB.dropped, [], 'B survives, so nothing of its was lost to report')
 })
 
@@ -364,10 +366,7 @@ test('a boolean that consumes the body reports it, so the result can replace the
   // geometry, because leaving it as an added volume would produce an object with no geometry of its
   // own, which nothing downstream can render, bake or slice.
   //
-  // Which side the body is on decides whether the toggle can save it, and Studio's difference rule
-  // makes the two genuinely different. A is ALWAYS consumed, keep-the-originals or not, because A
-  // has BECOME the result -- so a body carved into is always replaced by what it became. A body in
-  // B was only READ, so the toggle protects it and the result arrives as an added volume beside it.
+  // "Keep the originals" protects the body on either side: the result then becomes its own object.
   const bodyKey = meshBooleanPartOperandKey({ kind: 'body' })
   const volume = meshBooleanPartOperandKey({ kind: 'added', key: 'cut-1' })
   const carvedInto = { working: [bodyKey, volume], a: [bodyKey], b: [volume] }
@@ -377,7 +376,7 @@ test('a boolean that consumes the body reports it, so the result can replace the
       .consumed.includes(bodyKey)
 
   assert.equal(consumesBody(carvedInto, false), true)
-  assert.equal(consumesBody(carvedInto, true), true, 'difference always consumes A, body included')
+  assert.equal(consumesBody(carvedInto, true), false, 'the toggle protects a body that is carved into')
   assert.equal(consumesBody(carvedAway, false), true)
   assert.equal(consumesBody(carvedAway, true), false, 'the toggle protects a body that was only read')
 
@@ -460,4 +459,52 @@ test('a world soup re-expressed in an object frame lands back on the geometry it
 
   // And the source is untouched: the caller's world soup is the live scene's geometry.
   assert.notEqual(back, world)
+})
+
+test('a run reports its stages and carries the operands\' materials onto the result', async () => {
+  const stages: string[] = []
+  const { soup, paint } = await runMeshBoolean('union', [CUBE_A, CUBE_B], [], {
+    paint: {
+      sources: [{ soup: CUBE_A, paint: {}, filamentId: 1 }, { soup: CUBE_B, paint: {}, filamentId: 2 }],
+      resultFilamentId: 1
+    },
+    onProgress: (progress) => { if (stages.at(-1) !== progress.stage) stages.push(progress.stage) }
+  })
+  assert.deepEqual(stages, ['preparing', 'computing', 'painting'])
+  const painted = Object.keys(paint.colorPaint ?? {}).length
+  assert.ok(painted > 0 && painted < soup.length / 9, 'only the second cube\'s faces are colour painted')
+})
+
+test('a cancelled run rejects as cancelled and is not retried', async () => {
+  const abort = new AbortController()
+  abort.abort()
+  await assert.rejects(
+    runMeshBoolean('union', [CUBE_A, CUBE_B], [], { signal: abort.signal }),
+    MeshToolCancelledError
+  )
+})
+
+/** A box whose top does not quite meet its walls, as a mesh exported in two pieces can leave it. */
+function crackedBoxSoup(gap: number): Float32Array {
+  const soup = boxSoup([0, 0, 0], [10, 10, 10])
+  for (let index = 2 * 9 + 2; index < 4 * 9; index += 3) soup[index] = 10 + gap
+  return soup
+}
+
+test('an open solid is refused with whether Repair mesh would help, and used once it is asked for', async () => {
+  const cutter = boxSoup([2, 2, -5], [8, 8, 5])
+  const refusal = (soup: Float32Array, repaired: number[] = []) => runMeshBoolean('difference', [soup], [cutter], { repaired })
+    .then(() => null, (error: unknown) => {
+      assert.ok(error instanceof MeshBooleanOpenOperandError)
+      return { operand: error.operandIndex, isRepairable: error.isRepairable }
+    })
+  assert.deepEqual(await refusal(crackedBoxSoup(0.001)), { operand: 0, isRepairable: true })
+
+  const { soup } = await runMeshBoolean('difference', [crackedBoxSoup(0.001)], [cutter], { repaired: [0] })
+  assert.ok(Math.abs(volumeOf(soup) - (1000 - 180)) < 0.2, `${volumeOf(soup)}`)
+
+  // A hole is not closed by welding, so the advice must not be to repair it, asked for or not.
+  const holed = boxSoup([0, 0, 0], [10, 10, 10]).slice(9)
+  assert.deepEqual(await refusal(holed), { operand: 0, isRepairable: false })
+  assert.deepEqual(await refusal(holed, [0]), { operand: 0, isRepairable: false })
 })

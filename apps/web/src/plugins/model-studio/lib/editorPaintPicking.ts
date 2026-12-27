@@ -5,6 +5,7 @@
  * aimed at the sample so `useEditorScene` can pass its direction into the paint operation. BVHs
  * are created lazily only for the selected instance's printable meshes.
  */
+import { worldFaceNormal } from '../editorGeometry'
 import * as THREE from 'three'
 import { ensureMeshBvh } from './meshBvh'
 import type { PaintHit } from './editorPaintStroke'
@@ -48,7 +49,7 @@ export function createEditorPaintPicker({
     raycaster.setFromCamera(pointer, camera)
     const hit = raycaster.intersectObjects(meshes, false).find((entry) => entry.face)
     if (!hit?.face) return null
-    const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize()
+    const normal = worldFaceNormal(hit.object, hit.face.normal)
     return { mesh: hit.object as THREE.Mesh, point: hit.point, normal, faceIndex: hit.faceIndex ?? null }
   }
 

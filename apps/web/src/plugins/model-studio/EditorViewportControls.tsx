@@ -14,8 +14,9 @@ import ViewSidebarRoundedIcon from '@mui/icons-material/ViewSidebarRounded'
 import { FullScreenDialogButton } from '../../components/DialogPresentationToggles'
 import { HorizontalOverflowScroller } from '../../components/HorizontalOverflowScroller'
 import { safeFullscreenControlTop } from '../../lib/dialogPresentation'
-import { GizmoToolbar, KeyboardHelpButton, RAIL_HOVER_LABEL_SX } from './editorPanels'
+import { GizmoToolbar, RAIL_HOVER_LABEL_SX } from './editorPanels'
 import { EDITOR_CHROME_Z_INDEX } from './editorLayers'
+import { KeyboardHelpButton } from './KeyboardHelpButton'
 import { useTr } from '../../localization/i18n'
 
 interface EditorViewportControlsProps {
@@ -42,7 +43,9 @@ interface EditorViewportControlsProps {
   onChangeMode: ComponentProps<typeof GizmoToolbar>['onChange']
   onDropToBed: ComponentProps<typeof GizmoToolbar>['onDropToBed']
   onAutoOrient: ComponentProps<typeof GizmoToolbar>['onAutoOrient']
-  onArrangeAll: ComponentProps<typeof GizmoToolbar>['onArrangeAll']
+  onArrangePlate: ComponentProps<typeof GizmoToolbar>['onArrangePlate']
+  onArrangeAllPlates?: ComponentProps<typeof GizmoToolbar>['onArrangeAllPlates']
+  touchSelection?: ComponentProps<typeof GizmoToolbar>['touchSelection']
 }
 
 /** Keep the same actions reachable on desktop and phones with one shared tool configuration. */
@@ -53,7 +56,8 @@ export function EditorViewportControls(props: EditorViewportControlsProps) {
     onToggleSidebar, onToggleFullScreen, canUndo, canRedo, controlsBusy,
     onUndo, onRedo, hasProcessSettings, hasProject, onOpenParameterTable,
     onOpenProjectFiles, onOpenEditorSettings, mode, selectedKey,
-    arrangeDisabled, onChangeMode, onDropToBed, onAutoOrient, onArrangeAll
+    arrangeDisabled, onChangeMode, onDropToBed, onAutoOrient, onArrangePlate, onArrangeAllPlates,
+    touchSelection
   } = props
   const toolProps = {
     mode,
@@ -63,7 +67,9 @@ export function EditorViewportControls(props: EditorViewportControlsProps) {
     onChange: onChangeMode,
     onDropToBed,
     onAutoOrient,
-    onArrangeAll
+    onArrangePlate,
+    onArrangeAllPlates,
+    touchSelection
   }
 
   return (

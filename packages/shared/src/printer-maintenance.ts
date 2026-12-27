@@ -8,8 +8,9 @@
  *    Every interval here is copied from Bambu's own wiki page for that model
  *    (each schedule carries the `wikiUrl` it came from). Nothing is invented: a
  *    job Bambu describes only by symptom ("when squeaking", "when under-
- *    extruding") is either omitted or carries no interval, because a made-up
- *    number reads exactly like a sourced one once it is on screen.
+ *    extruding") or just as "regularly" is either omitted or carries no
+ *    interval and a note that says so, because a made-up number reads exactly
+ *    like a sourced one once it is on screen.
  * 2. The **due math**: `evaluateMaintenanceTask`, which turns a task
  *    definition + the user's overrides + the last completion into a status.
  *
@@ -82,8 +83,23 @@ export interface MaintenanceSchedule {
   tasks: readonly MaintenanceTaskDefinition[]
 }
 
-/** HMS code raised by H2-series printers asking for Z lead screw grease. */
-const HMS_LUBRICATE_Z_LEAD_SCREW = '0501040000030002'
+/**
+ * The service reminders a printer raises by itself, from the texts Bambu publishes per device type
+ * (`e.bambulab.com/query.php?d=<first three characters of the serial>`; Studio's `resources/hms` is an
+ * older copy). A code's exact wording differs by model; each schedule lists the ones its models have.
+ */
+const HMS_SERVICE = {
+  /** "Carbon rods need cleaning now." (X1 series) */
+  carbonRods: '0501040000030001',
+  /** "Threaded rods need lubrication now." */
+  leadScrews: '0501040000030002',
+  /** "Linear rods need cleaning and lubrication now." (P2S and X2D) */
+  linearRods: '0501040000030003',
+  /** The X rail with the Y and Z rods; on the H2D and H2C the extruder lift rail as well. */
+  axes: '0501040000030004',
+  /** H2C: the hotend latch and the rack's rods. H3C and P3C: the rods of the rack, lock pin and idler. */
+  hotendChange: '0501040000030005'
+} as const
 
 const WIKI = {
   x1: 'https://wiki.bambulab.com/en/x1/maintenance/basic-maintenance',
@@ -94,6 +110,8 @@ const WIKI = {
   h2d: 'https://wiki.bambulab.com/en/h2/maintenance/period-maintenance',
   h2c: 'https://wiki.bambulab.com/en/h2c/maintenance/period-maintenance',
   h2s: 'https://wiki.bambulab.com/en/h2s/maintenance/period-maintenance',
+  h3c: 'https://wiki.bambulab.com/en/h3c/maintenance/periodic-maintenance',
+  p3c: 'https://wiki.bambulab.com/en/p3c/maintenance/periodic-maintenance',
   index: 'https://wiki.bambulab.com/en/general/lead-screws-lubrication'
 } as const
 
@@ -104,7 +122,80 @@ const CUTTER_SUMMARY = text('maintenance.task.filament-cutter.summary')
 const EXTRUDER_GEAR_SUMMARY = text('maintenance.task.extruder-gear.summary')
 const PTFE_SUMMARY = text('maintenance.task.ptfe-tube.summary')
 
+/**
+ * The H3C and P3C share one list: their two wiki pages name the same jobs. Only the air filter has an
+ * interval there. The printer watches its axes, rack, lock pin and idler itself, and asks when they
+ * need it.
+ */
+const DIRECT_RACK_TASKS: readonly MaintenanceTaskDefinition[] = [
+  {
+    key: 'rails-and-rods',
+    title: text('maintenance.task.rack-axes.title'),
+    summary: text('maintenance.task.rack-axes.summary'),
+    lubricant: 'oil',
+    intervalNote: text('maintenance.task.rack-axes.interval-note'),
+    hmsCodes: [HMS_SERVICE.axes]
+  },
+  {
+    key: 'z-lead-screw',
+    title: text('maintenance.task.z-lead-screw.title'),
+    summary: text('maintenance.task.z-lead-screw.summary'),
+    lubricant: 'grease',
+    intervalNote: text('maintenance.task.rack-axes.interval-note'),
+    hmsCodes: [HMS_SERVICE.leadScrews]
+  },
+  {
+    key: 'toolhead-lock',
+    title: text('maintenance.task.toolhead-lock.title'),
+    summary: text('maintenance.task.toolhead-lock.summary'),
+    lubricant: 'grease',
+    intervalNote: text('maintenance.task.printer-asks-note'),
+    hmsCodes: [HMS_SERVICE.hotendChange]
+  },
+  {
+    key: 'hotend-rack',
+    title: text('maintenance.task.tool-rack.title'),
+    summary: text('maintenance.task.tool-rack.summary'),
+    lubricant: 'oil',
+    intervalNote: text('maintenance.task.printer-asks-note'),
+    hmsCodes: [HMS_SERVICE.hotendChange]
+  },
+  {
+    key: 'hotend-clean',
+    title: text('maintenance.task.hotend-clean.title'),
+    summary: text('maintenance.task.hotend-clean.summary'),
+    lubricant: 'none',
+    intervalNote: text('maintenance.task.no-interval-note')
+  },
+  {
+    key: 'extruder-gear',
+    title: text('maintenance.task.extruder-gear.title'),
+    summary: EXTRUDER_GEAR_SUMMARY,
+    lubricant: 'none',
+    intervalNote: text('maintenance.task.no-interval-note')
+  },
+  {
+    key: 'air-filter',
+    title: text('maintenance.task.air-filter.title'),
+    summary: text('maintenance.task.air-filter.summary'),
+    lubricant: 'none',
+    intervalPrintHours: 1440
+  }
+]
+
 const SCHEDULES = {
+  h3c: {
+    id: 'h3c',
+    label: text('maintenance.schedule.h3c.label'),
+    wikiUrl: WIKI.h3c,
+    tasks: DIRECT_RACK_TASKS
+  },
+  p3c: {
+    id: 'p3c',
+    label: text('maintenance.schedule.p3c.label'),
+    wikiUrl: WIKI.p3c,
+    tasks: DIRECT_RACK_TASKS
+  },
   x1: {
     id: 'x1',
     label: text('maintenance.schedule.x1.label'),
@@ -116,7 +207,8 @@ const SCHEDULES = {
         summary: text('maintenance.task.x-axis.summary'),
         lubricant: 'none',
         intervalDays: DAYS_PER_MONTH,
-        intervalNote: text('maintenance.task.x-axis.interval-note')
+        intervalNote: text('maintenance.task.x-axis.interval-note'),
+        hmsCodes: [HMS_SERVICE.carbonRods]
       },
       {
         key: 'linear-rods-clean',
@@ -138,7 +230,8 @@ const SCHEDULES = {
         title: text('maintenance.task.z-lead-screw.title'),
         summary: text('maintenance.task.z-lead-screw.summary'),
         lubricant: 'grease',
-        intervalDays: 3 * DAYS_PER_MONTH
+        intervalDays: 3 * DAYS_PER_MONTH,
+        hmsCodes: [HMS_SERVICE.leadScrews]
       },
       {
         key: 'extruder-gear',
@@ -345,7 +438,8 @@ const SCHEDULES = {
         summary: text('maintenance.task.xy-axis.summary'),
         lubricant: 'oil',
         intervalDays: 2 * DAYS_PER_MONTH,
-        intervalNote: text('maintenance.task.xy-axis.interval-note')
+        intervalNote: text('maintenance.task.xy-axis.interval-note'),
+        hmsCodes: [HMS_SERVICE.linearRods]
       },
       {
         key: 'z-axis',
@@ -353,7 +447,8 @@ const SCHEDULES = {
         summary: text('maintenance.task.z-axis.summary'),
         lubricant: 'grease',
         intervalDays: 4 * DAYS_PER_MONTH,
-        intervalNote: text('maintenance.task.z-axis.interval-note')
+        intervalNote: text('maintenance.task.z-axis.interval-note'),
+        hmsCodes: [HMS_SERVICE.leadScrews, HMS_SERVICE.linearRods]
       },
       {
         key: 'filament-cutter',
@@ -376,14 +471,16 @@ const SCHEDULES = {
         title: text('maintenance.task.x-axis.title-4'),
         summary: text('maintenance.task.x-axis.summary-4'),
         lubricant: 'oil',
-        intervalDays: DAYS_PER_MONTH
+        intervalDays: DAYS_PER_MONTH,
+        hmsCodes: [HMS_SERVICE.axes]
       },
       {
         key: 'y-axis',
         title: text('maintenance.task.y-axis.title-3'),
         summary: text('maintenance.task.y-axis.summary-3'),
         lubricant: 'oil',
-        intervalDays: DAYS_PER_MONTH
+        intervalDays: DAYS_PER_MONTH,
+        hmsCodes: [HMS_SERVICE.axes]
       },
       {
         key: 'z-axis',
@@ -391,14 +488,15 @@ const SCHEDULES = {
         summary: text('maintenance.task.z-axis.summary-2'),
         lubricant: 'grease',
         intervalDays: DAYS_PER_MONTH,
-        hmsCodes: [HMS_LUBRICATE_Z_LEAD_SCREW]
+        hmsCodes: [HMS_SERVICE.leadScrews, HMS_SERVICE.axes]
       },
       {
         key: 'nozzle-lift-rail',
         title: text('maintenance.task.nozzle-lift-rail.title'),
         summary: text('maintenance.task.nozzle-lift-rail.summary'),
         lubricant: 'oil',
-        intervalDays: DAYS_PER_MONTH
+        intervalDays: DAYS_PER_MONTH,
+        hmsCodes: [HMS_SERVICE.axes]
       },
       {
         key: 'extruder-gear',
@@ -428,14 +526,16 @@ const SCHEDULES = {
         title: text('maintenance.task.x-axis.title-5'),
         summary: text('maintenance.task.x-axis.summary-5'),
         lubricant: 'oil',
-        intervalDays: DAYS_PER_MONTH
+        intervalDays: DAYS_PER_MONTH,
+        hmsCodes: [HMS_SERVICE.axes]
       },
       {
         key: 'y-axis',
         title: text('maintenance.task.y-axis.title-4'),
         summary: text('maintenance.task.y-axis.summary-4'),
         lubricant: 'oil',
-        intervalDays: 3 * DAYS_PER_MONTH
+        intervalDays: 3 * DAYS_PER_MONTH,
+        hmsCodes: [HMS_SERVICE.axes]
       },
       {
         key: 'z-axis',
@@ -443,21 +543,23 @@ const SCHEDULES = {
         summary: text('maintenance.task.z-axis.summary-3'),
         lubricant: 'grease',
         intervalDays: 3 * DAYS_PER_MONTH,
-        hmsCodes: [HMS_LUBRICATE_Z_LEAD_SCREW]
+        hmsCodes: [HMS_SERVICE.leadScrews, HMS_SERVICE.axes]
       },
       {
         key: 'nozzle-lift-rail',
         title: text('maintenance.task.nozzle-lift-rail.title-2'),
         summary: text('maintenance.task.nozzle-lift-rail.summary-2'),
         lubricant: 'oil',
-        intervalDays: DAYS_PER_MONTH
+        intervalDays: DAYS_PER_MONTH,
+        hmsCodes: [HMS_SERVICE.axes]
       },
       {
         key: 'hotend-rack',
         title: text('maintenance.task.hotend-rack.title'),
         summary: text('maintenance.task.hotend-rack.summary'),
         lubricant: 'oil',
-        intervalDays: DAYS_PER_MONTH
+        intervalDays: DAYS_PER_MONTH,
+        hmsCodes: [HMS_SERVICE.hotendChange]
       },
       {
         key: 'extruder-gear',
@@ -487,14 +589,16 @@ const SCHEDULES = {
         title: text('maintenance.task.x-axis.title-6'),
         summary: text('maintenance.task.x-axis.summary-6'),
         lubricant: 'oil',
-        intervalDays: DAYS_PER_MONTH
+        intervalDays: DAYS_PER_MONTH,
+        hmsCodes: [HMS_SERVICE.axes]
       },
       {
         key: 'y-axis',
         title: text('maintenance.task.y-axis.title-5'),
         summary: text('maintenance.task.y-axis.summary-4'),
         lubricant: 'oil',
-        intervalDays: 3 * DAYS_PER_MONTH
+        intervalDays: 3 * DAYS_PER_MONTH,
+        hmsCodes: [HMS_SERVICE.axes]
       },
       {
         key: 'z-axis',
@@ -502,7 +606,7 @@ const SCHEDULES = {
         summary: text('maintenance.task.z-axis.summary-3'),
         lubricant: 'grease',
         intervalDays: 3 * DAYS_PER_MONTH,
-        hmsCodes: [HMS_LUBRICATE_Z_LEAD_SCREW]
+        hmsCodes: [HMS_SERVICE.leadScrews, HMS_SERVICE.axes]
       },
       {
         key: 'extruder-gear',
@@ -583,10 +687,22 @@ export const MODEL_MAINTENANCE_SCHEDULE_IDS: Readonly<Record<string, string>> = 
   H2D: 'h2d',
   H2DPRO: 'h2d',
   H2C: 'h2c',
-  H2S: 'h2s'
+  H2S: 'h2s',
+  H3C: 'h3c',
+  P3C: 'p3c'
 })
 
 export const GENERIC_MAINTENANCE_SCHEDULE: MaintenanceSchedule = SCHEDULES.generic
+
+const SERVICE_REMINDER_CODES: ReadonlySet<string> = new Set(Object.values(HMS_SERVICE))
+
+/**
+ * The service reminders among a printer's active HMS codes, sorted: the part of its status that can
+ * make a maintenance task due.
+ */
+export function maintenanceReminderCodes(activeHmsCodes: readonly string[]): string[] {
+  return activeHmsCodes.map((code) => code.toUpperCase()).filter((code) => SERVICE_REMINDER_CODES.has(code)).sort()
+}
 
 /**
  * Resolve the schedule for a printer model string (any form

@@ -355,6 +355,13 @@ export interface SliceDisabledReasonInput {
   /** 1-based material row numbers whose saved filament choice no longer resolves. */
   staleFilamentSlotNumbers?: number[]
   missingFilamentToolhead: boolean
+  /**
+   * A mixed material that stops this slice (a part gone, parts on different nozzle sizes, or parts
+   * of different types in a mix that is used), with its problem in words. See `findSliceBlockingMix`.
+   */
+  brokenMix?: { number: number; problem: string } | null
+  /** A material is grouped by hand onto a nozzle that cannot print it. */
+  unprintableGrouping?: boolean
   targetMode: 'realPrinter' | 'manualProfile'
   printerId: string
   submitting: boolean
@@ -392,6 +399,8 @@ export function resolveSliceDisabledReason(input: SliceDisabledReasonInput): str
   }
   if (input.missingFilamentProfile) return tr('slicing.disabled.assign-filament')
   if (input.missingFilamentToolhead) return tr('slicing.disabled.assign-nozzle')
+  if (input.brokenMix) return tr('slicing.disabled.broken-mix', input.brokenMix)
+  if (input.unprintableGrouping) return tr('slicing.disabled.regroup')
   if (input.targetMode === 'realPrinter' && input.printerId.length === 0) return tr('slicing.disabled.choose-printer')
   if (input.submitting) return tr('slicing.disabled.slicing')
   return tr('slicing.disabled.incomplete')

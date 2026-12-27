@@ -204,7 +204,7 @@ export function SupportAccessPermissionsDialog({
                   <DialogSection
                     key={section.id}
                     title={permissionSectionLabel(section.id)}
-                    description={tr('access.support.section-summary', { selected: selectedInSection, count: section.permissions.length })}
+                    summary={tr('access.support.section-summary', { selected: selectedInSection, count: section.permissions.length })}
                   >
                     <Stack spacing={1.25}>
                       <Box sx={{ display: 'flex', justifyContent: 'flex-start' }}>

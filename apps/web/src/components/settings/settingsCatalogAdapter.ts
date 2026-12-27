@@ -35,9 +35,15 @@ export interface SettingsFieldColumn {
   enumRestriction?: string[]
   /** Bulk editing: the selection disagrees on this value, so no single one is true. */
   mixed?: boolean
+  /** A lower maximum than the option's own, from the selected printer. */
+  printerMax?: number
+  /** Replaces the control with this text, for a value that is not the user's to set. */
+  fixedText?: { label: string; tooltip: string }
   /** Rendered immediately before the control: the filament dialog's override checkbox. */
   prefix?: ReactNode
   onChange: (value: string) => void
+  /** The field lost focus, so a typed value is complete. Switches and pickers never send it. */
+  onEditFinished?: () => void
 }
 
 /** Per-key state and behaviour the shell needs to render and style a line. */

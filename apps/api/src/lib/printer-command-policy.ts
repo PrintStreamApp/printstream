@@ -6,10 +6,13 @@
  */
 import {
   PRINTER_EXTRUDER_CONTROL_MIN_TEMP_C,
+  VIRTUAL_TRAY_DEPUTY_ID,
   getAmsLoadFilamentAvailability, getAmsRescanAvailability,
-  getAmsUnloadFilamentAvailability, getConfirmAmsFilamentExtrudedAvailability,
+  getAmsBackupEditAvailability, getAmsSpoolsChangeAvailability, getAmsUnloadFilamentAvailability, getConfirmAmsFilamentExtrudedAvailability,
   getExternalSpoolLoadAvailability, getExternalSpoolUnloadAvailability,
   getIgnoreHmsErrorAvailability, getNozzleRackControlAvailability,
+  getFilamentWeightEditAvailability, getNozzleRackHotendMoveAvailability, getNozzleRackHotendReadAvailability, getStopFilamentChangeAvailability,
+  feedsHotendsDirectly, isSameAmsSlot, shareAmsBackupGroup,
   canUseExtruderControl, canUseMotionControl, canUsePrintSpeedControl,
   getPrinterCalibrationCapabilities, getPrinterChamberTemperatureMax,
   getPauseAvailability, getPrinterControlCapabilities, isPrinterActiveJobStage,
@@ -87,6 +90,9 @@ export function validatePrinterControlCommand(
     case 'confirmAmsFilamentExtruded':
       requirePrinterActionAvailability(getConfirmAmsFilamentExtrudedAvailability(status))
       return
+    case 'stopAmsFilamentChange':
+      requirePrinterActionAvailability(getStopFilamentChangeAvailability(normalizedModel, status))
+      return
     case 'stop':
       requirePrinterActionAvailability(getStopAvailability(status))
       return
@@ -119,6 +125,10 @@ export function validatePrinterControlCommand(
       if (status?.printOptions.openDoorDetection?.supported !== true) {
         throw badRequest(text('error.printer-commands.printer-has-not-reported-support-3'))
       }
+      // BambuStudio never sends slow-down to firmware that does not report it (`fun2` bit 27).
+      if (command.mode === 'slow' && status.printOptions.openDoorDetection.slowDownSupported !== true) {
+        throw badRequest(text('error.printer-commands.printer-has-not-reported-support-3'))
+      }
       return
     case 'setSmartNozzleBlobDetection':
       requireLiveControlConnection(status, text('error.printer-commands.needs-connection.printer-settings'))
@@ -136,7 +146,17 @@ export function validatePrinterControlCommand(
       }
       return
     case 'controlNozzleRack':
-      requirePrinterActionAvailability(getNozzleRackControlAvailability(status))
+      requirePrinterActionAvailability(getNozzleRackControlAvailability(status, command.action))
+      return
+    // Moves the toolhead and the rack: refused unless the printer reports every state it relies on.
+    case 'moveNozzleRackHotend':
+      requirePrinterActionAvailability(getNozzleRackHotendMoveAvailability(status, command.action, command.address))
+      return
+    case 'rereadNozzleRackHotend':
+      requirePrinterActionAvailability(getNozzleRackHotendReadAvailability(status, command.address))
+      return
+    case 'setFilamentWeight':
+      requirePrinterActionAvailability(getFilamentWeightEditAvailability(normalizedModel, status, command))
       return
     case 'setNozzleTemperature':
       requireLiveControlConnection(status, text('error.printer-commands.needs-connection.temperature-control'))
@@ -211,6 +231,32 @@ export function validatePrinterControlCommand(
       if (rejection) throw badRequest(rejection)
       return
     }
+    case 'addAmsBackup':
+      requirePrinterActionAvailability(getAmsBackupEditAvailability(status))
+      // The protocol writes "behind itself" for leaving a chain, so this pair would unlink the spool.
+      if (isSameAmsSlot(command.main, command.backup) || shareAmsBackupGroup(status, command.main, command.backup)) {
+        throw badRequest(text('error.printer-commands.already-backup'))
+      }
+      return
+    case 'removeAmsBackup':
+      requirePrinterActionAvailability(getAmsBackupEditAvailability(status))
+      return
+    case 'moveAmsBackup':
+      requirePrinterActionAvailability(getAmsBackupEditAvailability(status))
+      // A pair from two groups would move the spool to the other one, and a spool behind itself leaves its group.
+      if (isSameAmsSlot(command.spool, command.member) || !shareAmsBackupGroup(status, command.spool, command.member)) {
+        throw badRequest(text('error.printer-commands.backup-groups-changed'))
+      }
+      return
+    case 'resetAmsBackups':
+      requirePrinterActionAvailability(getAmsBackupEditAvailability(status))
+      if (!status?.amsSettings.backupGroups?.some((group) => group.id === command.groupId)) {
+        throw badRequest(text('error.printer-commands.backup-groups-changed'))
+      }
+      return
+    case 'changeAmsSpools':
+      requirePrinterActionAvailability(getAmsSpoolsChangeAvailability(status, command.action, command.slots))
+      return
     case 'rescanAmsSlot':
       requirePrinterActionAvailability(getAmsRescanAvailability(status, command.amsId, command.slotId))
       return
@@ -219,6 +265,10 @@ export function validatePrinterControlCommand(
       return
     case 'unloadAmsFilament':
       requirePrinterActionAvailability(getAmsUnloadFilamentAvailability(status, command.amsId, command.slotId))
+      return
+    case 'setExternalSpool':
+    case 'resetExternalSpool':
+      requireReportedExternalHolder(status, command.amsId)
       return
     case 'loadExternalSpool':
       requirePrinterActionAvailability(getExternalSpoolLoadAvailability(status, command.amsId))
@@ -242,6 +292,18 @@ export function validatePrinterControlCommand(
     default:
       return
   }
+}
+
+/**
+ * Refuses to write to an external spool holder the printer does not have. Holders below 254 exist only
+ * on a nozzle rack, and there each one belongs to a hotend, so the printer has to report it. The two
+ * classic ids are accepted unchecked on every other printer, as they always were: a single-nozzle
+ * printer stores its one spool as 255 and older clients still write to 254.
+ */
+function requireReportedExternalHolder(status: ReturnType<typeof printerManager.getStatus>, amsId: number): void {
+  const isRackHolder = amsId < VIRTUAL_TRAY_DEPUTY_ID || (status !== undefined && feedsHotendsDirectly(status))
+  if (!isRackHolder || status?.externalSpools.some((spool) => spool.amsId === amsId)) return
+  throw badRequest(text('printer.action-blocked.selected-external-spool-unavailable'))
 }
 
 function requirePrinterActionAvailability(result: PrinterActionAvailability): void {

@@ -7,10 +7,12 @@
  */
 import { tr } from '../../localization/i18n'
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
-import type { TextPromptDialogOptions } from '../../components/PromptDialogProvider'
+import { toast } from '../../lib/toast'
+import { MAX_ARRANGED_PLATES as MAX_PLATES } from './lib/arrangeAllPlates'
+import type { ConfirmDialogOptions, TextPromptDialogOptions } from '../../components/PromptDialogProvider'
 import type { PlateSettingsDraft } from './PlateSettingsDialog'
 import {
-  INHERITED_PLATE_SETTINGS,
+  appendEmptyPlate,
   mintPlateId,
   movePlate,
   reindexPlates,
@@ -26,6 +28,7 @@ interface PlateManagementOptions {
   setSelectedKey: Dispatch<SetStateAction<string | null>>
   setPlateSettingsId: Dispatch<SetStateAction<number | null>>
   promptText: (options: TextPromptDialogOptions) => Promise<string | null>
+  confirm: (options: ConfirmDialogOptions) => Promise<boolean>
 }
 
 /** Return the plate strip and settings actions for the mounted editor session. */
@@ -35,31 +38,39 @@ export function useEditorPlateManagement({
   setActivePlateIndex,
   setSelectedKey,
   setPlateSettingsId,
-  promptText
+  promptText,
+  confirm
 }: PlateManagementOptions) {
   const handleAddPlate = useCallback(() => {
     const newIndex = (stateRef.current?.plates.length ?? 0) + 1
+    if (newIndex > MAX_PLATES) {
+      toast.error(tr('editor.plate-strip.too-many-plates', { max: MAX_PLATES }))
+      return
+    }
     const plateId = mintPlateId()
-    updatePlates((plates) => {
-      const template = plates[plates.length - 1]
-      const bed = template ? { ...template.bed } : { minX: -128, maxX: 128, minY: -128, maxY: 128, maxZ: null, excludeAreas: [] }
-      // Tower enablement is project-wide. A null tower here still inherits a position in the
-      // bake, but hides that obstacle from the viewport, dragging, and placement warnings.
-      // Borrow a known tower if the last plate's scene has not loaded yet; author its corner
-      // explicitly so the renderer and slicer agree, and keep each plate's drag state separate.
-      const sourceTower = template?.primeTower ?? plates.find((plate) => plate.primeTower)?.primeTower
-      const primeTower = sourceTower ? { ...sourceTower, sizing: { ...sourceTower.sizing } } : null
-      // The bed follows the project printer; per-plate overrides do not spread to the next plate.
-      return reindexPlates([
-        ...plates,
-        { index: plates.length + 1, plateId, sourcePlateIndex: null, name: null, ...INHERITED_PLATE_SETTINGS, bed, instances: [], primeTower }
-      ])
-    })
+    updatePlates((plates) => appendEmptyPlate(plates, plateId))
     setActivePlateIndex(newIndex)
     setSelectedKey(null)
   }, [setActivePlateIndex, setSelectedKey, stateRef, updatePlates])
 
-  const handleRemovePlate = useCallback((index: number) => {
+  /**
+   * Delete a plate. BambuStudio keeps the models of a deleted plate beside the plates; here there is
+   * no such place, so they go with it, and the user is asked first.
+   */
+  const handleRemovePlate = useCallback(async (index: number) => {
+    const plateId = stateRef.current?.plates.find((plate) => plate.index === index)?.plateId
+    const modelCount = stateRef.current?.plates.find((plate) => plate.index === index)?.instances.length ?? 0
+    if (modelCount > 0) {
+      const isConfirmed = await confirm({
+        title: tr('editor.plate-strip.delete-title', { index }),
+        description: tr('editor.plate-strip.delete-models', { count: modelCount }),
+        confirmLabel: tr('editor.plate-strip.delete-confirm'),
+        color: 'danger'
+      })
+      // The question stays open while the project can change, so look the plate up again.
+      const isSamePlate = stateRef.current?.plates.some((plate) => plate.index === index && plate.plateId === plateId)
+      if (!isConfirmed || !isSamePlate) return
+    }
     // Capture the old count before the updater: a synchronous state mirror must not make the
     // focus calculation subtract the removed plate twice.
     const remaining = Math.max((stateRef.current?.plates.length ?? 1) - 1, 1)
@@ -73,7 +84,7 @@ export function useEditorPlateManagement({
       if (current >= index) return Math.max(current - 1, 1)
       return current
     })
-  }, [setActivePlateIndex, setSelectedKey, stateRef, updatePlates])
+  }, [confirm, setActivePlateIndex, setSelectedKey, stateRef, updatePlates])
 
   const handleRenamePlate = useCallback(async (index: number) => {
     const plate = stateRef.current?.plates.find((entry) => entry.index === index)

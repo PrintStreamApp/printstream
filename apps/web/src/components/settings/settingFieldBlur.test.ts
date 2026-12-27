@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { settingFieldBlurRestore } from './settingFieldBlur'
+import { settingFieldBlurClamp, settingFieldBlurRestore } from './settingFieldBlur'
 
 test('a cleared numeric field restores its previous value', () => {
   // An empty numeric never reaches the file, so leaving the box blank stood as a pending change the
@@ -36,4 +36,18 @@ test('the restore is the value at edit START, not an abandoned intermediate', ()
 
 test('a field that was already empty when focused has nothing to restore', () => {
   assert.equal(settingFieldBlurRestore('', null, true), null)
+})
+
+test('an edited number outside its limits moves to the nearest one', () => {
+  const limits = { min: 165, max: 360 }
+  assert.equal(settingFieldBlurClamp('22', '220', limits), '165')
+  assert.equal(settingFieldBlurClamp('400', '220', limits), '360')
+  assert.equal(settingFieldBlurClamp('230', '220', limits), null)
+  assert.equal(settingFieldBlurClamp('150%', '20%', { min: 0, max: 100 }), '100%')
+})
+
+test('a value that was already outside, or is not one number, is left alone', () => {
+  assert.equal(settingFieldBlurClamp('400', '400', { max: 360 }), null)
+  assert.equal(settingFieldBlurClamp('400,200', '1', { max: 360 }), null)
+  assert.equal(settingFieldBlurClamp('', '1', { min: 5 }), null)
 })

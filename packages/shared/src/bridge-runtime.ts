@@ -7,7 +7,7 @@
  */
 import { z } from 'zod'
 import { bambuCloudRequestSchema, bambuCloudResponseSchema } from './bambu-cloud.js'
-import { threeMfSettingsRepairReasonSchema } from './printer-contracts.js'
+import { printerNozzleFlowSchema, slicedTimelapseIssueSchema, threeMfSettingsRepairReasonSchema } from './printer-contracts.js'
 import {
   bridgeBackupSnapshotSchema,
   bridgeBackupStatusSchema,
@@ -130,14 +130,14 @@ export const bridgeRuntimeWelcomeMessageSchema = z.object({
  */
 export const bridgeWorkspaceLanguageMessageSchema = z.object({
   type: z.literal('bridge.workspace.language'),
-  workspaceLanguage: z.unknown()
+  workspaceLanguage: z.unknown().optional()
 })
 
 export const bridgeRpcRequestMessageSchema = z.object({
   type: z.literal('bridge.rpc.request'),
   id: z.string().min(1),
   method: z.string().min(1),
-  params: z.unknown()
+  params: z.unknown().optional()
 })
 
 export const bridgeRpcCancelMessageSchema = z.object({
@@ -148,7 +148,7 @@ export const bridgeRpcCancelMessageSchema = z.object({
 export const bridgeRpcSuccessMessageSchema = z.object({
   type: z.literal('bridge.rpc.success'),
   id: z.string().min(1),
-  result: z.unknown()
+  result: z.unknown().optional()
 })
 
 export const bridgeRpcProgressMessageSchema = z.object({
@@ -167,7 +167,7 @@ export const bridgeRpcErrorMessageSchema = z.object({
 export const bridgeCommandMessageSchema = z.object({
   type: z.literal('bridge.command'),
   printer: printerSchema,
-  payload: z.record(z.unknown())
+  payload: z.record(z.string(), z.unknown())
 })
 
 export const bridgePrintersConfigMessageSchema = z.object({
@@ -241,7 +241,7 @@ export const bridgePrinterStatusMessageSchema = z.object({
 export const bridgePrinterReportMessageSchema = z.object({
   type: z.literal('bridge.printer.report'),
   printerId: z.string().min(1),
-  report: z.unknown()
+  report: z.unknown().optional()
 })
 
 export const bridgePrinterOfflineMessageSchema = z.object({
@@ -475,7 +475,7 @@ export const bridgeBuildSchema = z.object({
    * Standalone single-executable builds keyed by
    * `${process.platform}-${process.arch}` (e.g. `linux-x64`, `win32-x64`).
    */
-  binaries: z.record(bridgeReleaseBinarySchema).optional()
+  binaries: z.record(z.string(), bridgeReleaseBinarySchema).optional()
 })
 
 export type BridgeBuild = z.infer<typeof bridgeBuildSchema>
@@ -775,8 +775,17 @@ export const bridgeLibraryThreeMfFilamentSchema = z.object({
   color: z.string().nullable(),
   usedGrams: z.number().nullable(),
   usedMeters: z.number().nullable(),
+  /**
+   * Seconds the slice spends loading and unloading this filament. Absent when the file does not say:
+   * it was never sliced, or an engine before 2.9 sliced it.
+   */
+  changeSeconds: z.number().nonnegative().nullable().optional(),
   nozzleId: z.number().int().nonnegative().nullable(),
   nozzleDiameter: z.string().nullable(),
+  /** Flow of the nozzle the slice prints this filament with. Absent when the file does not say. */
+  nozzleFlow: printerNozzleFlowSchema.optional(),
+  /** False when the plate uses this filament only as part of a mixed one. Absent means it is used directly. */
+  directlyUsed: z.boolean().optional(),
   chamberTemperature: z.number().nullable()
 })
 
@@ -801,6 +810,8 @@ export const bridgeLibraryThreeMfProjectFilamentSchema = z.object({
   filamentVendor: z.string().nullable().optional(),
   color: z.string().nullable(),
   nozzleId: z.number().int().nonnegative().nullable(),
+  /** The slot's nozzle size in a project that mixes sizes; absent when it uses one throughout. */
+  nozzleDiameter: z.string().nullable().optional(),
   chamberTemperature: z.number().nullable(),
   /**
    * The project's `filament_is_support` / `filament_soluble` flags for this slot. Null when the
@@ -876,7 +887,12 @@ export const bridgeLibraryThreeMfPlateSchema = z.object({
    * (`filamentTrackSwitchArrangement`). Absent on every other project, and on indexes built by an
    * older parser, which the arrangement rule treats as "say nothing".
    */
-  optimalAssignment: z.array(z.number().int()).optional()
+  optimalAssignment: z.array(z.number().int()).optional(),
+  /**
+   * What the slice says about recording a timelapse, from slice_info's `<warning>` entries. Absent
+   * when it says nothing, and on indexes built by an older parser.
+   */
+  timelapseIssues: z.array(slicedTimelapseIssueSchema).optional()
 })
 
 export type BridgeLibraryThreeMfPlate = z.infer<typeof bridgeLibraryThreeMfPlateSchema>
@@ -884,6 +900,12 @@ export type BridgeLibraryThreeMfPlate = z.infer<typeof bridgeLibraryThreeMfPlate
 export const bridgeLibraryThreeMfIndexSchema = z.object({
   plates: z.array(bridgeLibraryThreeMfPlateSchema),
   projectFilaments: z.array(bridgeLibraryThreeMfProjectFilamentSchema),
+  /**
+   * Whether the nozzle each filament prints on was chosen by hand (BambuStudio's Custom grouping).
+   * Only then is a filament's recorded nozzle a choice to keep; otherwise it is the last slice's
+   * result. Absent on an index from an older parser, which reads as not by hand.
+   */
+  filamentGroupingByHand: z.boolean().optional(),
   compatiblePrinterModels: z.array(printerModelSchema),
   /**
    * The project-global `curr_bed_type` from `project_settings.config`, or null when it states none.
@@ -896,6 +918,8 @@ export const bridgeLibraryThreeMfIndexSchema = z.object({
   projectPlateType: z.string().nullable().optional(),
   /** Project filaments designated as support material (`support_filament`/`support_interface_filament`/`filament_is_support`). */
   supportFilamentIds: z.array(z.number().int().positive()).default([]),
+  /** Materials the whole project prints its walls or infill with; absent when it names none. */
+  featureFilamentIds: z.array(z.number().int().positive()).optional(),
   printerProfileName: z.string().nullable().default(null),
   /**
    * The CUSTOM printer preset's own parent (the machine slot of `inherits_group`), which the engine
@@ -961,7 +985,12 @@ export const bridgeLibraryThreeMfIndexSchema = z.object({
    * does not say. A single-nozzle file prints only on the right nozzle of a dual-nozzle printer,
    * so the dialogs and the dispatch guard restrict its trays (`filament-print-nozzle.ts`).
    */
-  projectExtruderCount: z.number().int().positive().nullable().default(null)
+  projectExtruderCount: z.number().int().positive().nullable().default(null),
+  /**
+   * The nozzle flow each printer extruder (0 right or only, 1 left) is set to in the project. Absent
+   * when it states none, or when its printer has a nozzle rack.
+   */
+  projectNozzleFlows: z.array(z.object({ extruderId: z.number().int().min(0).max(1), flow: printerNozzleFlowSchema })).optional()
 })
 
 export type BridgeLibraryThreeMfIndex = z.infer<typeof bridgeLibraryThreeMfIndexSchema>

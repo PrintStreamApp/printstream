@@ -81,6 +81,22 @@ export function pagesWithContent(context: CatalogFilterContext): boolean[] {
 }
 
 /**
+ * Whether the search names a setting this dialog holds but is hiding, because another setting or the
+ * printer decides whether it applies. Tells "not here yet" apart from "no such setting".
+ */
+export function searchFindsHiddenSetting(context: CatalogFilterContext): boolean {
+  const { catalog, normalizedQuery, isKeyVisible } = context
+  if (!normalizedQuery || !isKeyVisible) return false
+  return catalog.pages.some((_page, index) => pageKeys(catalog, index).some((key) => {
+    const option = catalog.options[key]
+    return option !== undefined
+      && isProcessOptionVisibleInMode(option, context.showDeveloperOptions)
+      && catalogKeyMatchesQuery(catalog, key, normalizedQuery)
+      && !isKeyVisible(key)
+  }))
+}
+
+/**
  * Pages carrying a modified setting, for the tab emphasis.
  *
  * Deliberately ignores the search box and "Changed only": the emphasis says where a user's changes

@@ -42,6 +42,13 @@ function makeInput(overrides: Record<string, unknown> = {}) {
     gizmoModeRef: ref<GizmoMode>('select'),
     onNudge: spy('nudge'),
     onRotateZ: spy('rotateZ'),
+    viewportRef: ref<HTMLElement | null>(null),
+    onArrangeAllPlates: spy('arrangeAll'),
+    onArrangePlate: spy('arrangePlate'),
+    onAutoOrient: spy('autoOrient'),
+    materialCountRef: ref(4),
+    onPickMaterial: spy('material'),
+    onFitView: spy('fitView'),
     ...overrides
   }
   return { input, calls }
@@ -137,16 +144,15 @@ test('transform keys use one shortcut listener with coarse and fine movement', (
   press('ArrowDown', { metaKey: true })
   press('[')
   press(']')
+  press('PageUp')
+  press('PageDown')
 
-  const ordinaryStep = -(calls.nudge?.[0] as number[])[0]!
-  const coarseStep = (calls.nudge?.[1] as number[])[0]!
-  const fineStep = (calls.nudge?.[2] as number[])[1]!
-  assert.ok(coarseStep > ordinaryStep)
-  assert.ok(fineStep < ordinaryStep)
-  assert.deepEqual(calls.nudge?.[3], [0, -fineStep])
+  // BambuStudio's steps: 10 mm, and 1 mm with Shift. Ctrl's 0.1 mm is ours.
+  assert.deepEqual(calls.nudge, [[-10, 0], [1, 0], [0, 0.1], [0, -0.1]])
   const rotationStep = (calls.rotateZ?.[0] as number[])[0]!
   assert.ok(rotationStep > 0)
-  assert.deepEqual(calls.rotateZ, [[rotationStep], [-rotationStep]])
+  const quarter = Math.PI / 4
+  assert.deepEqual(calls.rotateZ, [[rotationStep], [-rotationStep], [quarter], [-quarter]])
 
   const field = document.createElement('input')
   document.body.appendChild(field)
@@ -223,4 +229,82 @@ test('Escape is NOT handled here, because it never gets here', () => {
 
   press('Escape')
   assert.equal(calls.gizmo, undefined, 'Escape must not be claimed here; the Modal owns it')
+})
+
+test('A arranges, Shift+A arranges the plate, Shift+R orients, and an open tool keeps A to itself', () => {
+  const { input, calls } = makeInput({ selectedKeyRef: ref<string | null>(null) })
+  renderHook(() => useEditorKeyboardShortcuts(input))
+  press('a')
+  press('A', { shiftKey: true })
+  press('R', { shiftKey: true })
+  assert.deepEqual([calls.arrangeAll?.length, calls.arrangePlate?.length, calls.autoOrient?.length], [1, 1, 1])
+  assert.equal(calls.gizmo, undefined, 'Shift+R is not the Rotate tool')
+  press('a', { repeat: true })
+  input.gizmoModeRef.current = 'translate'
+  press('a')
+  assert.equal(calls.arrangeAll?.length, 1)
+})
+
+test('F and C open their tools for a selection, and leave the browser its combinations', () => {
+  const { input, calls } = makeInput()
+  renderHook(() => useEditorKeyboardShortcuts(input))
+  press('f')
+  press('c')
+  assert.deepEqual(calls.gizmo, [['layFace'], ['cut']])
+  for (const [key, held] of [['f', { ctrlKey: true }], ['r', { ctrlKey: true }], ['1', { ctrlKey: true }], ['a', { altKey: true }],
+    ['ArrowLeft', { altKey: true }], ['[', { metaKey: true }]] as const) {
+    assert.equal(press(key, held).defaultPrevented, false, `${key} with ${Object.keys(held)[0]}`)
+  }
+  assert.equal(calls.gizmo?.length, 2)
+  assert.equal(calls.nudge ?? calls.rotateZ ?? calls.material, undefined)
+})
+
+test('the number keys pick a material, waiting only while a longer number is possible', async () => {
+  const { input, calls } = makeInput()
+  const view = renderHook(() => useEditorKeyboardShortcuts(input))
+  press('3')
+  press('7')
+  assert.deepEqual(calls.material, [[3]], '7 is no material of this project')
+  input.materialCountRef.current = 14
+  press('1')
+  press('2')
+  assert.deepEqual(calls.material, [[3], [12]])
+  press('0')
+  assert.deepEqual(calls.material?.at(-1), [10], 'a first 0 is material 10')
+  press('1')
+  assert.equal(calls.material?.length, 3)
+  await new Promise((resolve) => setTimeout(resolve, 560))
+  assert.deepEqual(calls.material?.at(-1), [1])
+  view.unmount()
+})
+
+test('keys pressed in a menu or a dialog on top belong to it', () => {
+  const editor = document.createElement('div')
+  editor.setAttribute('role', 'dialog')
+  editor.innerHTML = '<section></section><ul role="menu"><li tabindex="0"></li></ul><button></button>'
+  const other = document.createElement('div')
+  other.setAttribute('role', 'dialog')
+  other.innerHTML = '<button></button>'
+  document.body.append(editor, other)
+  const { input, calls } = makeInput({ viewportRef: ref<HTMLElement | null>(editor.querySelector('section')) })
+  renderHook(() => useEditorKeyboardShortcuts(input))
+  press('a', {}, other.querySelector('button')!)
+  press('Delete', {}, other.querySelector('button')!)
+  press('a', {}, editor.querySelector('li')!)
+  assert.deepEqual(calls, {})
+  press('a', {}, editor.querySelector('button')!)
+  assert.equal(calls.arrangeAll?.length, 1)
+  editor.remove()
+  other.remove()
+})
+
+test('Z frames the view once per press, with or without a selection, and Ctrl+Z still undoes', () => {
+  const { input, calls } = makeInput()
+  renderHook(() => useEditorKeyboardShortcuts(input))
+  press('z')
+  press('z', { repeat: true })
+  input.selectedKeyRef.current = null
+  press('Z')
+  press('z', { ctrlKey: true })
+  assert.deepEqual([calls.fitView?.length, calls.undo?.length], [2, 1])
 })

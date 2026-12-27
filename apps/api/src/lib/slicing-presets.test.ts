@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import yazl from 'yazl'
 import type { SlicingPresetSummary } from '@printstream/shared'
-import { createCustomSlicingPreset, createCustomSlicingPresets, listCustomSlicingPresets } from './slicing-presets.js'
+import { createCustomSlicingPreset, createCustomSlicingPresets, listCustomSlicingPresets, withoutOldDefaults } from './slicing-presets.js'
 import { rootPrisma } from './prisma.js'
 
 const originalFindUnique = rootPrisma.setting.findUnique
@@ -325,4 +325,20 @@ test('a custom profile reports the preset it inherits from, never its parent\'s'
   // The child still inherits the METADATA it needs (the shared filament id that made the two
   // indistinguishable in the first place), only the derived-from relation stays per-preset.
   assert.deepEqual(child?.filamentIds, ['GFA00'])
+})
+
+test('an old default in a saved process preset is dropped, and a value that differs from a parent kept', () => {
+  const wallMaterial = (content: object, kind: 'process' | 'filament' = 'process') =>
+    JSON.parse(withoutOldDefaults({ id: 'custom:1', kind, name: 'Mine', content: JSON.stringify(content), updatedAt: '2026-01-01T00:00:00.000Z' }).content).wall_filament
+  assert.equal(wallMaterial({ wall_filament: '1' }), '0')
+  assert.equal(wallMaterial({ wall_filament: '1', version: '02.09.01.70' }), '1', 'picked in our dialog')
+  assert.equal(wallMaterial({ wall_filament: '1', inherits: '0.20mm Standard @BBL X1C', version: '01.09.00.14' }), '1')
+  assert.equal(wallMaterial({ wall_filament: '1' }, 'filament'), '1')
+})
+
+test('a damaged stored preset is left as it is instead of blocking the others', () => {
+  for (const content of ['{oops', 'null', '[]']) {
+    const preset = { id: 'custom:1', kind: 'process' as const, name: 'Broken', content, updatedAt: '2026-01-01T00:00:00.000Z' }
+    assert.equal(withoutOldDefaults(preset).content, content)
+  }
 })

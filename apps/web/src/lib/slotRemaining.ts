@@ -78,7 +78,8 @@ export function getSlotRemainingState({
 
 /**
  * Whether the printer's auto-refill could chain this tray for the print: a loaded
- * physical AMS slot that satisfies the requirement. Deliberately says nothing
+ * physical AMS slot, or an external spool the printer lists in a backup group, that satisfies the
+ * requirement. Deliberately says nothing
  * about RFID: the printer chains a manually-set pair exactly as it chains two
  * tagged spools, and gating this on `trayUuid` is what made the refill badge look
  * like a Bambu-only feature.
@@ -88,7 +89,7 @@ function trayCanUseAutoRefill(
   requiredFilamentType: string | null | undefined,
   requiredNozzleId: number | null | undefined
 ): boolean {
-  return tray.kind === 'ams'
+  return (tray.kind === 'ams' || tray.backupGroup != null)
     && trayHasLoadedFilament(tray)
     && trayCanSatisfyRequirement(
       {

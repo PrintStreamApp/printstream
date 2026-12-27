@@ -25,6 +25,8 @@ import { restorePrismaMethodsAfterEach, usePrismaStubs } from '../test-utils/pri
 import { bridgeSessionManager } from '../lib/bridge-session-manager.js'
 import { printerDiscovery } from '../lib/printer-discovery.js'
 import { printerManager } from '../lib/printer-manager.js'
+import { printDispatcher } from '../lib/print-dispatcher.js'
+import { rackCommandLatch } from '../lib/rack-command-gate.js'
 import { savePrintJobThumbnail } from '../lib/print-job-thumbnails.js'
 import type { RequestWorkspaceSummary } from '../lib/workspace-context.js'
 
@@ -80,6 +82,13 @@ beforeEach(() => {
   rootPrisma.setting.upsert = ((async () => ({})) as unknown) as typeof rootPrisma.setting.upsert
 })
 const printerManagerPrototype = Object.getPrototypeOf(printerManager) as typeof printerManager
+
+// No printer answers here, so a command that listens for a refusal counts as taken once it is published.
+beforeEach(() => {
+  mock.method(printerManagerPrototype, 'publishCommandHearingRefusal', async (printerId: string, print: Record<string, unknown>) => (
+    printerManager.publishCommand(printerId, { print }) ? 'accepted' : 'undelivered'
+  ))
+})
 const TEST_WORKSPACE: RequestWorkspaceSummary = { id: 'workspace-1', slug: 'workspace-1', name: 'Workspace 1' }
 
 const printer: Printer = {
@@ -1083,7 +1092,8 @@ test('loadAmsFilament commands stay available during paused filament-runout reco
     }],
     externalSpools: []
   } as never))
-  const publishCommand = mock.method(printerManagerPrototype, 'publishCommand', () => true)
+  let outcome = 'accepted'
+  const publishCommand = mock.method(printerManagerPrototype, 'publishCommandHearingRefusal', async () => outcome)
 
   await withPrintersApp({
     authEnabled: true,
@@ -1091,26 +1101,29 @@ test('loadAmsFilament commands stay available during paused filament-runout reco
     permissions: [PRINTERS_MANAGE_PERMISSION],
     runtimePolicy: { demoMode: false }
   }, async (baseUrl) => {
-    const response = await fetch(`${baseUrl}/api/printers/${printer.id}/command`, {
+    const load = () => fetch(`${baseUrl}/api/printers/${printer.id}/command`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ type: 'loadAmsFilament', amsId: 0, slotId: 1, nozzleTemp: 220, extruderId: 0 })
     })
 
-    assert.equal(response.status, 202)
+    assert.equal((await load()).status, 202)
+
+    outcome = 'refused'
+    const refused = await load()
+    assert.equal(refused.status, 409)
+    assert.match(JSON.stringify(await refused.json()), /The printer refused this/)
   })
 
-  assert.equal(publishCommand.mock.callCount(), 1)
+  assert.equal(publishCommand.mock.callCount(), 2)
   assert.deepEqual(publishCommand.mock.calls[0]?.arguments, [printer.id, {
-    print: {
-      command: 'ams_change_filament',
-      curr_temp: 220,
-      tar_temp: 220,
-      ams_id: 0,
-      target: 1,
-      slot_id: 1,
-      extruder_id: 0
-    }
+    command: 'ams_change_filament',
+    curr_temp: 220,
+    tar_temp: 220,
+    ams_id: 0,
+    target: 1,
+    slot_id: 1,
+    extruder_id: 0
   }])
 })
 
@@ -1812,3 +1825,112 @@ function close(server: Server): Promise<void> {
     })
   })
 }
+
+// --- Commands that move or feed a nozzle rack --------------------------------------------------
+
+const rackHotend = (address: number, over: Record<string, unknown> = {}) => ({
+  nozzleId: address, onRack: true, address, present: true, presenceReported: true, toolConnected: true, health: 'normal', filamentAtInlet: false, feedingSlot: null, ...over
+})
+
+/** An idle H3C with two hotends and a spool in each built-in slot. */
+const rackPrinterStatus = (over: Record<string, unknown> = {}) => ({
+  online: true, stage: 'idle', filamentChange: { currentStepIndex: null, currentStepLabel: null, steps: [] },
+  nozzleRack: { layout: 'direct', status: 'idle', job: 0, readingCount: 0, nozzles: [rackHotend(0), rackHotend(1)] },
+  ams: [{ unitId: 32, type: 'ams-3h', slots: [0, 1].map((slot) => ({ slot, occupied: true, filamentType: 'PLA', trayInfoIdx: 'GFA00', active: false })) }],
+  externalSpools: [], nozzles: [], ...over
+})
+
+/** Runs `send` against the command route for an H3C, with the given status and permissions. */
+async function withRackCommands(
+  status: () => unknown,
+  permissions: string[],
+  work: (send: (command: object) => Promise<{ status: number; key?: string }>, published: unknown[]) => Promise<void>
+): Promise<void> {
+  prisma.printer.findUnique = ((async () => ({ id: printer.id, name: printer.name, model: 'H3C', currentNozzleDiameters: null } as never)) as unknown) as typeof prisma.printer.findUnique
+  mock.method(printerManagerPrototype, 'getStatus', () => status() as never)
+  const published: unknown[] = []
+  mock.method(printerManagerPrototype, 'publishCommand', (_id: string, payload: unknown) => {
+    published.push(payload)
+    return true
+  })
+  try {
+    await withPrintersApp({
+      authEnabled: true, actor: { type: 'user', userId: 'user-1' }, permissions: permissions as never, runtimePolicy: { demoMode: false }
+    }, async (baseUrl) => {
+      await work(async (command) => {
+        const response = await fetch(`${baseUrl}/api/printers/${printer.id}/command`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command)
+        })
+        const body = response.status === 202 ? null : await response.json() as { code?: string; key?: string; error?: string }
+        return { status: response.status, key: body ? JSON.stringify(body) : undefined }
+      }, published)
+    })
+  } finally {
+    rackCommandLatch.release(printer.id)
+  }
+}
+
+const PICK = { type: 'moveNozzleRackHotend', action: 'pick', address: 1 }
+const STOP = { type: 'stopAmsFilamentChange' }
+
+test('a second rack command before the printer answers is refused, and Stop never is', async () => {
+  const status: unknown = rackPrinterStatus()
+  let current = status
+  await withRackCommands(() => current, [PRINTERS_CONTROL_PERMISSION, PRINTERS_MANAGE_PERMISSION], async (send, published) => {
+    assert.equal((await send(PICK)).status, 202)
+    for (const command of [PICK, { type: 'controlNozzleRack', action: 'raise' }, { type: 'loadAmsFilament', amsId: 32, slotId: 0 }]) {
+      const refused = await send(command)
+      assert.equal(refused.status, 409, JSON.stringify(command))
+      assert.match(refused.key ?? '', /has not answered the last rack command/)
+    }
+    assert.equal(published.length, 1)
+
+    current = rackPrinterStatus({ nozzleRack: { layout: 'direct', status: 'pickHotend', job: 1, readingCount: 0, nozzles: [rackHotend(1)] } })
+    assert.equal((await send(STOP)).status, 202, 'Stop goes out while the rack is still held')
+    assert.deepEqual(published.at(-1), { print: { command: 'ams_control', param: 'abort' } })
+  })
+})
+
+test('no rack command is sent while a print is on its way to the printer, and Stop still is', async () => {
+  const jobs = (printDispatcher as unknown as { jobs: Map<string, unknown> }).jobs
+  for (const status of ['queued', 'uploading', 'starting']) {
+    jobs.set('rack-upload', { id: 'rack-upload', printerId: printer.id, status, createdAt: new Date() })
+    try {
+      let current: unknown = rackPrinterStatus()
+      await withRackCommands(() => current, [PRINTERS_CONTROL_PERMISSION, PRINTERS_MANAGE_PERMISSION], async (send, published) => {
+        const commands = [PICK, { type: 'controlNozzleRack', action: 'home' }, { type: 'loadAmsFilament', amsId: 32, slotId: 0 },
+          { type: 'changeAmsSpools', action: 'load', slots: [{ amsId: 32, slotId: 0 }, { amsId: 32, slotId: 1 }] }]
+        for (const command of commands) {
+          const refused = await send(command)
+          assert.equal(refused.status, 409, JSON.stringify(command))
+          assert.match(refused.key ?? '', /A print is being sent to this printer/)
+        }
+        assert.equal(published.length, 0)
+        current = rackPrinterStatus({ nozzleRack: { layout: 'direct', status: 'pickHotend', job: 1, readingCount: 0, nozzles: [] } })
+        assert.equal((await send(STOP)).status, 202)
+      })
+    } finally {
+      jobs.delete('rack-upload')
+    }
+  }
+})
+
+test('a rack command that never left the server does not hold the next one back', async () => {
+  await withRackCommands(() => rackPrinterStatus(), [PRINTERS_CONTROL_PERMISSION], async (send) => {
+    mock.method(printerManagerPrototype, 'publishCommand', () => false)
+    assert.equal((await send(PICK)).status, 400)
+    mock.method(printerManagerPrototype, 'publishCommand', () => true)
+    assert.equal((await send(PICK)).status, 202)
+  })
+})
+
+test('either permission may stop a spool or hotend change, and neither starts what the other covers', async () => {
+  const moving = () => rackPrinterStatus({ nozzleRack: { layout: 'direct', status: 'pickHotend', job: 1, readingCount: 0, nozzles: [] } })
+  for (const permission of [PRINTERS_CONTROL_PERMISSION, PRINTERS_MANAGE_PERMISSION]) {
+    await withRackCommands(moving, [permission], async (send) => assert.equal((await send(STOP)).status, 202, permission))
+  }
+  await withRackCommands(moving, [PRINTERS_VIEW_PERMISSION], async (send) => assert.equal((await send(STOP)).status, 403))
+  await withRackCommands(() => rackPrinterStatus(), [PRINTERS_MANAGE_PERMISSION], async (send) => assert.equal((await send(PICK)).status, 403))
+  await withRackCommands(() => rackPrinterStatus(), [PRINTERS_CONTROL_PERMISSION], async (send) =>
+    assert.equal((await send({ type: 'loadAmsFilament', amsId: 32, slotId: 0 })).status, 403))
+})

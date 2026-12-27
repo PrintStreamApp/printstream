@@ -71,6 +71,8 @@ export const FILAMENT_OPTIONS_WITH_VARIANT: ReadonlySet<string> = new Set([
   'volumetric_speed_coefficients',
   'filament_adaptive_volumetric_speed',
   'filament_preheat_temperature_delta',
+  'filament_retract_length_toolchange',
+  'filament_retract_restart_extra_toolchange',
   'filament_cooling_before_tower',
   'slow_down_min_speed'
 ])
@@ -123,7 +125,7 @@ export const PRINT_OPTIONS_WITH_VARIANT: ReadonlySet<string> = new Set([
 /**
  * BambuStudio's `printer_options_with_variant_1`: MACHINE settings stored one value per
  * `printer_extruder_variant` row (an X2D has 6 rows: 3 direct-drive, 3 Bowden), not one per
- * extruder. Verbatim from `PrintConfig.cpp` at 2.8.3.66.
+ * extruder. Verbatim from `PrintConfig.cpp` at 2.9.2.65.
  */
 export const PRINTER_OPTIONS_WITH_VARIANT: ReadonlySet<string> = new Set([
   'nozzle_volume',
@@ -144,10 +146,10 @@ export const PRINTER_OPTIONS_WITH_VARIANT: ReadonlySet<string> = new Set([
   'retract_restart_extra_toolchange',
   'long_retractions_when_cut',
   'retraction_distances_when_cut',
-  'nozzle_type',
   'printer_extruder_id',
   'printer_extruder_variant',
   'hotend_cooling_rate',
+  'hotend_cooling_rate_on_rack',
   'hotend_heating_rate',
   'nozzle_flush_dataset'
 ])

@@ -16,7 +16,7 @@ animationFrameWindow.cancelAnimationFrame = (handle) => dom.window.clearTimeout(
 
 const React = (await import('react')).default
 const { cleanup, fireEvent, render, screen } = await import('@testing-library/react')
-const { SliceResultModal } = await import('./SliceThenPrintModal')
+const { SliceResultModal, SliceThenPrintModal } = await import('./SliceThenPrintModal')
 
 afterEach(() => { cleanup() })
 after(() => { dom.window.close() })
@@ -117,4 +117,35 @@ test('an editor-owned ready result can close without discarding its hidden outpu
 
   fireEvent.click(screen.getByRole('button', { name: 'Close' }))
   assert.equal(retained, true)
+})
+
+test('the step that replaces the results dialog is handed what the slice warned about', () => {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } } })
+  queryClient.setQueryData<SlicingJobResponse>(['slicing-job', 'slice-warned'], {
+    job: {
+      id: 'slice-warned', sourceFileId: 'project-1', sourceFileName: 'project.3mf', outputFileId: 'output-2', outputFileName: 'project.gcode.3mf',
+      target: { mode: 'manualProfile', printerModel: 'A1', printerProfileId: 'printer', filamentMappings: [] },
+      plate: 1, status: 'ready', queuePosition: null, slicerName: 'stable',
+      metadata: { plates: [{ index: 1 }], warnings: ['A linked copy is left out of the G-code.'], engineWarnings: [{ plate: 1, text: 'Something floats' }] },
+      output: [], error: null, createdAt: '2026-09-10T00:00:00.000Z', updatedAt: '2026-09-10T00:00:01.000Z',
+      startedAt: '2026-09-10T00:00:00.000Z', finishedAt: '2026-09-10T00:00:01.000Z', cancelRequested: false
+    }
+  })
+  queryClient.setQueryData(['library-file', 'output-2'], { file: { id: 'output-2', name: 'project.gcode.3mf' } })
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <SliceThenPrintModal
+        sourceFile={{ id: 'project-1', name: 'project.3mf' } as LibraryFile}
+        jobId="slice-warned"
+        printers={[]}
+        renderReady={(outputFile, sliceWarnings) => <div>{outputFile.name}{sliceWarnings}</div>}
+        onClose={() => undefined}
+      />
+    </QueryClientProvider>
+  )
+
+  assert.ok(screen.getByText('project.gcode.3mf'))
+  assert.ok(screen.getByText('A linked copy is left out of the G-code.'))
+  assert.ok(screen.getByText('Something floats'))
 })

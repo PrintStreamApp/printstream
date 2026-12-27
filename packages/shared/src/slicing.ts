@@ -8,16 +8,20 @@ import { firstErrorRecord } from './first-error-record.js'
 import { STAGED_IMPORT_FORMATS } from './import-formats.js'
 import { processSettingOverridesSchema } from './process-settings.js'
 import { primeVolumeModeSchema } from './purge-mode.js'
-import { mixedFilamentConfigSchema } from './mixed-filament.js'
+import { MAX_PROJECT_FILAMENTS, mixedFilamentConfigSchema } from './mixed-filament.js'
 import { plateLayerFilamentSequenceSchema } from './plate-filament-sequence.js'
 import { projectAuxiliariesSchema } from './project-auxiliaries.js'
 import { MAX_PORTABLE_MACHINE_BED_ASSET_BYTES } from './machine-bed-assets.js'
 import { degenerateTransformMessage, findDegenerateTransformColumn } from './three-mf/transform-validity.js'
 import { localizedTextSchema } from './messages/text-schema.js'
-import { TEXT_SURFACE_TYPES, type TextInfo } from './three-mf/text-info.js'
+import { TEXT_HORIZONTAL_ALIGNS, TEXT_SURFACE_TYPES, TEXT_VERTICAL_ALIGNS, type TextInfo } from './three-mf/text-info.js'
+import { MAX_MESH_SOURCE_FILE_LENGTH, type MeshSource } from './three-mf/mesh-source.js'
 import { isSvgArchiveEntry } from './three-mf/svg-shape.js'
+import { MAX_PAINT_CODE_LENGTH } from './three-mf/triangle-paint-codec.js'
 import type { BambuStudioShape, SvgPartRecord } from './three-mf/svg-shape.js'
 import { validationMessage } from './messages/validation.js'
+
+export { MAX_PAINT_CODE_LENGTH }
 
 /**
  * Largest source SVG a save may carry, per artwork.
@@ -69,6 +73,8 @@ export const slicingTargetDescriptorSchema = z.object({
   prerelease: z.boolean().default(false)
 })
 export type SlicingTargetDescriptor = z.infer<typeof slicingTargetDescriptorSchema>
+
+const slicingNozzleFlowSchema = z.enum(['standard', 'high', 'tpu-high', 'e3d-high', 'tpu-285'])
 
 export const slicingPresetSummarySchema = z.object({
   id: z.string().trim().min(1),
@@ -124,6 +130,8 @@ export const slicingPresetSummarySchema = z.object({
   compatiblePrinters: z.array(z.string().trim().min(1)).optional(),
   compatiblePrints: z.array(z.string().trim().min(1)).optional(),
   nozzleDiameters: z.array(z.number().positive()).optional(),
+  /** Machine-only: the flow types each printer extruder's nozzle is made in. Absent for a nozzle rack. */
+  nozzleFlows: z.array(z.object({ extruderId: z.number().int().min(0).max(1), flows: z.array(slicingNozzleFlowSchema).min(1) })).optional().catch(undefined),
   plateTypes: z.array(z.string().trim().min(1)).optional(),
   compatiblePrintersCondition: z.string().trim().optional(),
   compatiblePrintsCondition: z.string().trim().optional(),
@@ -180,11 +188,35 @@ export type SlicingPresetResponse = z.infer<typeof slicingPresetResponseSchema>
 export const slicingTargetModeSchema = z.enum(['realPrinter', 'manualProfile'])
 export type SlicingTargetMode = z.infer<typeof slicingTargetModeSchema>
 
+
+export const slicingInstalledNozzleSchema = z.object({
+  /** The extruder that prints with this hotend: 0 is the right or only one, 1 the left. */
+  extruderId: z.number().int().min(0).max(1),
+  /** Nozzle size in mm, such as `0.4`. */
+  diameter: z.string().regex(/^\d+(?:\.\d+)?$/),
+  flow: slicingNozzleFlowSchema
+})
+export type SlicingInstalledNozzle = z.infer<typeof slicingInstalledNozzleSchema>
+
+/** The hotends a nozzle-rack printer has installed; `nozzle-inventory.ts` reads it off a printer. */
+export const slicingNozzleInventorySchema = z.object({
+  /** Every installed hotend, in rack order. An empty rack position is left out. */
+  nozzles: z.array(slicingInstalledNozzleSchema).min(1).max(16),
+  /** Index into `nozzles` of the hotend an AMS beside the rack feeds; null when there is none. */
+  amsNozzleIndex: z.number().int().min(0).nullable(),
+  /**
+   * An AMS is attached beside the rack and the engine cannot be told which hotend it feeds. It then
+   * charges no purge between that AMS's materials, so the filament estimate can read low.
+   */
+  amsNotDescribed: z.literal(true).optional()
+})
+export type SlicingNozzleInventory = z.infer<typeof slicingNozzleInventorySchema>
+
 export const slicingToolheadSchema = z.object({
   id: z.string().trim().min(1),
   label: z.string().trim().min(1),
   nozzleDiameter: z.number().positive().nullable().optional(),
-  nozzleFlow: z.enum(['standard', 'high', 'tpu-high']).nullable().optional(),
+  nozzleFlow: slicingNozzleFlowSchema.nullable().optional(),
   position: z.enum(['left', 'right', 'single']).nullable().optional()
 })
 export type SlicingToolhead = z.infer<typeof slicingToolheadSchema>
@@ -200,6 +232,11 @@ export const slicingFilamentMappingSchema = z.object({
   trayId: z.number().int().nonnegative().nullable().optional(),
   toolheadId: z.string().trim().min(1).nullable().optional(),
   profileId: z.string().trim().min(1).nullable().optional(),
+  /**
+   * The nozzle size (mm) this material prints with, when the print mixes sizes. Null says the print
+   * uses one size; omitted leaves whatever the project records.
+   */
+  nozzleDiameter: z.number().positive().nullable().optional(),
   /**
    * Per-MATERIAL filament setting overrides from the material settings dialog ("save in this 3MF"
    * / apply-to-this-slice). Sparse map of changed keys applied on top of THIS slot's resolved
@@ -239,7 +276,19 @@ const slicingBaseTargetSchema = z.object({
 
 export const slicingRealPrinterTargetSchema = slicingBaseTargetSchema.extend({
   mode: z.literal('realPrinter'),
-  printerId: z.string().trim().min(1)
+  printerId: z.string().trim().min(1),
+  /**
+   * The hotends installed on a nozzle-rack printer. The API fills this in from the printer's live
+   * status when the slice is queued and discards whatever a client sent, so it describes the
+   * machine at slice time and is part of the slice cache key.
+   */
+  nozzleInventory: slicingNozzleInventorySchema.optional(),
+  /**
+   * The one nozzle this slice must print with: its extruder, size and flow type. Set by the API for a
+   * calibration test and dropped from any client request, so an ordinary slice never carries it. It
+   * takes the place of `nozzleInventory`, so the engine cannot pick another hotend.
+   */
+  pinnedNozzle: slicingInstalledNozzleSchema.optional()
 })
 export type SlicingRealPrinterTarget = z.infer<typeof slicingRealPrinterTargetSchema>
 
@@ -295,9 +344,22 @@ export const threeMfTransformSchema = z.array(z.number().finite().gt(-1e6).lt(1e
     // nothing else, so an identical transform was refused on one field and written from another.
     const degenerate = findDegenerateTransformColumn(elements)
     if (degenerate) {
-      context.addIssue({ code: z.ZodIssueCode.custom, message: degenerateTransformMessage(degenerate) })
+      context.addIssue({ code: 'custom', message: degenerateTransformMessage(degenerate) })
     }
   })
+
+/**
+ * The most added parts one edit may carry, over all its objects. Splitting a plate of loose letters
+ * or assembling objects makes every piece an added part, so this is far above what is added by hand.
+ */
+export const MAX_ADDED_PARTS = 1000
+
+/**
+ * The most entries an edit may hold in one list that names parts. An added part can bring several:
+ * its painting is one entry per layer, and creating a file part again also removes the original.
+ * So these lists hold four times the added parts and are never what an edit runs into first.
+ */
+export const MAX_PART_EDITS = MAX_ADDED_PARTS * 4
 
 /**
  * One placed model instance in an edited arrangement. References its geometry either by Bambu
@@ -378,7 +440,7 @@ export const sceneEditPlateSchema = z.object({
    */
   printSequence: z.enum(['by layer', 'by object']).nullable().optional(),
   /** Physical filament order for layer 1; null means automatic. */
-  firstLayerFilamentSequence: z.array(z.number().int().positive()).min(1).max(64).nullable().optional(),
+  firstLayerFilamentSequence: z.array(z.number().int().positive()).min(1).max(MAX_PROJECT_FILAMENTS).nullable().optional(),
   /** Custom physical filament orders for later layer ranges; null means automatic. */
   otherLayerFilamentSequences: z.array(plateLayerFilamentSequenceSchema).max(128).nullable().optional(),
   /** Per-plate vase mode, or null/absent for "same as global" (the `spiral_mode` process key). */
@@ -473,22 +535,13 @@ export type SceneEditObjectName = z.infer<typeof sceneEditObjectNameSchema>
  * map have their paint removed. Parts the user never painted are omitted entirely,
  * leaving the source mesh untouched byte-for-byte.
  */
-/**
- * Upper bound on a single triangle's paint code length. A sub-triangle split code grows with
- * subdivision depth (the brush splits to {@link MAX_SPLIT_DEPTH}=12 near painted boundaries), so
- * codes routinely run into the hundreds, and occasionally low thousands, of hex chars; the old
- * 64-char cap silently rejected any deeply-painted part on save. This is a generous sanity guard
- * only (the API's `LARGE_JSON_LIMITS` is the real bound); it must stay well above anything the
- * editor's encoder or a source 3MF can legitimately produce so a save never fails on valid paint.
- */
-export const MAX_PAINT_CODE_LENGTH = 100_000
 export const sceneEditPartPaintSchema = z.object({
   /** In-project object id, or a NEGATIVE clone placeholder (see `sceneEditObjectCloneSchema`). */
   objectId: z.number().int().refine((value) => value !== 0, validationMessage('validation.slicing.object-id-zero')),
   componentObjectId: z.number().int().positive(),
   triangles: firstErrorRecord(
     z.string().regex(/^(0|[1-9]\d{0,8})$/),
-    z.string().regex(/^[0-9A-Fa-f]+$/).max(MAX_PAINT_CODE_LENGTH)
+    z.string().regex(/^[0-9A-Fa-f]+$/).max(MAX_PAINT_CODE_LENGTH, validationMessage('validation.slicing.paint-too-detailed'))
   )
 })
 export type SceneEditPartPaint = z.infer<typeof sceneEditPartPaintSchema>
@@ -677,6 +730,8 @@ export const sceneEditFilamentSchema = z.object({
   presetInherits: z.string().nullable().optional(),
   presetChangedKeys: z.array(z.string()).optional(),
   sourceIndex: z.number().int().nonnegative().nullable().optional(),
+  /** Nozzle size (mm) for this slot in a mixed-size print; same meaning as the slice mapping's `nozzleDiameter`. */
+  nozzleDiameter: z.number().positive().nullable().optional(),
   /** Deleted base slots whose references must use this material (0-based, not settings sources). */
   replacedSourceIndices: z.array(z.number().int().nonnegative()).optional(),
   /**
@@ -759,6 +814,19 @@ export const sceneEditPartTypeChangeSchema = z.object({
 export type SceneEditPartTypeChange = z.infer<typeof sceneEditPartTypeChangeSchema>
 
 /**
+ * A new name for one part (volume) of an in-project object, as BambuStudio's part menu gives it.
+ * Keyed like {@link sceneEditPartTypeChangeSchema} by objectId + the part's base-file ordinal, and
+ * applied by rewriting the part's `name` metadata in `model_settings.config`. A label only.
+ */
+export const sceneEditPartNameSchema = z.object({
+  /** In-project object id, or a NEGATIVE clone placeholder (see `sceneEditObjectCloneSchema`). */
+  objectId: z.number().int().refine((value) => value !== 0, validationMessage('validation.slicing.object-id-zero')),
+  partIndex: z.number().int().nonnegative(),
+  name: z.string().trim().min(1).max(255)
+})
+export type SceneEditPartName = z.infer<typeof sceneEditPartNameSchema>
+
+/**
  * A transform change on one part (volume) of an in-project object: moving / rotating /
  * scaling a part inside its object (e.g. repositioning a support blocker after it was
  * baked). `matrix` is the part's new OBJECT-LOCAL placement (12 numbers, column-major
@@ -832,7 +900,7 @@ export const sceneEditPartOrderSchema = z.object({
   /** In-project object id, or a NEGATIVE clone placeholder (see `sceneEditObjectCloneSchema`). */
   objectId: z.number().int().refine((value) => value !== 0, validationMessage('validation.slicing.object-id-zero')),
   /** Base-file ordinals in the desired sequence. Unlisted parts keep their positions. */
-  order: z.array(z.number().int().nonnegative()).max(400)
+  order: z.array(z.number().int().nonnegative()).max(MAX_PART_EDITS)
 })
 export type SceneEditPartOrder = z.infer<typeof sceneEditPartOrderSchema>
 
@@ -893,7 +961,7 @@ export type SceneEditRemovedObjectBody = z.infer<typeof sceneEditRemovedObjectBo
  */
 export const sceneEditImportPartOrderSchema = z.object({
   importId: z.string().trim().min(1),
-  order: z.array(z.number().int().nonnegative()).max(400)
+  order: z.array(z.number().int().nonnegative()).max(MAX_PART_EDITS)
 })
 export type SceneEditImportPartOrder = z.infer<typeof sceneEditImportPartOrderSchema>
 
@@ -909,6 +977,17 @@ export const sceneEditImportPartTypeSchema = z.object({
   subtype: sceneEditPartSubtypeSchema
 })
 export type SceneEditImportPartType = z.infer<typeof sceneEditImportPartTypeSchema>
+
+/**
+ * A new name for one solid of a multi-solid import, keyed by import + 0-based solid index: the
+ * counterpart of {@link sceneEditPartNameSchema} for a part that has no baked identity yet.
+ */
+export const sceneEditImportPartNameSchema = z.object({
+  importId: z.string().trim().min(1),
+  partIndex: z.number().int().nonnegative(),
+  name: z.string().trim().min(1).max(255)
+})
+export type SceneEditImportPartName = z.infer<typeof sceneEditImportPartNameSchema>
 
 /**
  * An INDEPENDENT copy of an in-project object: BambuStudio's copy/paste, which does
@@ -983,6 +1062,12 @@ export type SceneEditImportPartMeshReplacement = z.infer<typeof sceneEditImportP
  * object by its Bambu `object_id`, or a staged import by the id the builder baked it under
  * (`importIdToObjectId`), which is what lets a part be added before the project is ever saved.
  */
+/** Which model file a mesh came from and where its origin was in it (`three-mf/mesh-source.ts`). */
+export const sceneEditMeshSourceSchema = z.object({
+  file: z.string().trim().min(1).max(MAX_MESH_SOURCE_FILE_LENGTH),
+  offset: sceneEditVec3Schema
+}) satisfies z.ZodType<MeshSource>
+
 /**
  * BambuStudio's `<text_info>` payload, as it rides a save request. The shape is
  * {@link TextInfo} from `three-mf/text-info.ts`, which owns the serializer, the parser and the
@@ -994,10 +1079,16 @@ export const sceneEditTextInfoSchema = z.object({
   styleName: z.string().max(200),
   fontIndex: z.number().int().nonnegative(),
   fontSize: z.number().positive(),
-  thickness: z.number().positive(),
+  /** Zero or less for a text whose sunk part is all there is: saved before the thickness left it out. */
+  thickness: z.number(),
+  thicknessAboveSurface: z.boolean().optional(),
   embeddedDepth: z.number().min(0),
   rotateAngle: z.number(),
   textGap: z.number(),
+  lineGap: z.number().int().optional(),
+  charRotation: z.number().min(-180).max(180).optional(),
+  horizontalAlign: z.enum(TEXT_HORIZONTAL_ALIGNS).optional(),
+  verticalAlign: z.enum(TEXT_VERTICAL_ALIGNS).optional(),
   bold: z.boolean(),
   italic: z.boolean(),
   boldness: z.number(),
@@ -1028,7 +1119,8 @@ export const sceneEditSvgPartSchema = z.object({
    */
   widthMm: z.number().nonnegative(),
   thickness: z.number().positive(),
-  includeBackground: z.boolean()
+  includeBackground: z.boolean(),
+  clipsApplied: z.boolean().optional()
 }) satisfies z.ZodType<SvgPartRecord>
 
 /**
@@ -1088,7 +1180,9 @@ export const sceneEditAddedPartSchema = z.object({
    * A split import must not carry it: the element describes a whole artwork, so N copies would each
    * tell BambuStudio they are the entire drawing (see `three-mf/svg-shape.ts`).
    */
-  bambuShape: sceneEditBambuShapeSchema.optional()
+  bambuShape: sceneEditBambuShapeSchema.optional(),
+  /** Which file the mesh came from, for lining up a revised one. Absent when it was made here. */
+  meshSource: sceneEditMeshSourceSchema.optional()
 }).refine(
   (part) => (part.objectId == null) !== (part.importId == null),
   { message: validationMessage('validation.slicing.added-part-host') }
@@ -1131,6 +1225,28 @@ export const sceneEditImportPartFilamentSchema = z.object({
 export type SceneEditImportPartFilament = z.infer<typeof sceneEditImportPartFilamentSchema>
 
 /**
+ * What a new object that IS a text was typed from, keyed by its import. Written as the `<text_info/>`
+ * of the object's only part, where BambuStudio keeps it, so the text can be edited after a save. A text
+ * on a model carries its own in {@link sceneEditAddedPartSchema}.
+ */
+export const sceneEditImportTextInfoSchema = z.object({
+  importId: z.string().trim().min(1),
+  textInfo: sceneEditTextInfoSchema
+})
+export type SceneEditImportTextInfo = z.infer<typeof sceneEditImportTextInfoSchema>
+
+/**
+ * Which file a new object's mesh came from, keyed by import and 0-based solid index (0 for a model of
+ * one solid). An added part carries its own in {@link sceneEditAddedPartSchema}.
+ */
+export const sceneEditImportMeshSourceSchema = z.object({
+  importId: z.string().trim().min(1),
+  partIndex: z.number().int().nonnegative(),
+  meshSource: sceneEditMeshSourceSchema
+})
+export type SceneEditImportMeshSource = z.infer<typeof sceneEditImportMeshSourceSchema>
+
+/**
  * Per-part PROCESS overrides for a multi-solid import, keyed by import + 0-based solid index,
  * an unsaved import has no baked 3MF part ids yet, so its parts can't use
  * {@link sceneEditPartProcessOverrideSchema} (which keys by baked object/part id). Applied while
@@ -1163,7 +1279,7 @@ export type SceneEditImportPartProcessOverride = z.infer<typeof sceneEditImportP
  * An absent `flushVolumes` means leave every purge setting alone.
  */
 export const sceneEditFlushVolumesSchema = z.object({
-  matrix: z.array(z.array(z.array(z.number().nonnegative()).max(64)).max(64)).min(1).max(16).nullable(),
+  matrix: z.array(z.array(z.array(z.number().nonnegative()).max(MAX_PROJECT_FILAMENTS)).max(MAX_PROJECT_FILAMENTS)).min(1).max(16).nullable(),
   multiplier: z.array(z.number().nonnegative()).min(1).max(16),
   primeVolumeMode: primeVolumeModeSchema.optional()
 })
@@ -1197,7 +1313,7 @@ export const sceneEditSchema = z.object({
   /** Complete desired state of BambuStudio's five managed `Auxiliaries/` folders. */
   projectAuxiliaries: projectAuxiliariesSchema.optional(),
   /** Optional new volumes added inside existing objects (negative parts, modifiers, ...). */
-  addedParts: z.array(sceneEditAddedPartSchema).max(200).optional(),
+  addedParts: z.array(sceneEditAddedPartSchema).max(MAX_ADDED_PARTS).optional(),
   /**
    * Source SVGs to store in the archive, keyed by the entry path the parts' records name.
    *
@@ -1266,45 +1382,56 @@ export const sceneEditSchema = z.object({
   /** Optional per-part process overrides (process settings on individual parts of an object). */
   partProcessOverrides: z.array(sceneEditPartProcessOverrideSchema).optional(),
   /** Optional part-type changes (normal/negative/modifier/blocker/enforcer) on in-project objects' parts. */
-  partTypeChanges: z.array(sceneEditPartTypeChangeSchema).max(400).optional(),
+  partTypeChanges: z.array(sceneEditPartTypeChangeSchema).max(MAX_PART_EDITS).optional(),
+  /** Optional new names for in-project objects' parts. */
+  partNames: z.array(sceneEditPartNameSchema).max(MAX_PART_EDITS).optional(),
   /** Optional part-placement changes (move/rotate/scale a part inside its object). */
-  partTransforms: z.array(sceneEditPartTransformSchema).max(400).optional(),
+  partTransforms: z.array(sceneEditPartTransformSchema).max(MAX_PART_EDITS).optional(),
   /** Mesh swaps that retain the baked volume's existing identity and list position. */
-  partMeshReplacements: z.array(sceneEditPartMeshReplacementSchema).max(400).optional(),
+  partMeshReplacements: z.array(sceneEditPartMeshReplacementSchema).max(MAX_PART_EDITS).optional(),
   /**
    * Optional part REMOVALS on in-project objects. Complete state, like every other domain the
    * editor owns: the whole set of parts this session removed, not a diff. Applied after every
    * other part-scoped seam so their base ordinals stay valid; see the schema.
    */
-  removedParts: z.array(sceneEditRemovedPartSchema).max(400).optional(),
+  removedParts: z.array(sceneEditRemovedPartSchema).max(MAX_PART_EDITS).optional(),
   /**
    * Optional per-object part ORDER changes (the sidebar drag inside an object). Each entry is that
    * object's complete desired sequence of base ordinals; applied in the same final layout pass as
    * `removedParts`, which is the only place either of them can run without invalidating the other.
    */
-  partOrder: z.array(sceneEditPartOrderSchema).max(400).optional(),
+  partOrder: z.array(sceneEditPartOrderSchema).max(MAX_PART_EDITS).optional(),
   /** Optional solid ORDER changes on multi-solid imports, keyed by import. */
-  importPartOrder: z.array(sceneEditImportPartOrderSchema).max(400).optional(),
+  importPartOrder: z.array(sceneEditImportPartOrderSchema).max(MAX_PART_EDITS).optional(),
   /** Optional solid removals on multi-solid imports, keyed by import + solid index. */
-  importRemovedParts: z.array(sceneEditImportRemovedPartSchema).max(400).optional(),
-  removedObjectBodies: z.array(sceneEditRemovedObjectBodySchema).max(400).optional(),
+  importRemovedParts: z.array(sceneEditImportRemovedPartSchema).max(MAX_PART_EDITS).optional(),
+  removedObjectBodies: z.array(sceneEditRemovedObjectBodySchema).max(MAX_PART_EDITS).optional(),
   /** Optional per-part filament for multi-solid imports, keyed by import + solid index. */
-  importPartFilaments: z.array(sceneEditImportPartFilamentSchema).max(400).optional(),
+  importPartFilaments: z.array(sceneEditImportPartFilamentSchema).max(MAX_PART_EDITS).optional(),
   /** Optional per-part process overrides for multi-solid imports, keyed by import + solid index. */
-  importPartProcessOverrides: z.array(sceneEditImportPartProcessOverrideSchema).max(400).optional(),
+  importPartProcessOverrides: z.array(sceneEditImportPartProcessOverrideSchema).max(MAX_PART_EDITS).optional(),
+  /** What each new object that is a text of its own was typed from, keyed by import. */
+  importTextInfos: z.array(sceneEditImportTextInfoSchema).max(MAX_PART_EDITS).optional(),
+  /**
+   * Which file each new object's solids came from, keyed by import + solid index. No limit of its
+   * own: every solid of a loaded assembly has one, unlike the lists of what the user changed.
+   */
+  importMeshSources: z.array(sceneEditImportMeshSourceSchema).optional(),
   /** Optional part-type changes for multi-solid imports' solids, keyed by import + solid index. */
-  importPartTypes: z.array(sceneEditImportPartTypeSchema).max(400).optional(),
+  importPartTypes: z.array(sceneEditImportPartTypeSchema).max(MAX_PART_EDITS).optional(),
+  /** Optional new names for multi-solid imports' solids, keyed by import + solid index. */
+  importPartNames: z.array(sceneEditImportPartNameSchema).max(MAX_PART_EDITS).optional(),
   /** Optional part-placement changes for multi-solid imports' solids, keyed by import + solid index. */
-  importPartTransforms: z.array(sceneEditImportPartTransformSchema).max(400).optional(),
+  importPartTransforms: z.array(sceneEditImportPartTransformSchema).max(MAX_PART_EDITS).optional(),
   /** Mesh swaps for volumes whose host is still a staged import. */
-  importPartMeshReplacements: z.array(sceneEditImportPartMeshReplacementSchema).max(400).optional(),
+  importPartMeshReplacements: z.array(sceneEditImportPartMeshReplacementSchema).max(MAX_PART_EDITS).optional(),
   /**
    * Optional staged imports the user asked to mesh-repair. The import counterpart of
    * `repairedObjectIds`: an unsaved import has no mesh in the document yet, so the repair is
    * applied to its stored geometry before injection (`repairImportedMeshGeometry`). Same rules
    * either way, so repairing before or after a save gives the same result.
    */
-  repairedImportIds: z.array(z.string().trim().min(1)).max(200).optional(),
+  repairedImportIds: z.array(z.string().trim().min(1)).max(MAX_PART_EDITS).optional(),
   /**
    * Optional manual brim ears on a not-yet-saved import, keyed by importId: the import
    * counterpart of `brimEars`, which addresses an object by its baked id. Resolved through
@@ -1376,8 +1503,8 @@ export const sceneEditSchema = z.object({
     importId: z.string().trim().min(1),
     partIndex: z.number().int().nonnegative(),
     channel: z.enum(['support', 'seam', 'color', 'fuzzy']),
-    triangles: firstErrorRecord(z.string(), z.string().max(MAX_PAINT_CODE_LENGTH))
-  })).max(400).optional(),
+    triangles: firstErrorRecord(z.string(), z.string().max(MAX_PAINT_CODE_LENGTH, validationMessage('validation.slicing.paint-too-detailed')))
+  })).max(MAX_PART_EDITS).optional(),
   /**
    * Optional INDEPENDENT copies of in-project objects (BambuStudio's copy/paste semantics, as
    * opposed to placing another instance against the same `objectId`, which stays linked). Resolved
@@ -1450,7 +1577,7 @@ export const sceneEditSchema = z.object({
   const slots = edit.filaments?.length
   if (slots == null || slots === 0) return
   const flag = (path: (string | number)[], id: number) => context.addIssue({
-    code: z.ZodIssueCode.custom,
+    code: 'custom',
     path,
     message: validationMessage('validation.slicing.filament-above-materials'),
     params: { id, count: slots }
@@ -1469,6 +1596,22 @@ export const sceneEditSchema = z.object({
   })
 })
 export type SceneEdit = z.infer<typeof sceneEditSchema>
+
+/**
+ * The staged imports a bake of this edit reads a mesh from.
+ *
+ * The browser asks its import store for exactly these, and the API its own, so both must go through
+ * here. The other fields that name an import (painting, part types, cut groups and so on) only say
+ * something about a mesh that is already listed by one of these four.
+ */
+export function sceneEditImportIds(edit: SceneEdit): Set<string> {
+  const hosts = [...edit.instances, ...edit.addedParts ?? [], ...edit.importPartMeshReplacements ?? []]
+  const meshes = [...edit.addedParts ?? [], ...edit.partMeshReplacements ?? [], ...edit.importPartMeshReplacements ?? []]
+  return new Set([
+    ...hosts.flatMap((host) => host.importId ?? []),
+    ...meshes.map((mesh) => mesh.meshImportId)
+  ])
+}
 
 /**
  * Derived from `STAGED_IMPORT_FORMATS` rather than written out, so the wire enum and the extension
@@ -1500,7 +1643,9 @@ export const stagedImportPartSchema = z.object({
    * volume's type unconditionally, so a blocker must survive an export/import round-trip rather
    * than silently becoming printed geometry or vanishing.
    */
-  subtype: z.string().nullable().default(null)
+  subtype: z.string().nullable().default(null),
+  /** Coordinates in the file of the mesh's own origin, in mm. Absent when the file does not say. */
+  sourceOffset: sceneEditVec3Schema.optional()
 })
 export type StagedImportPart = z.infer<typeof stagedImportPartSchema>
 
@@ -1510,6 +1655,8 @@ export const stagedImportSchema = z.object({
   format: stagedImportFormatSchema,
   triangleCount: z.number().int().nonnegative(),
   bounds: z.object({ min: sceneEditVec3Schema, max: sceneEditVec3Schema }),
+  /** What the mesh encloses, in cubic units of the file. Absent from an older server. */
+  volume: z.number().nonnegative().optional(),
   /** Source appearance retained beside the staged mesh and available for filament-paint mapping. */
   sourceColorMode: z.enum(['vertex', 'material', 'texture']).optional(),
   /** The import's named solids (always ≥1; >1 only for a multi-solid STEP assembly). */
@@ -1537,13 +1684,27 @@ export type StagedImport = z.infer<typeof stagedImportSchema>
 export const importNormalizationSchema = z.enum(['object', 'part'])
 export type ImportNormalization = z.infer<typeof importNormalizationSchema>
 
+/**
+ * The id to stage a model under. A client sends one only to put back an import the server has
+ * dropped, so that everything that names it stays right.
+ */
+export const restagedImportIdSchema = z.uuid()
+
 export const stageImportFromLibrarySchema = z.object({
   libraryFileId: z.string().trim().min(1),
   /** For multi-object 3MF sources, the Bambu object_id to import; omitted ⇒ the whole model. */
   objectId: z.number().int().positive().optional(),
-  normalize: importNormalizationSchema.default('object')
+  normalize: importNormalizationSchema.default('object'),
+  importId: restagedImportIdSchema.optional()
 })
 export type StageImportFromLibrary = z.infer<typeof stageImportFromLibrarySchema>
+
+/** Ask which of these imports the server no longer holds. The ones it does hold live on for longer. */
+export const missingImportsRequestSchema = z.object({
+  importIds: z.array(z.string().trim().min(1)).max(MAX_PART_EDITS)
+})
+export const missingImportsResponseSchema = z.object({ missing: z.array(z.string()) })
+export type MissingImportsResponse = z.infer<typeof missingImportsResponseSchema>
 
 /**
  * The bake inputs shared by every "arranged 3MF" operation: persist as a library file
@@ -1805,7 +1966,7 @@ export const createSlicingJobSchema = z.object({
   for (const field of alreadyBakedFields) {
     if (value[field] !== undefined) {
       context.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: [field],
         message: validationMessage('validation.slicing.field-not-with-prepared-source'),
         params: { field }
@@ -1853,7 +2014,7 @@ export const publicSlicingExecutionRequestSchema = z.object({
     : Array.isArray(scripts) && scripts.some((entry) => entry.trim().length > 0)
   if (present) {
     context.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       path: ['target', 'processSettingOverrides', 'post_process'],
       message: validationMessage('validation.slicing.public-post-processing')
     })
@@ -1877,9 +2038,55 @@ export const slicingMaterialUsageSchema = z.object({
   type: z.string().nullable().optional(),
   color: z.string().nullable().optional(),
   weightGrams: z.number().nonnegative().nullable().optional(),
-  lengthMm: z.number().nonnegative().nullable().optional()
+  lengthMm: z.number().nonnegative().nullable().optional(),
+  /**
+   * The size and flow of the nozzle the slice prints this material with. Present for a nozzle-rack
+   * printer, and elsewhere only where the materials use different kinds of nozzle.
+   */
+  nozzleDiameter: z.string().nullable().optional(),
+  nozzleFlow: slicingNozzleFlowSchema.nullable().optional()
 })
 export type SlicingMaterialUsage = z.infer<typeof slicingMaterialUsageSchema>
+
+/** Most engine warnings one slice result carries; the slicer counts the rest in `engineWarningsOmitted`. */
+export const SLICE_ENGINE_WARNING_MAX_COUNT = 12
+/** Longest engine-worded warning kept, in characters. */
+export const SLICE_ENGINE_WARNING_MAX_TEXT_LENGTH = 300
+
+/**
+ * One non-fatal warning the slicing engine raised while producing a result.
+ *
+ * `text` is always the English to show. For a warning PrintStream recognises it is our own wording
+ * and `message` carries the same sentence as catalog text, for the reader's language. For any other
+ * warning it is the engine's own English with control characters and work-folder paths removed,
+ * and there is no `message`. Either way it can quote the user's object names: untrusted, so render
+ * it as text only.
+ */
+export const sliceEngineWarningSchema = z.object({
+  /** 1-based plate the warning is about; null when the engine did not say. */
+  plate: z.number().int().positive().nullable(),
+  text: z.string().min(1).max(SLICE_ENGINE_WARNING_MAX_TEXT_LENGTH).optional(),
+  message: localizedTextSchema.optional()
+})
+export type SliceEngineWarning = z.infer<typeof sliceEngineWarningSchema>
+
+/** One sentence about how a result was sliced: catalog text, with its English beside it as for {@link sliceEngineWarningSchema}. */
+export const sliceNoticeSchema = z.object({
+  text: z.string().min(1).max(SLICE_ENGINE_WARNING_MAX_TEXT_LENGTH),
+  message: localizedTextSchema
+})
+export type SliceNotice = z.infer<typeof sliceNoticeSchema>
+
+/**
+ * A plate of an all-plates slice that could not be sliced, so the result holds the other plates only.
+ * The reason is catalog text with its English beside it, and is left out when there was no room for it.
+ */
+export const slicePlateFailureSchema = z.object({
+  plate: z.number().int().positive(),
+  text: z.string().min(1).max(SLICE_ENGINE_WARNING_MAX_TEXT_LENGTH).optional(),
+  message: localizedTextSchema.optional()
+})
+export type SlicePlateFailure = z.infer<typeof slicePlateFailureSchema>
 
 export const slicingMetadataSchema = z.object({
   estimatedPrintTimeSeconds: z.number().nonnegative().nullable().optional(),
@@ -1903,7 +2110,22 @@ export const slicingMetadataSchema = z.object({
    * `three-mf/by-object-linked-copies.ts`). Computed by the API from the exact engine input, so it
    * describes what was actually sliced. Absent on outputs sliced before the check existed.
    */
-  warnings: z.array(z.string()).optional()
+  warnings: z.array(z.string()).optional(),
+  /**
+   * What PrintStream itself has to say about how this was sliced, such as a slice that could not use
+   * the printer's installed hotends. `.catch` so a malformed notice never costs a result its estimates.
+   */
+  notices: z.array(sliceNoticeSchema).max(8).optional().catch(undefined),
+  /** Plates missing from this result. */
+  failedPlates: z.array(slicePlateFailureSchema).optional().catch(undefined),
+  /**
+   * What the slicing engine itself warned about, collected by the slicer service
+   * (`apps/slicer/src/engine-warnings.ts`). The slice still succeeded. `.catch` on purpose: this
+   * travels with the estimates, and a malformed warning must never cost a result its estimates.
+   */
+  engineWarnings: z.array(sliceEngineWarningSchema).max(SLICE_ENGINE_WARNING_MAX_COUNT).optional().catch(undefined),
+  /** How many further engine warnings did not fit in `engineWarnings`. */
+  engineWarningsOmitted: z.number().int().positive().optional().catch(undefined)
 }).optional()
 export type SlicingMetadata = z.infer<typeof slicingMetadataSchema>
 

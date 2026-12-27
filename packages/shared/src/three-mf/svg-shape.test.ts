@@ -224,3 +224,11 @@ test('the size limit counts BYTES, not UTF-16 units', () => {
   assert.equal(svgSourceByteLength('é'), 2)
   assert.ok(svgSourceByteLength('\u{1F600}') > '\u{1F600}'.length)
 })
+
+test('a part says whether clip paths were applied, and one that does not say so reads as it was saved', () => {
+  const record = { entryPath: '3D/a.svg', fileName: 'a.svg', pieceIndex: 2, widthMm: 40, thickness: 2, includeBackground: true }
+  const before = serializeSvgPartRecord(record)
+  assert.ok(!before.includes('clips_applied'), 'artwork without clip paths is written as it always was')
+  assert.equal(parseSvgPartRecord(before)?.clipsApplied, undefined)
+  assert.equal(parseSvgPartRecord(serializeSvgPartRecord({ ...record, clipsApplied: true }))?.clipsApplied, true)
+})

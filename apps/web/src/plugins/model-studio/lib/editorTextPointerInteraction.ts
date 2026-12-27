@@ -1,5 +1,5 @@
 /**
- * Owns one viewport mount's text drag gesture. The caller supplies live scene picks and editor
+ * Owns one viewport mount's gesture for dragging text, or artwork, over a surface. The caller supplies live scene picks and editor
  * callbacks; this controller keeps pointer capture, orbit arbitration, hover, and placement in
  * sync. A miss during movement leaves the text at its last surface point.
  */
@@ -16,6 +16,8 @@ interface TextPointerOptions {
   setOrbitEnabled: (enabled: boolean) => void
   setTextInteraction: (state: TextInteraction) => void
   placeTextAt: (point: THREE.Vector3, normal: THREE.Vector3, phase: 'start' | 'move') => void
+  /** The grabbed part has been let go. Called once per drag, also when the viewport goes away. */
+  endDrag?: () => void
   regenerateThumbnail: () => void
 }
 
@@ -30,14 +32,25 @@ export function createEditorTextPointerInteraction(options: TextPointerOptions) 
     setOrbitEnabled,
     setTextInteraction,
     placeTextAt,
+    endDrag,
     regenerateThumbnail
   } = options
   let dragPointerId: number | null = null
+  let isMoved = false
+  let isHovering = false
 
   const updateHover = (event: PointerEvent) => {
     const hovering = overText(event)
     setTextInteraction(hovering ? 'hover' : 'idle')
     canvas.style.cursor = hovering ? 'grab' : ''
+    isHovering = hovering
+  }
+
+  /** A tool closed with the pointer on the text must not leave its grab cursor behind. */
+  const clearHover = () => {
+    if (!isHovering) return
+    isHovering = false
+    canvas.style.cursor = ''
   }
 
   return {
@@ -47,7 +60,7 @@ export function createEditorTextPointerInteraction(options: TextPointerOptions) 
       const hit = hitOnSelected(event)
       if (!hit) return false
 
-      recordHistory()
+      isMoved = false
       dragPointerId = event.pointerId
       setInteractionActive(true)
       setOrbitEnabled(false)
@@ -61,11 +74,17 @@ export function createEditorTextPointerInteraction(options: TextPointerOptions) 
     move(event: PointerEvent, textMode: boolean): boolean {
       if (dragPointerId === null) {
         if (textMode) updateHover(event)
+        else clearHover()
         return false
       }
 
       const hit = hitOnSelected(event)
-      if (hit) placeTextAt(hit.point.clone(), hit.normal.clone(), 'move')
+      if (!hit) return true
+
+      // One undo step for the drag, taken at its first move so that a plain click leaves none.
+      if (!isMoved) recordHistory()
+      isMoved = true
+      placeTextAt(hit.point.clone(), hit.normal.clone(), 'move')
       return true
     },
     /** Finish the gesture and refresh the active plate's thumbnail once. */
@@ -76,6 +95,7 @@ export function createEditorTextPointerInteraction(options: TextPointerOptions) 
       setOrbitEnabled(true)
       updateHover(event)
       if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId)
+      endDrag?.()
       regenerateThumbnail()
       return true
     },
@@ -88,6 +108,7 @@ export function createEditorTextPointerInteraction(options: TextPointerOptions) 
       setOrbitEnabled(true)
       canvas.style.cursor = ''
       if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId)
+      endDrag?.()
     }
   }
 }

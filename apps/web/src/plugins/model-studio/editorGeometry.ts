@@ -17,7 +17,7 @@ import type { LibraryThreeMfPrimeTower, SceneEditPartSubtype } from '@printstrea
 import type { SliceConfigSnapshot } from '../../components/library/SliceSettingsPanel'
 import { createFlatBedLabel, disposeObject3D, type TrianglePaintChannel } from './lib/threeMfScene'
 import { FOOTPRINT_CELL_MM, footprintCellKey } from './lib/arrange'
-import { estimateWipeTowerFootprint } from './lib/primeTower'
+import { estimateWipeTowerFootprint, wipeTowerBrim } from './lib/primeTower'
 import { primeTowerReachIssue } from './lib/primeTowerReach'
 import {
   FUZZY_PAINT_COLORS,
@@ -30,6 +30,7 @@ import {
 } from './lib/supportPaint'
 import type { CutAxis } from './lib/meshCut'
 import type { EditorInstance, EditorPlate, EditorState } from './lib/editorModel'
+import type { EditorHistoryView } from './lib/editorHistoryView'
 import { tr } from '../../localization/i18n'
 
 /**
@@ -101,6 +102,11 @@ export function isHiddenInPlateThumbnail(object: THREE.Object3D): boolean {
  * competes with the only thing the user is judging, which is how the text sits on the surface.
  */
 export type TextInteraction = 'idle' | 'hover' | 'drag'
+
+/** Tools whose own part is grabbed and dragged over the surface of the model it is on. */
+export function isSurfaceDragMode(mode: GizmoMode): boolean {
+  return mode === 'text' || mode === 'svg'
+}
 
 /** Emissive tints for {@link TextInteraction}. `drag` has none: the text renders as it will print. */
 export const TEXT_HIGHLIGHT_COLORS: Record<Exclude<TextInteraction, 'drag'>, number> = {
@@ -373,10 +379,27 @@ export const CUT_AXIS_SIDES: Record<CutAxis, { lower: string; upper: string }> =
   z: { lower: 'lower', upper: 'upper' }
 }
 
-/** One undo/redo step: either a scene snapshot or a slice-config snapshot (not both). */
-export type EditorHistoryEntry = { state: EditorState | null; sliceConfig: SliceConfigSnapshot | null }
+/**
+ * One undo/redo step: a scene snapshot, a slice-config snapshot, or both for one combined gesture.
+ * A step with a scene may also name the plate and objects that were on screen with it.
+ */
+export type EditorHistoryEntry = {
+  state: EditorState | null
+  sliceConfig: SliceConfigSnapshot | null
+  view?: EditorHistoryView
+}
 
 export const DOWN_VECTOR = new THREE.Vector3(0, 0, -1)
+
+/**
+ * Which way a picked face points in the world, as a unit vector.
+ *
+ * A normal does not turn the way a direction does: on an unevenly scaled model the same matrix
+ * would tilt it off its own face.
+ */
+export function worldFaceNormal(object: THREE.Object3D, localNormal: THREE.Vector3): THREE.Vector3 {
+  return localNormal.clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(object.matrixWorld)).normalize()
+}
 
 /**
  * Cache of decoded 3MF geometry keyed by `entryPath`. Values are PROMISES so
@@ -418,15 +441,19 @@ export function evictGeometryCache<V>(cache: Map<string, Promise<V>>, max: numbe
 
 export const ISO_UP = new THREE.Vector3(0, 0, 1)
 
-/** Keyboard move steps (mm) for the bed plane. */
-export const KEY_MOVE_STEP = 1
-export const KEY_MOVE_STEP_LARGE = 10
+/** Keyboard move steps (mm) for the bed plane: BambuStudio's plain and Shift steps, and our own Ctrl one. */
+export const KEY_MOVE_STEP = 10
+export const KEY_MOVE_STEP_SMALL = 1
 export const KEY_MOVE_STEP_FINE = 0.1
-/** Keyboard rotate step (radians) about Z. */
+/** Keyboard rotate step (radians) about Z, for our bracket keys. */
 export const KEY_ROTATE_STEP = THREE.MathUtils.degToRad(15)
-/** Rotation snap increments (radians). Coarse while a modifier is held. */
+/** BambuStudio's Page Up and Page Down turn, a quarter of half a turn (`GLCanvas3D::on_key`). */
+export const KEY_ROTATE_STEP_LARGE = THREE.MathUtils.degToRad(45)
+/** Rotation snap increments (radians), the two rings of BambuStudio's gizmo. Coarse with Shift. */
 export const ROTATE_SNAP_COARSE = THREE.MathUtils.degToRad(45)
-export const ROTATE_SNAP_FINE = THREE.MathUtils.degToRad(15)
+export const ROTATE_SNAP_FINE = THREE.MathUtils.degToRad(5)
+/** The step of a scale drag while Shift is held, as a share of the size at the press. */
+export const SCALE_SNAP = 0.05
 
 /**
  * Resolve once the browser has had a chance to paint. Awaited before a synchronous,
@@ -497,6 +524,7 @@ export function createPrimeTowerObject(
   group.userData.isPrimeTower = true
   group.userData.towerWidth = footprint.width
   group.userData.towerDepth = footprint.depth
+  group.userData.towerBrim = wipeTowerBrim(tower.sizing, printHeight)
   const geometry = new THREE.BoxGeometry(footprint.width, footprint.depth, height)
   const mesh = new THREE.Mesh(
     geometry,
@@ -685,17 +713,30 @@ export function addTriangleCells(
   }
 }
 
-export function computeFootprintCells(group: THREE.Object3D): Set<number> {
+/** How many triangles {@link footprintCellSteps} rasterizes between two pauses. */
+const FOOTPRINT_STEP_TRIANGLES = 8192
+
+/**
+ * {@link computeFootprintCells} in steps, pausing every few thousand triangles so a caller measuring
+ * many models (Arrange all plates) can let the page paint in between. Run to the end it returns the
+ * same cells: there is one rasterizer, and the synchronous function drains this one.
+ */
+export function* footprintCellSteps(group: THREE.Object3D): Generator<void, Set<number>, void> {
   group.updateWorldMatrix(true, true)
+  const meshes: THREE.Mesh[] = []
+  group.traverse((child) => {
+    const mesh = child as THREE.Mesh
+    if (mesh.isMesh && !isViewportAidMesh(mesh)) meshes.push(mesh)
+  })
+
   const cells = new Set<number>()
   const a = new THREE.Vector3()
   const b = new THREE.Vector3()
   const c = new THREE.Vector3()
-  group.traverse((child) => {
-    const mesh = child as THREE.Mesh
-    if (!mesh.isMesh || isViewportAidMesh(mesh)) return
+  let sincePause = 0
+  for (const mesh of meshes) {
     const position = mesh.geometry.getAttribute('position')
-    if (!position) return
+    if (!position) continue
     const index = mesh.geometry.getIndex()
     const triangleCount = index ? index.count / 3 : position.count / 3
     for (let t = 0; t < triangleCount; t += 1) {
@@ -706,9 +747,22 @@ export function computeFootprintCells(group: THREE.Object3D): Set<number> {
       b.fromBufferAttribute(position, i1).applyMatrix4(mesh.matrixWorld)
       c.fromBufferAttribute(position, i2).applyMatrix4(mesh.matrixWorld)
       addTriangleCells(a.x, a.y, b.x, b.y, c.x, c.y, cells)
+
+      sincePause += 1
+      if (sincePause >= FOOTPRINT_STEP_TRIANGLES) {
+        sincePause = 0
+        yield
+      }
     }
-  })
+  }
   return cells
+}
+
+export function computeFootprintCells(group: THREE.Object3D): Set<number> {
+  const steps = footprintCellSteps(group)
+  let step = steps.next()
+  while (!step.done) step = steps.next()
+  return step.value
 }
 
 /** Rasterize a (possibly concave) polygon's cells via fan triangulation. */
@@ -768,16 +822,24 @@ export function groupTransformSignature(group: THREE.Object3D): string {
  * with the same shape signature differ only by a translation, so their footprints are the same
  * shape shifted: letting the placement-warning recompute shift cached cells instead of
  * re-rasterizing (see {@link shiftFootprintCells}). Editor instances put rotation on a rotor CHILD,
- * so both that child's orientation and the outer group's transform must be included.
+ * so both that child's orientation and the outer group's transform must be included. An exact
+ * shape is in the rotor's matrix instead of its fields (`lib/editorObjectPose.ts`).
  */
 export function groupShapeSignature(group: THREE.Object3D): string {
   const { quaternion: q, scale: s } = group
-  const { quaternion: rotorQ, scale: rotorScale } = rotorOf(group)
+  const rotor = rotorOf(group)
+  const { quaternion: rotorQ, scale: rotorScale } = rotor
   // A small rotation can move a long part into a new 2mm cell, so rounding here would reuse an
   // incorrect footprint. Only translation is eligible for the cheap shifted-cell path.
   return `${q.x},${q.y},${q.z},${q.w}|${s.x},${s.y},${s.z}`
     + `|${rotorQ.x},${rotorQ.y},${rotorQ.z},${rotorQ.w}`
     + `|${rotorScale.x},${rotorScale.y},${rotorScale.z}`
+    + exactShapeSignature(rotor)
+}
+
+/** The rotor's own matrix where the object renders from it, and nothing otherwise. */
+function exactShapeSignature(rotor: THREE.Object3D): string {
+  return rotor.matrixAutoUpdate ? '' : `|${rotor.matrix.elements.join(',')}`
 }
 
 /**
@@ -789,8 +851,9 @@ export function groupShapeSignature(group: THREE.Object3D): string {
  */
 export function selectionBoxSignature(group: THREE.Object3D): string {
   const { position: p, scale: s } = group
-  const rq = rotorOf(group).quaternion
-  return `${p.x},${p.y},${p.z}|${s.x},${s.y},${s.z}|${rq.x},${rq.y},${rq.z},${rq.w}`
+  const rotor = rotorOf(group)
+  const rq = rotor.quaternion
+  return `${p.x},${p.y},${p.z}|${s.x},${s.y},${s.z}|${rq.x},${rq.y},${rq.z},${rq.w}` + exactShapeSignature(rotor)
 }
 
 /** Whether two plate beds (bounds + unprintable zones) are identical. */
@@ -943,7 +1006,13 @@ export function computePlacementWarnings(
   // purges into it, so unlike a part it may never sit in a single-nozzle-only zone whatever the
   // materials are. Reported through the same channel so it reaches the user before save/slice
   // without a second warning surface. See `lib/primeTowerReach.ts`.
-  const towerIssue = primeTowerReachIssue(primeTower, plate.bed.excludeAreas)
+  // One hanging over the edge is refused by the engine too, only after the whole slice has run.
+  const isTowerPastPlate = primeTower != null
+    && (primeTower.minX < plate.bed.minX - tol || primeTower.maxX > plate.bed.maxX + tol
+      || primeTower.minY < plate.bed.minY - tol || primeTower.maxY > plate.bed.maxY + tol)
+  const towerIssue = isTowerPastPlate
+    ? tr('editor.placement.past-plate')
+    : primeTowerReachIssue(primeTower, plate.bed.excludeAreas)
   for (let i = 0; i < entries.length; i += 1) {
     for (let j = i + 1; j < entries.length; j += 1) {
       const a = entries[i]!
@@ -1080,11 +1149,11 @@ export function setObjectPrintedStyle(object: THREE.Object3D, printed: boolean):
 /**
  * Convex hull of the group's PRINTED mesh vertices, in the group's local frame.
  *
- * Viewport aids are excluded on the same rule as {@link printableMeshBox}: this hull decides where
- * auto-orient rests the object and which faces lay-flat offers, so a helper volume, a brim-ear
- * marker or a paint overlay reaching it changes the resulting ORIENTATION. It filtered only its own
- * previous overlay (`isFaceHull`), which meant adding a support blocker silently moved where the
- * object came to rest and made the blocker's own faces clickable as "lay this face down".
+ * Viewport aids are excluded on the same rule as {@link printableMeshBox}: this hull decides which
+ * faces lay-flat offers, so a helper volume, a brim-ear marker or a paint overlay reaching it
+ * changes the resulting ORIENTATION. It filtered only its own previous overlay (`isFaceHull`),
+ * which meant adding a support blocker made the blocker's own faces clickable as "lay this face
+ * down". (Auto-orient builds its own hull, in its worker: `lib/autoOrientJob.ts`.)
  */
 export function buildHullGeometry(group: THREE.Object3D): THREE.BufferGeometry | null {
   group.updateMatrixWorld(true)
@@ -1206,53 +1275,6 @@ export function updateHullFaceHighlight(hull: THREE.Mesh, faceIndex: number | nu
   highlight.visible = true
 }
 
-/**
- * The world-space normal of the group's largest convex-hull "face" (coplanar hull
- * triangles clustered by normal, biggest summed world area wins). Resting the object
- * on this face is the auto-orient heuristic: the largest flat face is the most
- * stable, support-free base. Returns null when no hull can be built.
- */
-export function largestHullFaceNormal(group: THREE.Object3D): THREE.Vector3 | null {
-  const geometry = buildHullGeometry(group)
-  if (!geometry) return null
-  const position = geometry.getAttribute('position')
-  if (!position) return null
-  const a = new THREE.Vector3()
-  const b = new THREE.Vector3()
-  const c = new THREE.Vector3()
-  const edgeAB = new THREE.Vector3()
-  const edgeAC = new THREE.Vector3()
-  const cross = new THREE.Vector3()
-  const clusters = new Map<string, { normal: THREE.Vector3; area: number }>()
-  for (let i = 0; i + 2 < position.count; i += 3) {
-    // World-space triangle (the group may be scaled) for both the normal and area.
-    a.fromBufferAttribute(position, i).applyMatrix4(group.matrixWorld)
-    b.fromBufferAttribute(position, i + 1).applyMatrix4(group.matrixWorld)
-    c.fromBufferAttribute(position, i + 2).applyMatrix4(group.matrixWorld)
-    edgeAB.subVectors(b, a)
-    edgeAC.subVectors(c, a)
-    cross.crossVectors(edgeAB, edgeAC)
-    const area = cross.length() / 2
-    if (area < 1e-9) continue
-    cross.normalize()
-    const key = `${cross.x.toFixed(2)},${cross.y.toFixed(2)},${cross.z.toFixed(2)}`
-    const cluster = clusters.get(key)
-    if (cluster) {
-      cluster.area += area
-      cluster.normal.addScaledVector(cross, area)
-    } else {
-      clusters.set(key, { normal: cross.clone().multiplyScalar(area), area })
-    }
-  }
-  geometry.dispose()
-  let best: { normal: THREE.Vector3; area: number } | null = null
-  for (const cluster of clusters.values()) {
-    if (!best || cluster.area > best.area) best = cluster
-  }
-  if (!best) return null
-  return best.normal.normalize()
-}
-
 /** Live transform of the selected instance, surfaced to the manual-input panel. */
 export interface SelectedTransform {
   position: { x: number; y: number; z: number }
@@ -1260,6 +1282,8 @@ export interface SelectedTransform {
   rotationDeg: { x: number; y: number; z: number }
   /** Scale in percent (display units). */
   scalePct: { x: number; y: number; z: number }
+  /** Size in mm along the axes the scale is given for. Read only while the Scale tool is open. */
+  sizeMm?: { x: number; y: number; z: number }
 }
 
 /** Build a small Bambu-style rotation snap-guide ring with spokes at 45-deg steps. */

@@ -8,6 +8,7 @@
  */
 import { assertImportTriangleBudget, computeMeshBounds, MAX_IMPORT_TRIANGLES, weldImportedMeshVertices } from './mesh-stl.js'
 import type { ImportedMesh } from './imported-mesh.js'
+import { sourceColorBytes } from './source-color-bytes.js'
 
 export interface DecodedTextureImage {
   width: number
@@ -83,7 +84,7 @@ export function sampleTexturedTriangles(
     positions,
     indices,
     bounds: computeMeshBounds(positions),
-    triangleCornerColors,
+    triangleCornerColors: sourceColorBytes(triangleCornerColors),
     sourceColorMode: 'texture'
   })
 }

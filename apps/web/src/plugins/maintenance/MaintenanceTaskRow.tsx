@@ -38,6 +38,7 @@ function MaintenanceTaskRowComponent({ task, canManage, busy, onComplete, onAdju
 
   const color = maintenanceStatusColor(task.status)
   const lubricant = lubricantLabel(task.lubricant)
+  const dueSummary = formatDueSummary(task)
   // Only the measured triggers can explain themselves; an untracked one says why
   // it is inert rather than silently reading as fresh.
   const notes = task.triggers.map(unavailableTriggerNote).filter((note): note is string => note != null)
@@ -75,7 +76,7 @@ function MaintenanceTaskRowComponent({ task, canManage, busy, onComplete, onAdju
             </Button>
             <Tooltip title={tr('maintenance.row.adjust')}>
               <span>
-                <IconButton size="sm" variant="plain" color="neutral" onClick={handleAdjust} disabled={!canManage}>
+                <IconButton size="sm" variant="plain" color="neutral" aria-label={tr('maintenance.row.adjust')} onClick={handleAdjust} disabled={!canManage}>
                   <TuneRoundedIcon />
                 </IconButton>
               </span>
@@ -84,10 +85,14 @@ function MaintenanceTaskRowComponent({ task, canManage, busy, onComplete, onAdju
         </Stack>
 
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-          <Typography level="body-xs" textColor={task.status === 'due' ? 'danger.plainColor' : 'text.secondary'}>
-            {formatDueSummary(task)}
-          </Typography>
-          <Typography level="body-xs" textColor="text.tertiary">·</Typography>
+          {dueSummary && (
+            <>
+              <Typography level="body-xs" textColor={task.status === 'due' ? 'danger.plainColor' : 'text.secondary'}>
+                {dueSummary}
+              </Typography>
+              <Typography level="body-xs" textColor="text.tertiary">·</Typography>
+            </>
+          )}
           <Typography level="body-xs" textColor="text.tertiary">{formatIntervals(task)}</Typography>
         </Stack>
 

@@ -9,14 +9,15 @@
  * Angles are DEGREES on this surface and radians in `GrooveCut`, matching Studio, whose sliders do
  * the same conversion; the boundary is here so nothing downstream has to ask which unit it holds.
  */
-import { Alert, Box, Button, ButtonGroup, Checkbox, Input, Sheet, Slider, Stack, Typography } from '@mui/joy'
+import { Alert, Box, Button, ButtonGroup, Checkbox, Input, Slider, Stack, Typography } from '@mui/joy'
 import ContentCutRoundedIcon from '@mui/icons-material/ContentCutRounded'
 import WarningRoundedIcon from '@mui/icons-material/WarningRounded'
-import { TOOL_PANEL_ANCHOR } from './editorPanels'
-import { TOOL_PANEL_Z_INDEX } from './editorLayers'
-import { NumberField } from './NumberField'
+import { EditorToolPanelFrame } from './EditorToolPanelFrame'
+import { ClampedNumberField } from '../../components/ClampedNumberField'
+import { ToolRunProgress } from './ToolRunProgress'
 import { GROOVE_CUT_LIMITS, isGrooveShapeValid } from './lib/meshCut'
 import type { CutAxis, CutHalfOrientation, CutMode, GrooveCut } from './lib/meshCut'
+import type { MeshBooleanProgress } from './lib/meshBooleanCore'
 import type {
   ConnectorSettings,
   CutConnectorShape,
@@ -182,7 +183,8 @@ export interface CutToolPanelProps {
   setCutMode: (mode: CutMode) => void
   /** Dovetail geometry, in the units {@link GrooveCut} documents (radians for the angles). */
   groove: GrooveCut
-  setGroove: (groove: GrooveCut) => void
+  /** Takes a function of the newest groove: two fields can change before the next render. */
+  setGroove: (update: (current: GrooveCut) => GrooveCut) => void
   /** What depth and width may be, derived from the model by `grooveSizeLimitsForSize`. */
   grooveSizeLimits: { min: number; max: number }
   /**
@@ -191,7 +193,8 @@ export interface CutToolPanelProps {
    * settings need no selection model and match what a joint wants, which is matching pegs.
    */
   connectorSettings: ConnectorSettings
-  setConnectorSettings: (settings: ConnectorSettings) => void
+  /** Takes a function of the newest settings, like `setGroove`. */
+  setConnectorSettings: (update: (current: ConnectorSettings) => ConnectorSettings) => void
   /** How many connectors are placed, and whether clicking the cut plane places more. */
   connectorCount: number
   connectorMode: boolean
@@ -230,6 +233,10 @@ export interface CutToolPanelProps {
   setCutOrientUpper: (value: CutHalfOrientation) => void
   /** A cut is running (disables inputs, shows the spinner). */
   cutting: boolean
+  /** Where a running cut has got to, or null when its extent is not known. */
+  cutProgress: MeshBooleanProgress | null
+  /** Stop the running cut. While one runs, Cancel does this instead of closing the tool. */
+  onCancelRun: () => void
   onCut: () => void
   onCancel: () => void
 }
@@ -242,7 +249,7 @@ export function CutToolPanel({
   cutAxis, setCutAxis, cutOffset, setCutOffset, cutRange, clampedCutOffset,
   cutKeepLower, setCutKeepLower, cutKeepUpper, setCutKeepUpper,
   cutOrientLower, setCutOrientLower, cutOrientUpper, setCutOrientUpper,
-  cutting, onCut, onCancel
+  cutting, cutProgress, onCancelRun, onCut, onCancel
 }: CutToolPanelProps) {
   const { tr } = useTr()
   const sides = CUT_SIDE_TEXT[cutAxis]
@@ -254,9 +261,9 @@ export function CutToolPanel({
     label: string,
     value: number,
     limits: { min: number; max: number },
-    apply: (next: number) => GrooveCut
+    apply: (next: number) => Partial<GrooveCut>
   ) => (
-    <NumberField label={label} value={value} limits={limits} onChange={(next) => setGroove(apply(next))} />
+    <ClampedNumberField label={label} value={value} limits={limits} onChange={(next) => setGroove((current) => ({ ...current, ...apply(next) }))} />
   )
   /** One kept half's orientation row; hidden entirely when that half is being discarded. */
   const orientationRow = (
@@ -287,16 +294,11 @@ export function CutToolPanel({
   )
 
   return (
-    <Sheet
-      variant="soft"
-      sx={{
-        position: 'absolute', ...TOOL_PANEL_ANCHOR, zIndex: TOOL_PANEL_Z_INDEX,
-        p: 1.25, borderRadius: 'sm', boxShadow: 'sm',
-        width: 'min(260px, calc(100% - 16px))',
-        display: 'flex', flexDirection: 'column', gap: 0.75
-      }}
+    <EditorToolPanelFrame
+      title={tr('editor.tools.cut')}
+      width={260}
+      gap={0.75}
     >
-      <Typography level="title-sm">{tr('editor.tools.cut')}</Typography>
       <SegmentedChoice
         fullWidth
         label={tr('editor.cut.mode')}
@@ -332,18 +334,18 @@ export function CutToolPanel({
         <>
           <Typography level="body-xs" textColor="text.tertiary">{tr('editor.cut.joint')}</Typography>
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 0.75 }}>
-            {grooveField(tr('editor.cut.depth'), groove.depth, grooveSizeLimits, (depth) => ({ ...groove, depth }))}
-            {grooveField(tr('editor.cut.width'), groove.width, grooveSizeLimits, (width) => ({ ...groove, width }))}
+            {grooveField(tr('editor.cut.depth'), groove.depth, grooveSizeLimits, (depth) => ({ depth }))}
+            {grooveField(tr('editor.cut.width'), groove.width, grooveSizeLimits, (width) => ({ width }))}
             {grooveField(tr('editor.cut.depth-play'), groove.depthTolerance, GROOVE_CUT_LIMITS.tolerance,
-              (depthTolerance) => ({ ...groove, depthTolerance }))}
+              (depthTolerance) => ({ depthTolerance }))}
             {grooveField(tr('editor.cut.width-play'), groove.widthTolerance, GROOVE_CUT_LIMITS.tolerance,
-              (widthTolerance) => ({ ...groove, widthTolerance }))}
+              (widthTolerance) => ({ widthTolerance }))}
             {grooveField(tr('editor.cut.flank-angle'), Math.round(groove.flapsAngle * DEGREES_PER_RADIAN),
               GROOVE_CUT_LIMITS.flapsAngleDegrees,
-              (degrees) => ({ ...groove, flapsAngle: degrees / DEGREES_PER_RADIAN }))}
+              (degrees) => ({ flapsAngle: degrees / DEGREES_PER_RADIAN }))}
             {grooveField(tr('editor.cut.taper'), Math.round(groove.grooveAngle * DEGREES_PER_RADIAN),
               GROOVE_CUT_LIMITS.grooveAngleDegrees,
-              (degrees) => ({ ...groove, grooveAngle: degrees / DEGREES_PER_RADIAN }))}
+              (degrees) => ({ grooveAngle: degrees / DEGREES_PER_RADIAN }))}
           </Box>
           {!grooveValid && (
             <Alert size="sm" color="warning" variant="soft" startDecorator={<WarningRoundedIcon />}>
@@ -397,13 +399,13 @@ export function CutToolPanel({
                 fullWidth
                 label={tr('editor.cut.connector-type')}
                 value={connectorSettings.type}
-                onChange={(type) => setConnectorSettings({
-                  ...connectorSettings,
+                onChange={(type) => setConnectorSettings((current) => ({
+                  ...current,
                   type,
                   // Studio forces a dowel to the straight style and disables the control
                   // (`GLGizmoAdvancedCut.cpp:2861`), because its tapered form is a different solid.
-                  style: type === 'dowel' ? 'prism' : connectorSettings.style
-                })}
+                  style: type === 'dowel' ? 'prism' : current.style
+                }))}
                 options={connectorTypeChoices()}
               />
               {connectorSettings.type !== 'snap' && connectorSettings.type !== 'dowel' && (
@@ -411,7 +413,7 @@ export function CutToolPanel({
                   fullWidth
                   label={tr('editor.cut.connector-style')}
                   value={connectorSettings.style}
-                  onChange={(style) => setConnectorSettings({ ...connectorSettings, style })}
+                  onChange={(style) => setConnectorSettings((current) => ({ ...current, style }))}
                   options={connectorStyleChoices()}
                 />
               )}
@@ -420,34 +422,34 @@ export function CutToolPanel({
                   fullWidth
                   label={tr('editor.cut.connector-shape')}
                   value={connectorSettings.shape}
-                  onChange={(shape) => setConnectorSettings({ ...connectorSettings, shape })}
+                  onChange={(shape) => setConnectorSettings((current) => ({ ...current, shape }))}
                   options={connectorShapeChoices()}
                 />
               )}
               <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 0.75 }}>
-                <NumberField
+                <ClampedNumberField
                   label={tr('editor.cut.size')}
                   value={Math.round(connectorSettings.radius * 200) / 100}
                   limits={connectorSizeLimits}
-                  onChange={(size) => setConnectorSettings({ ...connectorSettings, radius: size / 2 })}
+                  onChange={(size) => setConnectorSettings((current) => ({ ...current, radius: size / 2 }))}
                 />
-                <NumberField
+                <ClampedNumberField
                   label={tr('editor.cut.depth')}
                   value={connectorSettings.height}
                   limits={connectorSizeLimits}
-                  onChange={(height) => setConnectorSettings({ ...connectorSettings, height })}
+                  onChange={(height) => setConnectorSettings((current) => ({ ...current, height }))}
                 />
-                <NumberField
+                <ClampedNumberField
                   label={tr('editor.cut.size-play')}
                   value={connectorSettings.radiusTolerance}
                   limits={CONNECTOR_TOLERANCE_LIMITS}
-                  onChange={(radiusTolerance) => setConnectorSettings({ ...connectorSettings, radiusTolerance })}
+                  onChange={(radiusTolerance) => setConnectorSettings((current) => ({ ...current, radiusTolerance }))}
                 />
-                <NumberField
+                <ClampedNumberField
                   label={tr('editor.cut.depth-play')}
                   value={connectorSettings.heightTolerance}
                   limits={CONNECTOR_TOLERANCE_LIMITS}
-                  onChange={(heightTolerance) => setConnectorSettings({ ...connectorSettings, heightTolerance })}
+                  onChange={(heightTolerance) => setConnectorSettings((current) => ({ ...current, heightTolerance }))}
                 />
               </Box>
             </>
@@ -480,8 +482,9 @@ export function CutToolPanel({
           {orientationRow(cutKeepUpper, sides.upper, cutOrientUpper, setCutOrientUpper)}
         </>
       )}
+      {cutting && cutProgress && <ToolRunProgress progress={cutProgress} />}
       <Stack direction="row" spacing={0.75} justifyContent="flex-end">
-        <Button size="sm" variant="plain" color="neutral" disabled={cutting} onClick={onCancel}>
+        <Button size="sm" variant="plain" color="neutral" onClick={cutting ? onCancelRun : onCancel}>
           {tr('common.cancel')}
         </Button>
         <Button
@@ -494,6 +497,6 @@ export function CutToolPanel({
           {tr('editor.tools.cut')}
         </Button>
       </Stack>
-    </Sheet>
+    </EditorToolPanelFrame>
   )
 }

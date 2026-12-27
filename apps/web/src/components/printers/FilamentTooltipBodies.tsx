@@ -45,8 +45,8 @@ export function AmsSlotTooltipBody({ slot, slotLabel, printerId, amsId, slotId }
   // Header band is the actual filament colour (bambuddy-style). Pick a
   // contrasting text colour so light filaments stay readable. Empty
   // slots fall back to a neutral surface.
-  const headerBg = filamentBackground(filament.colors, slot.color, 'var(--joy-palette-neutral-800)')
-  const headerFg = filamentTextColor(filament.colors, slot.color, 'var(--joy-palette-text-primary)')
+  const headerBg = filamentBackground(filament.colors, slot.color, 'var(--joy-palette-neutral-800)', slot.opacity)
+  const headerFg = filamentTextColor(filament.colors, slot.color, 'var(--joy-palette-text-primary)', slot.opacity)
   return (
     <Stack
       sx={{
@@ -124,8 +124,8 @@ export function ExternalSpoolTooltipBody({ spool, label, printerId }: { spool: E
     remainPercent: spool.remainPercent
   })
   const remainGrams = hasFilament && spool.remainPercent != null ? Math.round(spool.remainPercent * 10) : null
-  const headerBg = filamentBackground(filament.colors, spool.color, 'var(--joy-palette-neutral-800)')
-  const headerFg = filamentTextColor(filament.colors, spool.color, 'var(--joy-palette-text-primary)')
+  const headerBg = filamentBackground(filament.colors, spool.color, 'var(--joy-palette-neutral-800)', spool.opacity)
+  const headerFg = filamentTextColor(filament.colors, spool.color, 'var(--joy-palette-text-primary)', spool.opacity)
 
   return (
     <Stack

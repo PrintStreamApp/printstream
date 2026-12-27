@@ -4,10 +4,11 @@
  * process, type, and transform changes run before layout/removal so an edit
  * cannot drift to a different volume when the component order changes.
  */
-import { isProcessSettingKey } from '../process-settings.js'
+import { isProcessSettingKey, serializeProcessSettingValue } from '../process-settings.js'
 import { setObjectLevelExtruderMetadata, sharedCarryingPartExtruderOfBlock } from '../repairs/object-extruder.js'
 import type {
   SceneEditPartFilament,
+  SceneEditPartName,
   SceneEditPartProcessOverride,
   SceneEditPartTransform,
   SceneEditRemovedPart,
@@ -194,7 +195,7 @@ export function applyPartProcessOverrides(
       // structural metadata (matrix, source_offset_*, name, extruder) must not clobber, or
       // duplicate, the part's real entries, which the strip above deliberately preserved.
       const injected = Object.entries(partOverrides).filter(([key]) => isProcessSettingKey(key)).map(([key, value]) => {
-        const serialized = Array.isArray(value) ? value.join(';') : value
+        const serialized = serializeProcessSettingValue(key, value)
         return `\n      <metadata key="${escapeXmlAttribute(key)}" value="${escapeXmlAttribute(serialized)}"/>`
       }).join('')
       return `<part${partAttrs}>${injected}${stripped}</part>`
@@ -254,6 +255,37 @@ export function applyPartTypeChanges(
       return `<part${partAttrs} subtype="${escapeXmlAttribute(subtype)}">`
     }).replace(/<part\b[^>]*>[\s\S]*?<\/part>/g, (partBlock) => stripLegacyVolumeTypeMetadata(partBlock))
   })
+}
+
+/** Rewrite (or insert) the `name` metadata of the parts the user renamed. */
+export function applyPartNames(modelSettingsXml: string, names: SceneEditPartName[], modelXml: string): string {
+  const byObjectPart = new Map<number, Map<number, string>>()
+  for (const { objectId, partIndex, name } of names) {
+    let parts = byObjectPart.get(objectId)
+    if (!parts) { parts = new Map(); byObjectPart.set(objectId, parts) }
+    parts.set(partIndex, name)
+  }
+  const componentIdsByObject = parseObjectComponentIds(modelXml)
+  return modelSettingsXml.replace(/<object\b([^>]*)>[\s\S]*?<\/object>/g, (objectBlock, attrs: string) => {
+    const objectId = Number.parseInt(parseAttrs(attrs).id ?? '', 10)
+    const byOrdinal = byObjectPart.get(objectId)
+    if (!byOrdinal) return objectBlock
+    const parts = resolvePartTargets(objectBlock, componentIdsByObject.get(objectId), byOrdinal)
+    let partIndex = -1
+    return objectBlock.replace(/<part\b[^>]*>[\s\S]*?<\/part>/g, (partBlock) => {
+      partIndex += 1
+      const name = parts.get(partIndex)
+      return name == null ? partBlock : setPartNameMetadata(partBlock, name)
+    })
+  })
+}
+
+function setPartNameMetadata(partBlock: string, name: string): string {
+  const metadata = `<metadata key="name" value="${escapeXmlAttribute(name)}"/>`
+  const existing = /<metadata\s+key="name"\s+value="[^"]*"\s*\/>/
+  // As functions, so that a `$` in the name is not read as a replacement pattern.
+  if (existing.test(partBlock)) return partBlock.replace(existing, () => metadata)
+  return partBlock.replace(/<part\b[^>]*>/, (tag) => `${tag}\n      ${metadata}`)
 }
 
 /**

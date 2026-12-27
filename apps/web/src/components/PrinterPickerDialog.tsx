@@ -20,6 +20,14 @@
  * free, and `meta` stays purely surface-specific. The subscription strips telemetry (see
  * usePrinterStatuses) and every caller mounts this dialog only while it is open, so status ticks
  * cannot thrash a closed picker or its dropdowns.
+ *
+ * Its view is remembered like every other list surface: sort, grouping, page size and the model
+ * and nozzle filters persist through `usePrinterPickerPreferences`, and the tag filter through
+ * `useTagFilter`. Because callers mount it only while open, those must live in storage, not
+ * component state, or they reset on every opening. Those remembered filters never hide the
+ * printer the caller already has selected. It offers no pin: a sticky toolbar uses the
+ * page's offset, which misplaces it inside a dialog (ui-conventions), and the dialog's own body
+ * already scrolls under the toolbar.
  */
 import { useTagFilter } from '../hooks/useTagFilter'
 import { EntityTagChips } from './tags/EntityTagChips'
@@ -39,6 +47,7 @@ import { usePrinterStatuses } from '../hooks/usePrinterStatuses'
 import { formatStageLabel } from '../lib/printersViewHelpers'
 import { formatPrinterModelLabel, plateTypeDisplayLabel } from '../lib/slicingPresetMatching'
 import { useTr } from '../localization/i18n'
+import { PRINTER_PICKER_PAGE_SIZES, usePrinterPickerPreferences } from './usePrinterPickerPreferences'
 
 /** One selectable machine, plus whatever the calling surface knows about it. */
 export interface PrinterPickerEntry {
@@ -51,9 +60,6 @@ export interface PrinterPickerEntry {
   /** Why this machine cannot be chosen. Present = the row is disabled and says so. */
   disabledReason?: string
 }
-
-const PAGE_SIZE_VALUES = [10, 25, 50]
-type PrinterSort = 'match' | 'name' | 'model'
 
 export function PrinterPickerDialog({
   open,
@@ -82,15 +88,7 @@ export function PrinterPickerDialog({
   const tagFilter = useTagFilter('printer', 'printerPicker', 'printer-picker')
   const { matches: matchesTags, searchText: tagSearchText } = tagFilter
   const [search, setSearch] = useState('')
-  const [models, setModels] = useState<string[]>([])
-  const [nozzleSizes, setNozzleSizes] = useState<string[]>([])
-  // Ungrouped by default: every row carries its own model chip, so the group headings add
-  // little until a farm is large enough that the user reaches for them deliberately.
-  const [group, setGroup] = useState<'none' | 'model'>('none')
   const hasRanks = entries.some((entry) => entry.rank != null)
-  const [sort, setSort] = useState<PrinterSort>(hasRanks ? 'match' : 'name')
-  const [direction, setDirection] = useState<'asc' | 'desc'>('asc')
-  const [pageSize, setPageSize] = useState(25)
   const [page, setPage] = useState(1)
 
   const statuses = usePrinterStatuses({ ignoreTelemetry: true })
@@ -120,15 +118,51 @@ export function PrinterPickerDialog({
     [hardwareById]
   )
 
+  const sortOptions = useMemo(() => [
+    ...(hasRanks ? [{ value: 'match' as const, label: tr('printer.picker.sort-best-match') }] : []),
+    { value: 'name' as const, label: tr('printer.picker.sort-name') },
+    { value: 'model' as const, label: tr('printer.picker.sort-model') }
+  ], [hasRanks, tr])
+
+  // Sort, grouping, page size and facet filters persist (see usePrinterPickerPreferences); the
+  // search text and the page index reset on every opening, like every other directory surface.
+  const {
+    sortBy: sort,
+    sortDirection: direction,
+    sortProps,
+    group,
+    groupingAvailable,
+    setGroup,
+    pageSize,
+    setPageSize,
+    models,
+    setModels,
+    nozzleSizes,
+    setNozzleSizes,
+    clearFilters
+  } = usePrinterPickerPreferences({
+    hasRanks,
+    sortOptions,
+    sortAriaLabel: tr('printer.picker.sort-printers'),
+    modelFacets,
+    nozzleFacets
+  })
+
   const filtered = useMemo(() => {
     const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean)
     return entries.filter((entry) => {
-      if (!matchesTags(entry.printer.id)) return false
       const modelLabel = formatPrinterModelLabel(entry.printer.model)
       const hardware = hardwareById.get(entry.printer.id)
       const nozzleLabels = hardware?.nozzleLabels ?? []
-      if (models.length > 0 && !models.includes(modelLabel)) return false
-      if (nozzleSizes.length > 0 && !nozzleLabels.some((label) => nozzleSizes.includes(label))) return false
+      // The remembered filters (tags, model, nozzle) were often set on another surface, so they
+      // never hide the machine this surface already has selected: the operator would otherwise
+      // open the picker and find their current choice missing. The search, typed for this
+      // opening, still narrows it like any other row.
+      if (entry.printer.id !== selectedPrinterId) {
+        if (!matchesTags(entry.printer.id)) return false
+        if (models.length > 0 && !models.includes(modelLabel)) return false
+        if (nozzleSizes.length > 0 && !nozzleLabels.some((label) => nozzleSizes.includes(label))) return false
+      }
       if (terms.length === 0) return true
       // Address included on purpose: on a farm of identically-named machines it is what tells
       // them apart, and it is what an operator has in front of them.
@@ -136,7 +170,7 @@ export function PrinterPickerDialog({
         .filter(Boolean).join(' ').toLowerCase()
       return terms.every((term) => haystack.includes(term))
     })
-  }, [entries, search, models, nozzleSizes, hardwareById, matchesTags, tagSearchText])
+  }, [entries, search, models, nozzleSizes, hardwareById, matchesTags, tagSearchText, selectedPrinterId])
 
   const sorted = useMemo(() => {
     const factor = direction === 'asc' ? 1 : -1
@@ -159,12 +193,6 @@ export function PrinterPickerDialog({
   useEffect(() => {
     setPage(1)
   }, [search, models, nozzleSizes, sort, direction, pageSize, tagFilter.value])
-
-  const sortOptions = useMemo(() => [
-    ...(hasRanks ? [{ value: 'match' as const, label: tr('printer.picker.sort-best-match') }] : []),
-    { value: 'name' as const, label: tr('printer.picker.sort-name') },
-    { value: 'model' as const, label: tr('printer.picker.sort-model') }
-  ], [hasRanks, tr])
 
   // Group headings are drawn from the PAGE, so a heading never promises rows the page does not
   // hold. When grouped, the heading takes over the model duty and the rows drop their model chip.
@@ -192,7 +220,7 @@ export function PrinterPickerDialog({
         <DialogTitle>{title ?? tr('printer.picker.title')}</DialogTitle>
         <Stack spacing={1.5} sx={{ pt: 1, minHeight: 0, flex: 1 }}>
           <DirectoryPrimaryToolbar
-            pinStorageKey="printer-picker"
+            pinnable={false}
             compactControls
             tagFilter={tagFilter}
             searchValue={search}
@@ -201,7 +229,7 @@ export function PrinterPickerDialog({
             searchAriaLabel={tr('printer.picker.search-printers-label')}
             filters={modelFacets.length > 1 || nozzleFacets.length > 1 ? {
               activeCount: models.length + nozzleSizes.length,
-              onClear: () => { setModels([]); setNozzleSizes([]) },
+              onClear: clearFilters,
               clearDisabled: models.length === 0 && nozzleSizes.length === 0,
               children: (
                 <>
@@ -242,7 +270,7 @@ export function PrinterPickerDialog({
                 </>
               )
             } : undefined}
-            grouping={modelFacets.length > 1 ? {
+            grouping={groupingAvailable ? {
               value: group,
               onChange: (value) => setGroup(value),
               options: [
@@ -251,16 +279,11 @@ export function PrinterPickerDialog({
               ]
             } : undefined}
             pageSizeValue={pageSize}
-            pageSizeOptions={PAGE_SIZE_VALUES.map((value) => ({ value, label: tr('printer.picker.per-page', { count: value }) }))}
+            pageSizeOptions={PRINTER_PICKER_PAGE_SIZES.map((value) => ({ value, label: tr('printer.picker.per-page', { count: value }) }))}
             onPageSizeChange={setPageSize}
             pageSizeAriaLabel={tr('printer.picker.printers-per-page')}
             pageSizeRenderValue={(value) => tr('printer.picker.per-page', { count: Number(value) })}
-            sortValue={sort}
-            sortOptions={sortOptions}
-            onSortValueChange={(value) => setSort(value as PrinterSort)}
-            sortDirection={direction}
-            onSortDirectionChange={setDirection}
-            sortAriaLabel={tr('printer.picker.sort-printers')}
+            {...sortProps}
           />
           <ScrollableDialogBody>
             <Stack spacing={0.75}>

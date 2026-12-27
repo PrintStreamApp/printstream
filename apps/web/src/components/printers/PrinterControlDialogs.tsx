@@ -1,6 +1,6 @@
 /**
  * The control/configuration dialogs for a printer card: calibration, the multi-tab controls panel
- * (temperatures, fans, movement, …), and printer settings. Calibration and controls are
+ * (temperatures, fans, movement, …), the nozzle rack, and printer settings. All but settings are
  * control-gated; settings is management-gated. All fire {@link PrinterCommand}s through a single
  * `onCommand`. Grouped out of PrinterCard to keep its render tree focused.
  */
@@ -11,6 +11,8 @@ import type {
   PrinterCommand,
   PrinterStatus
 } from '@printstream/shared'
+import { shouldUnloadBeforeHighTempBedLeveling } from '@printstream/shared'
+import { NozzleRackDialog } from './NozzleRackDialog'
 import { PrinterControlsDialog } from './PrinterControlsDialog'
 import { CalibrationModal, PrinterSettingsDialog } from './PrinterCardDialogs'
 import type { PrinterControlsDialogTab } from '../../lib/printerViewTypes'
@@ -29,6 +31,8 @@ export interface PrinterControlDialogsProps {
   controlCapabilities: ReturnType<typeof getPrinterControlCapabilities>
   controlsInitialTab: PrinterControlsDialogTab
   onCloseControls: () => void
+  nozzleRackOpen: boolean
+  onCloseNozzleRack: () => void
   printerSettingsOpen: boolean
   onClosePrinterSettings: () => void
 }
@@ -47,6 +51,8 @@ export function PrinterControlDialogs({
   controlCapabilities,
   controlsInitialTab,
   onCloseControls,
+  nozzleRackOpen,
+  onCloseNozzleRack,
   printerSettingsOpen,
   onClosePrinterSettings
 }: PrinterControlDialogsProps) {
@@ -55,6 +61,7 @@ export function PrinterControlDialogs({
       {canControlPrinter && calibrationOpen && (
         <CalibrationModal
           capabilities={calibrationCapabilities}
+          unloadBeforeHighTempBed={shouldUnloadBeforeHighTempBedLeveling(printer.model)}
           printerName={printer.name}
           submitting={submitting}
           onClose={onCloseCalibration}
@@ -70,6 +77,17 @@ export function PrinterControlDialogs({
           submitting={submitting}
           onClose={onCloseControls}
           onSubmit={(command) => onCommand(command)}
+        />
+      )}
+      {canControlPrinter && nozzleRackOpen && status?.nozzleRack && (
+        <NozzleRackDialog
+          rack={status.nozzleRack}
+          status={status}
+          printerModel={printer.model}
+          canChangeSpools={canManagePrinter}
+          submitting={submitting}
+          onClose={onCloseNozzleRack}
+          onSubmit={onCommand}
         />
       )}
       {canManagePrinter && printerSettingsOpen && status && (

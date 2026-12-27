@@ -29,6 +29,10 @@ import { readCurrentWorkspaceScopeKey, workspaceQueryKeys } from './workspaceSco
  * tell every reader that the workspace's other jobs are gone. Insertion is at the front to match
  * the API's `createdAt` DESC ordering, and replaces any existing entry so a re-seed cannot
  * duplicate the row. The single-job write has no such hazard and always lands.
+ *
+ * A slice whose result is already cached can finish before the POST answers. Its events then find no
+ * dialog to refresh, and the response says "queued" about a job that is done. So the seed is marked
+ * stale: the dialog draws it at once and asks again as it opens, instead of waiting for the interval.
  */
 export function seedSlicingJob(queryClient: QueryClient, job: SlicingJob): void {
   queryClient.setQueryData<SlicingJobsResponse>(
@@ -38,6 +42,7 @@ export function seedSlicingJob(queryClient: QueryClient, job: SlicingJob): void 
       : current)
   )
   queryClient.setQueryData<SlicingJobResponse>(['slicing-job', job.id], { job })
+  void queryClient.invalidateQueries({ queryKey: ['slicing-job', job.id] })
 }
 
 /**

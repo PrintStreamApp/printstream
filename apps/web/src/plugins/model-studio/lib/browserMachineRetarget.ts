@@ -30,7 +30,7 @@ import {
   buildBuiltinSlicingPresetId,
   canonicalBambuModelKey,
   parseBuiltinSlicingPresetId,
-  resolveRetargetProcessFallback,
+  resolveRetargetProcessReplacement,
   selectFilamentRebindTargets,
   processPresetFitsMachine,
   slicingPresetProvenance,
@@ -205,6 +205,7 @@ export async function buildMachineRetargetPlan(input: MachineRetargetInput): Pro
     customMachineParentName(target.printerProfileId, machine.config),
     input.signal
   )
+  const replacement = chosenProcess ? null : await resolveProcessFallbackForMachine(input, resolvers, machine)
   const plan: MachineRetargetPlan = {
     machineConfig: machine.config,
     printerSettingsId: machine.name,
@@ -213,7 +214,8 @@ export async function buildMachineRetargetPlan(input: MachineRetargetInput): Pro
     // Nothing chosen leaves the project's OWN process, which is right only while that process still
     // fits the machine being authored. When it does not, this is where BambuStudio would have
     // reselected, so it is where we do.
-    processConfig: chosenProcess ?? await resolveProcessFallbackForMachine(input, resolvers, machine),
+    processConfig: chosenProcess ?? replacement?.process ?? null,
+    replacedProcess: replacement?.replaced ?? null,
     processSettingOverrides: target.processSettingOverrides ?? {},
     machineSettingOverrides: target.machineSettingOverrides ?? {},
     filamentRebinds: null
@@ -267,7 +269,7 @@ async function resolveTargetProcessConfig(
 /**
  * The process preset to write when the save chose none and the project's own was authored for a
  * different machine: BambuStudio's printer-switch reselect, whose rule lives in
- * {@link resolveRetargetProcessFallback}.
+ * {@link resolveRetargetProcessReplacement}.
  *
  * Only reached with no process chosen, which is exactly the case the retarget used to leave broken:
  * a `project:` preset resolves to nothing here, so the machine was rewritten while the project kept
@@ -277,9 +279,9 @@ async function resolveProcessFallbackForMachine(
   input: MachineRetargetInput,
   resolvers: RetargetResolvers,
   machine: ResolveMachineConfigResponse
-): Promise<ProfileRecord | null> {
+): ReturnType<typeof resolveRetargetProcessReplacement> {
   if (!input.projectSettings) return null
-  return resolveRetargetProcessFallback({
+  return resolveRetargetProcessReplacement({
     projectSettings: input.projectSettings,
     machineConfig: machine.config,
     printerSettingsId: machine.name,

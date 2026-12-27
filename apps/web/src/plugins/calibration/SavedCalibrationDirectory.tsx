@@ -12,6 +12,7 @@ import { MultiSelectOption } from '../../components/MultiSelectOption'
 import { PaginatedSection } from '../../components/PaginationFooter'
 import { EmptyState } from '../../components/EmptyState'
 import { usePersistentState } from '../../hooks/usePersistentState'
+import { calibrationResultNozzleLabel } from './calibrationNozzleOptions'
 import { calibrationKindLabel, calibrationValueLabel, calibrationPrinterTargetLabel } from './runPresentation'
 import { savedCalibrationDirectionKey, savedCalibrationDirectoryKey, savedCalibrationSortKey } from './storageKeys'
 import { tr, useTr } from '../../localization/i18n'
@@ -89,7 +90,7 @@ export function SavedCalibrationDirectory({ results, runs, printers, children }:
       const run = result.runId ? runById.get(result.runId) : null
       const text = [
         calibrationKindLabel(result.kind), calibrationValueLabel(result.kind, result.value),
-        calibrationPrinterTargetLabel(result, printerNames), ...(modelFacets.get(result.id) ?? []), result.nozzleDiameter,
+        calibrationPrinterTargetLabel(result, printerNames), ...(modelFacets.get(result.id) ?? []), calibrationResultNozzleLabel(result),
         result.scope === 'spool' ? tr('calibration.result.scope-spools') : tr('calibration.result.scope-identity'),
         // Colour names match in English and in the shown language.
         result.brand, result.filamentType, result.materialSubtype, result.colorName, filamentColorDisplayName(result.colorName),

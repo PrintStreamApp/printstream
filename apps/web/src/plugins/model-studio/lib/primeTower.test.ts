@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { LibraryThreeMfPrimeTowerSizing } from '@printstream/shared'
-import { estimateWipeTowerFootprint, wipeTowerMinDepth } from './primeTower'
+import { estimateWipeTowerFootprint, wipeTowerBrim, wipeTowerMinDepth } from './primeTower'
 
 const BAMBU_DEFAULTS: LibraryThreeMfPrimeTowerSizing = {
   wipeVolume: 45,
@@ -53,4 +53,25 @@ test('estimateWipeTowerFootprint non-rib uses prime_tower_width for X and a comp
 
 test('estimateWipeTowerFootprint falls back to a width square when no filaments are purged', () => {
   assert.deepEqual(estimateWipeTowerFootprint(BAMBU_DEFAULTS, 35, 0, 40), { width: 35, depth: 35 })
+})
+
+test('printers that change hotends or extruders purge more, and so does a smooth timelapse', () => {
+  const depth = (extra: object, count: number) => estimateWipeTowerFootprint({ ...BAMBU_DEFAULTS, ...extra }, 35, count, 5).depth
+  const changeVolume = 60
+  assert.equal(depth({ changeVolume }, 3), depth({}, 3), 'an ordinary printer does not ram')
+  assert.ok(depth({ changeVolume, changesHotends: true }, 3) > depth({}, 3))
+  // Two extruders change once per pair of materials, a rack once per material after the first.
+  assert.ok(depth({ changeVolume, extruderCount: 2 }, 2) > depth({ extruderCount: 2 }, 2))
+  assert.ok(depth({ needWipeTower: true, hasSmoothTimelapse: true }, 1) > depth({ needWipeTower: true }, 1))
+})
+
+test('a tower for wrapping detection is never shallower than the slicer makes it', () => {
+  const flat = { ...BAMBU_DEFAULTS, ribWall: false, needWipeTower: true, hasWrappingDetection: true }
+  assert.equal(estimateWipeTowerFootprint(flat, 35, 1, 5).depth, 10)
+})
+
+test('an automatic brim grows with the tower up to 8 mm', () => {
+  const brim = (brimWidth: number | undefined, height: number) => wipeTowerBrim({ ...BAMBU_DEFAULTS, brimWidth }, height)
+  assert.deepEqual([brim(-1, 20), brim(-1, 100), brim(-1, 250)], [1.6, 8, 8])
+  assert.deepEqual([brim(5, 250), brim(0, 250), brim(undefined, 250)], [5, 0, 3])
 })

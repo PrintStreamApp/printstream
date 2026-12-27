@@ -17,9 +17,9 @@ test('the full-screen toggle owns the viewport top-right corner', () => {
   assert.equal(layout.fullScreenToggle.right, VIEWPORT_INSET_PX)
 })
 
-test('the progress bar clears the controls stacked in the corner beside it', () => {
+test('a load failure clears the controls in the corner beside it', () => {
   const standard = previewChromeLayout(base)
-  assert.equal(standard.sceneProgress.right, 52, 'clears the full-screen toggle')
+  assert.equal(standard.loadFailure.right, 52, 'clears the full-screen toggle')
 })
 
 test('the concrete insets are the ones the viewport was built around', () => {
@@ -27,14 +27,14 @@ test('the concrete insets are the ones the viewport was built around', () => {
   // move a control that was positioned by measurement against the real rendered chrome.
   assert.deepEqual(previewChromeLayout(base), {
     fullScreenToggle: { top: 12, right: 12 },
-    sceneProgress: { top: 12, left: 12, right: 52 },
+    loadFailure: { top: 12, left: 12, right: 52 },
     gcodeConflictAlert: { bottom: 108, left: 12, right: 12 }
   })
 })
 
-test('the mobile legend button sits beside full screen and progress clears both', () => {
+test('the mobile legend button sits beside full screen and a load failure clears both', () => {
   const layout = previewChromeLayout({ showLegendToggle: true })
-  assert.equal(layout.sceneProgress.right, 92)
+  assert.equal(layout.loadFailure.right, 92)
 })
 
 test('the view cube footprint restated here still matches the cube itself', () => {

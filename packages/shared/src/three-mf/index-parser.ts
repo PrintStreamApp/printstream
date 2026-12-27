@@ -18,7 +18,14 @@
  * strips anything the schema omits) and bump {@link THREE_MF_INDEX_PARSER_VERSION} so both apps'
  * caches re-derive instead of serving stale indexes.
  */
+import { FEATURE_MATERIAL_KEYS, withoutIgnoredFeatureMaterials } from './ignored-feature-materials.js'
+import { readExtruderNozzleStats } from './nozzle-layout.js'
+import { readProjectNozzleFlows, type ProjectNozzleFlow } from './nozzle-flows.js'
+import { readProjectNozzleSizes } from './nozzle-sizes.js'
+import { plateTimelapseIssues } from './timelapse-issues.js'
+import { isHandMadeFilamentMapMode, modelSettingsCarriesManualFilamentMap, resolveNozzleManualGrouping } from './manual-filament-map.js'
 import type { PrinterModel } from '../printer.js'
+import type { PrinterNozzleFlow } from '../printer-contracts.js'
 import { collectSettingsRepairs } from '../repairs/index.js'
 import type {
   BridgeLibraryThreeMfFilament,
@@ -129,8 +136,22 @@ export { decodeXmlAttributeValue }
  *      without it a project saved on a custom P1P refuses every stock P1P process in the picker
  *      while the engine accepts them. A v43 cache has it on no file, and nothing else about the
  *      entry would invalidate it.
+ * v46: sliced filaments carry `changeSeconds`, the time spent loading and unloading each one, and
+ *      project filaments carry `nozzleDiameter` when the project mixes nozzle sizes.
+ * v47: sliced filaments carry `nozzleFlow` and `directlyUsed`, and the index says whether the file's
+ *      nozzle grouping was made by hand (`filamentGroupingByHand`). An older cache has neither.
+ * v48: BambuStudio's "Nozzle Manual" counts as a grouping made by hand everywhere, and on a
+ *      two-extruder rack printer its filaments name their extruder from `filament_map`. A VALUE
+ *      change: a cached index read such a project's rack hotend number as an extruder.
+ * v49: sliced plates carry `timelapseIssues`, what the slice says about recording a timelapse.
+ * v50: `projectNozzleFlows`, the nozzle flows the project states. An older cache has none, and the
+ *      slice dialog would then slice a High Flow project at Standard.
+ * v51: the SCENE carries each part's `bambuShape`, BambuStudio's own record of SVG artwork. From an
+ *      older cache a part that is written anew would lose it. Same cache reasoning as v31.
+ * v52: the SCENE carries each part's `meshSource`, where its file drew it. From an older cache a
+ *      revised file would be lined up by its middle instead. Same cache reasoning as v31.
  */
-export const THREE_MF_INDEX_PARSER_VERSION = 45
+export const THREE_MF_INDEX_PARSER_VERSION = 52
 
 /**
  * Optional archive entries the index parser can use, passed by name rather than by position.
@@ -233,7 +254,7 @@ export function buildThreeMfIndex(
     : thumbnailPlateFiles.size > 0
       ? buildThumbnailOnlyPlates(thumbnailPlateFiles)
       : [defaultPlate()]
-  const nozzleMap = extractNozzleMapping(projectSettingsJson, sliceInfoXml)
+  const nozzleMap = nozzleManualExtruderMapping(projectSettingsJson, modelSettingsXml) ?? extractNozzleMapping(projectSettingsJson, sliceInfoXml)
   const compatiblePrinterModels = extractCompatiblePrinterModels(projectSettingsJson, sliceInfoXml)
   const bakedProfiles = extractBakedProfileNames(projectSettingsJson)
   const plateType = extractPlateType(projectSettingsJson)
@@ -258,6 +279,7 @@ export function buildThreeMfIndex(
       ].filter((id): id is number => id != null && id > 0)
     )
   ].sort((left, right) => left - right)
+  const featureFilamentIds = parseProjectFeatureFilamentIds(projectSettingsJson, projectFilaments.length)
   const usingSliceInfo = parsedPlates.length > 0
 
   for (const filament of projectFilaments) {
@@ -296,11 +318,16 @@ export function buildThreeMfIndex(
     // can be assigned/mapped, even though we can't tell pre-slice which plates actually use them.
     // Only filaments flagged `filament_is_support` are added, never the support-BASE color, so a
     // regular print colour never appears "used" on a plate whose geometry doesn't use it.
-    if (!usingSliceInfo && projectSupport.enabled) {
-      for (const supportFilamentId of projectSupport.filamentIds) {
-        if (plate.filaments.some((filament) => filament.id === supportFilamentId)) continue
+    // A wall or infill material chosen for the whole project prints on every plate with a model.
+    const addedFilamentIds = usingSliceInfo ? [] : [
+      ...(projectSupport.enabled ? projectSupport.filamentIds : []),
+      ...(plate.objects.length > 0 ? featureFilamentIds : [])
+    ]
+    if (addedFilamentIds.length > 0) {
+      for (const addedFilamentId of addedFilamentIds) {
+        if (plate.filaments.some((filament) => filament.id === addedFilamentId)) continue
         plate.filaments.push({
-          id: supportFilamentId,
+          id: addedFilamentId,
           filamentType: null,
           filamentName: null,
           color: null,
@@ -391,8 +418,9 @@ export function buildThreeMfIndex(
   // nozzle of a dual-nozzle printer (see `filament-print-nozzle.ts`), so the print dialogs and
   // the dispatch guard need this to restrict the trays they accept.
   const projectExtruderCount = extractProjectExtruderCount(projectSettingsJson)
+  const projectNozzleFlows = extractProjectNozzleFlows(projectSettingsJson)
 
-  return { plates, projectFilaments, projectPlateType: plateType, compatiblePrinterModels, supportFilamentIds, geometryOnly, objectExport, needsSettingsRepair, settingsRepairReasons, unrepairableSettingsRepairReasons, projectVersion, slicedWithFilamentTrackSwitch, projectExtruderCount, ...bakedProfiles }
+  return { plates, projectFilaments, projectPlateType: plateType, filamentGroupingByHand: isFilamentGroupingByHand(modelSettingsXml, projectSettingsJson), compatiblePrinterModels, supportFilamentIds, ...(featureFilamentIds.length > 0 ? { featureFilamentIds } : {}), geometryOnly, objectExport, needsSettingsRepair, settingsRepairReasons, unrepairableSettingsRepairReasons, projectVersion, slicedWithFilamentTrackSwitch, projectExtruderCount, ...(projectNozzleFlows.length > 0 ? { projectNozzleFlows } : {}), ...bakedProfiles }
 }
 
 /**
@@ -495,6 +523,81 @@ export function buildDefaultPickFilePath(plateIndex: number): string {
   return `Metadata/pick_${plateIndex}.png`
 }
 
+/** The time a sliced filament spends loading and unloading, as a field to spread; empty when not recorded. */
+function filamentChangeSeconds(attrs: Record<string, string>): { changeSeconds?: number } {
+  const load = numOrNull(attrs.total_load_time)
+  const unload = numOrNull(attrs.total_unload_time)
+  return load == null && unload == null ? {} : { changeSeconds: (load ?? 0) + (unload ?? 0) }
+}
+
+/** The engine's names for a nozzle's flow, as `volume_type` spells them. `Hybrid` names no single one. */
+const SLICED_NOZZLE_FLOWS: Record<string, PrinterNozzleFlow> = {
+  'Standard': 'standard',
+  'High Flow': 'high',
+  'TPU High Flow': 'tpu-high',
+  'TPU285': 'tpu-285',
+  'E3D High Flow': 'e3d-high'
+}
+
+/** The flow of the nozzle a sliced filament prints with, as a field to spread; empty when not recorded. */
+function slicedNozzleFlow(attrs: Record<string, string>): { nozzleFlow?: PrinterNozzleFlow } {
+  const flow = SLICED_NOZZLE_FLOWS[attrs.volume_type ?? '']
+  return flow ? { nozzleFlow: flow } : {}
+}
+
+/**
+ * Whether a sliced filament is printed on its own (`directly_used`), as a field to spread. False
+ * means the plate uses it only as a part of a mixed filament. Empty when the file does not say,
+ * which every reader takes as true, as BambuStudio does.
+ */
+function slicedDirectUse(attrs: Record<string, string>): { directlyUsed?: boolean } {
+  const value = attrs.directly_used
+  return value == null || value === '' ? {} : { directlyUsed: value === 'true' || value === '1' }
+}
+
+/**
+ * Whether the project's nozzle grouping was made by hand rather than worked out by the slicer.
+ * BambuStudio records the mode on each plate, and the project carries one of its own. A hand-made
+ * grouping is the only one worth carrying into the next slice: an automatic one is just the last
+ * result, and the slicer works it out again.
+ */
+function isFilamentGroupingByHand(modelSettingsXml: string | null, projectSettingsJson: string | null): boolean {
+  if (modelSettingsXml && modelSettingsCarriesManualFilamentMap(modelSettingsXml)) return true
+  // The project's own mode counts beside the plates': a save here records a hand-made grouping
+  // there (`applyFilamentGroupingOriginToProjectSettings`) while the plates keep what they said.
+  try {
+    return isHandMadeFilamentMapMode((JSON.parse(projectSettingsJson ?? '{}') as Record<string, unknown>).filament_map_mode)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The nozzle each filament of a "Nozzle Manual" project prints on, at the level a two-extruder
+ * machine lets us keep it: the extruder. There `filament_nozzle_map` counts hotends of the rack, so
+ * reading it as an extruder would send a material to a nozzle the printer does not have; the
+ * project's `filament_map` names the extruder. Null for any other project.
+ */
+function nozzleManualExtruderMapping(projectSettingsJson: string | null, modelSettingsXml: string | null): Map<number, number> | null {
+  let settings: Record<string, unknown>
+  try {
+    settings = JSON.parse(projectSettingsJson ?? '') as Record<string, unknown>
+  } catch {
+    return null
+  }
+  if (!settings || typeof settings !== 'object') return null
+  const grouping = resolveNozzleManualGrouping(settings, modelSettingsXml)
+  if (!grouping || !('keptByExtruder' in grouping)) return null
+
+  const physicalExtruderMap = stringArray(settings.physical_extruder_map)
+  const mapping = new Map<number, number>()
+  grouping.keptByExtruder.forEach((extruder, slot) => {
+    const target = numberAt(physicalExtruderMap, Number(extruder) - 1)
+    if (target !== null) mapping.set(slot + 1, normalizeProjectNozzleTarget(target, physicalExtruderMap))
+  })
+  return mapping
+}
+
 /**
  * Parse Bambu Studio's `slice_info.config` XML. Format (excerpt):
  *
@@ -534,7 +637,10 @@ function parseSliceInfo(xml: string): BridgeLibraryThreeMfPlate[] {
         nozzleDiameter: normalizeNozzleDiameter(attrs.nozzle_diameter),
         chamberTemperature: null,
         usedGrams: numOrNull(attrs.used_g),
-        usedMeters: numOrNull(attrs.used_m)
+        usedMeters: numOrNull(attrs.used_m),
+        ...filamentChangeSeconds(attrs),
+        ...slicedNozzleFlow(attrs),
+        ...slicedDirectUse(attrs)
       })
     }
     const objects: BridgeLibraryThreeMfObject[] = []
@@ -571,7 +677,8 @@ function parseSliceInfo(xml: string): BridgeLibraryThreeMfPlate[] {
       filaments,
       objects,
       prediction: numOrNull(meta.get('prediction')),
-      weight: numOrNull(meta.get('weight'))
+      weight: numOrNull(meta.get('weight')),
+      ...plateTimelapseIssues(block)
     })
   }
   plates.sort((a, b) => a.index - b.index)
@@ -615,6 +722,7 @@ export function parseProjectFilaments(json: string): BridgeLibraryThreeMfProject
   // renders a bare number or supplies its own symbol; do not invent a currency field here.
   const costs = nullableNumberArray(record.filament_cost)
   const mixedFilaments = parseProjectMixedFilaments(record)
+  const nozzleSizes = readProjectNozzleSizes(record)
   // Every parallel array counts toward the slot total, including the support/soluble
   // flags: omitting them truncated the filament list whenever they were the longest,
   // and those flags now drive preset filtering (`resolveDisplayFilamentType`).
@@ -639,7 +747,9 @@ export function parseProjectFilaments(json: string): BridgeLibraryThreeMfProject
       // display, and this is the identity side. Consumers normalize when they render.
       filamentVendor: vendors[i]?.trim() || null,
       color: normalizeColor(colors[i]),
+      ...colorOpacity(colors[i]),
       nozzleId: null,
+      ...(nozzleSizes?.[i] ? { nozzleDiameter: nozzleSizes[i] } : {}),
       chamberTemperature: chamberTemperatures[i] ?? null,
       isSupport: configFlag(supportFlags[i]),
       isSoluble: configFlag(solubleFlags[i]),
@@ -648,6 +758,13 @@ export function parseProjectFilaments(json: string): BridgeLibraryThreeMfProject
     })
   }
   return out
+}
+
+/** How solid a colour written as `#RRGGBBAA` is; nothing for an opaque one or one without alpha. */
+function colorOpacity(value: string | undefined): { opacity?: number } {
+  const alpha = /^#?[0-9a-f]{6}([0-9a-f]{2})$/i.exec(value?.trim() ?? '')?.[1]
+  const opacity = alpha === undefined ? 1 : Number((Number.parseInt(alpha, 16) / 255).toFixed(2))
+  return opacity < 1 ? { opacity } : {}
 }
 
 /**
@@ -755,6 +872,16 @@ export function extractProjectExtruderCount(projectSettingsJson: string | null):
   if (!parsed || typeof parsed !== 'object') return null
   const raw = (parsed as Record<string, unknown>).nozzle_diameter
   return Array.isArray(raw) && raw.length > 0 ? raw.length : null
+}
+
+/** The nozzle flows the project states ({@link readProjectNozzleFlows}); empty for unreadable settings. */
+function extractProjectNozzleFlows(projectSettingsJson: string | null): ProjectNozzleFlow[] {
+  if (!projectSettingsJson) return []
+  try {
+    return readProjectNozzleFlows(JSON.parse(projectSettingsJson) as Record<string, unknown>)
+  } catch {
+    return []
+  }
 }
 
 /**
@@ -958,7 +1085,7 @@ function extractLegacyNozzleMapping(
   const hasSliceFilamentAssignments = sliceFilamentIds.length > 0
 
   const mapping = new Map<number, number>()
-  const activeExtruders = stringArray(record.extruder_nozzle_stats).map((stats) =>
+  const activeExtruders = readExtruderNozzleStats(record).map((stats) =>
     stats
       .split('|')
       .map((entry) => entry.split('#')[1] ?? '')
@@ -1243,7 +1370,11 @@ function normalizePrinterModelId(value: string | undefined): PrinterModel | null
     H2DPRO: 'H2DPRO',
     O1C: 'H2C',
     O1C2: 'H2C',
-    H2S: 'H2S'
+    H2S: 'H2S',
+    N10: 'H3C',
+    'N10-V2': 'H3C',
+    N11: 'P3C',
+    'N11-V2': 'P3C'
   }
   return mapped[key] ?? null
 }
@@ -1278,6 +1409,8 @@ export function normalizePrinterModelName(value: string | undefined): PrinterMod
   if (canonical.includes('A1 MINI') || canonical.includes('A1MINI')) return 'A1mini'
   if (/(^|[^A-Z0-9])A1($|[^A-Z0-9])/.test(canonical)) return 'A1'
   if (canonical.includes('H2C')) return 'H2C'
+  if (canonical.includes('H3C')) return 'H3C'
+  if (canonical.includes('P3C')) return 'P3C'
   if (canonical.includes('H2D PRO') || canonical.includes('H2DPRO')) return 'H2DPRO'
   if (canonical.includes('H2S')) return 'H2S'
   if (canonical.includes('H2D')) return 'H2D'
@@ -1480,6 +1613,23 @@ function parseModelSettingsObjectFilamentIds(
     if (extruderIds.size > 0) objectExtrudersById.set(objectId, [...extruderIds].sort((left, right) => left - right))
   }
   return objectExtrudersById
+}
+
+/**
+ * Materials the whole project prints its walls or infill with, which BambuStudio allows since 2.9.1.
+ * A number past the material list means none, as it does there.
+ */
+function parseProjectFeatureFilamentIds(projectSettingsJson: string | null, filamentCount: number): number[] {
+  if (!projectSettingsJson) return []
+  try {
+    const record = withoutIgnoredFeatureMaterials((JSON.parse(projectSettingsJson) ?? {}) as Record<string, unknown>)
+    const ids = FEATURE_MATERIAL_KEYS
+      .map((key) => positiveConfigIntValue(record[key]))
+      .filter((id): id is number => id != null && id <= filamentCount)
+    return [...new Set(ids)].sort((left, right) => left - right)
+  } catch {
+    return []
+  }
 }
 
 function parseProjectSupportConfig(projectSettingsJson: string | null): ModelSettingsSupportConfig {

@@ -13,11 +13,13 @@
  * history + thumbnail hooks) stay declared in EditorView and are threaded in as refs/params;
  * module-level paint helpers/types are imports below, not params.
  */
+import { brushRadiusFor, DEFAULT_BRUSH_RADIUS_MM, DEFAULT_HEIGHT_BAND_MM } from './lib/paintBrushLimits'
+import { meshPaintKey } from './lib/meshPaintKey'
 import { remapBaseMaterialPaint } from './lib/materialReplacement'
 import { attachEditorPaintOverlay, effectiveEditorPaintCodes } from './lib/editorPaintOverlay'
 import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
 import * as THREE from 'three'
-import { isNonRenderableThreeMfPartSubtype } from '@printstream/shared'
+import { isNonRenderableThreeMfPartSubtype, MAX_PROJECT_FILAMENTS } from '@printstream/shared'
 import {
   disposeObject3D,
   getGeometryTrianglePaint,
@@ -120,31 +122,6 @@ export interface EditorPaint {
   clearSelectedPaint: () => void
 }
 
-/**
- * Which paint state a tagged mesh reads and writes, whichever KIND of geometry it is.
- *
- * The tag is the single thing that makes a mesh paintable: the hit test builds its raycast set from
- * it, so an untagged mesh is not even a candidate. Its two shapes are the two identity spaces the
- * editor already has -- a baked part is an object plus the MESH it draws (parts sharing a mesh share
- * their paint, which is BambuStudio's behaviour), a session-added volume owns its mesh outright and
- * is named by the import that carries it.
- *
- * Resolved in one place because three call sites need the answer and each getting it from the tag
- * itself is how the volume case was missed: `paintMesh` and `effectivePaintCodes` both read the
- * baked shape directly and returned early on anything else, so painting a volume ran, updated
- * nothing, and drew nothing.
- */
-function meshPaintKey(mesh: THREE.Mesh): string | null {
-  const ref = mesh.userData.supportPaintPart as
-    | { objectId: number; componentObjectId: number }
-    | { addedPartImportId: string }
-    | undefined
-  if (!ref) return null
-  return 'addedPartImportId' in ref
-    ? addedPartPaintKey(ref.addedPartImportId)
-    : supportPaintKey(ref.objectId, ref.componentObjectId)
-}
-
 export function useEditorPaint(params: EditorPaintParams): EditorPaint {
   const {
     gizmoMode,
@@ -162,11 +139,9 @@ export function useEditorPaint(params: EditorPaintParams): EditorPaint {
   // Support-paint brush: enforce/block/erase + radius (mm). Read via refs inside the
   // viewport's pointer handlers so strokes never re-bind the scene effect.
   const [paintBrushMode, setPaintBrushMode] = useState<SupportPaintBrushMode>('enforcer')
-  const [paintBrushRadius, setPaintBrushRadius] = useState(3)
+  const [paintBrushRadius, setPaintBrushRadius] = useState(DEFAULT_BRUSH_RADIUS_MM)
   const paintBrushModeRef = useRef(paintBrushMode)
   paintBrushModeRef.current = paintBrushMode
-  const paintBrushRadiusRef = useRef(paintBrushRadius)
-  paintBrushRadiusRef.current = paintBrushRadius
   // Paint tool (Bambu's tool row): circle/sphere brush, smart fill, single triangle,
   // height range. The selection is shared across channels; channels that lack the
   // selected tool fall back to the circle brush (see effectivePaintTool).
@@ -178,7 +153,7 @@ export function useEditorPaint(params: EditorPaintParams): EditorPaint {
   const paintSmartAngleRef = useRef(paintSmartAngle)
   paintSmartAngleRef.current = paintSmartAngle
   // Height range: band height (mm) painted upward from the clicked point.
-  const [paintHeightRange, setPaintHeightRange] = useState(1)
+  const [paintHeightRange, setPaintHeightRange] = useState(DEFAULT_HEIGHT_BAND_MM)
   const paintHeightRangeRef = useRef(paintHeightRange)
   paintHeightRangeRef.current = paintHeightRange
   // Edge detection (colour brushes): strokes stop at edges sharper than the smart
@@ -205,6 +180,9 @@ export function useEditorPaint(params: EditorPaintParams): EditorPaint {
   const activePaintChannel = paintChannelForGizmoMode(gizmoMode)
   const activePaintChannelRef = useRef(activePaintChannel)
   activePaintChannelRef.current = activePaintChannel
+  const effectiveBrushRadius = brushRadiusFor(activePaintChannel, paintBrushRadius)
+  const paintBrushRadiusRef = useRef(effectiveBrushRadius)
+  paintBrushRadiusRef.current = effectiveBrushRadius
   // The tool actually in effect for the active channel (channels without the selected
   // tool fall back to the circle brush; the shared selection is kept for when the user
   // returns to a channel that has it).
@@ -352,7 +330,7 @@ export function useEditorPaint(params: EditorPaintParams): EditorPaint {
     if (mode === 'eraser') paintState = 0
     else if (channel === 'color') {
       const filamentId = paintColorFilamentIdRef.current
-      if (filamentId == null || filamentId < 1 || filamentId > 15) return
+      if (filamentId == null || filamentId < 1 || filamentId > MAX_PROJECT_FILAMENTS) return
       paintState = filamentId
     } else paintState = mode === 'enforcer' ? 1 : 2
 
@@ -501,7 +479,7 @@ export function useEditorPaint(params: EditorPaintParams): EditorPaint {
     if (mode === 'eraser') paintState = 0
     else if (channel === 'color') {
       const filamentId = paintColorFilamentIdRef.current
-      if (filamentId == null || filamentId < 1 || filamentId > 15) return null
+      if (filamentId == null || filamentId < 1 || filamentId > MAX_PROJECT_FILAMENTS) return null
       paintState = filamentId
     } else paintState = mode === 'enforcer' ? 1 : 2
 
@@ -613,7 +591,7 @@ export function useEditorPaint(params: EditorPaintParams): EditorPaint {
     paintBrushMode,
     setPaintBrushMode,
     paintBrushModeRef,
-    paintBrushRadius,
+    paintBrushRadius: effectiveBrushRadius,
     setPaintBrushRadius,
     paintBrushRadiusRef,
     paintTool,

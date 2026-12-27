@@ -21,10 +21,15 @@
  *
  * Counterpart: `apps/web/src/components/library/SliceFileModal.tsx` (the workspace controller).
  */
+import { useMeasuredMixes } from '../../lib/measuredMixes'
+import type { MeasuredMixTable } from '@printstream/shared'
+import { toolheadsForSave } from '../../lib/nozzleFlowOptions'
+import { resolveMixedNozzleTarget } from '../../lib/mixedNozzleSizes'
 import { tr } from '../../localization/i18n'
 import { useProcessMaterialTransactions } from '../../components/library/useProcessMaterialTransactions'
 import { memoizeProcessPresetResolver } from '../../lib/projectProcessResolver'
 import { resolveSliceDisabledReason } from '../../lib/slicingPresetSelection'
+import { fileFilamentOpacities, fileFilamentTypes, findSliceBlockingMix, NO_MIX_IN_USE } from '../../components/library/mixedMaterialOptions'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { useNavigate } from 'react-router-dom'
@@ -32,7 +37,7 @@ import type {
   SlicingManualProfileTarget,
   SlicingPresetSummary
 } from '@printstream/shared'
-import { isProjectNewerThanSlicer, isProjectSlicingPresetId } from '@printstream/shared'
+import { isProjectNewerThanSlicer, isProjectSlicingPresetId, printerModelHasDirectRack, randomUUID } from '@printstream/shared'
 import {
   buildProcessFilamentChoices,
   buildProjectSlicingPresets,
@@ -201,7 +206,7 @@ export function useLocalSliceSettingsController(params: LocalSliceSettingsContro
     selectedPrinterModel, selectPrinterModel,
     printerModelOptions, printerProfileId, selectedMachineProfile, selectPrinterProfile, targetPrinterModel,
     nozzleDiameter, setNozzleDiameter, nozzleDiameterOptions, selectedNozzleDiameters,
-    nozzleFlow, setNozzleFlow,
+    nozzleFlows, setNozzleFlow, projectNozzleFlows, nozzleFlowOptions,
     plateType, handlePlateTypeChange, plateTypeOptions,
     selectableMachineProfiles, printerCompatibleProcessProfiles,
     conflicts: targetConflicts,
@@ -278,8 +283,7 @@ export function useLocalSliceSettingsController(params: LocalSliceSettingsContro
   // Resolve the project's OWN preset in the current engine to derive its deltas, so a machine switch
   // carries them onto the new preset, the same mechanism as the workspace host, via the resolver.
   // Project is the lifetime key, including two opens with identical names.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const processProjectScope = useMemo(() => crypto.randomUUID(), [project])
+  const processProjectScope = useMemo(randomUUID, [project])
   const projectProcessResolveQuery = useQuery({
     queryKey: ['local-project-process-carry', projectProcessProfileId, processProjectScope, selectedSlicerTargetId, localProfiles],
     queryFn: () => resolveProcessConfig({ processProfileId: projectProcessProfileId as string, targetId: selectedSlicerTargetId || null, sourceFileId: null }),
@@ -295,7 +299,7 @@ export function useLocalSliceSettingsController(params: LocalSliceSettingsContro
     compatibleProcessProfiles, selectedProcessProfile,
     processProfileId, setProcessProfileId,
     processSettingOverrides, setProcessSettingOverrides,
-    processProfileSelectionTouchedRef
+    processProfileSelectionTouchedRef, replacedProcessProfileName
   } = useProcessProfileSelection({
     processProfiles,
     printerCompatibleProcessProfiles,
@@ -344,20 +348,29 @@ export function useLocalSliceSettingsController(params: LocalSliceSettingsContro
     setObjectProcessOverrides((current) => permutePerObjectFilamentIndexOverrides(current, remap))
   }, [readLoadedProcessConfig, setProcessSettingOverrides])
   // Declared BEFORE the material core: it feeds the core's nozzle-validity clamp.
-  const sliceToolheads = useMemo(() => buildSliceDialogToolheads(nozzleDiameter, nozzleFlow, undefined, selectedPrinterModel), [nozzleDiameter, nozzleFlow, selectedPrinterModel])
+  const sliceToolheads = useMemo(() => buildSliceDialogToolheads(nozzleDiameter, nozzleFlows, undefined, selectedPrinterModel, projectNozzleFlows, nozzleFlowOptions), [nozzleDiameter, nozzleFlows, selectedPrinterModel, projectNozzleFlows, nozzleFlowOptions])
+  const engineVersion = slicerTargets.find((target) => target.id === selectedSlicerTargetId)?.version
+  const measuredMixesRef = useRef<MeasuredMixTable | null>(null)
+  const mixedNozzles = useMemo(
+    () => resolveMixedNozzleTarget({ model: selectedPrinterModel, mainSize: nozzleDiameter, sizes: nozzleDiameterOptions, machineProfiles, engineVersion }),
+    [selectedPrinterModel, nozzleDiameter, nozzleDiameterOptions, machineProfiles, engineVersion]
+  )
   const {
-    projectFilaments,
+    materialNozzleSizes,
+    projectFilaments, nextMaterialId,
     filamentMaterialOptionIds,
     filamentColors, setFilamentColors,
-    filamentToolheadIds, setFilamentToolheadIds,
+    filamentToolheadIds, setFilamentToolheadIds, filamentGroupingByHand, forcedToolheadId, handFilamentGroupingToSlicer,
     filamentMaterialTypeFilters, setFilamentMaterialTypeFilters,
     filamentSettingOverridesById, setFilamentSettingOverridesById,
-    handleAddFilament, handleSyncFilaments, handleUpsertMixedFilament, handleRemoveFilament, handleReorderFilament, handleMaterialOptionChange,
+    handleAddFilament, handleSyncFilaments, handleUpsertMixedFilament, handleReplaceWithMixedFilament, handleRemoveFilament, handleReorderFilament, handleMaterialOptionChange,
     materialEditListenerRef,
     desiredFilaments, filamentMappingResult,
     onProjectSaved: handleProjectSaved,
     materialSnapshot, restoreMaterialSnapshot
   } = useMaterialSlots({
+    mixedNozzles,
+    measuredMixesRef,
     catalogueReady: (profilesQuery.data?.length ?? 0) > 0,
     file,
     bakedIndex,
@@ -371,6 +384,8 @@ export function useLocalSliceSettingsController(params: LocalSliceSettingsContro
     onFilamentRemoved: handleFilamentIndexRemap,
     onFilamentReordered: handleFilamentIndexPermute
   })
+  // Only a project with a mix needs the measurements before the mixing dialog opens.
+  measuredMixesRef.current = useMeasuredMixes(selectedSlicerTargetId, projectFilaments.some((filament) => filament.mixedFilament), '/api/public/slicing/measured-mixes')
   const materialTransactions = useProcessMaterialTransactions({
     resolve: resolveProcessConfig,
     request: { processProfileId, targetId: selectedSlicerTargetId || null, sourceFileId: null },
@@ -378,13 +393,13 @@ export function useLocalSliceSettingsController(params: LocalSliceSettingsContro
     actions: {
       onRemoveFilament: handleRemoveFilament,
       onReorderFilament: handleReorderFilament,
-      onSyncFilaments: handleSyncFilaments
+      onSyncFilaments: handleSyncFilaments,
+      onReplaceWithMixedFilament: handleReplaceWithMixedFilament
     }
   })
   const materialToolheadOptions = useMemo(() => {
-    const toolheads = buildSliceDialogToolheads(nozzleDiameter, nozzleFlow, undefined, selectedPrinterModel)
-    return toolheads.length > 1 ? toolheads : []
-  }, [nozzleDiameter, nozzleFlow, selectedPrinterModel])
+    return sliceToolheads.length > 1 ? sliceToolheads : []
+  }, [sliceToolheads])
 
   // Choices for the global process dialog's filament-index settings + suggestion prompt.
   // Plate 0 = all-plates: the editor targets no single plate, exactly as the library editor
@@ -427,7 +442,7 @@ export function useLocalSliceSettingsController(params: LocalSliceSettingsContro
         printerModel: selectedPrinterModel,
         plateType,
         nozzleDiameters: selectedNozzleDiameters,
-        toolheads: sliceToolheads,
+        toolheads: toolheadsForSave(sliceToolheads, nozzleFlows),
         processProfileId,
         processSettingOverrides: Object.keys(processSettingOverrides).length > 0 ? processSettingOverrides : undefined,
         filamentMappings: filamentMappingResult.mappings
@@ -461,8 +476,28 @@ export function useLocalSliceSettingsController(params: LocalSliceSettingsContro
   const [allowNewerProjectFile, setAllowNewerProjectFile] = useState(false)
   const slicerDataReady = Boolean(targetsQuery.data) && !profilesQuery.isLoading && (profilesQuery.data?.length ?? 0) > 0
 
+  // Set by the settings panel, which resolves what each material's profile allows.
+  const [unprintableGrouping, setUnprintableGrouping] = useState(false)
+  // What the file says each material is made of, for one whose preset is not resolved.
+  const fileMaterialTypes = useMemo(() => fileFilamentTypes(bakedIndex.projectFilaments), [bakedIndex])
+  const fileMaterialOpacities = useMemo(() => fileFilamentOpacities(bakedIndex.projectFilaments), [bakedIndex])
+  // A mix can break after it was made (a part removed, re-typed or moved to another nozzle size).
+  // One the slicer would refuse stops the slice here, where the reason can be given. One that only
+  // matters when something prints with it is judged by the editor, which knows its plates
+  // (`useEditorMixStop`).
+  const brokenMix = useMemo(() => findSliceBlockingMix({
+    projectFilaments,
+    materialOptions,
+    materialOptionIds: filamentMaterialOptionIds,
+    materialTypeFilters: filamentMaterialTypeFilters,
+    colors: filamentColors,
+    nozzleSizes: materialNozzleSizes?.byId ?? null,
+    fileTypes: fileMaterialTypes
+  }, NO_MIX_IN_USE), [projectFilaments, materialOptions, filamentMaterialOptionIds, filamentMaterialTypeFilters, filamentColors, materialNozzleSizes?.byId, fileMaterialTypes])
   const slicingReady = slicerDataReady && !profilesQuery.isError && retargetTarget !== null
     && selectedProcessProfile !== null && filamentMappingResult.unresolved.length === 0
+    && !unprintableGrouping
+    && brokenMix === null
     && (!projectIsNewerThanSlicer || allowNewerProjectFile)
   const sliceDisabledReason = resolveSliceDisabledReason({
     canSlice: slicingReady,
@@ -481,6 +516,8 @@ export function useLocalSliceSettingsController(params: LocalSliceSettingsContro
       .filter((slot) => slot.reason === 'staleSelection')
       .map((slot) => projectFilaments.findIndex((filament) => filament.projectFilamentId === slot.projectFilamentId) + 1),
     missingFilamentToolhead: false,
+    unprintableGrouping,
+    brokenMix,
     targetMode: 'manualProfile',
     printerId: '',
     submitting: false
@@ -537,7 +574,9 @@ export function useLocalSliceSettingsController(params: LocalSliceSettingsContro
     nozzleDiameter,
     setNozzleDiameter,
     nozzleDiameterOptions,
-    nozzleFlow,
+    materialNozzleSizes,
+    toolheads: sliceToolheads,
+    nozzleFlowOptions,
     setNozzleFlow,
     plateType,
     setPlateType: handlePlateTypeChange,
@@ -552,6 +591,7 @@ export function useLocalSliceSettingsController(params: LocalSliceSettingsContro
     slicePlateOptions: bakedIndex.plates,
     setPreviewFileId: () => undefined,
     currentProcessProfileId: processProfileId,
+    replacedProcessProfileName,
     compatibleProcessProfiles,
     selectedProcessProfile,
     processProfileModified: Object.keys(processSettingOverrides).length > 0,
@@ -578,7 +618,9 @@ export function useLocalSliceSettingsController(params: LocalSliceSettingsContro
       processProfileId: selectedProcessProfile.id,
       sourceFileId: null,
       globalOverrides: processSettingOverrides,
-      visibilityContext: { printerModel: selectedPrinterModel },
+      readProjectConfig: readLoadedProcessConfig,
+      visibilityContext: { printerModel: selectedPrinterModel, engineVersion: slicerTargets.find((target) => target.id === selectedSlicerTargetId)?.version, nozzleDiameter, mixesNozzleSizes: materialNozzleSizes?.isMixed ?? false },
+      filamentChoices: processFilamentChoices,
       value: objectProcessOverrides,
       onChange: setObjectProcessOverrides,
       printSelection: new Set(),
@@ -594,6 +636,11 @@ export function useLocalSliceSettingsController(params: LocalSliceSettingsContro
     setFilamentMaterialTypeFilters,
     filamentToolheadIds,
     setFilamentToolheadIds,
+    filamentGroupingByHand,
+    forcedToolheadId,
+    handFilamentGroupingToSlicer,
+    hotendGroupingHandedOver: bakedIndex?.filamentGroupingByHand === true && printerModelHasDirectRack(selectedPrinterModel),
+    onUnprintableGroupingChange: setUnprintableGrouping,
     filamentColors,
     setFilamentColors,
     filamentSettingOverridesById,
@@ -605,6 +652,10 @@ export function useLocalSliceSettingsController(params: LocalSliceSettingsContro
     onAddFilament: handleAddFilament,
     onSyncFilaments: materialTransactions.onSyncFilaments,
     onUpsertMixedFilament: handleUpsertMixedFilament,
+    fileMaterialTypes, fileMaterialOpacities,
+    nextMaterialId,
+    onReplaceWithMixedFilament: materialTransactions.onReplaceWithMixedFilament,
+    measuredMixesPath: '/api/public/slicing/measured-mixes',
     onRemoveFilament: materialTransactions.onRemoveFilament,
     onReorderFilament: materialTransactions.onReorderFilament,
     configSnapshot,

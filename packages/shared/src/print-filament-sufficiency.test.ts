@@ -102,6 +102,15 @@ test('a backed-up slot is still reported when the whole pool falls short', () =>
   assert.equal(issues[0]?.remainGrams, 420)
 })
 
+test('the groups a printer reports settle which slots back each other up', () => {
+  const low = (slots: QueueLoadedSlot[]) => findLowFilamentSlots({ required: [required({ usedGrams: 300 })], slots, amsMapping: [0], autoRefillEnabled: true })
+  // Another colour the user added by hand counts; so does an external spool in the group.
+  assert.deepEqual(low([slot(0, 20, { backupGroup: '0' }), slot(1, 90, { color: '#FF0000', colors: ['#FF0000'], backupGroup: '0' })]), [])
+  assert.deepEqual(low([slot(0, 20, { backupGroup: '0' }), slot(254, 90, { backupGroup: '0' })]), [])
+  // An identical spool the printer does not group will not take over.
+  assert.deepEqual(low([slot(0, 20, { backupGroup: null }), slot(1, 90, { backupGroup: null })]).map((issue) => issue.pooled), [false])
+})
+
 test('ignores filaments that were never mapped', () => {
   const issues = findLowFilamentSlots({
     required: [required({ id: 1, usedGrams: 200 }), required({ id: 2, usedGrams: 200 })],

@@ -6,9 +6,13 @@ import {
   parsePreservedSliceSettings,
   publicSlicingExecutionRequestSchema,
   saveArrangedThreeMfSchema,
+  sceneEditImportIds,
+  sceneEditSchema,
   sliceEnvelopeSchema,
   slicingTargetSchema,
-  MAX_PAINT_CODE_LENGTH
+  MAX_ADDED_PARTS,
+  MAX_PAINT_CODE_LENGTH,
+  type SceneEdit
 } from './slicing.js'
 
 const sceneEdit = { plates: [{ index: 1 }], instances: [] }
@@ -131,6 +135,17 @@ test('seam/support/colour paint accepts long sub-triangle split codes', () => {
     sceneEdit: { ...sceneEdit, seamPaint: [{ objectId: 1, componentObjectId: 1, triangles: { '1': 'A'.repeat(MAX_PAINT_CODE_LENGTH + 1) } }] }
   })
   assert.equal(tooLong.success, false)
+  assert.equal(tooLong.error?.issues[0]?.message, 'validation.slicing.paint-too-detailed')
+})
+
+test('ten long brush lines on one face fit, in the material with the longest codes', () => {
+  // 294,806 characters in material 96, measured; the old limit of 100,000 refused three such lines.
+  const triangles = { '10': '4'.repeat(294_806), '11': '4'.repeat(294_806) }
+  const parsed = saveArrangedThreeMfSchema.safeParse({
+    baseFileId: 'f1', mode: 'newVersion',
+    sceneEdit: { ...sceneEdit, colorPaint: [{ objectId: 1, componentObjectId: 1, triangles }] }
+  })
+  assert.equal(parsed.success, true)
 })
 
 test('preserved slice settings survive the JSON round trip they are stored as', () => {
@@ -157,4 +172,59 @@ test('preserved slice settings degrade to null rather than throwing on unusable 
 test('preserved slice settings default an absent plate to every plate', () => {
   const parsed = parsePreservedSliceSettings(JSON.stringify({ target: retarget }))
   assert.equal(parsed?.plate, 0)
+})
+
+/** The paths under a schema whose last step is one of `names`, such as `addedParts.importId`. */
+function pathsNamed(schema: unknown, names: readonly string[], path = ''): string[] {
+  const { def } = schema as { def: { type: string; shape?: Record<string, unknown>; element?: unknown; innerType?: unknown; in?: unknown } }
+  const inner = def.element ?? def.innerType ?? def.in
+  if (inner) return pathsNamed(inner, names, path)
+  return Object.entries(def.shape ?? {}).flatMap(([key, value]) => {
+    const here = path ? `${path}.${key}` : key
+    return names.includes(key) ? [here] : pathsNamed(value, names, here)
+  })
+}
+
+test('every field of an edit that names an import is either read for the bake or known to name one that is', () => {
+  // Where a mesh comes from. A field added here without `sceneEditImportIds` reading it fails every save.
+  const read = [
+    'instances.importId', 'addedParts.importId', 'addedParts.meshImportId', 'partMeshReplacements.meshImportId',
+    'importPartMeshReplacements.importId', 'importPartMeshReplacements.meshImportId'
+  ]
+  // Says something about an import that one of the fields above brings in.
+  const describes = [
+    'meshReplacements.importId', 'importPartOrder.importId', 'importRemovedParts.importId', 'removedObjectBodies.importId',
+    'importPartFilaments.importId', 'importPartProcessOverrides.importId', 'importPartTypes.importId', 'importPartNames.importId',
+    'importTextInfos.importId', 'importMeshSources.importId', 'importPartTransforms.importId', 'repairedImportIds', 'importBrimEars.importId', 'importHeightRanges.importId',
+    'importLayerHeightProfiles.importId', 'cutGroups.importIds', 'cutGroups.connectors.importId',
+    'cutGroups.connectors.meshImportId', 'importPaint.importId', 'objectNames.importId'
+  ]
+  const names = ['importId', 'meshImportId', 'importIds', 'repairedImportIds']
+  assert.deepEqual(pathsNamed(sceneEditSchema, names).sort(), [...read, ...describes].sort())
+
+  const edit = {
+    plates: [{ index: 1 }],
+    instances: [{ importId: 'placed' }],
+    addedParts: [{ importId: 'host', meshImportId: 'part' }],
+    partMeshReplacements: [{ objectId: 1, partIndex: 0, meshImportId: 'simplified' }],
+    importPartMeshReplacements: [{ importId: 'assembly', partIndex: 0, meshImportId: 'simplified-solid' }],
+    repairedImportIds: ['gone']
+  } as unknown as SceneEdit
+  assert.deepEqual([...sceneEditImportIds(edit)].sort(), ['assembly', 'host', 'part', 'placed', 'simplified', 'simplified-solid'])
+})
+
+test('a project full of painted parts that were made of file parts is within every limit', () => {
+  const indexes = Array.from({ length: MAX_ADDED_PARTS }, (_unused, index) => index)
+  const edit = {
+    ...sceneEdit,
+    addedParts: indexes.map((index) => ({
+      objectId: 1, meshImportId: `part-${index}`, subtype: 'normal_part', name: `Part ${index}`, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
+    })),
+    removedParts: indexes.map((partIndex) => ({ objectId: 1, partIndex })),
+    repairedImportIds: indexes.map((index) => `part-${index}`),
+    importPaint: indexes.flatMap((index) => (['support', 'seam', 'color', 'fuzzy'] as const)
+      .map((channel) => ({ importId: `part-${index}`, partIndex: 0, channel, triangles: { 0: '4' } })))
+  }
+  assert.equal(sceneEditSchema.safeParse(edit).success, true)
+  assert.equal(sceneEditSchema.safeParse({ ...edit, addedParts: [...edit.addedParts, edit.addedParts[0]] }).success, false)
 })

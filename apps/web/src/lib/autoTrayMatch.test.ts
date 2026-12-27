@@ -65,8 +65,8 @@ test('computeAutoTrayMapping suggests exact matches only and returns empty with 
   })
   const filaments = [filament(1, 'PLA', '#FF0000'), filament(2, 'PETG', '#000000')]
   // #1 has an exact match (slot 1); #2 is PETG: the type-only PLA candidates must stay unselected.
-  assert.deepEqual(computeAutoTrayMapping('printer-1', status, filaments, new Map(), NO_SPOOLS), [1, -1])
-  assert.deepEqual(computeAutoTrayMapping('printer-1', undefined, filaments, new Map(), NO_SPOOLS), [])
+  assert.deepEqual(computeAutoTrayMapping('printer-1', status, filaments, new Map(), NO_SPOOLS, new Map()), [1, -1])
+  assert.deepEqual(computeAutoTrayMapping('printer-1', undefined, filaments, new Map(), NO_SPOOLS, new Map()), [])
 })
 
 test('autoSelectedFilamentIds flags only rows the auto match filled and no explicit pick covers', () => {
@@ -74,4 +74,19 @@ test('autoSelectedFilamentIds flags only rows the auto match filled and no expli
   // #1 auto-filled; #2 explicitly picked (explicit wins); #3 unmatched.
   const ids = autoSelectedFilamentIds(filaments, [4, 5, -1], [-1, 9])
   assert.deepEqual([...ids].sort(), [1])
+})
+
+test('on a rack that feeds its hotends directly, the choice skips a slot of another size or flow', () => {
+  const hotend = (address: number, diameter: string, flow: string) => ({ nozzleId: address, onRack: true, address, present: true, diameter, flow, health: 'normal', infoReliable: true })
+  const white = (slot: number) => ({ slot, filamentType: 'PLA', color: '#FFFFFF', occupied: true })
+  const status = {
+    ...statusWith({ ams: [{ unitId: 32, type: 'ams-3h', nozzleId: 0, slots: [white(0), white(1), white(2)] }] }),
+    nozzleRack: { layout: 'direct', nozzles: [hotend(0, '0.4', 'standard'), hotend(1, '0.2', 'high'), hotend(2, '0.2', 'standard')] }
+  } as unknown as PrinterStatus
+  const choose = (nozzleDiameter: string, nozzleFlow: 'standard' | 'high') =>
+    computeAutoTrayMapping('printer-1', status, [filament(1, 'PLA', '#FFFFFF')], new Map(), NO_SPOOLS, new Map([[1, { nozzleDiameter, nozzleFlow }]]))
+
+  assert.deepEqual(choose('0.4', 'standard'), [28])
+  assert.deepEqual(choose('0.2', 'standard'), [30])
+  assert.deepEqual(choose('0.6', 'standard'), [-1])
 })

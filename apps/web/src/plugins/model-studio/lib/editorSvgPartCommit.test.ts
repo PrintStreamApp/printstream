@@ -29,7 +29,7 @@ test('hosted artwork parts share an origin and keep their source and records', (
       staged: { importId: `piece-${index}`, soup, name: `Logo ${index}` }
     })),
     operation: 'normal_part', filamentId: 3,
-    position: new THREE.Vector3(4, 5, 6)
+    placement: { position: new THREE.Vector3(4, 5, 6), rotation: new THREE.Euler(), scale: new THREE.Vector3(1, 1, 1) }
   })
 
   const parts = state.addedParts?.[7] ?? []
@@ -50,7 +50,8 @@ test('a helper volume carries no filament and reused artwork does not overwrite 
   appendEditorSvgParts({
     state, hostId: 7, prepared: artwork,
     stagedPieces: [{ piece: { index: 1, soup, coverage: 1 }, staged: { importId: 'piece', soup, name: 'Logo' } }],
-    operation: 'negative_part', filamentId: 3, position: new THREE.Vector3()
+    operation: 'negative_part', filamentId: 3,
+    placement: { position: new THREE.Vector3(), rotation: new THREE.Euler(), scale: new THREE.Vector3(1, 1, 1) }
   })
 
   const part = state.addedParts?.[7]?.[0]

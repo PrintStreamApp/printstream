@@ -10,9 +10,10 @@
  * which is how the server knows the tab is still there: counterpart:
  * `apps/api/src/lib/client-sessions.ts`.
  */
+
+import { randomUUID } from '@printstream/shared'
 import { buildApiUrl } from './apiUrl'
 import { tabSessionIdKey } from './storageKeys'
-
 
 /**
  * Falls back to a per-page-load id when `sessionStorage` is unavailable (private modes, embedded
@@ -21,13 +22,9 @@ import { tabSessionIdKey } from './storageKeys'
  */
 let fallbackId: string | null = null
 
-function createId(): string {
-  return globalThis.crypto?.randomUUID?.() ?? `tab-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`
-}
-
 export function readTabSessionId(): string {
   if (typeof window === 'undefined') {
-    fallbackId ??= createId()
+    fallbackId ??= randomUUID()
     return fallbackId
   }
   // Direct access, unlike the other declared keys (storage-direct-ok): the fallback below depends on
@@ -37,11 +34,11 @@ export function readTabSessionId(): string {
     const existing = window.sessionStorage.getItem(tabSessionIdKey.key)
     if (existing) return existing
     const carried = tabSessionIdKey.legacyKeys.map((legacy) => window.sessionStorage.getItem(legacy)).find((value) => value != null)
-    const created = carried ?? createId()
+    const created = carried ?? randomUUID()
     window.sessionStorage.setItem(tabSessionIdKey.key, created)
     return created
   } catch {
-    fallbackId ??= createId()
+    fallbackId ??= randomUUID()
     return fallbackId
   }
 }

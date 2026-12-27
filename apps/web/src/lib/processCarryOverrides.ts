@@ -21,6 +21,24 @@ import {
   type ResolveProcessConfigResponse
 } from '@printstream/shared'
 
+/** What was laid over a preset when a printer or nozzle change replaced it, to undo that later. */
+export interface ReplacedPresetOverrides {
+  /** The session's overrides on the replaced preset. */
+  before: ProcessSettingOverrides
+  /** The overrides its replacement started with: those, plus the project's own changes spelled out. */
+  carried: ProcessSettingOverrides
+}
+
+/**
+ * The overrides for going back to a replaced preset. The project's own changes are part of that preset
+ * again, so they drop out of the map; what was changed or reset meanwhile still counts.
+ */
+export function overridesOnReturn({ before, carried }: ReplacedPresetOverrides, current: ProcessSettingOverrides): ProcessSettingOverrides {
+  const kept = Object.entries(before).filter(([key]) => key in current)
+  const changed = Object.entries(current).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(carried[key]))
+  return Object.fromEntries([...kept, ...changed])
+}
+
 /**
  * Returns only the keys the project genuinely changed from its system baseline, option-aware so a
  * serialization-only difference (`"45.0"` vs `"45%"`) never counts. Empty for a null response or a

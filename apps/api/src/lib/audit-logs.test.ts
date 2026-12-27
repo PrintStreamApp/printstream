@@ -427,6 +427,8 @@ test('every dispatch route feeds the audit helper the gates its own schema expos
   // And an override-less re-print bypasses nothing, so it records nothing: consent is never
   // restored from the history row, only re-granted per request.
   assert.deepEqual(printOverrideAuditMetadata(reprintJobSchema.parse({})), {})
+  // An empty re-print must stay empty, or defaults would replace the options the job recorded.
+  assert.deepEqual(reprintJobSchema.parse({}), {})
 
   // Printer-storage print, deliberately has NO plate-type gate to bypass (nothing compares a
   // stored file against the printer's plate), so it records every other print override.

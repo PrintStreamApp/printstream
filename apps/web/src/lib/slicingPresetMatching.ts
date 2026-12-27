@@ -23,10 +23,13 @@ import type {
   ThreeMfIndex,
   ThreeMfPlate
 } from '@printstream/shared'
-import { declaredPrintersAcceptMachine } from '@printstream/shared'
+import { declaredPrintersAcceptMachine, isPlateTypeRejectedByPrinter, reportedNozzleFlow } from '@printstream/shared'
+import { extruderOffersFlow, type MachineNozzleFlowOptions, type PickedNozzleFlows } from './nozzleFlowOptions'
 import { tr, trText } from '../localization/i18n'
 import {
-  externalSpoolLabelText,
+  hasDirectFeedRack,
+  isRackHotend,
+  printerExternalSpoolLabelText,
   amsTrayIndex,
   brandFromPresetName,
   filamentProductLineFromPresetName,
@@ -291,9 +294,13 @@ export type SliceMaterialOption = {
   /** Specific material family, distinct from the broad `materialType` (e.g. PLA Pro vs PLA). */
   materialSubtype?: string | null
   profileId: string | null
+  /** The Bambu filament id of the product: what the tray reports, else its preset's. Absent when unknown. */
+  filamentId?: string | null
   material: string | null
   color: string | null
   colors: string[]
+  /** How solid a loaded see-through filament's colour is, 0 to 1. Absent for an opaque one. */
+  opacity?: number
   source: 'ams' | 'externalSpool' | 'manual'
   trayId: number | null
   nozzleId: number | null
@@ -462,7 +469,10 @@ export function declaredCompatiblePrintersAccept(
 }
 
 /**
- * The INSTALLED preset a profile names as its parent, by exact name, or null.
+ * The INSTALLED preset a project's profile is judged by, by exact name, or null: the parent it names,
+ * else the system preset of its own name. A project that uses a system preset unchanged names no
+ * parent, and the engine then looks its own name up among the system presets (`BambuStudio.cpp`,
+ * `current_process_system_name`). A custom preset that happens to share the name is not that preset.
  *
  * Exact-name, because that is how BambuStudio binds a preset to its base (`PresetCollection::
  * find_preset`); a fuzzy match here would silently judge a project against a preset it does not
@@ -473,11 +483,13 @@ export function resolveProjectPresetParent(
   profile: SlicingPresetSummary,
   installedProfiles: readonly SlicingPresetSummary[] | undefined
 ): SlicingPresetSummary | null {
-  const parentName = profile.derivedFromPresetName?.trim()
+  const namedParent = profile.derivedFromPresetName?.trim()
+  const parentName = namedParent || profile.name.trim()
   if (!parentName || !installedProfiles) return null
   return installedProfiles.find((candidate) =>
     candidate.kind === profile.kind
     && !isProjectSlicingPreset(candidate)
+    && (Boolean(namedParent) || candidate.source !== 'custom')
     && candidate.name.trim() === parentName) ?? null
 }
 
@@ -557,17 +569,59 @@ export function matchesPlateType(profile: SlicingPresetSummary, plateType: strin
 }
 
 /**
- * The standard BambuStudio bed types every Bambu printer accepts. Profiles only carry
- * their DEFAULT bed (`curr_bed_type`), so these are always offered, otherwise targets
- * whose profiles name a single plate (e.g. P1S) never list SuperTack at all.
+ * The standard BambuStudio bed types. Profiles only carry their DEFAULT bed (`curr_bed_type`),
+ * so these are offered alongside, otherwise targets whose profiles name a single plate (e.g. P1S)
+ * never list SuperTack at all. Not every printer takes every one: offer them through
+ * {@link plateTypesOfferedForPrinter}. The 3D Effect Plate is absent on purpose, since no printer
+ * takes it yet.
  */
 export const BAMBU_STUDIO_PLATE_TYPES = ['cool_plate', 'engineering_plate', 'high_temp_plate', 'textured_pei_plate', 'supertack_plate']
 
-export function resolveCompatiblePlateTypes(file: LibraryFile, bakedIndex: ThreeMfIndex | null, selectedMachineProfile: SlicingPresetSummary | null, processProfiles: SlicingPresetSummary[]): string[] {
+/**
+ * The plate types a picker should OFFER for a printer: `plateTypes` without the ones the
+ * printer's machine model file rules out (an H3C has no Cool Plate). An unknown or third-party
+ * printer rules nothing out.
+ */
+export function plateTypesOfferedForPrinter(plateTypes: readonly string[], printerModel: string | null | undefined): string[] {
+  return plateTypes.filter((plateType) => !isPlateTypeRejectedByPrinter(plateType, printerModel))
+}
+
+/**
+ * What to say beside a plate picker whose current plate the printer does not take, or null when
+ * the plate is fine. A project that already names such a plate keeps it, so the picker has to
+ * say so instead of quietly showing something else.
+ */
+export function plateTypeRejectedWarning(plateType: string | null | undefined, printerModel: string | null | undefined): string | null {
+  if (!plateType || !isPlateTypeRejectedByPrinter(plateType, printerModel)) return null
+  const printerKey = canonicalBambuModelKey(printerModel)
+  return tr('slicing.plate-type.rejected-by-printer', {
+    plate: plateTypeDisplayLabel(plateType),
+    printer: printerKey ? formatSliceDialogPrinterModel(printerKey) : String(printerModel)
+  })
+}
+
+/**
+ * The plate picker's options for a slice target.
+ *
+ * Plates the target printer does not take are left out of what the profiles and the standard
+ * list contribute. The plates the PROJECT itself names are always kept, even a rejected one:
+ * dropping it would let the selection fall through to another plate without a word, where the
+ * picker should show it and warn (see {@link plateTypeRejectedWarning}).
+ */
+export function resolveCompatiblePlateTypes(
+  file: LibraryFile,
+  bakedIndex: ThreeMfIndex | null,
+  selectedMachineProfile: SlicingPresetSummary | null,
+  processProfiles: SlicingPresetSummary[],
+  printerModel: string | null = null
+): string[] {
   const profilePlateTypes = [selectedMachineProfile, ...processProfiles]
     .flatMap((profile) => profile?.plateTypes ?? [])
   const bakedPlateTypes = bakedIndex?.plates.flatMap((plate) => plate.plateType ? [plate.plateType] : []) ?? []
-  const combined = ensureOptionValues([...bakedPlateTypes, ...file.plateTypeChips, ...profilePlateTypes], BAMBU_STUDIO_PLATE_TYPES)
+  const combined = ensureOptionValues(
+    [...bakedPlateTypes, ...file.plateTypeChips, ...plateTypesOfferedForPrinter(profilePlateTypes, printerModel)],
+    plateTypesOfferedForPrinter(BAMBU_STUDIO_PLATE_TYPES, printerModel)
+  )
   return sortPlateTypesByBambuStudioOrder(dedupePlateTypesByLabel(combined))
 }
 
@@ -605,6 +659,7 @@ export function bambuStudioPlateTypeRank(value: string): number {
   if (normalized.includes('high temp') || normalized.includes('high temperature') || normalized.includes('hot plate') || normalized.includes('smooth pei') || normalized === 'pei') return 2
   if (normalized.includes('textured') || normalized === 'pte') return 3
   if (normalized.includes('supertack') || normalized.includes('super tack')) return 4
+  if (normalized.includes('3d effect')) return 5
   return 100
 }
 
@@ -690,14 +745,36 @@ export function resolveSliceDialogNozzleDiameterOptions(file: LibraryFile, print
 }
 
 
-export function buildSliceDialogToolheads(nozzleDiameter: string, nozzleFlow: PrinterNozzleFlow, status: PrinterStatus | undefined, model: string) {
+/**
+ * The toolheads a slice is for, left one first.
+ *
+ * Each one's flow is what the printer reports, else the user's pick, else what the project is set to,
+ * else standard; a pick or project flow the nozzle is not made in is passed over. Bambu Studio likewise
+ * keeps an opened project's nozzles until it syncs with a printer or the user picks others.
+ *
+ * @param pickedFlows The flows the user picked, by extruder; a nozzle they left alone has no entry.
+ * @param projectFlows The flows the project states, when it is sliced for the printer it was made for.
+ * @param flowOptions The flows each nozzle is made in, when the printer preset says.
+ */
+export function buildSliceDialogToolheads(
+  nozzleDiameter: string,
+  pickedFlows: PickedNozzleFlows,
+  status: PrinterStatus | undefined,
+  model: string,
+  projectFlows?: ThreeMfIndex['projectNozzleFlows'],
+  flowOptions?: MachineNozzleFlowOptions
+) {
+  const flowFor = (extruderId: number): PrinterNozzleFlow => {
+    const projectFlow = projectFlows?.find((entry) => entry.extruderId === extruderId)?.flow
+    return [pickedFlows[extruderId], projectFlow].find((flow) => flow && extruderOffersFlow(flowOptions, extruderId, flow)) ?? 'standard'
+  }
   const diameter = Number.parseFloat(nozzleDiameter)
   if (status?.nozzles.length) {
     return [...status.nozzles].map((nozzle) => ({
       id: buildSliceToolheadId(nozzle.extruderId),
       label: localizedNozzleLabel(nozzle.extruderId, 'long', status.nozzles.length) ?? tr('slicing.toolhead.nozzle-number', { number: nozzle.extruderId + 1 }),
       nozzleDiameter: nozzle.diameter ? Number.parseFloat(nozzle.diameter) : Number.isFinite(diameter) && diameter > 0 ? diameter : null,
-      nozzleFlow: nozzle.flow ?? nozzleFlow,
+      nozzleFlow: reportedNozzleFlow(nozzle) ?? flowFor(nozzle.extruderId),
       position: nozzle.extruderId === 1 ? 'left' as const : status.nozzles.length > 1 ? 'right' as const : 'single' as const
     })).sort((left, right) => (left.position === 'left' ? 0 : left.position === 'right' ? 1 : 2) - (right.position === 'left' ? 0 : right.position === 'right' ? 1 : 2))
   }
@@ -707,7 +784,7 @@ export function buildSliceDialogToolheads(nozzleDiameter: string, nozzleFlow: Pr
       id: buildSliceToolheadId(nozzleId),
       label: localizedNozzleLabel(nozzleId, 'long', 2) ?? tr('slicing.toolhead.nozzle-number', { number: nozzleId + 1 }),
       nozzleDiameter: Number.isFinite(diameter) && diameter > 0 ? diameter : null,
-      nozzleFlow,
+      nozzleFlow: flowFor(nozzleId),
       position: nozzleId === 1 ? 'left' as const : 'right' as const
     }))
   }
@@ -715,9 +792,46 @@ export function buildSliceDialogToolheads(nozzleDiameter: string, nozzleFlow: Pr
     id: 'primary',
     label: tr('slicing.toolhead.primary-nozzle'),
     nozzleDiameter: Number.isFinite(diameter) && diameter > 0 ? diameter : null,
-    nozzleFlow,
+    nozzleFlow: flowFor(0),
     position: 'single' as const
   }]
+}
+
+/**
+ * The flow type of the nozzle a material will print with, or null when that is not certain.
+ *
+ * A nozzle rack prints with a hotend the slice dialog cannot name, so there every hotend of the size
+ * that could be used has to have the same flow type. On two extruders it is the picked toolhead's, and
+ * with none picked both must agree.
+ *
+ * @param nozzleDiameter The size being sliced for, such as `0.4`.
+ * @param printsFlow Whether the material can print with a flow type at all; the nozzles it cannot
+ *   use are then left out. A nozzle whose type is unknown always stays, and keeps the answer unknown.
+ */
+export function materialNozzleFlow(
+  toolheads: ReturnType<typeof buildSliceDialogToolheads>,
+  toolheadId: string | null | undefined,
+  nozzleDiameter: string,
+  status: Pick<PrinterStatus, 'nozzleRack'> | null | undefined,
+  printsFlow: (flow: PrinterNozzleFlow) => boolean = () => true
+): PrinterNozzleFlow | null {
+  const picked = toolheads.find((toolhead) => toolhead.id === toolheadId)
+  const rack = status?.nozzleRack
+  const rackExtruder = buildSliceToolheadId(0)
+  const isOnRack = (toolheadId: string) => rack != null && (rack.layout === 'direct' || toolheadId === rackExtruder)
+  // With sizes mixed, only a toolhead of the material's own size can print it. One with a rack stays
+  // whatever it holds now, because its hotends are judged one by one below.
+  const sized = toolheads.filter((toolhead) => isOnRack(toolhead.id) || toolhead.nozzleDiameter === Number(nozzleDiameter))
+  const candidates = picked ? [picked] : sized.length > 0 ? sized : toolheads
+  const flows = candidates.flatMap((toolhead): Array<PrinterNozzleFlow | null> => {
+    if (!rack || !isOnRack(toolhead.id)) return [toolhead.nozzleFlow]
+    return rack.nozzles
+      .filter((hotend) => hotend.present && isRackHotend(hotend) && (rack.layout === 'direct' || hotend.onRack || hotend.nozzleId === 0))
+      .filter((hotend) => Number(hotend.diameter) === Number(nozzleDiameter))
+      .map((hotend) => hotend.flow)
+  }).filter((flow) => flow === null || printsFlow(flow))
+  const [first] = flows
+  return first && flows.every((flow) => flow === first) ? first : null
 }
 
 export function buildSliceToolheadId(nozzleId: number): string {
@@ -811,9 +925,14 @@ export function buildInitialFilamentColorSelection(file: LibraryFile, bakedIndex
   return selections
 }
 
+/**
+ * The nozzle each material starts on, keyed by slot id. Only a grouping the file says was made by
+ * hand is carried over. Any other recorded nozzle is the last slice's result, and the slicer works
+ * the grouping out again, as BambuStudio does by default.
+ */
 export function buildInitialFilamentToolheadSelection(file: LibraryFile, bakedIndex: ThreeMfIndex | null): Record<number, string> {
   const selections: Record<number, string> = {}
-  if (bakedIndex?.projectFilaments.length) {
+  if (bakedIndex?.filamentGroupingByHand && bakedIndex.projectFilaments.length) {
     for (const filament of bakedIndex.projectFilaments) {
       if (filament.nozzleId != null) selections[filament.id] = buildSliceToolheadId(filament.nozzleId)
     }
@@ -957,7 +1076,7 @@ export function plateModelFilamentIds(bakedIndex: ThreeMfIndex | null, selectedP
  * candidate).
  */
 export function buildProcessFilamentChoices(params: {
-  projectFilaments: Array<{ projectFilamentId: number; label: string; color: string | null }>
+  projectFilaments: Array<{ projectFilamentId: number; label: string; color: string | null; mixedFilament?: unknown }>
   materialOptions: SliceMaterialOption[]
   filamentMaterialOptionIds: Record<number, string>
   filamentColors: Record<number, string>
@@ -969,17 +1088,21 @@ export function buildProcessFilamentChoices(params: {
   return projectFilaments.map((filament, index) => {
     const option = materialOptions.find((entry) => entry.id === filamentMaterialOptionIds[filament.projectFilamentId]) ?? null
     const baked = bakedIndex?.projectFilaments.find((entry) => entry.id === filament.projectFilamentId) ?? null
+    // What the file says about the slot describes the material it was saved with, so it only counts
+    // while that one is still picked. The name and type say enough about any other.
+    const isFileMaterial = !option || !baked || option.material === (baked.filamentPresetName ?? baked.filamentName)
     return {
       id: index + 1,
       label: option?.label ?? filament.label,
       color: normalizeSliceFilamentColor(filamentColors[filament.projectFilamentId] ?? filament.color ?? '#FFFFFF'),
-      filamentType: baked?.filamentType ?? option?.materialType ?? null,
-      isSupport: baked?.isSupport ?? null,
-      isSoluble: baked?.isSoluble ?? null,
+      filamentType: (isFileMaterial ? baked?.filamentType : null) ?? option?.materialType ?? baked?.filamentType ?? null,
+      isSupport: isFileMaterial ? baked?.isSupport ?? null : null,
+      isSoluble: isFileMaterial ? baked?.isSoluble ?? null : null,
       // The currently-chosen preset's full name, so the table's name entries can match even
       // when the picker label is vendor-stripped; the baked preset name is the fallback.
       materialName: option?.material ?? baked?.filamentPresetName ?? baked?.filamentName ?? null,
-      usedByPlateModels: plateModelIds ? plateModelIds.has(filament.projectFilamentId) : null
+      usedByPlateModels: plateModelIds ? plateModelIds.has(filament.projectFilamentId) : null,
+      ...(filament.mixedFilament ? { isMix: true } : {})
     }
   })
 }
@@ -989,7 +1112,7 @@ export interface UnresolvedFilamentSlot {
   projectFilamentId: number
   label: string
   /** `unselected`: nothing chosen yet. `staleSelection`: the chosen option no longer exists (e.g. the printer changed and its AMS options were rebuilt). */
-  reason: 'unselected' | 'staleSelection'
+  reason: 'unselected' | 'staleSelection' | 'noPresetForNozzle' | 'tooManyNozzleSizes'
 }
 
 /** One resolved slot of a slice request's `filamentMappings`. */
@@ -1006,6 +1129,8 @@ export interface ResolvedFilamentMapping {
   material: string
   color: string
   settingOverrides: Record<string, string | string[]> | undefined
+  /** Nozzle size in a mixed-size print, null for one size; absent when the target cannot mix them. */
+  nozzleDiameter?: number | null
 }
 
 export interface FilamentMappingResult {
@@ -1045,6 +1170,9 @@ export function buildFilamentMappings(
   const mappings: FilamentMappingResult['mappings'] = []
   const unresolved: UnresolvedFilamentSlot[] = []
 
+  const optionFor = (projectFilamentId: number) => materialOptions.find((entry) => entry.id === optionIds[projectFilamentId]) ?? null
+  const groupedByHand = isFilamentGroupingByHand(projectFilaments, optionFor, toolheadIds, availableToolheadIds)
+
   for (const filament of projectFilaments) {
     // A mixed slot is a virtual recipe. The slicer expands it to its physical components, so it
     // never receives a profile/tray mapping of its own.
@@ -1062,10 +1190,52 @@ export function buildFilamentMappings(
       unresolved.push({ projectFilamentId: filament.projectFilamentId, label: filament.label, reason: 'staleSelection' })
       continue
     }
-    mappings.push(buildFilamentMapping(filament, option, colors, toolheadIds, settingOverridesById[filament.projectFilamentId], availableToolheadIds))
+    mappings.push(buildFilamentMapping(filament, option, colors, toolheadIds, settingOverridesById[filament.projectFilamentId], availableToolheadIds, groupedByHand))
   }
 
   return { mappings, unresolved }
+}
+
+/**
+ * Whether the nozzle grouping is the user's own: some material has a nozzle picked for it, or sits
+ * in a loaded spool that only one nozzle can reach. Otherwise the slicer groups the materials when
+ * it slices, and no material may name a nozzle.
+ */
+export function isFilamentGroupingByHand(
+  filaments: ReadonlyArray<{ projectFilamentId: number; mixedFilament?: unknown }>,
+  optionFor: (projectFilamentId: number) => SliceMaterialOption | null,
+  toolheadIds: Record<number, string>,
+  availableToolheadIds?: ReadonlySet<string>
+): boolean {
+  const offered = (id: string | null | undefined) => Boolean(id) && (!availableToolheadIds || availableToolheadIds.has(id!))
+  return filaments.some((filament) => !filament.mixedFilament
+    && (offered(toolheadIds[filament.projectFilamentId]) || offered(optionFor(filament.projectFilamentId)?.toolheadId)))
+}
+
+/**
+ * The extruder a material is sent to: the user's pick, else its tray's, else the one the file names.
+ *
+ * @param groupedByHand False when the slicer groups the materials itself
+ *   ({@link isFilamentGroupingByHand}): the nozzle the file names is then only its last result.
+ */
+export function resolveMaterialToolheadId(
+  filament: { projectFilamentId: number; nozzleId: number | null },
+  option: SliceMaterialOption | null,
+  toolheadIds: Record<number, string>,
+  availableToolheadIds?: ReadonlySet<string>,
+  groupedByHand = true
+): string | undefined {
+  if (!groupedByHand) return undefined
+  // A cleared UI pick must not resurrect a nozzle from the source archive or a stale tray.
+  // Browser preparation retargets the archive separately; the request must use that same topology.
+  return [
+    toolheadIds[filament.projectFilamentId],
+    option?.toolheadId,
+    filament.nozzleId != null ? buildSliceToolheadId(filament.nozzleId) : undefined
+  ].find((id): id is string => {
+    if (typeof id !== 'string' || id.length === 0) return false
+    return !availableToolheadIds || availableToolheadIds.has(id)
+  })
 }
 
 function buildFilamentMapping(
@@ -1074,18 +1244,10 @@ function buildFilamentMapping(
   colors: Record<number, string>,
   toolheadIds: Record<number, string>,
   overrides: Record<string, string | string[]> | undefined,
-  availableToolheadIds?: ReadonlySet<string>
+  availableToolheadIds?: ReadonlySet<string>,
+  groupedByHand = true
 ): ResolvedFilamentMapping {
-  // A cleared UI pick must not resurrect a nozzle from the source archive or a stale tray.
-  // Browser preparation retargets the archive separately; the request must use that same topology.
-  const toolheadId = [
-    toolheadIds[filament.projectFilamentId],
-    option.toolheadId,
-    filament.nozzleId != null ? buildSliceToolheadId(filament.nozzleId) : undefined
-  ].find((id): id is string => {
-    if (typeof id !== 'string' || id.length === 0) return false
-    return !availableToolheadIds || availableToolheadIds.has(id)
-  })
+  const toolheadId = resolveMaterialToolheadId(filament, option, toolheadIds, availableToolheadIds, groupedByHand)
 
   return {
     projectFilamentId: filament.projectFilamentId,
@@ -1115,6 +1277,7 @@ export function buildSliceMaterialOptions(profiles: SlicingPresetSummary[], mate
     spoolId: null,
     materialSubtype: filamentProductLineFromPresetName(profile.name),
     profileId: isProjectSlicingPreset(profile) ? null : profile.id,
+    filamentId: profile.filamentIds?.[0] ?? null,
     material: profile.name,
     color: null,
     colors: [],
@@ -1168,11 +1331,14 @@ export function buildInventoryMaterialOptions(
         id: `inventory:${spool.id}`,
         label: label || spool.filamentType,
         group: tr('spools.slot.library'),
-        materialType: spool.filamentType,
+        // Saved as the project's `filament_type`, which is the preset's: a spool's type is free text
+        // ("PLA Basic"), which Bambu Studio and the engine do not know, so only its type is read.
+        materialType: profile ? resolveProfileMaterialType(profile) : materialTypeFromText(spool.filamentType),
         brand: normalizeFilamentVendorLabel(spool.brand ?? ''),
         spoolId: spool.id,
         materialSubtype: spool.materialSubtype,
         profileId: profile?.id ?? null,
+        filamentId: profile?.filamentIds?.[0] ?? null,
         material: profile?.name ?? spool.slicingPresetName ?? spool.materialSubtype ?? spool.filamentType,
         color,
         colors: spool.colors.length > 0 ? spool.colors : color ? [color] : [],
@@ -1212,6 +1378,8 @@ export interface LoadedMaterialSource {
   ams: PrinterStatus['ams']
   externalSpools: PrinterStatus['externalSpools']
   nozzleCount: number | null
+  /** Present on a printer with a nozzle rack; decides how external spool holders are named. */
+  nozzleRack?: Pick<NonNullable<PrinterStatus['nozzleRack']>, 'layout'> | null
 }
 
 export function buildLoadedPrinterMaterialOptions(
@@ -1269,14 +1437,16 @@ export function buildLoadedPrinterMaterialOptions(
         id: `loaded:ams:${unit.unitId}:${slot.slot}:${preset.profile?.id ?? fallbackId}:${color}`,
         label,
         group,
-        materialType: resolveLoadedMaterialType(identity.type, preset.profile, preset.profile?.name ?? label),
+        materialType: resolveLoadedMaterialType(slot.filamentType, preset.profile, identity.type ?? label),
         brand: identity.brand ?? '',
         spoolId: slot.materialIdentity ? null : spool?.spoolId ?? null,
         materialSubtype: identity.subtype,
         profileId: preset.profile?.id ?? null,
+        filamentId: slot.trayInfoIdx?.trim() || preset.profile?.filamentIds?.[0] || null,
         material: preset.profile ? preset.profile.name : identityMaterial ?? slot.filamentType?.trim() ?? label,
         color,
         colors: identity.colors.length > 0 ? identity.colors : slot.colors,
+        ...(slot.opacity === undefined ? {} : { opacity: slot.opacity }),
         source: 'ams',
         trayId,
         nozzleId: unitNozzleId,
@@ -1321,21 +1491,26 @@ export function buildLoadedPrinterMaterialOptions(
     const color = normalizeSliceFilamentColor(identity.colorHex ?? spool.color ?? spool.colors[0] ?? null)
     // Same rule as slotLabel below: only a machine with two external spools
     // (dual-nozzle) distinguishes sides; a lone external spool gets no side.
-    const sourceLabel = source.externalSpools.length > 1
-      ? (spool.amsId === 254 ? tr('slicing.material-source.external-left') : spool.amsId === 255 ? tr('slicing.material-source.external-right') : tr('spools.location.external'))
-      : tr('spools.location.external')
+    // A rack has one spool per hotend, named by the hotend's number.
+    const sourceLabel = hasDirectFeedRack(source) || source.externalSpools.length > 2
+      ? trText(printerExternalSpoolLabelText(source, spool.amsId))
+      : source.externalSpools.length > 1
+        ? (spool.amsId === 254 ? tr('slicing.material-source.external-left') : tr('slicing.material-source.external-right'))
+        : tr('spools.location.external')
     options.push({
       id: `loaded:external:${spool.amsId}:${preset.profile?.id ?? fallbackId}:${color}`,
       label,
       group: formatPrinterMaterialSourceGroup(sourceLabel, spool.nozzleId, nozzleCount),
-      materialType: resolveLoadedMaterialType(identity.type, preset.profile, preset.profile?.name ?? label),
+      materialType: resolveLoadedMaterialType(spool.filamentType, preset.profile, identity.type ?? label),
       brand: identity.brand ?? '',
       spoolId: spool.materialIdentity ? null : trackedSpool?.spoolId ?? null,
       materialSubtype: identity.subtype,
       profileId: preset.profile?.id ?? null,
+      filamentId: spool.trayInfoIdx?.trim() || preset.profile?.filamentIds?.[0] || null,
       material: preset.profile ? preset.profile.name : identityMaterial ?? spool.filamentType?.trim() ?? label,
       color,
       colors: identity.colors.length > 0 ? identity.colors : spool.colors,
+      ...(spool.opacity === undefined ? {} : { opacity: spool.opacity }),
       source: 'externalSpool',
       trayId: spool.amsId,
       nozzleId: spool.nozzleId,
@@ -1345,7 +1520,7 @@ export function buildLoadedPrinterMaterialOptions(
         filamentColorDisplayName(identity.colorName),
         trackedSpool && preset.profile ? formatSlicingPresetDisplayName(preset.profile) : null
       ].filter(Boolean).join(' - '),
-      slotLabel: trText(externalSpoolLabelText(spool.amsId, source.externalSpools.length)),
+      slotLabel: trText(printerExternalSpoolLabelText(source, spool.amsId)),
       presetLabel: preset.profile ? formatSlicingPresetBrandedName(preset.profile) : null,
       colorName: identity.colorName,
       remainingGrams: trackedSpool?.remainingGrams ?? null,
@@ -1431,11 +1606,26 @@ export function resolveProfileMaterialType(profile: SlicingPresetSummary): strin
   return normalizeMaterialTypeLabel(derivedType) ?? extractMaterialType(profile.name)
 }
 
-export function resolveLoadedMaterialType(filamentType: string | null | undefined, profile: SlicingPresetSummary | null | undefined, fallbackLabel: string): string {
-  // The tray's own reported type is already BambuStudio's derived spelling ("PLA-S").
-  return normalizeMaterialTypeLabel(filamentType)
+/**
+ * The material type of a loaded slot, which a save writes as the project's `filament_type`.
+ *
+ * @param trayType What the printer reports, already in BambuStudio's derived spelling ("PLA-S").
+ *   Never a tracked spool's type: that is free text ("PLA Basic"), which Studio does not know.
+ * @param fallbackText Text to read a type from when neither the tray nor a preset names one.
+ */
+export function resolveLoadedMaterialType(trayType: string | null | undefined, profile: SlicingPresetSummary | null | undefined, fallbackText: string): string {
+  return normalizeMaterialTypeLabel(trayType)
     ?? (profile ? normalizeMaterialTypeLabel(resolveProfileMaterialType(profile)) : null)
-    ?? extractMaterialType(fallbackLabel)
+    ?? materialTypeFromText(fallbackText)
+}
+
+/** The types BambuStudio derives for support materials, which {@link extractMaterialType} reads as their base. */
+const DERIVED_SUPPORT_TYPES = ['PLA-S', 'PA-S', 'ABS-S']
+
+/** The material type in text somebody typed: "PLA Basic" is PLA, and "PLA-S" stays what it is. */
+function materialTypeFromText(value: string): string {
+  const typed = value.trim().toUpperCase()
+  return DERIVED_SUPPORT_TYPES.find((type) => type === typed) ?? extractMaterialType(value)
 }
 
 export function extractMaterialType(value: string): string {
@@ -1823,6 +2013,8 @@ export function formatPlateTypeLabel(value: string): string {
 
 /** The catalog label of each Bambu plate type, keyed by its lower-cased {@link formatPlateTypeLabel} form. */
 const PLATE_TYPE_DISPLAY_LABELS: Record<string, () => string> = {
+  // Only ever a value a file already carries: no picker offers it (see BAMBU_STUDIO_PLATE_TYPES).
+  '3d effect plate': () => tr('slicing.plate-type.3d-effect-plate'),
   'cool plate': () => tr('slicing.plate-type.cool-plate'),
   'engineering plate': () => tr('slicing.plate-type.engineering-plate'),
   'high temp plate': () => tr('slicing.plate-type.high-temp-plate'),

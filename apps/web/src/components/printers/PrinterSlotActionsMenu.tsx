@@ -61,7 +61,7 @@ export function PrinterSlotActionsMenu({
 
   /** Renders the AMS slot's full action list, with the availability checks the card uses. */
   const renderAmsItems = (unit: AmsUnit, slot: AmsSlot) => {
-    const run = (action: AmsSlotQuickAction) => () => sendCommand.mutate(amsSlotQuickActionCommand(action, unit, slot))
+    const run = (action: AmsSlotQuickAction) => () => sendCommand.mutate(amsSlotQuickActionCommand(action, unit, slot, status))
 
     return (
       <AmsSlotMenuItems

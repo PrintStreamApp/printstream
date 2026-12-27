@@ -1683,6 +1683,67 @@ test('job.started creates an external print record keyed by the printer task id'
   assert.equal(creates[0]?.plate, null)
 })
 
+for (const fileId of ['printed-snapshot', null]) {
+  test(`a restart keeps the file recorded at start (${fileId ?? 'since reclaimed'}) over a same-named library file`, async () => {
+    const updates: Array<Record<string, unknown>> = []
+
+    Object.defineProperty(rootPrisma.printer, 'findUnique', {
+      value: async () => ({ workspaceId: 'workspace-1' }),
+      configurable: true
+    })
+    Object.defineProperty(rootPrisma.printJob, 'findFirst', {
+      value: async () => ({
+        id: 'tracked-1',
+        jobName: 'Slim Stand',
+        printerFilePath: null,
+        plate: 1,
+        sourceType: 'library',
+        fileId,
+        thumbnailPath: 'thumb.png'
+      }),
+      configurable: true
+    })
+    Object.defineProperty(rootPrisma.printJob, 'findMany', { value: async () => [], configurable: true })
+    Object.defineProperty(rootPrisma.printJob, 'update', {
+      value: async ({ data }: { data: Record<string, unknown> }) => {
+        updates.push(data)
+        return { id: 'tracked-1' }
+      },
+      configurable: true
+    })
+    // The same project's earlier slice, still in the library under the same name.
+    Object.defineProperty(rootPrisma.libraryFile, 'findMany', {
+      value: async () => [{
+        id: 'older-slice',
+        name: 'Slim Stand.gcode.3mf',
+        storedPath: 'older-slice.gcode.3mf',
+        sizeBytes: 1,
+        kind: 'gcode',
+        ownerBridgeId: null
+      }],
+      configurable: true
+    })
+    Object.defineProperty(rootPrisma.libraryFile, 'updateMany', { value: async () => ({ count: 1 }), configurable: true })
+
+    // A fresh recorder has no memory of the running print, as after a server restart.
+    startPrintJobRecorder()
+    printerEvents.emit('status', {
+      printerId: 'printer-1',
+      taskId: 'running-task',
+      online: true,
+      stage: 'printing',
+      jobName: 'Slim Stand',
+      gcodeFile: '/cache/Slim Stand.gcode.3mf'
+    } as never)
+    await waitForAssertion(() => assert.equal(updates.length, 1))
+    await waitForPrintJobRecorderIdle()
+
+    assert.equal(updates[0]?.printerFilePath, '/cache/Slim Stand.gcode.3mf')
+    assert.equal('fileId' in updates[0]!, false)
+    assert.equal('sourceType' in updates[0]!, false)
+  })
+}
+
 test('job.started infers the external print plate from observed job data when the printer does not send Metadata plate hints', async () => {
   const creates: Array<Record<string, unknown>> = []
 

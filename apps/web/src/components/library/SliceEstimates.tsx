@@ -19,6 +19,7 @@ import { useWorkspaceCurrency } from '../../lib/workspaceCurrency'
 import { SliceResultWarnings } from './SliceResultWarnings'
 import { currentDisplayLocale, useTr } from '../../localization/i18n'
 import { formatGrams } from '../../lib/units'
+import { formatSlicedNozzle } from '../../lib/nozzleLabel'
 
 export function SliceEstimates({
   metadata,
@@ -162,6 +163,12 @@ function MaterialUsageRows({
         <Stack direction="row" spacing={0.75} alignItems="center" sx={{ minWidth: 0 }}>
           <Box sx={{ width: 14, height: 14, borderRadius: '3px', flexShrink: 0, bgcolor: color || 'neutral.softBg', border: '1px solid rgba(255,255,255,0.18)' }} />
           <Typography level="body-sm" textColor="text.tertiary" noWrap>{name}</Typography>
+          {material.nozzleDiameter && material.nozzleFlow && (
+            // Only sent for a nozzle rack, or where the materials print with different nozzles.
+            <Typography level="body-xs" textColor="text.tertiary" noWrap sx={{ flexShrink: 0 }}>
+              {formatSlicedNozzle(material.nozzleDiameter, material.nozzleFlow)}
+            </Typography>
+          )}
         </Stack>
         <Typography level="body-sm" fontWeight="md">
           {formatMaterialUsage(material.weightGrams, material.lengthMm)}

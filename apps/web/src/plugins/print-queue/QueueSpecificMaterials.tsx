@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button, Stack, ToggleButtonGroup, Typography } from '@mui/joy'
 import { queueRequiredFilamentFromPlate, type Printer, type PrinterStatus, type QueueRequiredFilament, type ThreeMfProjectFilament } from '@printstream/shared'
 import { PrinterMapping, PrinterMappingNotice } from '../../components/library/PrinterMapping'
+import type { SlicedNozzles } from '../../lib/slicedNozzles'
 import { useTr } from '../../localization/i18n'
 import { QueueMaterialRow } from './QueueMaterialRow'
 import { materialKey, useFilamentLibrary } from './useFilamentLibrary'
@@ -20,6 +21,7 @@ export function QueueSpecificMaterials({
   status,
   filaments,
   fileFilaments,
+  slicedNozzles,
   usedGramsById,
   mapping,
   materials,
@@ -34,6 +36,8 @@ export function QueueSpecificMaterials({
   filaments: ThreeMfProjectFilament[]
   /** The sliced file's required filaments (the "file default" per row). */
   fileFilaments: QueueRequiredFilament[]
+  /** The nozzle each of the plate's filaments was sliced for. */
+  slicedNozzles: SlicedNozzles
   usedGramsById: Map<number, number>
   /** Effective per-filament AMS slot mapping (computed default, or the user's override). */
   mapping: number[]
@@ -132,6 +136,7 @@ export function QueueSpecificMaterials({
                 usedGramsById={usedGramsById}
                 mapping={mapping}
                 issues={[]}
+                slicedNozzles={slicedNozzles}
                 autoSelectedFilamentIds={autoSelectedFilamentIds}
                 onChange={(filamentId, tray) => setSlot(filamentId, tray)}
               />

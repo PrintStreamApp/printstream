@@ -92,3 +92,22 @@ test('vertical slider reserves matching room for the thumb at both endpoints', (
   assert.equal(dom.window.getComputedStyle(sliderSlot).alignSelf, 'center')
   assert.equal(dom.window.getComputedStyle(sliderSlot).width, `${GCODE_SLIDER_TOUCH_TARGET_SIZE_PX}px`)
 })
+
+test('the lower handle moves the bottom layer, never past the top one, and only when there is a range', () => {
+  const tops: number[] = []
+  const bottoms: number[] = []
+  const props = {
+    layerCount: 10, value: 6, markers: [],
+    onChange: (layer: number) => tops.push(layer), onBottomChange: (layer: number) => bottoms.push(layer)
+  }
+  const { rerender } = render(React.createElement(GcodeLayerSlider, { ...props, bottomValue: 2 }))
+  const lower = screen.getByRole('slider', { name: 'Lowest layer shown' })
+  assert.equal(lower.getAttribute('value'), '2')
+  fireEvent.change(lower, { target: { value: 4 } })
+  fireEvent.change(lower, { target: { value: 9 } })
+  assert.deepEqual(bottoms, [4, 6])
+  assert.deepEqual(tops, [])
+
+  rerender(React.createElement(GcodeLayerSlider, { ...props, bottomValue: null }))
+  assert.equal(screen.queryByRole('slider', { name: 'Lowest layer shown' }), null)
+})

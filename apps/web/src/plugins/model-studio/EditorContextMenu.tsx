@@ -25,6 +25,7 @@ import CategoryRoundedIcon from '@mui/icons-material/CategoryRounded'
 import CenterFocusStrongRoundedIcon from '@mui/icons-material/CenterFocusStrongRounded'
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded'
 import DeleteRoundedIcon from '@mui/icons-material/DeleteRounded'
+import TextFieldsRoundedIcon from '@mui/icons-material/TextFieldsRounded'
 import DriveFileRenameOutlineRoundedIcon from '@mui/icons-material/DriveFileRenameOutlineRounded'
 import DriveFileMoveRoundedIcon from '@mui/icons-material/DriveFileMoveRounded'
 import FileDownloadRoundedIcon from '@mui/icons-material/FileDownloadRounded'
@@ -32,6 +33,7 @@ import FlipRoundedIcon from '@mui/icons-material/FlipRounded'
 import GridOnRoundedIcon from '@mui/icons-material/GridOnRounded'
 import LayersRoundedIcon from '@mui/icons-material/LayersRounded'
 import LineWeightRoundedIcon from '@mui/icons-material/LineWeightRounded'
+import ImageRoundedIcon from '@mui/icons-material/ImageRounded'
 import IosShareRoundedIcon from '@mui/icons-material/IosShareRounded'
 import LibraryAddRoundedIcon from '@mui/icons-material/LibraryAddRounded'
 import MergeTypeRoundedIcon from '@mui/icons-material/MergeTypeRounded'
@@ -50,7 +52,7 @@ import { ADDED_PART_ADD_LABELS, ADDED_PART_SUBTYPES } from './lib/addedParts'
 import { ALIGN_DISTRIBUTE_OPERATIONS, minimumMembersFor, type AlignDistributeOperation } from './lib/alignDistribute'
 import type { PrimitiveKind } from './lib/primitives'
 import { CONTEXT_MENU_POPPER_MODIFIERS, CONTEXT_MENU_SX, type ContextMenuAnchor } from './contextMenuChrome'
-import { AddPartSourceMenuItems, ContextMenuBackItem, FilamentMenuItems } from './contextMenuItems'
+import { AddPartSourceMenuItems, SettingsClipboardMenuItems, ContextMenuBackItem, FilamentMenuItems } from './contextMenuItems'
 import type { FilamentOption } from './EditorView'
 import { tr, useTr } from '../../localization/i18n'
 
@@ -119,6 +121,10 @@ export interface EditorContextMenuProps {
   onAlignDistribute: (operation: AlignDistributeOperation) => void
   /** Unlink this copy from the others. Absent when the model has no other copies. */
   onMakeIndependent?: (key: string) => void
+  /** Open an object that is a text in the Text tool, BambuStudio's "Edit Text". Absent for any other. */
+  onEditText?: (key: string) => void
+  /** Open an object that is an artwork in the SVG tool, BambuStudio's "Edit SVG". Absent for any other. */
+  onEditSvg?: (key: string) => void
   /** Rename the object (single selection only): the object list rows have no rename shortcut. */
   onRename: (key: string) => void
   onSplitToObjects: (key: string) => void
@@ -133,7 +139,8 @@ export interface EditorContextMenuProps {
   onAssemble: () => void
   /** Omitted on a host with no library (`EditorImportStore.supportsLibrarySource`), which hides the row. */
   onReplaceFromLibrary?: (key: string) => void
-  onReplaceFromFile: (key: string) => void
+  /** Both are omitted for a piece of a cut, which cannot be replaced. */
+  onReplaceFromFile?: (key: string) => void
   /**
    * Export targets (BambuStudio's "Export as one STL" / "Export as STLs…" /
    * "Export Generic 3MF", plus the beyond-parity single-object 3MF PROJECT export,
@@ -190,11 +197,18 @@ export interface EditorContextMenuProps {
   printable?: boolean | null
   /** Open per-object process settings for the selection; absent without slice settings. */
   onEditObjectSettings?: () => void
+  /** Absent when the object has no settings of its own, or several are selected. */
+  onCopySettings?: () => void
+  /** Absent until an object's settings were copied. */
+  onPasteSettings?: () => void
   /** BambuStudio's height range modifiers: per-object Z bands with their own settings. */
   onEditHeightRanges?: (key: string) => void
   /** BambuStudio's variable layer height: the per-object thickness profile. */
   onEditLayerHeight?: (key: string) => void
-  /** Centre/reset/mirror act on the SELECTED object (parity with the old inline menu). */
+  /**
+   * Centre and mirror act on the whole selection as one body. Drop to bed and the resets are offered
+   * for a single object; BambuStudio's resets do nothing for several either.
+   */
   onCenterOnPlate: () => void
   onDropToBed: () => void
   onResetRotation: () => void
@@ -218,12 +232,12 @@ export interface EditorContextMenuProps {
 }
 
 export function EditorContextMenu({
-  contextMenu, listboxRef, onClose, selectionCount, onDuplicate, onDuplicateIndependent, onCloneWithCount, onFillBedWithCopies, onAlignDistribute, onMakeIndependent, onRename, onSplitToObjects, canAssemble,
+  contextMenu, listboxRef, onClose, selectionCount, onDuplicate, onDuplicateIndependent, onCloneWithCount, onFillBedWithCopies, onAlignDistribute, onMakeIndependent, onEditText, onEditSvg, onRename, onSplitToObjects, canAssemble,
   assembleCount, onAssemble, onSplitToParts, onReplaceFromLibrary, onReplaceFromFile, onExportDownload, onExportToLibrary,
   onExportProjectDownload, onExportProjectToLibrary, onExportMergedDownload, onExportMergedToLibrary, onExportSeparateDownload,
   onExportSeparateToLibrary, onExportGenericThreeMfDownload, onExportGenericThreeMfToLibrary, canRepair, onRepairMesh,
   isRepairMarked, onAddPartVolume, onAddPartFromFile, onAddPartFromLibrary,
-  filamentOptions, onChangeMaterial, onSetPrintable, printable, onEditObjectSettings, onEditHeightRanges, onEditLayerHeight, onCenterOnPlate,
+  filamentOptions, onChangeMaterial, onSetPrintable, printable, onEditObjectSettings, onCopySettings, onPasteSettings, onEditHeightRanges, onEditLayerHeight, onCenterOnPlate,
   onDropToBed, onResetRotation, onResetScale, onMirror, onConvertUnits, onScaleToPrintVolume, otherPlates, onMoveToPlate, onDelete
 }: EditorContextMenuProps) {
   const { tr } = useTr()
@@ -265,6 +279,13 @@ export function EditorContextMenu({
       {multi ? tr('editor.menu.scale-to-print-volume-multi', { count }) : tr('editor.menu.scale-to-print-volume')}
     </MenuItem>
   )
+  /** Mirrors the selection as one body, so it belongs in both menus, as in BambuStudio. */
+  const mirrorItems = (['x', 'y', 'z'] as const).map((axis) => (
+    <MenuItem key={`mirror-${axis}`} onClick={() => { onMirror(axis); onClose() }}>
+      <ListItemDecorator><FlipRoundedIcon /></ListItemDecorator>
+      {multi ? tr('editor.menu.mirror-multi', { count, axis: axis.toUpperCase() }) : tr('editor.menu.mirror', { axis: axis.toUpperCase() })}
+    </MenuItem>
+  ))
   const convertUnitItems = CONVERTIBLE_MODEL_UNITS.map((unit) => (
     <MenuItem key={`convert-${unit}`} onClick={() => { onConvertUnits(unit); onClose() }}>
       <ListItemDecorator><StraightenRoundedIcon /></ListItemDecorator>
@@ -283,6 +304,7 @@ export function EditorContextMenu({
       {multi ? tr('editor.menu.object-settings-multi', { count }) : tr('editor.menu.object-settings')}
     </MenuItem>
   )
+  const settingsClipboardItems = <SettingsClipboardMenuItems onCopy={onCopySettings} onPaste={onPasteSettings} onClose={onClose} />
   // Single-object only: bands are per object, so an N-object selection has no shared answer.
   const heightRangesItem = onEditHeightRanges && !multi && (
     <MenuItem onClick={() => { onClose(); onEditHeightRanges(key) }}>
@@ -486,6 +508,7 @@ export function EditorContextMenu({
           <ListDivider />
           {changeMaterialItem}
           {objectSettingsItem}
+          {settingsClipboardItems}
           <MenuItem onClick={() => { onSetPrintable(true); onClose() }}>
             <ListItemDecorator><PrintRoundedIcon /></ListItemDecorator>
             {tr('editor.menu.set-printable-multi', { count })}
@@ -508,6 +531,8 @@ export function EditorContextMenu({
           </MenuItem>
           {scaleToPrintVolumeItem}
           {convertUnitItems}
+          <ListDivider />
+          {mirrorItems}
           {moveToPlateItems}
           <ListDivider />
           {deleteItem}
@@ -533,6 +558,18 @@ export function EditorContextMenu({
               {tr('editor.menu.make-independent')}
             </MenuItem>
           )}
+          {onEditText && (
+            <MenuItem onClick={() => { onClose(); onEditText(key) }}>
+              <ListItemDecorator><TextFieldsRoundedIcon /></ListItemDecorator>
+              {tr('editor.part-menu.edit-text')}
+            </MenuItem>
+          )}
+          {onEditSvg && (
+            <MenuItem onClick={() => { onClose(); onEditSvg(key) }}>
+              <ListItemDecorator><ImageRoundedIcon /></ListItemDecorator>
+              {tr('editor.part-menu.edit-svg')}
+            </MenuItem>
+          )}
           <MenuItem onClick={() => { onClose(); onRename(key) }}>
             <ListItemDecorator><DriveFileRenameOutlineRoundedIcon /></ListItemDecorator>
             {tr('editor.menu.rename')}
@@ -554,10 +591,12 @@ export function EditorContextMenu({
               {tr('editor.menu.replace-from-library')}
             </MenuItem>
           )}
-          <MenuItem onClick={() => { onClose(); onReplaceFromFile(key) }}>
-            <ListItemDecorator><SwapHorizRoundedIcon /></ListItemDecorator>
-            {tr('editor.menu.replace-from-file')}
-          </MenuItem>
+          {onReplaceFromFile && (
+            <MenuItem onClick={() => { onClose(); onReplaceFromFile(key) }}>
+              <ListItemDecorator><SwapHorizRoundedIcon /></ListItemDecorator>
+              {tr('editor.menu.replace-from-file')}
+            </MenuItem>
+          )}
           {/* Every route the submenu can offer, or the entry hides while rows behind it are live.
               It listed three of five (missing the project download and both generic-3MF handlers),
               which is inert only while EditorView gates them all on the same two permissions --
@@ -588,6 +627,7 @@ export function EditorContextMenu({
               <ListDivider />
               {changeMaterialItem}
               {objectSettingsItem}
+              {settingsClipboardItems}
               {heightRangesItem}
               {layerHeightItem}
               {printableItem}
@@ -613,12 +653,7 @@ export function EditorContextMenu({
           {scaleToPrintVolumeItem}
           {convertUnitItems}
           <ListDivider />
-          {(['x', 'y', 'z'] as const).map((axis) => (
-            <MenuItem key={`mirror-${axis}`} onClick={() => { onMirror(axis); onClose() }}>
-              <ListItemDecorator><FlipRoundedIcon /></ListItemDecorator>
-              {tr('editor.menu.mirror', { axis: axis.toUpperCase() })}
-            </MenuItem>
-          ))}
+          {mirrorItems}
           {moveToPlateItems}
           <ListDivider />
           {deleteItem}

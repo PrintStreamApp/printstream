@@ -17,12 +17,17 @@ import {
   filamentVariantRowsPerSlot,
   isFilamentVariantOption,
   parseSlicingPresetId,
+  findUnprintableManualGrouping,
   processOverrideWasWritten,
+  resolveDisplayFilamentType,
   type ProcessVariantLayout,
   type SlicingTarget
 } from '@printstream/shared'
 import {
+  applyNozzleFlowsToProjectSettings,
   buildManualNozzleAssignment,
+  isHandMadeFilamentMapMode,
+  readProjectNozzleSizes,
   modelSettingsCarriesManualFilamentMap,
   readAuthoredManualFilamentMap,
   THREE_MF_MODEL_ENTRY,
@@ -169,6 +174,10 @@ function assertFrozenTarget(
   assertProcessOverrides(settings, dropEngineHostileOverrides(target.processSettingOverrides ?? {}), processOverridesLayout)
   // The writer drops engine-hostile values (a cleared box) with the machine catalog; so must this.
   assertMachineOverrides(settings, dropEngineHostileOverrides(target.machineSettingOverrides ?? {}, machineSettingsCatalog))
+  // Nothing left to write means the project already says the flows it is sliced for.
+  if (applyNozzleFlowsToProjectSettings(settings, target.toolheads) !== settings) {
+    fail('The prepared project does not use the selected nozzle flow.')
+  }
   assertFilamentMappings(settings, modelSettingsXml, target)
 }
 
@@ -209,6 +218,22 @@ function assertMachineOverrides(
   }
 }
 
+/**
+ * Whether a slot holds the selected type. A support material has two spellings for one type: its
+ * preset's own ("PLA" and a support flag), which preparation writes, and the one it is picked by and
+ * the printer reports ("PLA-S").
+ */
+function hasMaterialType(settings: Record<string, unknown>, slot: number, selected: string): boolean {
+  const filamentType = strictStringArray(settings.filament_type)?.[slot - 1]
+  const filamentId = strictStringArray(settings.filament_ids)?.[slot - 1]
+  const derived = resolveDisplayFilamentType({
+    filamentType,
+    filamentIds: filamentId ? [filamentId] : [],
+    filamentIsSupport: strictStringArray(settings.filament_is_support)?.[slot - 1] === '1'
+  })
+  return sameTextCaseInsensitive(filamentType, selected) || sameTextCaseInsensitive(derived, selected)
+}
+
 function assertFilamentMappings(
   settings: Record<string, unknown>,
   modelSettingsXml: string,
@@ -220,6 +245,7 @@ function assertFilamentMappings(
   const materials = strictStringArray(settings.filament_type) ?? []
   const colors = strictStringArray(settings.filament_colour) ?? []
   const nozzleMap = strictStringArray(settings.filament_nozzle_map)
+  const nozzleSizes = readProjectNozzleSizes(settings)
   const seen = new Set<number>()
 
   if (Object.keys(target.filamentSettingOverrides ?? {}).length > 0 && mappings.length === 0) {
@@ -240,7 +266,7 @@ function assertFilamentMappings(
         fail(`Material ${slot} does not contain the selected preset.`)
       }
     }
-    if (mapping.materialType && !sameTextCaseInsensitive(materials[slot - 1], mapping.materialType)) {
+    if (mapping.materialType && !hasMaterialType(settings, slot, mapping.materialType)) {
       fail(`Material ${slot} is ${materials[slot - 1] ?? 'unknown'}, but ${mapping.materialType} was selected.`)
     }
     if (mapping.color && !sameTextCaseInsensitive(colors[slot - 1], mapping.color)) {
@@ -250,6 +276,10 @@ function assertFilamentMappings(
     const nozzleId = parseToolheadNozzleId(mapping.toolheadId)
     if (nozzleId != null && Number.parseInt(nozzleMap?.[slot - 1] ?? '', 10) !== nozzleId) {
       fail(`Material ${slot} is not assigned to the selected nozzle.`)
+    }
+
+    if (mapping.nozzleDiameter != null && Number(nozzleSizes?.[slot - 1]) !== mapping.nozzleDiameter) {
+      fail(`Material ${slot} does not use the selected nozzle size.`)
     }
 
     const selectedOverrides = {
@@ -278,7 +308,11 @@ function assertFilamentMappings(
     if (!actualManual || !sameStringArray(actualManual, expectedManual.filament_map)) {
       fail('The prepared project does not contain the selected nozzle assignments.')
     }
-  } else if (actualManual !== null || modelSettingsCarriesManualFilamentMap(modelSettingsXml)) {
+    // The browser refuses this before it sends the request. Any other client gets the same rule
+    // here, because the engine slices such a grouping with the wrong profile and reports success.
+    const [unprintable] = findUnprintableManualGrouping(settings, expectedManual.filament_map)
+    if (unprintable !== undefined) fail(`Material ${unprintable} is grouped onto a nozzle that cannot print it.`)
+  } else if (actualManual !== null || isHandMadeFilamentMapMode(settings.filament_map_mode) || modelSettingsCarriesManualFilamentMap(modelSettingsXml)) {
     fail('The prepared project contains a manual nozzle assignment that was not selected.')
   }
 }

@@ -28,6 +28,8 @@ export async function observeAutomaticPa(setup: AutomaticPaSetup, nozzleDiameter
   const wait = observation.wait ?? (() => delay(2000, undefined, { signal: observation.signal }))
   const started = now()
   let sawActive = false
+  // A printer whose last print was cancelled keeps saying "failed" until this job begins.
+  let isOldFailure = observation.status()?.stage === 'failed'
   let taskId: string | null = null
   let finishedAt: number | null = null
 
@@ -35,7 +37,8 @@ export async function observeAutomaticPa(setup: AutomaticPaSetup, nozzleDiameter
     observation.signal.throwIfAborted()
     const status = observation.status()
     if (!status?.online) throw new AutomaticPaMonitorError(text('error.calibration.automatic-printer-disconnected'))
-    if (status.stage === 'failed') throw new AutomaticPaMonitorError(text('error.calibration.automatic-printer-cancelled'))
+    if (status.stage !== 'failed') isOldFailure = false
+    if (status.stage === 'failed' && !isOldFailure) throw new AutomaticPaMonitorError(text('error.calibration.automatic-printer-cancelled'))
     if (taskId && status.taskId && taskId !== status.taskId) throw new AutomaticPaMonitorError(text('error.calibration.automatic-different-job'))
     if (isPrinterActiveJobStage(status.stage)) {
       sawActive = true

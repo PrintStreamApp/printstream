@@ -27,6 +27,7 @@
  * rebind targets (name/alias matching + the slicer's profile resolver) in
  * `apps/api/src/lib/save-retarget.ts`; this module never fetches.
  */
+import { isFilamentDevValueKey, rewriteFilamentDevValues } from './three-mf/filament-dev-values.js'
 import { canonicalBambuModelKey } from './bambu-model-keys.js'
 import { dropEngineHostileOverrides } from './settings-value-guard.js'
 import { pressureAdvanceOverridesAsWritten, withFilamentPressureAdvance } from './filament-pressure-advance.js'
@@ -373,6 +374,8 @@ export function rebindProjectFilamentPhysics(
     // hit (`filament_extruder_compatibility`), and the same one `bambu-preset-codec.ts` documents.
     // The union keeps any catalogue key the vendored generator has not caught up with.
     if (!isRebindableFilamentKey(key) || isFilamentIdentitySettingKey(key)) continue
+    // Several values per slot, and not the same number for each: rewritten together below.
+    if (isFilamentDevValueKey(key)) continue
     // The layout's own columns belong to the MACHINE retarget, which built them for the new
     // machine. `filament_extruder_variant` is itself a variant-scoped filament option, so treating
     // it as physics rewrote the layout at a guessed width and broke it against the index.
@@ -495,6 +498,12 @@ export function rebindProjectFilamentPhysics(
       next[key] = columns.flat()
     }
   }
+
+  rewriteFilamentDevValues(next, identityCount, slots.map((slot, index) => ({
+    sourceSlot: changesMaterial[index] ? null : index,
+    preset: slot.config as Record<string, unknown> | null | undefined,
+    keptKeys: overriddenBySlot[index]
+  })))
 
   // The MATERIAL is the third part of the same fact as the name and the id below, so all three move
   // together or none do. Left behind, it made a slice that changed material hand the engine a

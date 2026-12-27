@@ -233,6 +233,18 @@ test('a generic engine failure carries the engine\'s own last words', async () =
   assert.match(english(message), /Flush volumes matrix do not match to the correct size!/, 'and the real reason')
 })
 
+test('a model that touches the plate only at a point is named, where the engine prints just "Errors"', async () => {
+  const { formatSliceCliExitError } = await import('./cli-exit-codes.js')
+  const output = [
+    '[2026-12-24 18:58:52.1] [0x000078d1] [error]   [BambuStudio.cpp:8477 run] found slicing or export error for partplate 1',
+    'Errors',
+    'run found error, return -100, exit...'
+  ].join('\n')
+  const message = english(formatSliceCliExitError(output, 156))
+  assert.match(message, /^Slicer CLI exited with code 156: A model has nothing to print on its first layer/)
+  assert.doesNotMatch(message, /\(engine:/)
+})
+
 test('prefers the engine\'s own words even when they land on the other stream', async () => {
   const { formatSliceCliExitError } = await import('./cli-exit-codes.js')
   // stdout and stderr arrive CONCATENATED, so the specific complaint can sit after the vague

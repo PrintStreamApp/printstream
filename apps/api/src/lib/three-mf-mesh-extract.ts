@@ -17,7 +17,7 @@ import {
 } from '@printstream/shared/three-mf'
 import { text } from '@printstream/shared'
 import { badRequest } from './http-error.js'
-import { readEntry } from './three-mf-internal.js'
+import { readEntry, isEntryTooLargeError } from './three-mf-internal.js'
 import { readPlateIndex, readSceneManifest, THREE_MF_MODEL_ENTRY_MAX_BYTES } from './three-mf-reader.js'
 
 /**
@@ -35,7 +35,7 @@ function nodeImportSource(filePath: string): ThreeMfImportSource {
         return (await readEntry(filePath, entryPath, undefined, THREE_MF_MODEL_ENTRY_MAX_BYTES)).toString('utf8')
       } catch (error) {
         if (isMissingEntryError(error)) return null
-        if (error instanceof Error && /^(Entry too large:|Entry exceeds the maximum decoded size)/.test(error.message)) {
+        if (isEntryTooLargeError(error)) {
           console.warn('[editor] 3MF import refused: model entry exceeds the 256 MiB limit')
           throw new ThreeMfImportError(text('editor.import.three-mf-entry-too-large'))
         }
@@ -61,12 +61,13 @@ function isMissingEntryError(error: unknown): boolean {
 
 /**
  * Extract a 3MF's printed geometry as a staged-import mesh. `objectId` narrows the extraction to one
- * object (Bambu object id). Throws `badRequest` with the shared refusal's text when the file holds
+ * object (Bambu object id). `sourceColors: false` skips a standard 3MF's colours, for a caller that
+ * only wants the shape. Throws `badRequest` with the shared refusal's text when the file holds
  * nothing importable or exceeds the triangle cap.
  */
 export async function extractThreeMfImportMesh(
   filePath: string,
-  options?: { objectId?: number }
+  options?: { objectId?: number; sourceColors?: boolean }
 ): Promise<ImportedMesh> {
   try {
     return await extractFromSource(nodeImportSource(filePath), options)

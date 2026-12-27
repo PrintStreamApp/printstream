@@ -25,7 +25,7 @@ import { layerHeightAt, type LayerHeightBounds } from '@printstream/shared/three
 import type { LayerHeightPaintAction } from '@printstream/shared/three-mf'
 import { TOOL_PANEL_ANCHOR } from './editorPanels'
 import { TOOL_PANEL_Z_INDEX } from './editorLayers'
-import { VIEW_CUBE_EDGE_INSET, VIEW_CUBE_SIZE } from './lib/viewCube'
+import { VIEW_CUBE_CLEARANCE } from './lib/viewCube'
 import { layerHeightZoneCss } from './lib/layerHeightOverlay'
 import { RichText } from '../../localization/RichText'
 import { useTr } from '../../localization/i18n'
@@ -108,7 +108,7 @@ export function LayerHeightPanel({
         // Derived, not guessed: the view cube sits at this inset with this size, so a hardcoded
         // number drifts the moment either changes. The previous 88 was 12px short and clipped the
         // cube's top-left corner while claiming in a comment to clear it.
-        bottom: VIEW_CUBE_EDGE_INSET * 2 + VIEW_CUBE_SIZE,
+        bottom: VIEW_CUBE_CLEARANCE,
         zIndex: TOOL_PANEL_Z_INDEX,
         alignItems: 'stretch', pointerEvents: 'none',
         maxWidth: 'calc(100% - 16px)'

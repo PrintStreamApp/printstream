@@ -46,7 +46,7 @@ import { useTr } from '../../localization/i18n'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../ScrollableDialog'
 import {
   catalogFiltersActive, countModified, countShownPerPage, isKeyShown, pagesWithContent,
-  pagesWithModified, type CatalogFilterContext
+  pagesWithModified, searchFindsHiddenSetting, type CatalogFilterContext
 } from './catalogDialogFilter'
 import { SettingsCatalogLineRow } from './SettingsCatalogLineRow'
 import type { SettingFilamentChoice } from './SettingValueField'
@@ -212,6 +212,7 @@ export function SettingsCatalogDialog(props: SettingsCatalogDialogProps): JSX.El
                 overflowX: 'auto',
                 flexWrap: 'nowrap',
                 flexShrink: 0,
+                display: pageHasContent.some(Boolean) ? undefined : 'none',
                 // The list scrolls rather than wraps (overflowX/nowrap above), but a Tab defaults to
                 // `white-space: normal` and is shrinkable, so instead of scrolling, tabs squeezed
                 // below their text and wrapped onto two lines while the row still had slack. Pinning
@@ -230,8 +231,13 @@ export function SettingsCatalogDialog(props: SettingsCatalogDialogProps): JSX.El
               ) : null)}
             </TabList>
             <ScrollableDialogBody sx={{ mt: 0, px: 0 }}>
-              {showChangedOnly && catalogModifiedCount === 0 && additionalModifiedCount === 0 && (
+              {!normalizedQuery && showChangedOnly && catalogModifiedCount === 0 && additionalModifiedCount === 0 && (
                 <Typography level="body-sm" textColor="text.tertiary" sx={{ p: 2 }}>{tr('settings.catalog.no-changes')}</Typography>
+              )}
+              {normalizedQuery && !pageHasContent.some(Boolean) && (
+                <Typography level="body-sm" textColor="text.tertiary" sx={{ p: 2 }}>
+                  {searchFindsHiddenSetting(filter) ? tr('settings.catalog.no-matches-hidden') : tr('settings.catalog.no-matches')}
+                </Typography>
               )}
               {corrections && corrections.length > 0 && (
                 <Alert color="warning" size="sm" sx={{ m: 1 }}>

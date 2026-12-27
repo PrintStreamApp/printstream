@@ -31,6 +31,7 @@
 import * as THREE from 'three'
 import { LAYER_HEIGHT_CHANGE_STEP, layerHeightAt, type LayerHeightBounds } from '@printstream/shared/three-mf'
 import { isViewportAidMesh } from '../editorGeometry'
+import { printedBottom } from './bedRest'
 
 /** Marks the meshes this module adds, so the caller can find and dispose them. */
 export const LAYER_HEIGHT_OVERLAY_NAME = 'layerHeightOverlay'
@@ -219,7 +220,7 @@ export function syncLayerHeightVisuals(
     brush: LayerHeightBrush | null
   }
 ): void {
-  const objectMinWorldZ = options.box.min.z
+  const objectMinWorldZ = printedBottom(options.box)
   const objectHeight = options.box.max.z - objectMinWorldZ
   if (!(objectHeight > 0)) return
 

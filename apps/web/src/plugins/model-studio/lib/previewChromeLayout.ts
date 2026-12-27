@@ -1,7 +1,7 @@
 /**
  * Where the 3D preview's floating controls sit, as a function of which chrome is showing.
  *
- * The full-screen toggle, streaming progress and toolpath-conflict warning float over the viewport.
+ * The full-screen toggle, the load failure and the toolpath-conflict warning float over the viewport.
  * Their positions live here so the shared corner spacing cannot drift between controls.
  *
  * The G-code scrubbers deliberately do not appear here. They occupy grid tracks OUTSIDE the 3D
@@ -40,8 +40,8 @@ export interface PreviewChromeInput {
 export interface PreviewChromeLayout {
   /** Enlarges the 3D area alone, so it sits on the 3D area rather than in the dialog header. */
   fullScreenToggle: { top: number; right: ResponsiveInset }
-  /** Slim bar along the top while the plate's parts stream in. */
-  sceneProgress: { top: number; left: number; right: number }
+  /** Why the plate could not be shown, along the top beside the corner controls. */
+  loadFailure: { top: number; left: number; right: number }
   /**
    * The toolpath-conflict warning, sitting ABOVE the view cube along the bottom edge.
    *
@@ -61,7 +61,7 @@ export function previewChromeLayout({
       top: VIEWPORT_INSET_PX,
       right: VIEWPORT_INSET_PX
     },
-    sceneProgress: {
+    loadFailure: {
       top: VIEWPORT_INSET_PX,
       left: VIEWPORT_INSET_PX,
       // Clears the viewport's own top-right controls: full screen always, plus the mobile legend

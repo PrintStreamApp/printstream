@@ -9,7 +9,6 @@ import * as THREE from 'three'
 export interface EditorBodyDragOptions {
   getSelectedKeys: () => readonly string[]
   groupFor: (key: string) => THREE.Group | null
-  bakeExactMatrix: (group: THREE.Group) => void
   recordHistory: () => void
   writeBackGroupTransform: (group: THREE.Group) => void
   reseatPivot: () => void
@@ -23,7 +22,7 @@ export interface EditorBodyDragOptions {
  */
 export function createEditorBodyDrag(options: EditorBodyDragOptions) {
   const {
-    getSelectedKeys, groupFor, bakeExactMatrix, recordHistory,
+    getSelectedKeys, groupFor, recordHistory,
     writeBackGroupTransform, reseatPivot, throttledPanelSync, markTranslationDrag
   } = options
   const offset = new THREE.Vector3()
@@ -36,7 +35,6 @@ export function createEditorBodyDrag(options: EditorBodyDragOptions) {
 
     /** Begin with the current bed-plane point, before any pointer movement. */
     begin(group: THREE.Group, point: THREE.Vector3) {
-      bakeExactMatrix(group)
       offset.set(group.position.x - point.x, group.position.y - point.y, 0)
       dragged = group
       recorded = false
@@ -50,11 +48,7 @@ export function createEditorBodyDrag(options: EditorBodyDragOptions) {
         .filter((key) => key !== grabbedKey)
         .map((key) => groupFor(key))
         .filter((group): group is THREE.Group => Boolean(group))
-        .map((group) => {
-          // A shearing exact matrix must be converted before its editable position is read.
-          bakeExactMatrix(group)
-          return { group, offsetX: group.position.x - point.x, offsetY: group.position.y - point.y }
-        })
+        .map((group) => ({ group, offsetX: group.position.x - point.x, offsetY: group.position.y - point.y }))
     },
 
     /** Apply a pointer move; returns false if no body drag is active. */

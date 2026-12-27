@@ -13,6 +13,7 @@ import { addedPartHostId, instanceFromStagedImport, stagedFootprint, supportPain
   type EditorInstance, type EditorState } from './lib/editorModel'
 import type { EditorImportStore } from './lib/editorImportStore'
 import type { SourceColorPaintCommit } from './lib/editorGeometryReplacement'
+import { rememberImportSource } from './lib/importedMeshSource'
 import { triangleSoupToBinaryStl } from './lib/meshCut'
 import { PRIMITIVE_ADDED_MESSAGES, PRIMITIVE_LABELS, primitiveTriangleSoup, type PrimitiveKind } from './lib/primitives'
 import { tr } from '../../localization/i18n'
@@ -30,6 +31,9 @@ interface EditorInstanceInsertionOptions {
 }
 
 /** Return the common insertion gate plus staged-model and built-in primitive actions. */
+/** Below this a mesh encloses nothing, in mm3 (`zero_volume`, BambuStudio's `Model.cpp`). */
+const NO_VOLUME = 1e-10
+
 export function useEditorInstanceInsertion({
   activePlateIndex,
   sliceConfigRef,
@@ -60,15 +64,36 @@ export function useEditorInstanceInsertion({
   const addStagedImport = useCallback((
     staged: StagedImport,
     sourceColorPaint?: SourceColorPaintCommit,
-    options: { recordHistory?: boolean } = {}
+    options: {
+      recordHistory?: boolean
+      scale?: number
+      /** A solid the editor made itself, which came from no file. */
+      isPrimitive?: boolean
+    } = {}
   ) => {
+    // BambuStudio drops these from an import too. An older server sends no volume to judge by.
+    if (staged.volume !== undefined && staged.volume < NO_VOLUME) {
+      toast.error(tr('editor.import.no-volume', { name: staged.name }))
+      return false
+    }
     // Foreign meshes keep file-local coordinates; the staged footprint lets placement centre
     // their visible bounds at a free bed spot instead of centring an arbitrary file origin.
     const instance = instanceFromStagedImport(staged, importStore.meshUrl)
+    if (!options.isPrimitive) rememberImportSource(instance, staged)
+    const scale = options.scale ?? 1
+    instance.scale.setScalar(scale)
+    const { center, size } = stagedFootprint(staged)
+    const footprint = {
+      center: { x: center.x * scale, y: center.y * scale },
+      size: { width: size.width * scale, depth: size.depth * scale }
+    }
     if (sourceColorPaint) instance.filamentId = sourceColorPaint.filamentId
-    const added = addInstanceToActivePlate(instance, stagedFootprint(staged), options)
+    const added = addInstanceToActivePlate(instance, footprint, options)
     if (!added) return false
-    if (!sourceColorPaint || Object.keys(sourceColorPaint.colorPaint).length === 0) return true
+    if (!sourceColorPaint) return true
+    const paintByPart = { 0: sourceColorPaint.colorPaint, ...sourceColorPaint.otherPartColorPaint }
+    const paintedParts = Object.entries(paintByPart).filter(([, paint]) => Object.keys(paint).length > 0)
+    if (paintedParts.length === 0) return true
     const hostId = addedPartHostId(instance)
     if (hostId == null) return true
     // No second checkpoint: accepting colour and geometry is one user import action.
@@ -76,7 +101,8 @@ export function useEditorInstanceInsertion({
       ...current,
       colorPaint: {
         ...(current.colorPaint ?? {}),
-        [supportPaintKey(hostId, 0)]: sourceColorPaint.colorPaint
+        // A staged model's parts are keyed by their index (see `instanceFromStagedImport`).
+        ...Object.fromEntries(paintedParts.map(([partIndex, paint]) => [supportPaintKey(hostId, Number(partIndex)), paint]))
       }
     } : current)
     return true
@@ -90,7 +116,7 @@ export function useEditorInstanceInsertion({
       const stl = triangleSoupToBinaryStl(primitiveTriangleSoup(kind))
       const file = new File([stl], `${PRIMITIVE_LABELS[kind]}.stl`, { type: 'application/octet-stream' })
       const staged = await importStore.stageFile(file, 'object')
-      if (addStagedImport(staged)) toast.success(PRIMITIVE_ADDED_MESSAGES[kind]())
+      if (addStagedImport(staged, undefined, { isPrimitive: true })) toast.success(PRIMITIVE_ADDED_MESSAGES[kind]())
     } catch (error) {
       toast.error(error instanceof Error ? error.message : tr('editor.primitive.add-failed'))
     } finally {

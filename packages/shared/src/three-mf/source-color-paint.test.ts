@@ -3,6 +3,7 @@ import test from 'node:test'
 import { decodePaintTree } from './triangle-paint-codec.js'
 import {
   buildImportedColorPaint,
+  countSourceColors,
   quantizeTriangleCornerColors,
   smoothQuantizedTextureColors
 } from './source-color-paint.js'
@@ -23,7 +24,41 @@ test('source colours cluster deterministically and leave transparent corners und
 
 test('source colour quantization validates its bounded wire inputs', () => {
   assert.throws(() => quantizeTriangleCornerColors([1, 0, 0], 2), /RGBA/)
-  assert.throws(() => quantizeTriangleCornerColors([1, 0, 0, 1], 33), /between 1 and 32/)
+  assert.throws(() => quantizeTriangleCornerColors([1, 0, 0, 1], 97), /between 1 and 96/)
+})
+
+/** `count` opaque corners running from black to a bright colour, each a distinct colour. */
+function rampColors(count: number): number[] {
+  return Array.from({ length: count }, (_unused, index) => [index / count, (index * 7 % count) / count, 0.5, 1]).flat()
+}
+
+test('automatic colour reduction keeps a small palette whole and shrinks a large one', () => {
+  const few = quantizeTriangleCornerColors(rampColors(20), 'auto')
+  assert.equal(few.clusters.length, 20)
+
+  const many = quantizeTriangleCornerColors(rampColors(200), 'auto')
+  assert.ok(many.clusters.length < 200 && many.clusters.length <= 96, `kept ${many.clusters.length}`)
+  assert.deepEqual(many, quantizeTriangleCornerColors(rampColors(200), 'auto'))
+  assert.equal(many.clusters.reduce((sum, cluster) => sum + cluster.count, 0), 200)
+})
+
+test('a requested colour count above 32 is honoured, for projects that mix materials', () => {
+  const quantized = quantizeTriangleCornerColors(rampColors(200), 64)
+  assert.ok(quantized.clusters.length > 32 && quantized.clusters.length <= 64, `kept ${quantized.clusters.length}`)
+  assert.equal(countSourceColors(rampColors(200)), 96)
+  assert.equal(countSourceColors(rampColors(20)), 20)
+})
+
+test('colours are grouped by how they look, not by their RGB numbers', () => {
+  // Two dark blues that RGB distance puts far apart look alike; the yellow and the white, close in
+  // RGB terms compared with them, do not.
+  const quantized = quantizeTriangleCornerColors([
+    0, 0, 0.35, 1,
+    0, 0, 0.6, 1,
+    1, 1, 0.55, 1
+  ], 2)
+  assert.equal(quantized.labels[0], quantized.labels[1])
+  assert.notEqual(quantized.labels[0], quantized.labels[2])
 })
 
 test('texture smoothing removes a face island while level zero preserves it', () => {

@@ -79,7 +79,8 @@ export async function commitEditorPartVolume(options: PartVolumeCommitOptions): 
       position: addedPartDropPosition(options.subtype, box, soupSize(staged.soup), (point) => rotor.worldToLocal(point)),
       rotation: new THREE.Euler(),
       scale: new THREE.Vector3(1, 1, 1),
-      soup: staged.soup
+      soup: staged.soup,
+      ...(staged.meshSource ? { meshSource: staged.meshSource } : {})
     }
     if (!state.addedParts) state.addedParts = {}
     ;(state.addedParts[hostId] ??= []).push(part)

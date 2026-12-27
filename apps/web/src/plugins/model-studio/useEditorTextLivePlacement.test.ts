@@ -39,7 +39,7 @@ test('surface drag coalesces pending points, preserves the grabbed mesh, and set
     modeRef: { current: 'text' as GizmoMode }, surfaceMode: 'surface',
     partKeyRef: { current: 'text-1' }, hostKeyRef: { current: 'host' },
     selectedKeyRef: { current: 'host' }, groupByKeyRef: { current: new Map([['host', group]]) },
-    stateRef: { current: state }, pointedRef, settleRef,
+    stateRef: { current: state }, pointedRef, settleRef, restoreToken: 0,
     commitRef: { current: async () => { commits += 1 } },
     buildPlacement: async (_group, point) => {
       const x = point?.x ?? 0
@@ -77,4 +77,76 @@ test('surface drag coalesces pending points, preserves the grabbed mesh, and set
   unmount()
   await new Promise((resolve) => setTimeout(resolve, 350))
   assert.equal(commits, 1)
+})
+
+/** A mounted text at twice its recorded size, the hook dragging it, and the tool's current mode. */
+function dragSession(commit: () => Promise<void>) {
+  const group = new THREE.Group()
+  const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial())
+  mesh.userData.addedPartKey = 'text-1'
+  group.add(mesh)
+  const soup = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0])
+  const part = {
+    key: 'text-1', soup, position: new THREE.Vector3(7, 0, 0), rotation: new THREE.Euler(),
+    scale: new THREE.Vector3(2, 2, 2)
+  }
+  const state = seedEmptyEditorState()
+  state.addedParts = { 1: [part] } as unknown as EditorState['addedParts']
+  const modeRef = { current: 'text' as GizmoMode }
+  const pointedRef = { current: null as { point: THREE.Vector3; normal: THREE.Vector3 } | null }
+  const options = {
+    modeRef, surfaceMode: 'surface' as const, partKeyRef: { current: 'text-1' }, hostKeyRef: { current: 'host' },
+    selectedKeyRef: { current: 'host' }, groupByKeyRef: { current: new Map([['host', group]]) },
+    stateRef: { current: state }, pointedRef, settleRef: { current: undefined as number | undefined },
+    restoreToken: 0, commitRef: { current: commit },
+    buildPlacement: async () => ({
+      face: { id: 'face', family: 'Test', bold: false, italic: false },
+      soup: new Float32Array([0, 0, 0, 2, 0, 0, 0, 2, 0]), position: new THREE.Vector3(3, 0, 0),
+      rotation: new THREE.Euler(), scale: new THREE.Vector3(1, 1, 1), rotor: group
+    })
+  }
+  const view = renderHook(() => useEditorTextLivePlacement(options))
+  const drag = async () => {
+    act(() => { view.result.current.placeTextAt(new THREE.Vector3(3, 0, 0), new THREE.Vector3(0, 0, 1), 'move') })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+  return { view, options, part, mesh, soup, modeRef, pointedRef, drag }
+}
+
+test('a drag whose geometry cannot be staged puts the text back at its size and place', async () => {
+  const { view, part, mesh, soup, pointedRef, drag } = dragSession(async () => { throw new Error('refused') })
+  await drag()
+  // On screen the absorbed scale is already in the mesh, but only the old mesh is staged.
+  assert.deepEqual(part.scale.toArray(), [1, 1, 1])
+  await new Promise((resolve) => setTimeout(resolve, 350))
+  assert.deepEqual(part.scale.toArray(), [2, 2, 2])
+  assert.deepEqual(part.position.toArray(), [7, 0, 0])
+  assert.equal(part.soup, soup)
+  assert.deepEqual(mesh.scale.toArray(), [2, 2, 2])
+  assert.equal(pointedRef.current, null)
+  view.unmount()
+})
+
+test('leaving the tool before a drag has settled stages the drag', async () => {
+  let commits = 0
+  const { view, modeRef, drag } = dragSession(async () => { commits += 1 })
+  await drag()
+  assert.equal(commits, 0)
+  modeRef.current = 'translate'
+  view.rerender()
+  assert.equal(commits, 1, 'the text was left showing a mesh no save would write')
+  await new Promise((resolve) => setTimeout(resolve, 350))
+  assert.equal(commits, 1)
+  view.unmount()
+})
+
+test('an undo takes a drag that has not settled with it', async () => {
+  let commits = 0
+  const { view, options, drag } = dragSession(async () => { commits += 1 })
+  await drag()
+  options.restoreToken = 1
+  view.rerender()
+  await new Promise((resolve) => setTimeout(resolve, 350))
+  assert.equal(commits, 0, 'the drag was staged into the scene undo had brought back')
+  view.unmount()
 })

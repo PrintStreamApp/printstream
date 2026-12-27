@@ -186,7 +186,7 @@ test("a picked printer's plate outranks the project's; a model-only target keeps
   const args = {
     machineProfiles: [H2D_04],
     printers: [loaded],
-    bakedIndex: index({ compatiblePrinterModels: ['H2D'], plates: [plate({ plateType: 'cool_plate' })] }) as ThreeMfIndex,
+    bakedIndex: index({ compatiblePrinterModels: ['H2D'], plates: [plate({ plateType: 'Engineering Plate' })] }) as ThreeMfIndex,
     ...settled()
   }
 
@@ -195,16 +195,28 @@ test("a picked printer's plate outranks the project's; a model-only target keeps
   assert.equal(withPrinter.origins.plateType, 'printer')
 
   const modelOnly = resolveWith(args)
-  assert.equal(modelOnly.plateType, 'cool_plate', "no printer picked: the project's own plate seeds")
+  assert.equal(modelOnly.plateType, 'Engineering Plate', "no printer picked: the project's own plate seeds")
   assert.equal(modelOnly.origins.plateType, 'project')
 
   const bare = printer({ currentPlateType: null })
   const printerWithoutPlate = resolveWith({ ...args, printers: [bare] }, { printerId: bare.id })
-  assert.equal(printerWithoutPlate.plateType, 'cool_plate', "a printer with no configured plate falls back to the project's")
+  assert.equal(printerWithoutPlate.plateType, 'Engineering Plate', "a printer with no configured plate falls back to the project's")
 
-  const userPick = resolveWith(args, { printerId: loaded.id, plateType: 'cool_plate' })
-  assert.equal(userPick.plateType, 'cool_plate', "an explicit plate pick still beats the printer's")
+  const userPick = resolveWith(args, { printerId: loaded.id, plateType: 'Engineering Plate' })
+  assert.equal(userPick.plateType, 'Engineering Plate', "an explicit plate pick still beats the printer's")
   assert.equal(userPick.origins.plateType, 'user')
+})
+
+test("a project's plate the target printer does not take gives way to the default, unless the user picks it", () => {
+  const args = {
+    machineProfiles: [H2D_04],
+    bakedIndex: index({ compatiblePrinterModels: ['H2D'], plates: [plate({ plateType: 'cool_plate' })] }) as ThreeMfIndex,
+    ...settled()
+  }
+  const seeded = resolveWith(args)
+  assert.deepEqual([seeded.plateType, seeded.origins.plateType], ['textured_pei_plate', 'default'])
+  const picked = resolveWith(args, { plateType: 'cool_plate' })
+  assert.deepEqual([picked.plateType, picked.origins.plateType], ['cool_plate', 'user'])
 })
 
 test('a user plate pick survives a value-form change, because every rung matches by LABEL', () => {

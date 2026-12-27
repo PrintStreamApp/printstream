@@ -47,6 +47,7 @@ import {
   filamentTrackSwitchArrangement,
   filamentTrackSwitchMismatch,
   isPrinterModelCompatible,
+  findRackPrintAdvisories,
   type FilamentCompatibilityIssue,
   type PrintNozzleOffsetCalibrationMode,
   type PrintOnOffAutoMode,
@@ -61,6 +62,7 @@ import { apiFetch } from '../lib/apiClient'
 import { readCurrentWorkspaceScopeKey, workspaceQueryKeys } from '../lib/workspaceScope'
 import {
   arePrintStartModesAvailable,
+  clampPrintStartMode,
   DEFAULT_PRINT_START_OPTIONS,
   resolvePrintStartDefaults
 } from '../lib/printStartOptions'
@@ -70,8 +72,15 @@ import { FilamentBlacklistAlert } from './FilamentBlacklistAlert'
 import { FilamentTrackSwitchArrangementAlert } from './FilamentTrackSwitchArrangementAlert'
 import { FilamentTrackSwitchMismatchAlert } from './FilamentTrackSwitchMismatchAlert'
 import { LowFilamentAlert } from './LowFilamentAlert'
+import { PrintStartBlockedAlert } from './PrintStartBlockedAlert'
+import { PrintTrayIssuesAlert } from './PrintTrayIssuesAlert'
+import { findPrintStartBlocks } from '../lib/printStartBlocks'
+import { hasPrintTrayIssues, printTrayIssueEntry } from '../lib/printTrayIssues'
+import { RackPrintAdvisoriesAlert } from './RackPrintAdvisoriesAlert'
+import { RackPrintIssuesNote } from './RackPrintIssuesNote'
 import { ScrollableDialogBody, ScrollableModalDialog } from './ScrollableDialog'
 import { autoSelectedFilamentIds, computeAutoTrayMapping } from '../lib/autoTrayMatch'
+import { spoolChoiceWarnings } from '../lib/spoolChoiceWarnings'
 import { filamentBlacklistConsentSignature, findPrinterFilamentBlacklist, hasBlacklistProhibitions } from '../lib/filamentBlacklist'
 import { findPrinterLowFilamentSlots, printerSlotLabeller } from '../lib/lowFilament'
 import { useSlotFilamentIdentityLookup } from '../lib/slotFilamentIdentity'
@@ -86,9 +95,12 @@ import {
 } from '../lib/libraryViewHelpers'
 import { PrinterMapping } from './library/PrinterMapping'
 import { filterTrayGroupsForFilament, sanitizeTrayMapping } from '../lib/printerTrayMapping'
+import { slicedNozzlesByFilament } from '../lib/slicedNozzles'
 import { formatList, trText, useTr } from '../localization/i18n'
 import { localizedNozzleLabel } from '../lib/nozzleLabel'
 import { usePlateObjectDeselection } from '../hooks/usePlateObjectDeselection'
+import { confirmTimelapseRisks, timelapseNeedsMemoryCard, timelapseUnavailableReason } from '../lib/timelapseIssues'
+import { usePromptDialog } from './PromptDialogProvider'
 
 /** A translator, as `useTr` returns. */
 type Translate = ReturnType<typeof useTr>['tr']
@@ -126,6 +138,7 @@ export function StoragePrintModal({
   onCancel: () => void
 }) {
   const { tr } = useTr()
+  const { confirm } = usePromptDialog()
   const printerId = printer.id
   const [plate, setPlate] = useState(1)
   const [bedLevel, setBedLevel] = useState<PrintOnOffAutoMode>('auto')
@@ -221,6 +234,10 @@ export function StoragePrintModal({
    * the start command, and keeps a mid-print skip fallback armed for firmware that ignores the
    * start-command field.
    */
+  const slicedNozzles = useMemo(
+    () => slicedNozzlesByFilament(activePlate?.filaments, activePlate?.nozzleSizes),
+    [activePlate]
+  )
   const plateObjects = useMemo(() => activePlate?.objects ?? [], [activePlate])
   const plateUnits = useMemo(() => platePrintUnits(plateObjects), [plateObjects])
   const showObjectSelection = plateHasSliceData(activePlate) && plateUnits.length >= 2
@@ -278,8 +295,8 @@ export function StoragePrintModal({
   const trayByMappingValue = useMemo(() => buildPrinterTrayMap(status), [status])
   const resolveSlotFilament = useSlotFilamentIdentityLookup()
   const autoMapping = useMemo(
-    () => computeAutoTrayMapping(printerId, status, printFilaments, usedGramsById, resolveSlotFilament),
-    [printFilaments, printerId, resolveSlotFilament, status, usedGramsById]
+    () => computeAutoTrayMapping(printerId, status, printFilaments, usedGramsById, resolveSlotFilament, slicedNozzles),
+    [printFilaments, printerId, resolveSlotFilament, status, usedGramsById, slicedNozzles]
   )
   const effectiveMapping = useMemo(
     () => mergeAmsMapping(explicitMapping, autoMapping) ?? [],
@@ -316,6 +333,21 @@ export function StoragePrintModal({
    * the matcher's suggestion, so it describes exactly what Start would send. One printer here, so
    * the entry needs no name to tell it apart.
    */
+  /** Advice about the hotends this rack printer would print the file with. */
+  const rackAdvisoryEntries = useMemo(
+    () => [{
+      printerId,
+      advisories: findRackPrintAdvisories({ status, printerModel: printer.model, plateFilaments: printFilaments, amsMapping: effectiveMapping })
+    }],
+    [effectiveMapping, printFilaments, printer.model, printerId, status]
+  )
+  /** Chosen printers busy with a filament change or their rack; nothing starts on them until they are done. */
+  const startBlocks = findPrintStartBlocks([printer], { [printer.id]: status })
+  /** Chosen slots the printer does not have, or cannot print from; these stop the print. */
+  const trayIssueEntries = useMemo(
+    () => [printTrayIssueEntry({ printer, status, plateFilaments: activePlate?.filaments, amsMapping: effectiveMapping })],
+    [activePlate, effectiveMapping, printer, status]
+  )
   const lowFilamentEntries = useMemo(
     () => [{
       printerId,
@@ -372,9 +404,14 @@ export function StoragePrintModal({
   useEffect(() => {
     setAllowBlacklistedFilament(false)
   }, [blacklistSignature])
+  // What the slice says about recording this plate; only what is sent follows it (see `PrintModal`).
+  const noTimelapseReason = timelapseUnavailableReason(activePlate?.timelapseIssues)
+  const recordsTimelapse = timelapse && noTimelapseReason === null
+  const timelapseNeedsCard = recordsTimelapse
+    && timelapseNeedsMemoryCard(timelapseStorage, printStartOptions.internalTimelapseStorage.supported)
   const selectedTrayWarnings = useMemo(
-    () => getStorageSelectedTrayWarnings(tr, { mapping: effectiveMapping, trayByMappingValue, visibleFilaments, timelapse, status }),
-    [effectiveMapping, status, timelapse, tr, trayByMappingValue, visibleFilaments]
+    () => getStorageSelectedTrayWarnings(tr, { mapping: effectiveMapping, trayByMappingValue, visibleFilaments, timelapseNeedsCard, status }),
+    [effectiveMapping, status, timelapseNeedsCard, tr, trayByMappingValue, visibleFilaments]
   )
   const allMappingsComplete = useMemo(() => {
     if (!mappingCapable) return true
@@ -406,6 +443,8 @@ export function StoragePrintModal({
     || (mappingCapable && hardCompatibilityIssues.length > 0)
     || (mappingCapable && softCompatibilityIssues.length > 0)
     || (!mappingCapable && automaticCompatibilityIssues.length > 0)
+    || startBlocks.length > 0
+    || hasPrintTrayIssues(trayIssueEntries)
     || hasPrinterModelMismatch
     || error != null
 
@@ -431,14 +470,8 @@ export function StoragePrintModal({
   // Firmware detail can arrive after the model fallback initialized these controls. Keep the
   // selection representable if that more precise capability report removes an Auto choice.
   useEffect(() => {
-    if (bedLevel === 'auto' && printStartOptions.bedLevel.supported && !printStartOptions.bedLevel.autoSupported) {
-      setBedLevel('on')
-    }
-    if (flowCalibration === 'auto'
-      && printStartOptions.flowCalibration.supported
-      && !printStartOptions.flowCalibration.autoSupported) {
-      setFlowCalibration('on')
-    }
+    setBedLevel((mode) => clampPrintStartMode(mode, printStartOptions.bedLevel))
+    setFlowCalibration((mode) => clampPrintStartMode(mode, printStartOptions.flowCalibration))
   }, [bedLevel, flowCalibration, printStartOptions])
 
   const hasValidPrintOptions = arePrintStartModesAvailable({ bedLevel, flowCalibration }, printStartOptions)
@@ -493,6 +526,7 @@ export function StoragePrintModal({
           )}
           {mappingCapable && (
             <DialogSection title={tr('library.print.filament-mapping')}>
+              <RackPrintIssuesNote status={status} />
               <PrinterMapping
                 printer={printer}
                 status={status}
@@ -501,6 +535,7 @@ export function StoragePrintModal({
                 usedGramsById={usedGramsById}
                 mapping={effectiveMapping}
                 issues={mappedCompatibilityIssues}
+                slicedNozzles={slicedNozzles}
                 autoSelectedFilamentIds={autoSelectedIds}
                 onChange={(filamentId, tray) => {
                   setExplicitMapping((current) => {
@@ -525,6 +560,7 @@ export function StoragePrintModal({
               <PrintStartOptionsFields
                 timelapse={timelapse}
                 onTimelapseChange={updateTimelapse}
+                timelapseUnavailableReason={noTimelapseReason}
                 timelapseStorage={timelapseStorage}
                 onTimelapseStorageChange={updateTimelapseStorage}
                 externalFilamentChangeAssist={externalFilamentChangeAssist}
@@ -583,6 +619,9 @@ export function StoragePrintModal({
                   onConfirmedChange={setAllowBlacklistedFilament}
                 />
                 <FilamentTrackSwitchArrangementAlert entries={trackSwitchArrangements} />
+                <PrintStartBlockedAlert blocks={startBlocks} />
+                <PrintTrayIssuesAlert entries={trayIssueEntries} />
+                <RackPrintAdvisoriesAlert entries={rackAdvisoryEntries} />
                 <LowFilamentAlert
                   entries={lowFilamentEntries}
                   confirmed={allowInsufficientFilament}
@@ -657,7 +696,9 @@ export function StoragePrintModal({
         <DialogActions sx={{ pt: 1 }}>
           <Button variant="plain" onClick={onCancel} disabled={submitting}>{tr('common.cancel')}</Button>
           <Button
-            onClick={() => {
+            onClick={async () => {
+              const sendsTimelapse = recordsTimelapse && optionCapabilities.timelapse
+              if (!await confirmTimelapseRisks(sendsTimelapse, activePlate?.timelapseIssues, confirm)) return
               // Resolved against the units on screen so a key left over from another plate can
               // never reach the request.
               const { skipInstances } = showObjectSelection ? objectDeselection.skipSelection : { skipInstances: [] }
@@ -669,7 +710,7 @@ export function StoragePrintModal({
                 bedLevel,
                 vibrationCompensation: false,
                 flowCalibration,
-                timelapse,
+                timelapse: recordsTimelapse,
                 timelapseStorage,
                 externalFilamentChangeAssist:
                   optionCapabilities.externalFilamentChangeAssist
@@ -689,6 +730,8 @@ export function StoragePrintModal({
             disabled={
               !hasValidPrintOptions
               || (mappingCapable && !allMappingsComplete)
+              || startBlocks.length > 0
+              || hasPrintTrayIssues(trayIssueEntries)
               || (hardCompatibilityIssues.length > 0 && !allowIncompatibleFilament)
               || (softCompatibilityIssues.length > 0 && !allowIncompatibleFilament)
               || (!mappingCapable && automaticCompatibilityIssues.length > 0 && !allowIncompatibleFilament)
@@ -773,33 +816,16 @@ function getStorageSelectedTrayWarnings(tr: Translate, input: {
   mapping: number[]
   trayByMappingValue: Map<number, PrinterTrayOption>
   visibleFilaments: ThreeMfProjectFilament[]
-  timelapse: boolean
+  /** Whether the print records a timelapse onto the memory card. */
+  timelapseNeedsCard: boolean
   status: PrinterStatus | undefined
 }): string[] {
-  const warnings = new Set<string>()
-  let hasAms = false
-  let hasExternal = false
-
-  for (const filament of input.visibleFilaments) {
-    const mappingValue = input.mapping[filament.id - 1]
-    if (typeof mappingValue !== 'number' || mappingValue < 0) continue
-    const tray = input.trayByMappingValue.get(mappingValue)
-    if (!tray) continue
-    hasAms = hasAms || tray.kind === 'ams'
-    hasExternal = hasExternal || tray.kind === 'external'
-    if (!tray.filamentType && !tray.trayInfoIdx) {
-      warnings.add(tr('library.print.unknown-tray-details'))
-    }
+  const warnings = spoolChoiceWarnings({ ...input, filaments: input.visibleFilaments })
+  if (input.timelapseNeedsCard && input.status?.sdCardPresent === false) {
+    warnings.push(tr('library.print.timelapse-no-sd'))
   }
 
-  if (hasAms && hasExternal) {
-    warnings.add(tr('library.print.mixed-trays'))
-  }
-  if (input.timelapse && input.status?.sdCardPresent === false) {
-    warnings.add(tr('library.print.timelapse-no-sd'))
-  }
-
-  return Array.from(warnings)
+  return warnings
 }
 
 function formatStorageAutomaticCompatibilityIssue(tr: Translate, issue: StorageCompatibilityIssue, nozzleCount?: number | null): string {

@@ -19,7 +19,7 @@ import type { ReactNode } from 'react'
 import { PresetNameWithBrandMark } from '../BambuBrandMark'
 import { filamentBackground, filamentColorDisplayName, filamentTextColor, resolveProjectFilamentColorName } from '../../lib/filamentColor'
 import { filamentRemainingStatus } from '../../lib/filamentSufficiency'
-import { normalizeHexColor } from '@printstream/shared'
+import { normalizeHexColor, plainFilamentType } from '@printstream/shared'
 import { useTr } from '../../localization/i18n'
 
 export function FilamentOptionLabel({
@@ -67,7 +67,8 @@ export function FilamentOptionLabel({
   // The type is only appended when the brand/preset name doesn't already carry it, so a sliced
   // default whose name is "Bambu ABS" doesn't read "Bambu ABS ABS".
   const brand = (filamentName ?? '').trim()
-  const type = (filamentType ?? '').trim()
+  // A sliced file says "PLA-BASIC" for plain PLA, which the name beside it would not seem to carry.
+  const type = plainFilamentType((filamentType ?? '').trim())
   const brandType = brand
     ? (brandIncludesType(brand, type) ? brand : [brand, type].filter(Boolean).join(' '))
     : type

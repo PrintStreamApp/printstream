@@ -12,10 +12,19 @@ import type { SlicedOutputTiming } from './gcode-header.js'
 
 type SlicingMetadataFields = NonNullable<SlicingMetadata>
 
-/** Parse and aggregate the per-plate filament records in a finished `slice_info.config`. */
-export function parseSlicedOutputUsage(sliceInfoXml: string): SlicingMetadataFields | null {
+/**
+ * Parse and aggregate the per-plate filament records in a finished `slice_info.config`.
+ *
+ * @param options.nameEveryNozzle True for a nozzle-rack printer, where each material's nozzle is
+ *   worth naming even when they all turn out alike.
+ */
+export function parseSlicedOutputUsage(
+  sliceInfoXml: string,
+  options: { nameEveryNozzle?: boolean } = {}
+): SlicingMetadataFields | null {
   const index = buildThreeMfIndex(sliceInfoXml, null)
   const byMaterial = new Map<number, SlicingMaterialUsage>()
+  const nozzlesByMaterial = new Map<number, Map<string, MaterialNozzle>>()
   let plateWeightGrams = 0
   let hasPlateWeight = false
   const plates: NonNullable<SlicingMetadataFields['plates']> = []
@@ -50,6 +59,11 @@ export function parseSlicedOutputUsage(sliceInfoXml: string): SlicingMetadataFie
         existing.lengthMm = (existing.lengthMm ?? 0) + filament.usedMeters * 1000
       }
       byMaterial.set(filament.id, existing)
+      if (filament.nozzleDiameter && filament.nozzleFlow) {
+        const nozzles = nozzlesByMaterial.get(filament.id) ?? new Map<string, MaterialNozzle>()
+        nozzles.set(`${filament.nozzleDiameter} ${filament.nozzleFlow}`, { nozzleDiameter: filament.nozzleDiameter, nozzleFlow: filament.nozzleFlow })
+        nozzlesByMaterial.set(filament.id, nozzles)
+      }
     }
     const knownWeights = plateMaterials.flatMap((material) => material.weightGrams == null ? [] : [material.weightGrams])
     const knownLengths = plateMaterials.flatMap((material) => material.lengthMm == null ? [] : [material.lengthMm])
@@ -66,6 +80,7 @@ export function parseSlicedOutputUsage(sliceInfoXml: string): SlicingMetadataFie
 
   const materials = [...byMaterial.values()].sort((left, right) => (left.id ?? 0) - (right.id ?? 0))
   if (materials.length === 0 && !hasPlateWeight) return null
+  attachMaterialNozzles(materials, nozzlesByMaterial, options.nameEveryNozzle === true)
 
   const weights = materials.flatMap((material) => material.weightGrams == null ? [] : [material.weightGrams])
   const lengths = materials.flatMap((material) => material.lengthMm == null ? [] : [material.lengthMm])
@@ -76,6 +91,27 @@ export function parseSlicedOutputUsage(sliceInfoXml: string): SlicingMetadataFie
     ...(lengths.length > 0 ? { estimatedFilamentLengthMm: sum(lengths) } : {}),
     ...(materials.length > 0 ? { materials } : {}),
     ...(plates.length > 0 ? { plates } : {})
+  }
+}
+
+type MaterialNozzle = Required<Pick<SlicingMaterialUsage, 'nozzleDiameter' | 'nozzleFlow'>>
+
+/**
+ * Name the nozzle each material prints with: always on a nozzle rack, and elsewhere only where the
+ * materials use different kinds of nozzle. An ordinary result carries none, because it would say
+ * nothing and this metadata rides a response header with a small byte budget. A material sliced
+ * with different nozzles on different plates gets none either.
+ */
+function attachMaterialNozzles(
+  materials: SlicingMaterialUsage[],
+  nozzlesByMaterial: ReadonlyMap<number, ReadonlyMap<string, MaterialNozzle>>,
+  nameEveryNozzle: boolean
+): void {
+  const kinds = new Set([...nozzlesByMaterial.values()].flatMap((nozzles) => [...nozzles.keys()]))
+  if (!nameEveryNozzle && kinds.size < 2) return
+  for (const material of materials) {
+    const nozzles = material.id == null ? undefined : nozzlesByMaterial.get(material.id)
+    if (nozzles?.size === 1) Object.assign(material, [...nozzles.values()][0])
   }
 }
 
@@ -99,7 +135,10 @@ export function mergeSlicedOutputUsage(
       type: packaged.type ?? material.type,
       color: packaged.color ?? material.color,
       weightGrams: packaged.weightGrams ?? material.weightGrams,
-      lengthMm: packaged.lengthMm ?? material.lengthMm
+      lengthMm: packaged.lengthMm ?? material.lengthMm,
+      ...(packaged.nozzleDiameter && packaged.nozzleFlow
+        ? { nozzleDiameter: packaged.nozzleDiameter, nozzleFlow: packaged.nozzleFlow }
+        : {})
     }
   })
   mergedMaterials.push(...packagedById.values())

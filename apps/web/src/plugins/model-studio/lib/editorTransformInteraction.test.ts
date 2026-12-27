@@ -51,9 +51,9 @@ test('object drag records one checkpoint, syncs the panel, rests on release, and
     getSelectedKeys: () => ['one'],
     groupFor: () => group,
     getMode: () => mode,
-    bakeExactMatrix: () => { calls.push('bake') },
     writeBackGroupTransform: () => { calls.push('write') },
     writeBackPartMesh: () => { calls.push('part') },
+    watchPartHost: () => assert.fail('no part is dragged'),
     syncSelectedTransform: () => { calls.push('sync') },
     setRotationReadout: () => undefined,
     regenerateActiveThumbnail: () => { calls.push('thumbnail') },
@@ -67,9 +67,10 @@ test('object drag records one checkpoint, syncs the panel, rests on release, and
   assert.equal(interaction.isDragging, true)
   assert.equal(interaction.changedOrientation, true)
   assert.equal(orbit.enabled, false)
-  assert.deepEqual(calls.slice(0, 2), ['history', 'bake'])
+  assert.deepEqual(calls, [], 'a press alone changes nothing')
 
   for (let i = 0; i < 3; i += 1) transform.emit('objectChange')
+  assert.equal(calls[0], 'history', 'before the first write')
   assert.equal(calls.filter((call) => call === 'sync').length, 1)
   assert.ok(Math.abs(group.position.z - 1) < 1e-6)
   transform.emit('dragging-changed', { value: false })
@@ -88,7 +89,42 @@ test('object drag records one checkpoint, syncs the panel, rests on release, and
   assert.equal(calls.filter((call) => call === 'history').length, 1)
 })
 
-test('a part drag writes the part without resting or writing the host', () => {
+test('a press on a handle that never moves records, rests and writes nothing', () => {
+  const transform = transformStub()
+  // Floating, so resting it would show.
+  const group = model()
+  group.position.z = 30
+  const pivot = new THREE.Group()
+  transform.object = pivot
+  const calls: string[] = []
+  const interaction = createEditorTransformInteraction({
+    transform: transform as unknown as TransformControls,
+    orbit: { enabled: true },
+    multiPivot: pivot,
+    snapGuides: new THREE.Group(),
+    getSelectedKey: () => 'one',
+    getSelectedKeys: () => ['one'],
+    groupFor: () => group,
+    getMode: () => 'rotate',
+    writeBackGroupTransform: () => { calls.push('write') },
+    writeBackPartMesh: () => { calls.push('part') },
+    watchPartHost: () => assert.fail('no part is dragged'),
+    syncSelectedTransform: () => { calls.push('sync') },
+    setRotationReadout: () => undefined,
+    regenerateActiveThumbnail: () => { calls.push('thumbnail') },
+    recordHistory: () => { calls.push('history') },
+    setInteractionActive: () => undefined
+  })
+  transform.emit('dragging-changed', { value: true })
+  // The controls also report a pointer move that snapped back to no turn at all.
+  transform.emit('objectChange')
+  transform.emit('dragging-changed', { value: false })
+  assert.deepEqual(calls, [])
+  assert.equal(group.position.z, 30)
+  interaction.dispose()
+})
+
+test('a part drag writes only the part, and settles its object once it ends', () => {
   const transform = transformStub()
   const host = model()
   const part = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial())
@@ -105,9 +141,12 @@ test('a part drag writes the part without resting or writing the host', () => {
     getSelectedKeys: () => ['one'],
     groupFor: () => host,
     getMode: () => 'translate',
-    bakeExactMatrix: () => undefined,
     writeBackGroupTransform: () => { calls.push('host') },
     writeBackPartMesh: () => { calls.push('part') },
+    watchPartHost: (watched, change) => {
+      assert.deepEqual([watched, change], [part, 'move'])
+      return () => { calls.push('settle') }
+    },
     syncSelectedTransform: () => { calls.push('sync') },
     setRotationReadout: () => undefined,
     regenerateActiveThumbnail: () => undefined,
@@ -116,8 +155,15 @@ test('a part drag writes the part without resting or writing the host', () => {
   })
   transform.emit('dragging-changed', { value: true })
   transform.emit('objectChange')
+  transform.emit('objectChange')
+  assert.deepEqual(calls, ['part', 'part'], 'nothing is settled while the drag goes on')
   transform.emit('dragging-changed', { value: false })
-  assert.deepEqual(calls, ['part', 'part', 'sync'])
+  assert.deepEqual(calls, ['part', 'part', 'part', 'settle', 'sync'])
+
+  calls.length = 0
+  transform.emit('dragging-changed', { value: true })
+  transform.emit('dragging-changed', { value: false })
+  assert.deepEqual(calls, [], 'a press that never moves settles nothing')
   interaction.dispose()
 })
 
@@ -140,9 +186,9 @@ test('multi-selection moves members from one press snapshot and writes both on r
     getSelectedKeys: () => ['first', 'second'],
     groupFor: (key) => groups.get(key) ?? null,
     getMode: () => 'translate',
-    bakeExactMatrix: () => undefined,
     writeBackGroupTransform: (group) => { written.push(group) },
     writeBackPartMesh: () => undefined,
+    watchPartHost: () => assert.fail('no part is dragged'),
     syncSelectedTransform: () => undefined,
     setRotationReadout: () => undefined,
     regenerateActiveThumbnail: () => undefined,

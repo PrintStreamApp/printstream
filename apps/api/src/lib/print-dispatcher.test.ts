@@ -8,6 +8,7 @@ import { usePrismaStubs } from '../test-utils/prisma-stubs.js'
 import type { Printer, PrinterStatus } from '@printstream/shared'
 import { printerEvents } from './printer-events.js'
 import { printerManager } from './printer-manager.js'
+import { rackCommandLatch } from './rack-command-gate.js'
 import { watchPrintStartConfirmation } from './print-start-confirmation.js'
 
 // Pin cloud mode: `assertBridgeAllowsPrinting` skips its update block entirely
@@ -439,7 +440,7 @@ test('buildProjectFilePrintCommand maps options onto the project_file payload', 
     externalFilamentChangeAssist: false,
     useAms: true,
     amsMapping: [0, 255],
-    dualNozzles: false
+    multipleExternalSpools: false
   })
   assert.deepEqual(payload, {
     command: 'project_file',
@@ -488,7 +489,7 @@ test('buildProjectFilePrintCommand encodes external-spool assist only for an ext
     timelapse: false,
     externalFilamentChangeAssist: true,
     useAms: true,
-    dualNozzles: false
+    multipleExternalSpools: false
   }
 
   assert.equal(buildProjectFilePrintCommand({ ...base, amsMapping: [0] }).cfg, '0')
@@ -512,7 +513,7 @@ test('buildProjectFilePrintCommand encodes the mapping wire forms across the tra
     nozzleOffsetCalibration: 'off', timelapse: false, useAms: true
   } as const
 
-  const dual = buildProjectFilePrintCommand({ ...base, amsMapping: [6, 128, -1, 255, 254, 25], dualNozzles: true })
+  const dual = buildProjectFilePrintCommand({ ...base, amsMapping: [6, 128, -1, 255, 254, 25], multipleExternalSpools: true })
   assert.deepEqual(dual.ams_mapping, [6, 128, -1, -1, -1, 25])
   assert.deepEqual(dual.ams_mapping2, [
     { ams_id: 1, slot_id: 2 },
@@ -526,11 +527,22 @@ test('buildProjectFilePrintCommand encodes the mapping wire forms across the tra
 
   // Single-nozzle machines report the external tray as 254, but firmware only
   // routes ams_id 255 to the external spool there: 254 targets AMS tray 0.
-  const single = buildProjectFilePrintCommand({ ...base, amsMapping: [254, 3], dualNozzles: false })
+  const single = buildProjectFilePrintCommand({ ...base, amsMapping: [254, 3], multipleExternalSpools: false })
   assert.deepEqual(single.ams_mapping, [-1, 3])
   assert.deepEqual(single.ams_mapping2, [
     { ams_id: 255, slot_id: 0 },
     { ams_id: 0, slot_id: 3 }
+  ])
+
+  // A nozzle rack (H3C): the slot picks the hotend, so a spool must never be folded onto 255.
+  // BambuStudio sends spools 247-253 as they are in the flat form, converting only 254 and 255.
+  const rack = buildProjectFilePrintCommand({ ...base, amsMapping: [28, 36, 250, 254], multipleExternalSpools: true })
+  assert.deepEqual(rack.ams_mapping, [28, 36, 250, -1])
+  assert.deepEqual(rack.ams_mapping2, [
+    { ams_id: 32, slot_id: 0 },
+    { ams_id: 32, slot_id: 8 },
+    { ams_id: 250, slot_id: 0 },
+    { ams_id: 254, slot_id: 0 }
   ])
 })
 
@@ -549,22 +561,30 @@ test('buildProjectFilePrintCommand derives use_ams from the mapping (BambuStudio
   } as const
 
   // All-external → false, while the mapping arrays still ride along unchanged.
-  const external = buildProjectFilePrintCommand({ ...base, useAms: true, amsMapping: [255], dualNozzles: false })
+  const external = buildProjectFilePrintCommand({ ...base, useAms: true, amsMapping: [255], multipleExternalSpools: false })
   assert.equal(external.use_ams, false)
   assert.deepEqual(external.ams_mapping, [-1])
   assert.deepEqual(external.ams_mapping2, [{ ams_id: 255, slot_id: 0 }])
 
   // Pruned -1 holes beside an external tray still count as all-external.
-  assert.equal(buildProjectFilePrintCommand({ ...base, useAms: true, amsMapping: [-1, 254], dualNozzles: true }).use_ams, false)
+  assert.equal(buildProjectFilePrintCommand({ ...base, useAms: true, amsMapping: [-1, 254], multipleExternalSpools: true }).use_ams, false)
 
   // Any physical tray (mixed, or any band including AMS HT) → true, even if the caller said false.
-  assert.equal(buildProjectFilePrintCommand({ ...base, useAms: true, amsMapping: [0, 255], dualNozzles: false }).use_ams, true)
-  assert.equal(buildProjectFilePrintCommand({ ...base, useAms: false, amsMapping: [128], dualNozzles: true }).use_ams, true)
+  assert.equal(buildProjectFilePrintCommand({ ...base, useAms: true, amsMapping: [0, 255], multipleExternalSpools: false }).use_ams, true)
+  assert.equal(buildProjectFilePrintCommand({ ...base, useAms: false, amsMapping: [128], multipleExternalSpools: true }).use_ams, true)
+
+  // A rack's own external spools are not "external" to Studio here; its 254 and 255 are.
+  for (const trayIndex of [247, 250, 253]) {
+    const onRack = buildProjectFilePrintCommand({ ...base, useAms: true, amsMapping: [trayIndex], multipleExternalSpools: true })
+    assert.deepEqual([onRack.use_ams, onRack.ams_mapping, onRack.ams_mapping2], [true, [trayIndex], [{ ams_id: trayIndex, slot_id: 0 }]])
+  }
+  assert.equal(buildProjectFilePrintCommand({ ...base, useAms: true, amsMapping: [253, 255], multipleExternalSpools: true }).use_ams, true)
+  assert.equal(buildProjectFilePrintCommand({ ...base, useAms: true, amsMapping: [254, 255], multipleExternalSpools: true }).use_ams, false)
 
   // No mapping, or a mapping that names no tray at all → caller's flag.
-  assert.equal(buildProjectFilePrintCommand({ ...base, useAms: true, dualNozzles: false }).use_ams, true)
-  assert.equal(buildProjectFilePrintCommand({ ...base, useAms: false, dualNozzles: false }).use_ams, false)
-  assert.equal(buildProjectFilePrintCommand({ ...base, useAms: true, amsMapping: [-1, -1], dualNozzles: false }).use_ams, true)
+  assert.equal(buildProjectFilePrintCommand({ ...base, useAms: true, multipleExternalSpools: false }).use_ams, true)
+  assert.equal(buildProjectFilePrintCommand({ ...base, useAms: false, multipleExternalSpools: false }).use_ams, false)
+  assert.equal(buildProjectFilePrintCommand({ ...base, useAms: true, amsMapping: [-1, -1], multipleExternalSpools: false }).use_ams, true)
 })
 
 test('buildProjectFilePrintCommand omits ams_mapping when empty', () => {
@@ -572,7 +592,7 @@ test('buildProjectFilePrintCommand omits ams_mapping when empty', () => {
     remoteName: 'a.gcode', param: 'a.gcode', subtaskName: 'a', submissionId: '1',
     bedLevel: 'off', flowCalibration: 'off', vibrationCompensation: false,
     firstLayerInspection: false, filamentDynamicsCalibration: false,
-    nozzleOffsetCalibration: 'off', timelapse: false, useAms: false, amsMapping: [], dualNozzles: false
+    nozzleOffsetCalibration: 'off', timelapse: false, useAms: false, amsMapping: [], multipleExternalSpools: false
   })
   assert.equal('ams_mapping' in withEmpty, false)
   assert.equal('ams_mapping2' in withEmpty, false)
@@ -585,7 +605,7 @@ test('buildProjectFilePrintCommand includes skip_objects when identify_ids are s
     remoteName: 'a.gcode.3mf', param: 'Metadata/plate_1.gcode', subtaskName: 'a', submissionId: '1',
     bedLevel: 'off', flowCalibration: 'off', vibrationCompensation: false,
     firstLayerInspection: false, filamentDynamicsCalibration: false,
-    nozzleOffsetCalibration: 'off', timelapse: false, useAms: false, dualNozzles: false,
+    nozzleOffsetCalibration: 'off', timelapse: false, useAms: false, multipleExternalSpools: false,
     skipObjects: [153, 154]
   })
   assert.deepEqual(payload.skip_objects, [153, 154])
@@ -596,7 +616,7 @@ test('buildProjectFilePrintCommand omits skip_objects when empty, null, or absen
     remoteName: 'a.gcode.3mf', param: 'Metadata/plate_1.gcode', subtaskName: 'a', submissionId: '1',
     bedLevel: 'off', flowCalibration: 'off', vibrationCompensation: false,
     firstLayerInspection: false, filamentDynamicsCalibration: false,
-    nozzleOffsetCalibration: 'off', timelapse: false, useAms: false, dualNozzles: false
+    nozzleOffsetCalibration: 'off', timelapse: false, useAms: false, multipleExternalSpools: false
   } as const
   assert.equal('skip_objects' in buildProjectFilePrintCommand({ ...base, skipObjects: [] }), false)
   assert.equal('skip_objects' in buildProjectFilePrintCommand({ ...base, skipObjects: null }), false)
@@ -846,5 +866,327 @@ test('a cancel during the settling pause publishes nothing and removes the uploa
     assert.equal(job.status, 'cancelled')
   } finally {
     cleanupDispatch(job)
+  }
+})
+
+// --- The last look before a start command, and on a retry --------------------------------------
+
+/** What an H3C print of one 0.4 mm standard filament from built-in slot 2 needs. */
+const RACK_NEEDS = {
+  printerModel: 'H3C', amsMapping: [29], isProject: true,
+  plateFilaments: [{ id: 1, nozzleDiameter: '0.4', nozzleFlow: 'standard' }],
+  nozzles: { plateSizes: ['0.4'], saved: [] }
+}
+
+/** An idle H3C whose hotend 2 is 0.4 mm standard; `rack` and `hotend` change it. */
+function rackStatus(rack: Record<string, unknown> = {}, hotend: Record<string, unknown> = {}): PrinterStatus {
+  return {
+    online: true, stage: 'idle', nozzles: [], externalSpools: [],
+    ams: [{ unitId: 32, type: 'ams-3h', slots: [0, 1].map((slot) => ({ slot })) }],
+    nozzleRack: {
+      layout: 'direct', status: 'idle', job: 0, readingCount: 0,
+      nozzles: [{ nozzleId: 1, onRack: true, address: 1, present: true, presenceReported: true, health: 'normal', infoReliable: true, diameter: '0.4', flow: 'standard', ...hotend }],
+      ...rack
+    }
+  } as unknown as PrinterStatus
+}
+
+const withNeeds = (job: DispatchJobStateFixture) => Object.assign(job, { startNeeds: RACK_NEEDS })
+
+test('a start is refused when the rack or its hotend changed during the upload, and the job can be retried', async () => {
+  const changes: Array<[PrinterStatus, RegExp]> = [
+    [rackStatus({}, { present: false }), /^Hotend 2 is not in the printer/],
+    [rackStatus({}, { tool: 'cutter' }), /^Position 2 of the rack holds a tool/],
+    [rackStatus({}, { diameter: '0.6' }), /^A chosen slot feeds a hotend of another size/],
+    [rackStatus({}, { flow: 'high' }), /^A chosen slot feeds a hotend of another flow type/]
+  ]
+  for (const [index, [changed, sentence]] of changes.entries()) {
+    const { published, cleanups } = stubStartPath('H3C')
+    mock.method(printerManager, 'getStatus', () => changed)
+    const id = `refused-${index}`
+    const { job, done } = runDispatch(id)
+    withNeeds(job)
+    try {
+      await done
+      assert.equal(published.length, 0)
+      assert.equal(job.status, 'failed')
+      assert.match(job.error ?? '', sentence)
+      assert.deepEqual(cleanups, [id], 'the upload is not left on the printer')
+      assert.equal(printDispatcher.hasActiveDispatchForPrinter(job.printerId), false, 'nothing is left holding the printer')
+    } finally {
+      cleanupDispatch(job)
+    }
+  }
+})
+
+test('a rack that starts moving while the start is being recorded still stops the command', async () => {
+  const { published, cleanups } = stubStartPath('H3C')
+  let recorded = false
+  mock.method(printerManager, 'getStatus', () => recorded ? rackStatus({ status: 'pickHotend' }) : rackStatus())
+  // The last database write before the command goes out.
+  stubPrisma(rootPrisma.printJob, 'update', async ({ where }: { where: { id: string } }) => {
+    recorded = true
+    return { id: where.id }
+  })
+  const closedAs: unknown[] = []
+  stubPrisma(rootPrisma.printJob, 'updateMany', async ({ data }: { data: { result?: string } }) => {
+    closedAs.push(data.result)
+    return { count: 1 }
+  })
+  const { job, done } = runDispatch('refused-late')
+  withNeeds(job)
+  try {
+    await done
+    assert.equal(recorded, true, 'the rack changed only after the first look')
+    assert.equal(published.length, 0)
+    assert.equal(job.status, 'failed')
+    assert.match(job.error ?? '', /^Wait for the hotend rack to finish/)
+    assert.deepEqual(cleanups, ['refused-late'])
+    assert.deepEqual(closedAs, ['unknown'], 'no print failed and no filament was used')
+    assert.equal((job as unknown as { disposeStartConfirmation: unknown }).disposeStartConfirmation, null)
+  } finally {
+    cleanupDispatch(job)
+  }
+})
+
+/** An idle P1S that does or does not say it is loading a spool. */
+const changingFilament = (isChanging: boolean, stage = 'idle'): PrinterStatus => ({
+  online: true, stage, nozzles: [], ams: [], externalSpools: [], nozzleRack: null,
+  filamentChange: { currentStepIndex: isChanging ? 0 : null, currentStepLabel: null, steps: [] }
+}) as unknown as PrinterStatus
+
+test('no print is accepted while the printer changes filament or runs a job', () => {
+  mock.method(printerManager, 'getStatus', () => changingFilament(true))
+  try {
+    assert.throws(() => printDispatcher.assertPrinterAllowsPrintStart('printer-loading'), (error: unknown) =>
+      error instanceof HttpError && error.statusCode === 409 && error.text?.key === 'printer.action-blocked.current-extruder-busy-changing-filament')
+    // Refused before the upload, not after it.
+    mock.method(printerManager, 'getStatus', () => changingFilament(false, 'printing'))
+    assert.throws(() => printDispatcher.assertPrinterAllowsPrintStart('printer-loading'), (error: unknown) =>
+      error instanceof HttpError && error.statusCode === 409 && error.text?.key === 'error.print.printer-busy-print-retry-once')
+    mock.method(printerManager, 'getStatus', () => changingFilament(false))
+    assert.doesNotThrow(() => printDispatcher.assertPrinterAllowsPrintStart('printer-loading'))
+  } finally {
+    mock.restoreAll()
+  }
+})
+
+test('a filament change that began during the upload holds the start back instead of failing it', async () => {
+  for (const ending of ['finished', 'cancelled'] as const) {
+    const { published, cleanups } = stubStartPath('X1C')
+    let isChanging = true
+    mock.method(printerManager, 'getStatus', () => changingFilament(isChanging))
+    const id = `changing-${ending}`
+    const { job, done } = runDispatch(id)
+    try {
+      await waitUntil(() => /finish changing filament/.test(job.progressMessage))
+      mock.timers.tick(1_000)
+      for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => setImmediate(resolve))
+      assert.equal(published.length, 0)
+      assert.equal(job.status, 'uploading', 'still under way, so a queued item is not failed')
+
+      if (ending === 'cancelled') await printDispatcher.cancel('workspace-1', id)
+      else {
+        isChanging = false
+        mock.timers.tick(1_000)
+      }
+      await done
+      assert.equal(published.length, ending === 'finished' ? 1 : 0)
+      assert.equal(job.status, ending === 'finished' ? 'starting' : 'cancelled')
+      assert.deepEqual(cleanups, ending === 'finished' ? [] : [id])
+    } finally {
+      cleanupDispatch(job)
+    }
+  }
+})
+
+/** Dispatches announced as refused only because the printer was busy, while `run` runs. */
+async function refusedBusyDuring(run: () => Promise<void>): Promise<string[]> {
+  const refused: string[] = []
+  const listener = (event: { jobId: string }) => { refused.push(event.jobId) }
+  printerEvents.on('print-dispatch.refused-busy', listener)
+  try {
+    await run()
+  } finally {
+    printerEvents.off('print-dispatch.refused-busy', listener)
+  }
+  return refused
+}
+
+/** Let the held start look again, `seconds` times. */
+async function holdFor(seconds: number): Promise<void> {
+  for (let second = 0; second < seconds; second += 1) {
+    mock.timers.tick(1_000)
+    for (let turn = 0; turn < 3; turn += 1) await new Promise((resolve) => setImmediate(resolve))
+  }
+}
+
+test('a rack at work holds the start back like a filament change', async () => {
+  for (const [index, busy] of [{ status: 'pickHotend' }, { readingCount: 2 }].entries()) {
+    const { published } = stubStartPath('H3C')
+    let status = rackStatus(busy)
+    mock.method(printerManager, 'getStatus', () => status)
+    const { job, done } = runDispatch(`rack-held-${index}`)
+    withNeeds(job)
+    try {
+      await waitUntil(() => /finish moving its hotends/.test(job.progressMessage))
+      assert.equal(published.length, 0)
+      status = rackStatus()
+      mock.timers.tick(1_000)
+      await done
+      assert.equal(published.length, 1)
+    } finally {
+      cleanupDispatch(job)
+    }
+  }
+})
+
+test('a held start gives up after ten minutes, so it cannot begin under somebody clearing the printer', async () => {
+  const { published, cleanups } = stubStartPath('X1C')
+  mock.method(printerManager, 'getStatus', () => changingFilament(true))
+  const { job, done } = runDispatch('held-too-long')
+  try {
+    const refused = await refusedBusyDuring(async () => {
+      await waitUntil(() => /finish changing filament/.test(job.progressMessage))
+      await holdFor(599)
+      assert.equal(job.status, 'uploading')
+      await holdFor(1)
+      await done
+    })
+    assert.equal(published.length, 0)
+    assert.equal(job.status, 'failed', 'failed offers Retry')
+    assert.match(job.error ?? '', /busy changing filament/)
+    assert.deepEqual(cleanups, ['held-too-long'])
+    assert.deepEqual(refused, ['held-too-long'], 'a queued item is told that only the printer was busy')
+  } finally {
+    cleanupDispatch(job)
+  }
+})
+
+test('a job started at the printer during the wait refuses the start, and the upload stays', async () => {
+  const { published, cleanups } = stubStartPath('X1C')
+  let status = changingFilament(true)
+  mock.method(printerManager, 'getStatus', () => status)
+  const { job, done } = runDispatch('taken-meanwhile')
+  try {
+    const refused = await refusedBusyDuring(async () => {
+      await waitUntil(() => /finish changing filament/.test(job.progressMessage))
+      status = changingFilament(false, 'printing')
+      mock.timers.tick(1_000)
+      await done
+    })
+    assert.equal(published.length, 0)
+    assert.equal(job.status, 'failed')
+    assert.match(job.error ?? '', /busy with a print/)
+    assert.deepEqual(cleanups, [], 'the job that runs may be printing this very file')
+    assert.deepEqual(refused, ['taken-meanwhile'])
+  } finally {
+    cleanupDispatch(job)
+  }
+})
+
+test('a file that does not fit the printer is not announced as a busy printer', async () => {
+  stubStartPath('H3C')
+  mock.method(printerManager, 'getStatus', () => rackStatus({}, { diameter: '0.6' }))
+  const { job, done } = runDispatch('misfit')
+  withNeeds(job)
+  try {
+    assert.deepEqual(await refusedBusyDuring(() => done), [])
+    assert.equal(job.status, 'failed')
+  } finally {
+    cleanupDispatch(job)
+  }
+})
+
+test('a start that still fits goes out, and a rack that says nothing does not hold it back', async () => {
+  for (const [index, status] of [rackStatus(), rackStatus({ status: 'unknown', job: null, readingCount: null }), undefined].entries()) {
+    const { published } = stubStartPath('H3C')
+    mock.method(printerManager, 'getStatus', () => status)
+    const { job, done } = runDispatch(`fits-${index}`)
+    withNeeds(job)
+    try {
+      await done
+      assert.equal(published.length, 1)
+      assert.equal(job.status, 'starting')
+    } finally {
+      cleanupDispatch(job)
+    }
+  }
+})
+
+test('a retry is graded again, and a refused one leaves the job failed', () => {
+  const job = withNeeds(buildDispatchFixture({ id: 'retry-regrade', printerId: 'printer-regrade', status: 'failed', error: 'first' }))
+  dispatchJobs().set(job.id, job)
+  try {
+    mock.method(printDispatcher as unknown as { enqueueForPrinter: () => void }, 'enqueueForPrinter', () => undefined)
+    for (const changed of [rackStatus({}, { diameter: '0.6' }), rackStatus({}, { present: false }), rackStatus({ status: 'move' })]) {
+      mock.method(printerManager, 'getStatus', () => changed)
+      assert.throws(() => printDispatcher.retry('workspace-1', job.id), (error: unknown) => error instanceof HttpError && error.statusCode === 409)
+      assert.equal(job.status, 'failed')
+    }
+    mock.method(printerManager, 'getStatus', () => rackStatus())
+    assert.equal(printDispatcher.retry('workspace-1', job.id)?.status, 'queued')
+  } finally {
+    dispatchJobs().delete(job.id)
+    mock.restoreAll()
+  }
+})
+
+test('a retry is judged by the nozzle sizes saved now, not when the job was made', () => {
+  const job = Object.assign(buildDispatchFixture({ id: 'retry-saved-size', printerId: 'printer-saved-size', status: 'failed', error: 'size' }), {
+    startNeeds: {
+      printerModel: 'P1S', amsMapping: [0], isProject: true, plateFilaments: [{ id: 1, nozzleId: 0, nozzleDiameter: '0.6' }],
+      nozzles: { plateSizes: ['0.6'], saved: [{ extruderId: 0, diameter: '0.4' }] }
+    }
+  })
+  dispatchJobs().set(job.id, job)
+  let saved = [{ extruderId: 0, diameter: '0.4' }]
+  try {
+    mock.method(printDispatcher as unknown as { enqueueForPrinter: () => void }, 'enqueueForPrinter', () => undefined)
+    mock.method(printerManager, 'getStatus', () => ({ online: true, stage: 'idle', nozzles: [], nozzleRack: null, ams: [], externalSpools: [] }) as unknown as PrinterStatus)
+    mock.method(printerManager, 'getPrinter', () => ({ id: 'printer-saved-size', currentNozzleDiameters: saved }) as unknown as Printer)
+    assert.throws(() => printDispatcher.retry('workspace-1', job.id), (error: unknown) => error instanceof HttpError && error.statusCode === 409)
+    saved = [{ extruderId: 0, diameter: '0.6' }]
+    assert.equal(printDispatcher.retry('workspace-1', job.id)?.status, 'queued')
+  } finally {
+    dispatchJobs().delete(job.id)
+    mock.restoreAll()
+  }
+})
+
+test('a file started from the printer itself holds the printer until its command is out, whatever happens', async () => {
+  mock.method(printerManager, 'getStatus', () => undefined)
+  try {
+    await printDispatcher.startWhileReserved('printer-held', async () => {
+      assert.equal(printDispatcher.hasActiveDispatchForPrinter('printer-held'), true)
+    })
+    assert.equal(printDispatcher.hasActiveDispatchForPrinter('printer-held'), false)
+    await assert.rejects(printDispatcher.startWhileReserved('printer-held', async () => { throw new Error('database down') }), /database down/)
+    assert.equal(printDispatcher.hasActiveDispatchForPrinter('printer-held'), false)
+  } finally {
+    mock.restoreAll()
+  }
+})
+
+test('a print waits for an unanswered rack command, and a rack stays held after a print is started on it', async () => {
+  mock.method(printerManager, 'getStatus', () => rackStatus())
+  try {
+    rackCommandLatch.hold('printer-latch')
+    assert.throws(() => printDispatcher.assertPrinterAllowsPrintStart('printer-latch'), (error: unknown) =>
+      error instanceof HttpError && error.text?.key === 'printer.action-blocked.rack-command-pending')
+    rackCommandLatch.release('printer-latch')
+    assert.doesNotThrow(() => printDispatcher.assertPrinterAllowsPrintStart('printer-latch'))
+
+    await printDispatcher.startWhileReserved('printer-latch', async () => 'job-1')
+    assert.equal(rackCommandLatch.isHeld('printer-latch'), true)
+    rackCommandLatch.release('printer-latch')
+    // Nothing was sent, or the printer has no such rack: nothing to wait for.
+    await printDispatcher.startWhileReserved('printer-latch', async () => null)
+    mock.method(printerManager, 'getStatus', () => ({ ...rackStatus(), nozzleRack: null }))
+    await printDispatcher.startWhileReserved('printer-latch', async () => 'job-2')
+    assert.equal(rackCommandLatch.isHeld('printer-latch'), false)
+  } finally {
+    rackCommandLatch.release('printer-latch')
+    mock.restoreAll()
   }
 })

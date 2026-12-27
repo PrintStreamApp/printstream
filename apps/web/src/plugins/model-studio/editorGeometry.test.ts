@@ -34,6 +34,14 @@ test('footprint shape signature follows the editor rotor but ignores translation
 
   rotor.scale.x = 1.5
   assert.notEqual(groupShapeSignature(group), rotated, 'rotor scale changes the footprint shape')
+
+  // An exact shape is in the rotor's own matrix, and moving the object still shifts cached cells.
+  rotor.matrixAutoUpdate = false
+  const exact = groupShapeSignature(group)
+  group.position.x += 4
+  assert.equal(groupShapeSignature(group), exact)
+  rotor.matrix.makeRotationZ(0.2)
+  assert.notEqual(groupShapeSignature(group), exact)
 })
 
 /**

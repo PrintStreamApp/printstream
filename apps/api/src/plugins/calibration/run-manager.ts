@@ -18,15 +18,22 @@ import { mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import {
+  calibrationChoosesNozzle,
+  calibrationSliceFlow,
   flowRatioFromOffset,
   isAutomaticPressureAdvance,
+  calibrationParametersSchema,
   calibrationSavedValueSchema,
   calibrationPrinterTargetSchema,
   pressureAdvanceFromHeight,
   directCalibrationMeasurementValue,
   type CalibrationMeasurement,
+  type CalibrationNozzle,
   type CreateCalibrationRun,
   type LocalizedText,
+  type PrinterNozzleDiameterSelection,
+  type PrinterNozzleFlow,
+  type PrinterStatus,
   type SaveCalibrationResult,
   text
 } from '@printstream/shared'
@@ -50,6 +57,14 @@ import {
 import { createRun, deleteResultsForRun, getRun, saveResult, updateRun, type FilamentIdentity } from './store.js'
 import { toCalibrationRunParameters } from './dto.js'
 import { validateCalibrationPrinterTarget } from './printer-target.js'
+import {
+  calibrationTrayForNozzle,
+  requireCalibrationNozzle,
+  requireMachinePresetForNozzle,
+  requireNozzleUnchanged,
+  requireSlicedForNozzle,
+  type SlicedCalibrationNozzle
+} from './nozzle-target.js'
 
 /**
  * Process overrides for the flow-ratio plate: a solid, readable top surface. Each
@@ -122,6 +137,8 @@ export interface CalibrationRunManagerDeps {
     model: string
     bridgeId: string | null
     nozzleDiameter: string
+    /** Every saved size, per extruder: what a printer with several nozzles falls back to. */
+    savedNozzleDiameters?: PrinterNozzleDiameterSelection[]
     /** The plate type currently installed on the printer, so the calibration slices for it. */
     currentPlateType: string | null
   }>
@@ -135,6 +152,13 @@ export interface CalibrationRunManagerDeps {
    * case dispatch falls back to the printer's own default tray.
    */
   resolveTrayIndex?(printerId: string, amsId: number, slotId: number): number | null
+  /**
+   * The printer's live status, read to find the nozzle a slot feeds on a printer with several. A
+   * printer with one nozzle never needs it; one with several is refused without it.
+   */
+  getPrinterStatus?(printerId: string): PrinterStatus | null | undefined
+  /** What a sliced test says about the nozzle it prints on; null when the file cannot be read. */
+  readSlicedNozzle?(workspaceId: string, fileId: string): Promise<SlicedCalibrationNozzle | null>
 }
 
 /**
@@ -145,6 +169,134 @@ export interface CalibrationRunManagerDeps {
  */
 export function calibrationAmsMapping(trayIndex: number | null): number[] | undefined {
   return trayIndex != null ? [trayIndex] : undefined
+}
+
+/**
+ * The slice request for a calibration test: one filament, sliced for the chosen printer with the
+ * test's own overrides. Pure, so a test can pin exactly what a printer's test is sliced with.
+ */
+export function calibrationSliceRequest(options: {
+  sourceFileId: string
+  input: CreateCalibrationRun
+  filamentSettingOverrides: Record<string, string>
+  processSettingOverrides: Record<string, string> | undefined
+  label: string
+  /** The nozzle to print on, on a printer with several; null leaves the request as it always was. */
+  nozzle?: CalibrationNozzle | null
+}) {
+  const { input, filamentSettingOverrides, processSettingOverrides } = options
+  const kind = input.parameters.kind
+  const nozzle = options.nozzle ?? null
+  // On two extruders the result is labelled with the one that prints the test. A rack hotend is not
+  // an extruder: there the slot picks the hotend at the printer.
+  const toolheadId = nozzle && nozzle.hotendAddress == null ? `nozzle-${nozzle.extruderId}` : null
+  return {
+    sourceFileId: options.sourceFileId,
+    target: {
+      mode: 'realPrinter' as const,
+      printerId: input.printerId,
+      printerProfileId: input.printerProfileId,
+      processProfileId: input.processProfileId,
+      ...(kind === 'retraction' ? { machineSettingOverrides: { use_relative_e_distances: '1', use_firmware_retraction: '0' } } : {}),
+      filamentMappings: [{
+        projectFilamentId: 1,
+        source: 'manual' as const,
+        profileId: input.filamentProfileId,
+        ...(toolheadId ? { toolheadId } : {}),
+        ...(Object.keys(filamentSettingOverrides).length > 0 ? { settingOverrides: filamentSettingOverrides } : {})
+      }],
+      ...(processSettingOverrides ? { processSettingOverrides } : {}),
+      // What makes the engine slice for this nozzle: its extruder, size and flow type, and no other.
+      ...(nozzle ? { pinnedNozzle: { extruderId: nozzle.extruderId, diameter: nozzle.diameter, flow: calibrationSliceFlow(nozzle) } } : {})
+    },
+    plate: 1,
+    hiddenOutput: true,
+    outputFileName: `${options.label} (sliced).gcode.3mf`
+  }
+}
+
+/** The print request for a sliced calibration test. Pure, so a test can pin what a printer is sent. */
+export function calibrationPrintRequest(fileId: string, printerId: string, amsMapping: number[] | undefined) {
+  return {
+    fileId,
+    printerId,
+    plate: 1,
+    useAms: true,
+    ...(amsMapping ? { amsMapping } : {}),
+    // Do not let the printer's own flow / dynamics calibration override the test.
+    flowCalibration: 'off' as const,
+    filamentDynamicsCalibration: false,
+    bedLevel: 'on' as const,
+    vibrationCompensation: false,
+    firstLayerInspection: true,
+    timelapse: false,
+    timelapseStorage: 'external' as const,
+    externalFilamentChangeAssist: false,
+    nozzleOffsetCalibration: 'auto' as const,
+    allowIncompatibleFilament: true,
+    // The run was sliced for the plate the user chose (defaulting to the installed one), so the
+    // plate is already deliberate: don't re-block at dispatch. If they overrode to a plate that is
+    // not installed, that was their explicit choice.
+    allowPlateTypeMismatch: true,
+    // The output was sliced for this exact printer in the immediately preceding step.
+    allowPrinterModelMismatch: false,
+    // NOT waived, unlike the two above. A calibration plate is sliced by us, for this printer, moments
+    // earlier, so its Filament Track Switch flag already matches the machine. A mismatch here would
+    // mean the switch was fitted or removed mid-run, which is worth stopping for rather than printing
+    // a calibration whose results would be meaningless.
+    allowFilamentTrackSwitchMismatch: false,
+    allowInsufficientFilament: false,
+    // Also NOT waived, and this one matters most of the three. BambuStudio runs the same blacklist
+    // on its own calibration wizard and refuses a prohibited material there, because a calibration
+    // is exactly when someone puts an unfamiliar filament in an unfamiliar slot. Waiving it would
+    // make the one flow that damages a nozzle the one flow with no guard.
+    allowBlacklistedFilament: false
+  }
+}
+
+/** The run's parameters with the server's own reading of the nozzle, never a client's. */
+function withRunNozzle(parameters: CreateCalibrationRun['parameters'], nozzle: CalibrationNozzle | null): CreateCalibrationRun['parameters'] {
+  const { nozzle: _clientNozzle, ...rest } = parameters
+  return (nozzle ? { ...rest, nozzle } : rest) as CreateCalibrationRun['parameters']
+}
+
+/**
+ * The tray a run's test prints from, once it may be sent. Exported for its tests.
+ *
+ * A test prepared for one nozzle of several is sent only while its slot still feeds that nozzle,
+ * unchanged, on an idle printer, and only when the sliced file prints on it. A run with no recorded
+ * nozzle keeps its AMS tray on a printer with one nozzle, null included, which leaves the choice to
+ * the printer, and is refused on a printer with several. An external spool is always named.
+ */
+export async function requireRunTray(
+  deps: CalibrationRunManagerDeps,
+  db: AnyPrismaClient,
+  workspaceId: string,
+  run: Pick<CalibrationRunRow, 'printerModel' | 'amsId' | 'slotId' | 'parametersJson'> & { printerId: string; outputFileId: string }
+): Promise<number | null> {
+  // Without an explicit ams_mapping the printer picks its own default tray (slot 1), so the test
+  // would print from the wrong slot.
+  const amsTray = run.amsId != null && run.slotId != null
+    ? deps.resolveTrayIndex?.(run.printerId, run.amsId, run.slotId) ?? null
+    : null
+  const trayIndex = run.amsId == null ? null : calibrationTrayForNozzle(run.amsId, amsTray)
+  const prepared = calibrationParametersSchema.parse(run.parametersJson).nozzle
+  if (!prepared) {
+    // Only a run made before nozzles were recorded gets here, and nothing says what it was sliced for.
+    if (calibrationChoosesNozzle(run.printerModel)) throw conflict(text('error.calibration.nozzle-not-recorded'))
+    return trayIndex
+  }
+
+  if (run.amsId == null || run.slotId == null || trayIndex == null) throw conflict(text('error.calibration.nozzle-slot-unknown'))
+  requireNozzleUnchanged(prepared, {
+    model: run.printerModel,
+    status: deps.getPrinterStatus?.(run.printerId),
+    amsId: run.amsId,
+    slotId: run.slotId,
+    savedNozzleDiameters: (await deps.resolvePrinter(db, workspaceId, run.printerId)).savedNozzleDiameters
+  })
+  requireSlicedForNozzle(prepared, await deps.readSlicedNozzle?.(workspaceId, run.outputFileId) ?? null)
+  return trayIndex
 }
 
 export async function startRun(
@@ -160,6 +312,18 @@ export async function startRun(
   }
   const printer = await deps.resolvePrinter(db, workspaceId, input.printerId)
   if (!printer.bridgeId) throw badRequest(text('error.calibration.target-printer-not-attached'))
+  // Null on a printer with one nozzle, which then runs exactly as it always has. On one with several
+  // the slot decides the nozzle, and the test is refused unless that is known for certain.
+  const nozzle = requireCalibrationNozzle({
+    model: printer.model,
+    status: deps.getPrinterStatus?.(printer.id),
+    amsId: input.amsId,
+    slotId: input.slotId,
+    choice: input.nozzle,
+    savedNozzleDiameters: printer.savedNozzleDiameters
+  })
+  const nozzleSize = nozzle?.diameter ?? printer.nozzleDiameter
+  input = { ...input, parameters: withRunNozzle(input.parameters, nozzle) }
   // The web supplies what it knows about the loaded filament; the printer's live AMS status fills gaps.
   const observed = await deps.resolveSlotFilament(db, workspaceId, input.printerId, input.amsId, input.slotId)
   const filament = {
@@ -188,7 +352,7 @@ export async function startRun(
       ...(plateType ? { curr_bed_type: plateType } : {})
     }
     if (kind === 'maxVolumetricSpeed') {
-      const nozzleDiameter = Number(printer.nozzleDiameter)
+      const nozzleDiameter = Number(nozzleSize)
       overrides.outer_wall_line_width = String(nozzleDiameter * 1.75)
       overrides.initial_layer_print_height = String(nozzleDiameter * 0.8)
       overrides.layer_height = String(nozzleDiameter * 0.8)
@@ -209,7 +373,7 @@ export async function startRun(
         await buildMaxVolumetricSpeedThreeMf({
           outputPath: threeMfPath,
           printerModel: printer.model,
-          nozzleDiameter: Number(printer.nozzleDiameter),
+          nozzleDiameter: Number(nozzleSize),
           flowRatio: input.parameters.currentFlowRatio,
           parameters: input.parameters
         })
@@ -261,31 +425,21 @@ export async function startRun(
       origin: 'scaffold'
     })
 
-    const request = {
+    const request = calibrationSliceRequest({
       sourceFileId: sourceFile.id,
-      target: {
-        mode: 'realPrinter' as const,
-        printerId: input.printerId,
-        printerProfileId: input.printerProfileId,
-        processProfileId: input.processProfileId,
-        ...(kind === 'retraction' ? { machineSettingOverrides: { use_relative_e_distances: '1', use_firmware_retraction: '0' } } : {}),
-        filamentMappings: [{
-          projectFilamentId: 1,
-          source: 'manual' as const,
-          profileId: input.filamentProfileId,
-          ...(Object.keys(filamentSettingOverrides).length > 0 ? { settingOverrides: filamentSettingOverrides } : {})
-        }],
-        ...(processSettingOverrides ? { processSettingOverrides } : {})
-      },
-      plate: 1,
-      hiddenOutput: true,
-      outputFileName: `${label} (sliced).gcode.3mf`
-    }
+      input,
+      filamentSettingOverrides,
+      processSettingOverrides,
+      label,
+      nozzle
+    })
     const profileFiles = await resolveSlicingPresetFiles(workspaceId, [
       { id: input.printerProfileId, kind: 'machine' },
       { id: input.processProfileId, kind: 'process' },
       { id: input.filamentProfileId, kind: 'filament' }
     ])
+    // Slicing a 0.4 mm test for a 0.6 mm nozzle would save a value nobody can use.
+    if (nozzle) requireMachinePresetForNozzle(nozzle, profileFiles.find((profile) => profile.kind === 'machine'))
 
     const job = slicingJobs.enqueue({
     tagSnapshot: await captureJobTags(db, workspaceId, { printerId: printer.id, fileIds: [sourceFile.id] }),
@@ -303,7 +457,7 @@ export async function startRun(
       kind,
       printerId: printer.id,
       printerModel: printer.model,
-      nozzleDiameter: printer.nozzleDiameter,
+      nozzleDiameter: nozzleSize,
       amsId: input.amsId,
       slotId: input.slotId,
       spoolId: filament.spoolId,
@@ -354,48 +508,15 @@ export async function printRun(deps: CalibrationRunManagerDeps, db: AnyPrismaCli
   if (synced.status !== 'readyToPrint' || !synced.outputFileId || !synced.printerId) {
     throw conflict(text('error.calibration.calibration-run-not-ready'))
   }
-  // Pin the single calibration filament to the exact AMS tray the user chose. Without an explicit
-  // ams_mapping the printer picks its own default tray (slot 1), so the test would print from the
-  // wrong slot. amsMapping is indexed by (projectFilamentId - 1); the tower/plate has one filament.
-  const trayIndex = synced.amsId != null && synced.slotId != null
-    ? deps.resolveTrayIndex?.(synced.printerId, synced.amsId, synced.slotId) ?? null
-    : null
-  const amsMapping = calibrationAmsMapping(trayIndex)
-  const job = await enqueueLibraryPrint({
-    fileId: synced.outputFileId,
+  // Pin the single calibration filament to the exact AMS tray the user chose. amsMapping is indexed
+  // by (projectFilamentId - 1); the tower/plate has one filament.
+  const trayIndex = await requireRunTray(deps, db, workspaceId, {
+    ...synced,
     printerId: synced.printerId,
-    plate: 1,
-    useAms: true,
-    ...(amsMapping ? { amsMapping } : {}),
-    // Do not let the printer's own flow / dynamics calibration override the test.
-    flowCalibration: 'off',
-    filamentDynamicsCalibration: false,
-    bedLevel: 'on',
-    vibrationCompensation: false,
-    firstLayerInspection: true,
-    timelapse: false,
-    timelapseStorage: 'external',
-    externalFilamentChangeAssist: false,
-    nozzleOffsetCalibration: 'auto',
-    allowIncompatibleFilament: true,
-    // The run was sliced for the plate the user chose (defaulting to the installed one), so the
-    // plate is already deliberate: don't re-block at dispatch. If they overrode to a plate that is
-    // not installed, that was their explicit choice.
-    allowPlateTypeMismatch: true,
-    // The output was sliced for this exact printer in the immediately preceding step.
-    allowPrinterModelMismatch: false,
-    // NOT waived, unlike the two above. A calibration plate is sliced by us, for this printer, moments
-    // earlier, so its Filament Track Switch flag already matches the machine. A mismatch here would
-    // mean the switch was fitted or removed mid-run, which is worth stopping for rather than printing
-    // a calibration whose results would be meaningless.
-    allowFilamentTrackSwitchMismatch: false,
-    allowInsufficientFilament: false,
-    // Also NOT waived, and this one matters most of the three. BambuStudio runs the same blacklist
-    // on its own calibration wizard and refuses a prohibited material there, because a calibration
-    // is exactly when someone puts an unfamiliar filament in an unfamiliar slot. Waiving it would
-    // make the one flow that damages a nozzle the one flow with no guard.
-    allowBlacklistedFilament: false
-  }, workspaceId)
+    outputFileId: synced.outputFileId
+  })
+  const amsMapping = calibrationAmsMapping(trayIndex)
+  const job = await enqueueLibraryPrint(calibrationPrintRequest(synced.outputFileId, synced.printerId, amsMapping), workspaceId)
   await updateRun(db, workspaceId, runId, { status: 'printing', printJobId: job.printJobId })
 }
 
@@ -449,6 +570,14 @@ export async function submitMeasurement(
   return value
 }
 
+/**
+ * The flow type a run's result is for: its nozzle's own, or null for any. Null on a printer with one
+ * nozzle, and wherever the printer could not say which nozzle prints.
+ */
+function calibratedNozzleFlow(run: CalibrationRunRow): PrinterNozzleFlow | null {
+  return calibrationParametersSchema.safeParse(run.parametersJson).data?.nozzle?.flow ?? null
+}
+
 /** Persist a run's computed result in PrintStream; never writes a printer profile. */
 export async function saveRunResult(
   deps: CalibrationRunManagerDeps,
@@ -468,6 +597,7 @@ export async function saveRunResult(
   if (parameters && isAutomaticPressureAdvance(parameters) && !['awaitingResult', 'saved'].includes(run.status)) {
     throw conflict(text('error.calibration.wait-successful-automatic-measurement'))
   }
+  const nozzleFlow = calibratedNozzleFlow(run)
   const pressureAdvanceMode = parameters?.kind === 'pressureAdvance' ? parameters.pressureAdvanceMode ?? 'native' : 'native'
   if (options.applyToPrinter) {
     throw badRequest(text('error.calibration.save-value-printstream-enter'))
@@ -532,6 +662,7 @@ export async function saveRunResult(
         printerTarget,
         pressureAdvanceMode,
         nozzleDiameter: run.nozzleDiameter,
+        nozzleFlow,
         scope: options.scope,
         spoolId,
         runId: run.id,

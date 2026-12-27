@@ -42,11 +42,14 @@ import {
   getLatestSlicingProgressFrame,
   getSlicingProgressPercent,
   getSlicingJobStatusLabel,
+  slicingPlateFailures,
   slicingStatusColor
 } from '../../lib/slicingJobPresentation'
 import { buildDefaultAmsMappingFromSlicingTarget, resolveSlicingLeaveAction } from '../../lib/slicingPrintHandoff'
 import { SliceEstimates } from './SliceEstimates'
+import { SlicePlateFailures } from './SlicePlateFailures'
 import { SliceResultPanel } from './SliceResultPanel'
+import { SliceResultWarnings } from './SliceResultWarnings'
 import { toast } from '../../lib/toast'
 import { suppressJobToast } from '../../lib/dialogToastSuppression'
 import { useRetrySlicingJob } from '../../hooks/useRetrySlicingJob'
@@ -112,9 +115,10 @@ export function SliceThenPrintModal({
   /**
    * When set, render this instead of the print setup once slicing is ready: e.g. the
    * queue flow hands the sliced output to its own add dialog (no forced printer choice)
-   * rather than going to printer selection.
+   * rather than going to printer selection. `sliceWarnings` is what the slice warned about,
+   * nothing when it did not; the step has to show it, since the results dialog is skipped.
    */
-  renderReady?: (outputFile: LibraryFile) => ReactNode
+  renderReady?: (outputFile: LibraryFile, sliceWarnings: ReactNode) => ReactNode
   /**
    * Copy for the transient progress dialog shown while slicing runs (before the
    * handoff to the terminal step). Defaults describe the print handoff; flows that
@@ -218,16 +222,19 @@ export function SliceThenPrintModal({
 
   if (job?.status === 'ready' && outputFileQuery.data?.file && !dismissHandledRef.current) {
     const outputFile = outputFileQuery.data.file
-    if (renderReady) return <>{renderReady(outputFile)}</>
+    const sliceWarnings = <SliceResultWarnings metadata={job.metadata} />
+    if (renderReady) return <>{renderReady(outputFile, sliceWarnings)}</>
     return (
       <PrintModal
         file={outputFile}
+        notice={sliceWarnings}
         printers={printers}
         title={printTitle}
         submitLabel={printSubmitLabel}
         defaultPrinterId={job.target.mode === 'realPrinter' ? job.target.printerId : preferredPrinterId}
         lockPrinterSelection={lockPrinterSelection}
-        defaultPlate={job.plate > 0 ? job.plate : 1}
+        // The first plate in the result: plate 1 may be one that could not be sliced.
+        defaultPlate={job.plate > 0 ? job.plate : job.metadata?.plates?.[0]?.index ?? 1}
         defaultAmsMapping={defaultAmsMapping}
         submitPrint={async ({ printerId, body }) => {
           if (submitPrint) {
@@ -259,6 +266,8 @@ export function SliceThenPrintModal({
   const jobError = outputFileQuery.error instanceof Error
     ? outputFileQuery.error.message
     : (job ? formatSlicingJobError(job) : null)
+  // Its list of plates says all of it, and with every reason.
+  const everyPlateFailed = !outputFileQuery.error && job?.errorText?.key === 'slicer.error.every-plate-failed' && slicingPlateFailures(job).length > 0
 
   return (
     <Modal open onClose={handleDismiss}>
@@ -293,13 +302,13 @@ export function SliceThenPrintModal({
                     <Typography level="title-md" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                       {displayName}
                     </Typography>
-                    <Chip size="sm" variant="soft" color={slicingStatusColor(job.status)}>
+                    <Chip size="sm" variant="soft" color={slicingStatusColor(job)}>
                       {getSlicingJobStatusLabel(job)}
                     </Chip>
                   </Stack>
                   {job.status !== 'cancelled' && <ProgressBar
                     value={progressPercent}
-                    color={slicingStatusColor(job.status)}
+                    color={slicingStatusColor(job)}
                   />}
                   {job.status !== 'cancelled' && <Typography level="body-sm" textColor="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
                     {loadingOutputFile ? tr('library.slice.loading-sliced-file') : formatSlicingProgress(job, progressFrame)}
@@ -309,7 +318,10 @@ export function SliceThenPrintModal({
                       {tr('library.slice.cancelled')}
                     </Alert>
                   )}
-                  {jobError && job.status !== 'cancelled' && (
+                  {(job.status === 'failed' || isSlicingInProgress(job.status)) && (
+                    <SlicePlateFailures failures={slicingPlateFailures(job)} outcome={job.status === 'failed' ? 'failed' : 'running'} />
+                  )}
+                  {jobError && job.status !== 'cancelled' && !everyPlateFailed && (
                     <Alert color="danger" variant="soft" startDecorator={<ErrorOutlineRoundedIcon />}>
                       {jobError}
                     </Alert>
@@ -499,6 +511,8 @@ export function SliceResultModal({
   const progressPercent = job ? getSlicingProgressPercent(job, progressFrame) : null
   const displayName = formatLibraryFileName(job?.outputFileName ?? sourceFile.name)
   const jobError = job ? formatSlicingJobError(job) : null
+  // Its list of plates says all of it, and with every reason.
+  const everyPlateFailed = job?.errorText?.key === 'slicer.error.every-plate-failed' && slicingPlateFailures(job).length > 0
   const outputNameParts = splitLibraryFileNameForRename(job?.outputFileName ?? sourceFile.name)
   return (
     <>
@@ -527,14 +541,15 @@ export function SliceResultModal({
               <SliceResultPanel
                 displayName={displayName}
                 statusLabel={getSlicingJobStatusLabel(job)}
-                statusColor={slicingStatusColor(job.status)}
+                statusColor={slicingStatusColor(job)}
               >
                 {!ready && job.status !== 'failed' && job.status !== 'cancelled' && (
                   <>
-                    <ProgressBar value={progressPercent} color={slicingStatusColor(job.status)} />
+                    <ProgressBar value={progressPercent} color={slicingStatusColor(job)} />
                     <Typography level="body-sm" textColor="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
                       {formatSlicingProgress(job, progressFrame)}
                     </Typography>
+                    <SlicePlateFailures failures={slicingPlateFailures(job)} outcome="running" />
                   </>
                 )}
                 {ready && (
@@ -550,7 +565,8 @@ export function SliceResultModal({
                     {tr('library.slice.cancelled')}
                   </Alert>
                 )}
-                {jobError && job.status !== 'cancelled' && (
+                {job.status === 'failed' && <SlicePlateFailures failures={slicingPlateFailures(job)} outcome="failed" />}
+                {jobError && job.status !== 'cancelled' && !everyPlateFailed && (
                   <Alert color="danger" variant="soft" startDecorator={<ErrorOutlineRoundedIcon />}>
                     {jobError}
                   </Alert>

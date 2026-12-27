@@ -1,57 +1,65 @@
 /**
- * Floating control panel for the editor's manual brim-ear tool: the ear diameter for newly placed
- * ears, plus Clear/Done. Presentational only: placement and the ear state live in EditorView.
+ * Floating control panel for the brim ear tool, with BambuStudio's controls: the size of a new ear,
+ * what automatic placement looks for, and the warning that ears only print with the right Brim type.
+ * Presentational only; the state is `useEditorBrimEarTool`'s.
  */
-import { Button, Chip, Sheet, Slider, Stack, Typography } from '@mui/joy'
-import { TOOL_PANEL_ANCHOR } from './editorPanels'
-import { TOOL_PANEL_Z_INDEX } from './editorLayers'
+import { Alert, Button, Chip, Link, Slider, Stack, Typography } from '@mui/joy'
+import WarningRoundedIcon from '@mui/icons-material/WarningRounded'
+import { EditorToolPanelFrame } from './EditorToolPanelFrame'
 import { useTr } from '../../localization/i18n'
+import { MAX_HEAD_DIAMETER_MM, MIN_HEAD_DIAMETER_MM, paintedBrimTypeLabel } from './lib/brimEarSettings'
+import type { EditorBrimEarTool } from './useEditorBrimEarTool'
 
 export interface BrimEarsPanelProps {
-  /** Brim ears are only supported on in-project objects (not imported meshes). */
+  tool: EditorBrimEarTool
+  /** Whether the selection can have ears at all. */
   paintTargetIsObject: boolean
-  brimEarDiameter: number
-  setBrimEarDiameter: (value: number) => void
   onClear: () => void
   onDone: () => void
 }
 
-export function BrimEarsPanel({ paintTargetIsObject, brimEarDiameter, setBrimEarDiameter, onClear, onDone }: BrimEarsPanelProps) {
+export function BrimEarsPanel({ tool, paintTargetIsObject, onClear, onDone }: BrimEarsPanelProps) {
   const { tr } = useTr()
+  const option = paintedBrimTypeLabel()
   return (
-    <Sheet
-      variant="soft"
-      sx={{
-        position: 'absolute', ...TOOL_PANEL_ANCHOR, zIndex: TOOL_PANEL_Z_INDEX,
-        p: 1.25, borderRadius: 'sm', boxShadow: 'sm',
-        width: 'min(280px, calc(100% - 16px))',
-        display: 'flex', flexDirection: 'column', gap: 0.75
-      }}
+    <EditorToolPanelFrame
+      title={tr('editor.tools.brim-ears')}
+      width={300}
+      gap={0.75}
     >
-      <Typography level="title-sm">{tr('editor.tools.brim-ears')}</Typography>
       {!paintTargetIsObject ? (
         <Typography level="body-xs" textColor="text.tertiary">
           {tr('editor.brim-ears.select-model')}
         </Typography>
       ) : (
         <>
-          <Stack direction="row" spacing={1} alignItems="center">
-            <Typography level="body-xs" textColor="text.tertiary" sx={{ whiteSpace: 'nowrap' }}>{tr('editor.brim-ears.ear-size')}</Typography>
-            <Slider
-              size="sm"
-              min={2}
-              max={20}
-              step={0.5}
-              value={brimEarDiameter}
-              onChange={(_event, value) => setBrimEarDiameter(value as number)}
-              aria-label={tr('editor.brim-ears.diameter')}
-              sx={{ flex: 1, minWidth: 0 }}
-            />
-            <Chip size="sm" variant="soft" color="neutral">{brimEarDiameter} mm</Chip>
-          </Stack>
-          <Typography level="body-xs" textColor="text.tertiary">
-            {tr('editor.brim-ears.hint')}
-          </Typography>
+          {tool.willNotPrint && (
+            <Alert color="warning" variant="soft" size="sm" startDecorator={<WarningRoundedIcon />} sx={{ alignItems: 'flex-start' }}>
+              <Stack spacing={0.5}>
+                <Typography level="body-xs" color="warning">{tr('editor.brim-ears.will-not-print', { option })}</Typography>
+                <Link component="button" type="button" level="body-xs" onClick={tool.setPaintedBrimType} sx={{ textAlign: 'start' }}>
+                  {tr('editor.brim-ears.set-brim-type', { option })}
+                </Link>
+              </Stack>
+            </Alert>
+          )}
+          <PanelSlider
+            label={tr('editor.brim-ears.head-diameter')} unit=" mm"
+            min={MIN_HEAD_DIAMETER_MM} max={MAX_HEAD_DIAMETER_MM} step={0.5}
+            value={tool.headDiameter} onChange={tool.setHeadDiameter}
+          />
+          <Typography level="body-xs" textColor="text.tertiary">{tr('editor.brim-ears.place-hint')}</Typography>
+          <PanelSlider
+            label={tr('editor.brim-ears.max-angle')} unit={'\u00b0'}
+            min={0} max={180} step={1}
+            value={tool.maxAngle} onChange={tool.setMaxAngle}
+          />
+          <PanelSlider
+            label={tr('editor.brim-ears.detection-radius')} unit=" mm"
+            min={0} max={tool.maxDetectionRadius} step={0.1}
+            value={tool.detectionRadius} onChange={tool.setDetectionRadius}
+          />
+          <Button size="sm" variant="soft" onClick={tool.generateEars}>{tr('editor.brim-ears.auto-generate')}</Button>
           <Stack direction="row" spacing={0.75} justifyContent="space-between">
             <Button size="sm" variant="plain" color="danger" onClick={onClear}>
               {tr('editor.paint.clear-all')}
@@ -60,6 +68,32 @@ export function BrimEarsPanel({ paintTargetIsObject, brimEarDiameter, setBrimEar
           </Stack>
         </>
       )}
-    </Sheet>
+    </EditorToolPanelFrame>
+  )
+}
+
+interface PanelSliderProps {
+  label: string
+  unit: string
+  min: number
+  max: number
+  step: number
+  value: number
+  onChange: (value: number) => void
+}
+
+/** One labelled slider with its value. */
+function PanelSlider({ label, unit, min, max, step, value, onChange }: PanelSliderProps) {
+  return (
+    <Stack direction="row" spacing={1} alignItems="center">
+      <Typography level="body-xs" textColor="text.tertiary" sx={{ width: 100, flexShrink: 0 }}>{label}</Typography>
+      <Slider
+        size="sm" min={min} max={max} step={step} value={value}
+        onChange={(_event, next) => onChange(next as number)}
+        aria-label={label}
+        sx={{ flex: 1, minWidth: 0 }}
+      />
+      <Chip size="sm" variant="soft" color="neutral">{value}{unit}</Chip>
+    </Stack>
   )
 }

@@ -45,8 +45,10 @@ export function threeMfArchiveImportSource(archive: ThreeMfArchive): ThreeMfImpo
  *
  * The archive is disposable, it exists only for this extraction, so it is opened and dropped here
  * rather than being held, unlike the OPEN project's archive which the editor keeps for its session.
+ *
+ * @param options.sourceColors False for a caller that does nothing with the file's colours.
  */
-export async function extractThreeMfImportFromFile(file: Blob): Promise<ImportedMesh> {
+export async function extractThreeMfImportFromFile(file: Blob, options?: { sourceColors?: boolean }): Promise<ImportedMesh> {
   const archive = await openThreeMfArchive(file)
-  return extractThreeMfImportMesh(threeMfArchiveImportSource(archive))
+  return extractThreeMfImportMesh(threeMfArchiveImportSource(archive), options)
 }

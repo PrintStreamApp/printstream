@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import type { SvgPartRecord } from '@printstream/shared/three-mf'
 import type { StagedAddedPartGeometry } from './addedParts'
 import type { EditorAddedPart, EditorState, SvgArtworkPart } from './editorModel'
+import { PLAIN_PLACEMENT } from './artworkPlacement'
 import { applyEditorSvgReextrude } from './editorSvgReextrudeCommit'
 import type { prepareSvgArtwork } from './svgArtworkPreparation'
 import type { prepareSvgReextrudeSafety } from './editorSvgReextrudeSafety'
@@ -49,14 +50,14 @@ test('re-extrusion updates, adds, and drops session parts as one reconciled artw
     removedState: state, otherPrintedParts: 2
   } as ReturnType<typeof prepareSvgReextrudeSafety>
   const result = applyEditorSvgReextrude({
-    state, hostId: 7, operation: 'normal_part', prepared: prepared(true),
+    state, hostId: 7, operation: 'normal_part', thickness: 2, prepared: prepared(true),
     plan: {
-      replace: [{ pieceIndex: 1, survivor: { kind: 'added', key: 'old', pieceIndex: 1 } }],
-      add: [2], remove: [{ kind: 'added', key: 'orphan', pieceIndex: 3 }]
+      replace: [{ pieceIndex: 1, survivor: { kind: 'added', key: 'old', pieceIndex: 1, record: record(1), operation: 'normal_part' } }],
+      add: [2], remove: [{ kind: 'added', key: 'orphan', pieceIndex: 3, record: record(3), operation: 'normal_part' }]
     },
     safety,
     stagedPieces: [staged(1), staged(2)],
-    dropPosition: new THREE.Vector3(9, 8, 7),
+    dropPlacement: { ...PLAIN_PLACEMENT(), position: new THREE.Vector3(9, 8, 7) },
     fallbackFilamentId: 4
   })
 
@@ -69,7 +70,7 @@ test('re-extrusion updates, adds, and drops session parts as one reconciled artw
   const added = state.addedParts?.[7]?.find((part) => part.key !== 'old')
   assert.equal(added?.importId, 'new-2')
   assert.equal(added?.filamentId, 4)
-  assert.deepEqual(added?.position.toArray(), [9, 8, 7])
+  assert.deepEqual(added?.position.toArray(), [1, 2, 3], 'a piece that came back lost its place in the drawing')
 })
 
 test('a baked survivor contributes its own material and placement to the new volume', () => {
@@ -83,7 +84,7 @@ test('a baked survivor contributes its own material and placement to the new vol
   const survivor: SvgArtworkPart = {
     kind: 'baked', partIndex: 0, pieceIndex: 0,
     transform: [1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 5, 6], subtype: null,
-    filamentId: 9
+    filamentId: 9, record: record(0), operation: 'normal_part'
   }
   const safety = {
     refused: false, removedBaked: new Set([0]), droppedAdded: new Set<string>(),
@@ -91,9 +92,9 @@ test('a baked survivor contributes its own material and placement to the new vol
   } as ReturnType<typeof prepareSvgReextrudeSafety>
 
   const result = applyEditorSvgReextrude({
-    state, hostId: 7, operation: 'normal_part', prepared: prepared(false),
+    state, hostId: 7, operation: 'normal_part', thickness: 2, prepared: prepared(false),
     plan: { replace: [{ pieceIndex: 1, survivor }], add: [], remove: [] },
-    safety, stagedPieces: [staged(1)], dropPosition: new THREE.Vector3(),
+    safety, stagedPieces: [staged(1)], dropPlacement: PLAIN_PLACEMENT(),
     fallbackFilamentId: 4
   })
 
@@ -120,9 +121,9 @@ test('a refused preflight cannot mutate session artwork or parts', () => {
   console.error = (...args: unknown[]) => { errors.push(args) }
   try {
     assert.throws(() => applyEditorSvgReextrude({
-      state, hostId: 7, operation: 'normal_part', prepared: prepared(false),
+      state, hostId: 7, operation: 'normal_part', thickness: 2, prepared: prepared(false),
       plan: { replace: [], add: [], remove: [] }, safety,
-      stagedPieces: [staged(1)], dropPosition: new THREE.Vector3(), fallbackFilamentId: 4
+      stagedPieces: [staged(1)], dropPlacement: PLAIN_PLACEMENT(), fallbackFilamentId: 4
     }), /Refused SVG re-extrusion/)
   } finally {
     console.error = oldLog

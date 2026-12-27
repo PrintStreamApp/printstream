@@ -128,9 +128,10 @@ export function SliceToQueueFlow({
             pendingText: tr('queue.slice.pending'),
             readyText: tr('queue.slice.ready')
           }}
-          renderReady={(outputFile) => (
+          renderReady={(outputFile, sliceWarnings) => (
             <QueueItemDialog
               open
+              notice={sliceWarnings}
               onClose={handleClose}
               // Back returns to the still-open slice settings to re-slice.
               onBack={handleBackToConfig}

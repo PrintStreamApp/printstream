@@ -2,6 +2,11 @@
  * G-code layer scrubber with the plate's baked filament-change and pause markers.
  * Event marks sit beside, rather than on top of, the Slider rail so they stay visible beneath the
  * thumb and remain independently focusable/clickable.
+ *
+ * The lower handle is a second slider laid over the first, not a two-value slider: a two-value one
+ * gives a press on the rail to whichever handle is nearer, so a tap low on the rail would cut away
+ * the bottom of the print where it used to jump to that layer. Here the rail always moves the top
+ * layer, and only the lower handle itself moves the bottom.
  */
 import React from 'react'
 import { Box, Slider, Tooltip } from '@mui/joy'
@@ -20,10 +25,13 @@ export interface GcodeLayerSliderProps {
   value: number
   markers: readonly GcodeLayerEventMarker[]
   onChange: (layer: number) => void
+  /** The lowest layer shown, or null to leave its handle out (a single layer has no range). */
+  bottomValue?: number | null
+  onBottomChange?: (layer: number) => void
   orientation?: 'horizontal' | 'vertical'
 }
 
-export function GcodeLayerSlider({ layerCount, value, markers, onChange, orientation = 'vertical' }: GcodeLayerSliderProps) {
+export function GcodeLayerSlider({ layerCount, value, markers, onChange, bottomValue = null, onBottomChange, orientation = 'vertical' }: GcodeLayerSliderProps) {
   const { tr } = useTr()
   const maxLayer = Math.max(0, layerCount - 1)
   const horizontal = orientation === 'horizontal'
@@ -49,6 +57,30 @@ export function GcodeLayerSlider({ layerCount, value, markers, onChange, orienta
         aria-label={tr('editor.preview.layer-slider.label')}
         sx={{ position: 'absolute', inset: 0 }}
       />
+      {bottomValue != null && onBottomChange && (
+        <Slider
+          orientation={orientation}
+          size="sm"
+          color="neutral"
+          min={0}
+          max={maxLayer}
+          value={Math.min(bottomValue, value)}
+          onChange={(_event, next) => onBottomChange(Math.min(value, typeof next === 'number' ? next : next[0] ?? 0))}
+          aria-label={tr('editor.preview.layer-slider.lowest-label')}
+          sx={{
+            position: 'absolute',
+            inset: 0,
+            // Only the handle takes the pointer; a press anywhere else reaches the slider beneath.
+            pointerEvents: 'none',
+            '--Slider-railBackground': 'transparent',
+            // The stretch below the handle is not shown, so it covers the other slider's fill.
+            '--Slider-trackBackground': 'var(--joy-palette-neutral-600)',
+            '& .MuiSlider-thumb': { pointerEvents: 'auto' },
+            // Where both handles meet at the top, this is the only one that can still move.
+            zIndex: value > maxLayer / 2 ? 1 : 0
+          }}
+        />
+      )}
       {markers.map((marker) => {
         const position = maxLayer === 0 ? 0 : (marker.layer / maxLayer) * 100
         const at = { layer: marker.layer + 1, z: Number(marker.z.toFixed(2)) }

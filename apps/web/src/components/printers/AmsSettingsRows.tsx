@@ -1,13 +1,14 @@
 /**
- * The rows inside the AMS settings sheet (`AmsModals`' `AmsSettingsModal`).
+ * The rows inside the AMS settings sheet (`AmsSettingsModal`).
  *
- * Split out of `AmsModals.tsx` when the sheet grew past one row SHAPE. Both share
+ * Split out of the dialog when the sheet grew past one row SHAPE. Both share
  * `AmsSettingsRowLayout` rather than each re-stating the title/description/controls grid, because
  * they sit in one divided `Sheet` and any drift between them reads as a rendering bug: the label
  * column has to line up and the controls have to stack the same way on a phone.
  *
- * The two shapes, and why each exists:
+ * The shapes, and why each exists:
  * - `AmsSettingsRow` -- a boolean the printer reports and we toggle (read-on-insert, backup).
+ * - `AmsBackupSpoolsRow` -- the way into a dialog of its own.
  * - `AmsOrderResetRow` -- a one-shot ACTION with no state to show, for renumbering the chain.
  *
  * Counterpart: `apps/api/src/routes/printers.ts` validates each of these commands, and refuses the
@@ -44,6 +45,16 @@ function AmsSettingsRowLayout({
         {children}
       </Stack>
     </Stack>
+  )
+}
+
+/** Opens the backup spools, to change them or, on a printer that decides by itself, only to see them. */
+export function AmsBackupSpoolsRow({ editable, disabled, onChoose }: { editable: boolean; disabled: boolean; onChoose: () => void }) {
+  const { tr } = useTr()
+  return (
+    <AmsSettingsRowLayout title={tr('ams.backups.title')} description={editable ? tr('ams.backups.row-description') : tr('ams.backups.row-description-view')}>
+      <Button size="sm" variant="soft" disabled={disabled} onClick={onChoose}>{editable ? tr('ams.backups.choose') : tr('ams.backups.view')}</Button>
+    </AmsSettingsRowLayout>
   )
 }
 

@@ -15,6 +15,26 @@ export interface JsonLimits {
   maxContainers: number
 }
 
+/** {@link JsonLimits} with the document's size in bytes. */
+export interface JsonBodyLimits extends JsonLimits {
+  maxBytes: number
+}
+
+/**
+ * How much a request that carries a whole project edit may hold.
+ *
+ * Shared because the editor asks first: an edit over this is refused with nothing but "too large",
+ * and only the editor knows which part is the cause. Triangle paint is the large part of an edit:
+ * one short object entry for each painted triangle, so the entries stay above what the byte limit
+ * can hold.
+ */
+export const PROJECT_EDIT_JSON_LIMITS: JsonBodyLimits = {
+  maxBytes: 4 * 1024 * 1024,
+  maxArrayItems: 100_000,
+  maxObjectEntries: 400_000,
+  maxContainers: 25_000
+}
+
 /** Nesting no real document reaches. */
 const MAX_DEPTH = 256
 

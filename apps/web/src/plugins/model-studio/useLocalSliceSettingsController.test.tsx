@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { after, afterEach, beforeEach, mock, test } from 'node:test'
 import { bridgeLibraryThreeMfIndexSchema, buildBuiltinSlicingPresetId, type SlicerFamily, type SlicingPresetSummary } from '@printstream/shared'
+import { findSliceBlockingMix } from '../../components/library/mixedMaterialOptions'
 import { installJsdomGlobals } from '../../test-utils/jsdom'
 import type { ClientThreeMfProject } from './lib/clientThreeMfProject'
 
@@ -229,6 +230,36 @@ test('a failed catalogue refresh blocks slicing even when cached presets remain'
   client.clear()
 })
 
+test('a mix of two material types does not stop the slice settings, which cannot know if it is used', async () => {
+  // The editor adds that stop itself, for the plates that print with the mix (`useEditorMixStop`).
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, retry: false } } })
+  seedCatalogue(client, [
+    profile('machine', 'Bambu Lab X1 Carbon 0.4 nozzle', { defaultProcessProfile: '0.20mm Standard @BBL X1C' }),
+    profile('process', '0.20mm Standard @BBL X1C', { layerHeight: 0.2 }),
+    profile('filament', 'Bambu PLA Basic @BBL X1C', { filamentType: 'PLA' }),
+    profile('filament', 'Bambu PETG HF @BBL X1C', { filamentType: 'PETG' })
+  ])
+  const project = fakeProject()
+  const index = project.index as unknown as { projectFilaments: Array<Record<string, unknown>> }
+  Object.assign(index.projectFilaments[1]!, { filamentType: 'PETG', filamentName: 'Bambu PETG HF' })
+  index.projectFilaments.push({ ...index.projectFilaments[0], id: 3, mixedFilament: {
+    componentIds: [1, 2], ratios: [0.5, 0.5], gradient: false, gradientRange: [0.1, 0.9], gradientCurve: null, gradientPerPart: false, issues: []
+  } })
+  let result: ReturnType<typeof useLocalSliceSettingsController> | null = null
+  function Probe() {
+    result = useLocalSliceSettingsController({ project, isMobileViewport: false, onClose: () => undefined })
+    return null
+  }
+  await act(async () => { render(React.createElement(QueryClientProvider, { client }, React.createElement(Probe))) })
+  assert.deepEqual(result!.controller.fileMaterialTypes, { 1: 'PLA', 2: 'PETG', 3: 'PLA' })
+  // The mix is wrong all right: anything that prints with it is stopped.
+  const { projectFilaments, materialOptions, filamentMaterialOptionIds } = result!.controller
+  const inputs = { projectFilaments, materialOptions, materialOptionIds: filamentMaterialOptionIds, materialTypeFilters: {}, colors: {}, nozzleSizes: null }
+  assert.equal(findSliceBlockingMix(inputs, () => true)?.number, 3)
+  assert.equal(result!.sliceDisabledReason, null)
+  client.clear()
+})
+
 test('add then remove a material moves the project filament count', async () => {
   const get = await renderController()
   assert.equal(get().projectFilaments.length, 2)
@@ -250,7 +281,7 @@ for (const operation of ['reorder', 'remove', 'sync'] as const) {
     await act(async () => {
       if (operation === 'reorder') get().onReorderFilament(0, 2, () => { ++checkpoints })
       if (operation === 'remove') get().onRemoveFilament(1, 2, () => { ++checkpoints })
-      if (operation === 'sync') get().onSyncFilaments([{ optionId: 'profile:pla-basic', color: '#123456', label: 'PLA' }], () => { ++checkpoints })
+      if (operation === 'sync') get().onSyncFilaments([{ projectFilamentId: 1, choice: { optionId: 'profile:pla-basic', color: '#123456', label: 'PLA' } }], () => { ++checkpoints })
     })
     assert.deepEqual(get().projectFilaments.map((slot) => slot.projectFilamentId), [1, 2])
     assert.equal(checkpoints, 0, 'no premature undo checkpoint')
@@ -274,4 +305,30 @@ test('a delayed material gesture cannot replay over a later process edit', async
   await act(async () => { finish(new Response(JSON.stringify({ config: { support_filament: '2' }, baseConfig: {}, overriddenKeys: [] }))) })
   assert.deepEqual(get().projectFilaments.map((slot) => slot.projectFilamentId), [1, 2])
   assert.equal(checkpoints, 0)
+})
+
+test('using a mix instead of a material waits for the process, then happens whole', async () => {
+  let finish!: (response: Response) => void
+  const pending = new Promise<Response>((resolve) => { finish = resolve })
+  mock.method(globalThis, 'fetch', async () => pending)
+  const get = await renderController()
+  await act(async () => { get().onAddFilament({ optionId: 'profile:pla-basic', color: '#123456', label: 'PLA' }) })
+  await act(async () => { get().setProcessProfileId(buildBuiltinSlicingPresetId('process', '0.20mm Standard @BBL X1C')) })
+
+  const mixIds: number[] = []
+  const recipe = { componentIds: [1, 2], ratios: [0.5, 0.5], gradient: false, gradientRange: [0.1, 0.9] as [number, number], gradientCurve: null, gradientPerPart: false, issues: [] }
+  await act(async () => {
+    get().onReplaceWithMixedFilament({ projectFilamentId: null, color: '#808080', type: 'PLA', mixedFilament: recipe }, 3, (mixId) => { mixIds.push(mixId) })
+  })
+  // Nothing has changed while the process settings load: no half-done edit to lose the rest of.
+  assert.deepEqual(get().projectFilaments.map((slot) => slot.projectFilamentId), [1, 2, 3])
+  assert.deepEqual(mixIds, [])
+
+  await act(async () => { finish(new Response(JSON.stringify({
+    config: { support_filament: '3' }, baseConfig: { support_filament: '3' }, overriddenKeys: []
+  }), { headers: { 'Content-Type': 'application/json' } })) })
+  // The mix is in, the material is out, and the setting that named the material names the mix.
+  assert.deepEqual(get().projectFilaments.map((slot) => slot.projectFilamentId), [1, 2, 4])
+  assert.deepEqual(mixIds, [4])
+  assert.equal(get().processSettingOverrides.support_filament, '3')
 })

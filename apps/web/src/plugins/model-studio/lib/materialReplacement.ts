@@ -48,6 +48,8 @@ interface MaterialUsageInputs {
   state: EditorState | null
   sessionIds: readonly number[]
   bakedSupportIds?: readonly number[]
+  /** Materials the saved project prints its walls or infill with. */
+  bakedFeatureIds?: readonly number[]
   processOverrides?: {
     globalOverrides: Record<string, string | string[]>
     value: Record<string, Record<string, string | string[]>>
@@ -59,7 +61,7 @@ interface MaterialUsageInputs {
  * entries for deleted objects, so only settings and paint attached to live geometry are counted.
  * Source paint needs the separate archive scan and readiness guard below.
  */
-export function editorMaterialUsage({ state, sessionIds, bakedSupportIds, processOverrides }: MaterialUsageInputs): {
+export function editorMaterialUsage({ state, sessionIds, bakedSupportIds, bakedFeatureIds, processOverrides }: MaterialUsageInputs): {
   objectIds: Set<number>
   supportIds: Set<number>
 } {
@@ -98,6 +100,7 @@ export function editorMaterialUsage({ state, sessionIds, bakedSupportIds, proces
   for (const id of liveColorPaintMaterialIds(state)) objectIds.add(id)
 
   for (const id of bakedSupportIds ?? []) supportIds.add(state?.baseFilamentIds?.[id] ?? id)
+  for (const id of bakedFeatureIds ?? []) objectIds.add(state?.baseFilamentIds?.[id] ?? id)
   if (processOverrides) {
     const supportKeys = ['support_filament', 'support_interface_filament']
     const otherKeys = FILAMENT_INDEX_PROCESS_KEYS.filter((key) => !supportKeys.includes(key))
@@ -119,24 +122,14 @@ export function editorMaterialUsage({ state, sessionIds, bakedSupportIds, proces
   return { objectIds, supportIds }
 }
 
-/** Replace explicit references and the deleted default without changing surviving session ids. */
-export function replaceEditorMaterial(
-  state: EditorState,
-  sessionIds: number[],
-  removedId: number,
-  replacementId: number
-): EditorState {
-  const ids = new Map(sessionIds.map((id) => [id, id === removedId ? replacementId : id]))
-  const positions = new Map<number, number>()
-  const survivors = sessionIds.filter((id) => id !== removedId)
-  sessionIds.forEach((id, index) => positions.set(index + 1, survivors.indexOf(id === removedId ? replacementId : id) + 1))
-  const next = rebaseEditorStateFilamentIds(state, ids)
-  next.baseFilamentIds = { ...next.baseFilamentIds }
-  // Base codes have not followed earlier replacements. Compose instead of applying the latest
-  // deletion to them twice, and retain identities so a later session renumber is unambiguous.
-  for (const id of sessionIds) {
-    if (!(id in next.baseFilamentIds)) next.baseFilamentIds[id] = ids.get(id)!
-  }
+/**
+ * Renumbers the settings that name a material by its position: those of parts and of height ranges.
+ *
+ * @param state where the ranges are read from
+ * @param next the copy to change
+ * @param positions each old 1-based position with its new one
+ */
+function renumberMaterialPositions(state: EditorState, next: EditorState, positions: ReadonlyMap<number, number>): void {
   if (next.partProcessOverrides) {
     next.partProcessOverrides = permutePerObjectFilamentIndexOverrides(next.partProcessOverrides, positions)
   }
@@ -163,6 +156,34 @@ export function replaceEditorMaterial(
       if (ranges.length && hostId != null) next.heightRanges[hostId] = mapRanges(ranges)
     }
   }
+}
+
+/** The scene after the material list was put in another order. Object and paint references follow ids, not positions. */
+export function reorderEditorMaterials(state: EditorState, positions: ReadonlyMap<number, number>): EditorState {
+  const next = { ...state }
+  renumberMaterialPositions(state, next, positions)
+  return next
+}
+
+/** Replace explicit references and the deleted default without changing surviving session ids. */
+export function replaceEditorMaterial(
+  state: EditorState,
+  sessionIds: number[],
+  removedId: number,
+  replacementId: number
+): EditorState {
+  const ids = new Map(sessionIds.map((id) => [id, id === removedId ? replacementId : id]))
+  const positions = new Map<number, number>()
+  const survivors = sessionIds.filter((id) => id !== removedId)
+  sessionIds.forEach((id, index) => positions.set(index + 1, survivors.indexOf(id === removedId ? replacementId : id) + 1))
+  const next = rebaseEditorStateFilamentIds(state, ids)
+  next.baseFilamentIds = { ...next.baseFilamentIds }
+  // Base codes have not followed earlier replacements. Compose instead of applying the latest
+  // deletion to them twice, and retain identities so a later session renumber is unambiguous.
+  for (const id of sessionIds) {
+    if (!(id in next.baseFilamentIds)) next.baseFilamentIds[id] = ids.get(id)!
+  }
+  renumberMaterialPositions(state, next, positions)
   for (const plate of next.plates) {
     for (const instance of plate.instances) {
       // Null is a real use of the first slot, not an absent assignment. Keep helper parts

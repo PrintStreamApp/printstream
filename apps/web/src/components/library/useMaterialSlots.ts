@@ -22,17 +22,23 @@
  * Counterparts: `SliceFileModal.tsx` (workspace host: printers, dispatch, plate narrowing),
  * `useLocalSliceSettingsController.ts` (public host: browser presets, anonymous resolvers).
  */
+import { effectiveNozzleSizes, filamentProfileForNozzle, isNozzleSizeInstalled, materialsBeyondNozzles, type MaterialNozzleSizes, type MixedNozzleTarget } from '../../lib/mixedNozzleSizes'
 import { replaceMaterialRecipe } from './materialSlotReplacement'
+import { nextMaterialId } from './materialIds'
+import { insertionRemap, physicalInsertIndex, planMaterialSync, recolorMixes, reorderTarget } from './mixedMaterialSlots'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { LibraryFile, MixedFilamentConfig, SceneEditFilament, ThreeMfIndex } from '@printstream/shared'
+import type { LibraryFile, MixedFilamentConfig, SceneEditFilament, ThreeMfIndex, MeasuredMixTable } from '@printstream/shared'
 import type { SlicingPresetSummary } from '@printstream/shared'
 import { slotCurrentRawMaterialType, slotMaterialChangeDropsTuning } from './slotMaterialTransfer'
 import { resolveProjectFilamentPreset } from '../../lib/filamentPresetResolver'
+import { onlyToolheadOfSize } from '../../lib/filamentGroupingRules'
 import {
   buildFilamentMappings,
+  resolveMaterialToolheadId,
   buildInitialFilamentColorSelection,
   buildInitialFilamentMaterialOptionSelection,
   buildInitialFilamentToolheadSelection,
+  isFilamentGroupingByHand,
   buildProfileMaterialOptionId,
   buildSliceDialogProjectFilaments,
   repointMaterialOptionToCompatibleAlias,
@@ -123,6 +129,8 @@ export interface SessionFilamentSlot {
   pickedOptionId?: string
   pickedColor?: string
   pickedToolheadId?: string
+  /** Nozzle size in a mixed-size print; empty when the user turned mixing off. */
+  pickedNozzleSize?: string
   /** Virtual mixed-slot recipe; null explicitly marks a physical slot in a mixed project. */
   mixedFilament?: MixedFilamentConfig | null
 }
@@ -161,6 +169,7 @@ function adoptBase(base: readonly SliceProjectFilament[], previous: readonly Ses
       pickedOptionId: carried?.pickedOptionId,
       pickedColor: carried?.pickedColor,
       pickedToolheadId: carried?.pickedToolheadId,
+      pickedNozzleSize: carried?.pickedNozzleSize,
       ...(filament.mixedFilament !== undefined ? { mixedFilament: filament.mixedFilament } : {})
     }
   })
@@ -196,6 +205,7 @@ function slotsEqual(a: readonly SessionFilamentSlot[], b: readonly SessionFilame
       && slot.pickedOptionId === other.pickedOptionId
       && slot.pickedColor === other.pickedColor
       && slot.pickedToolheadId === other.pickedToolheadId
+      && slot.pickedNozzleSize === other.pickedNozzleSize
       && JSON.stringify(slot.mixedFilament ?? undefined) === JSON.stringify(other.mixedFilament ?? undefined)
       && Boolean(slot.profileEdited) === Boolean(other.profileEdited)
       && JSON.stringify(slot.settingOverrides ?? null) === JSON.stringify(other.settingOverrides ?? null)
@@ -294,6 +304,12 @@ export interface MaterialSlotsParams {
   /** The pickable options (catalogue + any host extras such as AMS-loaded materials). */
   materialOptions: SliceMaterialOption[]
   selectedMachineProfile: SlicingPresetSummary | null
+  /** Set when the printer and engine can mix nozzle sizes; must be a stable reference. */
+  mixedNozzles?: MixedNozzleTarget | null
+  /** The hotend sizes the selected printer has installed, when it vouches for them. */
+  installedHotendSizes?: readonly string[] | null
+  /** Bambu's measured mixes once loaded, so a mix is recoloured as exactly as it was made. */
+  measuredMixesRef?: { readonly current: MeasuredMixTable | null }
   /**
    * The target machine's actual toolheads (`buildSliceDialogToolheads`). Used to keep per-slot
    * nozzle assignments VALID for the current machine: a dual-nozzle project switched to a
@@ -302,7 +318,11 @@ export interface MaterialSlotsParams {
    * that extruder out of bounds and SIGSEGVs mid-slice (CLI exit 139). Empty/one entry ⇒ no slot
    * may carry a nozzle id at all.
    */
-  toolheadOptions?: ReadonlyArray<{ id: string }>
+  toolheadOptions?: ReadonlyArray<{ id: string; nozzleDiameter?: number | null }>
+  /** The nozzle size the print uses, so a printer with one nozzle of that size needs no grouping. */
+  printNozzleSize?: number | null
+  /** Whether the two extruders are of different kinds (X2D), which always keeps the grouping. */
+  extruderKindsDiffer?: boolean
   /**
    * Narrows which slots the mappings/choices cover (the print dialog narrows to the selected
    * plate's used set; the editor and the public host show everything). Defaults to all.
@@ -321,6 +341,14 @@ export interface MaterialSlotsParams {
    * list.
    */
   onFilamentReordered?: (remap: ReadonlyMap<number, number>) => void
+}
+
+/** One physical material of a list synced with the printer. */
+export interface MaterialSyncEntry {
+  /** The project material it is, or null for one that is added. */
+  projectFilamentId: number | null
+  /** The loaded material it becomes, or null to keep it as it is. */
+  choice: AddedMaterialChoice | null
 }
 
 /**
@@ -391,17 +419,13 @@ function upsertMixedFilamentSlot(
     return [...slots]
   }
 
-  const maxId = Math.max(
-    0,
-    ...baseProjectFilaments.map((entry) => entry.projectFilamentId),
-    ...slots.map((entry) => entry.projectFilamentId)
-  )
+  const newId = nextMaterialId(baseProjectFilaments, slots)
   const physicalSlots = slots.map((slot) => {
     return slot.mixedFilament === undefined ? { ...slot, mixedFilament: null } : slot
   })
 
   return [...physicalSlots, {
-    projectFilamentId: maxId + 1,
+    projectFilamentId: newId,
     sourceIndex: firstComponent.sourceIndex,
     label: choice.type,
     color: normalizedColor,
@@ -411,6 +435,29 @@ function upsertMixedFilamentSlot(
     pickedToolheadId: firstComponent.pickedToolheadId,
     mixedFilament: choice.mixedFilament
   }]
+}
+
+/**
+ * The list without one material. With a replacement, mixes made with the removed material use the
+ * replacement instead, and the replacement takes over what the removed one stood for in the file.
+ */
+function removeMaterialSlot(
+  slots: readonly SessionFilamentSlot[],
+  removedId: number,
+  replacementId: number | undefined,
+  baseProjectFilaments: readonly SliceProjectFilament[],
+  measuredMixes: MeasuredMixTable | null
+): SessionFilamentSlot[] {
+  const removed = slots.find((slot) => slot.projectFilamentId === removedId)
+  const aliases = [...(removed?.replacedSourceIndices ?? [])]
+  if (removed?.sourceIndex != null && baseProjectFilaments[removed.sourceIndex]?.projectFilamentId === removedId) aliases.push(removed.sourceIndex)
+  const remaining = slots.filter((slot) => slot.projectFilamentId !== removedId).map((slot) => ({
+    ...(replacementId === undefined ? slot : replaceMaterialRecipe(slot, slots, removedId, replacementId)),
+    ...(slot.projectFilamentId === replacementId
+      ? { replacedSourceIndices: [...new Set([...(slot.replacedSourceIndices ?? []), ...aliases])] }
+      : {})
+  }))
+  return recolorMixes(slots, remaining, measuredMixes)
 }
 
 /** Remap a virtual recipe from session ids to the positional ids the next saved file will use. */
@@ -427,6 +474,8 @@ function remapMixedFilamentForSave(
 export interface MaterialSlots {
   /** Base slots minus removed, plus session-added: the full ordered list (session id space). */
   projectFilaments: SliceProjectFilament[]
+  /** The id the next added material or mix gets; several added at once count up from it. */
+  nextMaterialId: number
   /** `projectFilaments` narrowed by the host's filter (what mappings and pickers cover). */
   visibleProjectFilaments: SliceProjectFilament[]
   filamentMaterialOptionIds: Record<number, string>
@@ -435,16 +484,33 @@ export interface MaterialSlots {
   setFilamentColors: React.Dispatch<React.SetStateAction<Record<number, string>>>
   filamentToolheadIds: Record<number, string>
   setFilamentToolheadIds: React.Dispatch<React.SetStateAction<Record<number, string>>>
+  /** Whether the user grouped the materials onto nozzles; false leaves the grouping to the slicer. */
+  filamentGroupingByHand: boolean
+  /** The nozzle every material prints with because no other has the print's size; null when there is a choice. */
+  forcedToolheadId: string | null
+  /** Leave the nozzle grouping to the slicer, and keep it there when the file is read again. */
+  handFilamentGroupingToSlicer: () => void
+  /** The size per material, or null when this printer or engine cannot mix sizes. */
+  materialNozzleSizes: MaterialNozzleSizes | null
   filamentMaterialTypeFilters: Record<number, string>
   setFilamentMaterialTypeFilters: React.Dispatch<React.SetStateAction<Record<number, string>>>
   filamentSettingOverridesById: Record<number, Record<string, string | string[]>>
   setFilamentSettingOverridesById: React.Dispatch<React.SetStateAction<Record<number, Record<string, string | string[]>>>>
   profileEditedFilamentIds: Set<number>
   /** Append a material slot from the choice the user confirmed in the add dialog. */
-  handleAddFilament: (choice: AddedMaterialChoice) => void
+  /** Adds one material, or several as a single edit. Ids are handed out in the order given. */
+  handleAddFilament: (choice: AddedMaterialChoice | readonly AddedMaterialChoice[]) => void
   /** Replace the whole project list from occupied AMS slots, preserving row ids for object links. */
-  handleSyncFilaments: (choices: AddedMaterialChoice[]) => void
+  handleSyncFilaments: (entries: readonly MaterialSyncEntry[]) => void
   handleUpsertMixedFilament: (choice: MixedMaterialChoice) => void
+  /**
+   * Add a mix and remove the material it stands in for, as one edit: everything that used the
+   * material uses the mix afterwards.
+   *
+   * @param beforeCommit Called with the id the mix will get, just before anything changes, so a
+   *   host can take its undo checkpoint and move its own references in the same step.
+   */
+  handleReplaceWithMixedFilament: (choice: MixedMaterialChoice, replacedMaterialId: number, beforeCommit?: (mixId: number) => void) => void
   handleRemoveFilament: (projectFilamentId: number, replacementId?: number) => void
   /** Move a slot to an insertion gap (0..N, between-tiles drag semantics). */
   handleReorderFilament: (fromIndex: number, insertAt: number) => void
@@ -478,7 +544,8 @@ export interface MaterialSlots {
 export function useMaterialSlots(params: MaterialSlotsParams): MaterialSlots {
   const {
     catalogueReady = true, file, bakedIndex, baseProjectFilaments, filamentProfiles, compatibleFilamentProfiles,
-    materialOptions, selectedMachineProfile, toolheadOptions, visibleFilamentsFilter, onFilamentRemoved, onFilamentReordered
+    materialOptions, selectedMachineProfile, mixedNozzles = null, installedHotendSizes = null, measuredMixesRef, toolheadOptions, printNozzleSize = null, extruderKindsDiffer = false,
+    visibleFilamentsFilter, onFilamentRemoved, onFilamentReordered
   } = params
 
   // The session's material list. ALWAYS a real list, never "null, so read the file instead",
@@ -558,7 +625,9 @@ export function useMaterialSlots(params: MaterialSlotsParams): MaterialSlots {
   const writeSlotRecord = useCallback(<T,>(
     value: React.SetStateAction<Record<number, T>>,
     read: (slot: SessionFilamentSlot) => T | undefined,
-    write: (slot: SessionFilamentSlot, next: T | undefined) => SessionFilamentSlot
+    write: (slot: SessionFilamentSlot, next: T | undefined) => SessionFilamentSlot,
+    /** Follow-up changes to other slots, made in the same update. */
+    settle?: (before: SessionFilamentSlot[], after: SessionFilamentSlot[]) => SessionFilamentSlot[]
   ) => {
     setSessionSlots((current) => {
       const before = recordFromSlots(current, read)
@@ -568,7 +637,8 @@ export function useMaterialSlots(params: MaterialSlotsParams): MaterialSlots {
       if (JSON.stringify(before) === JSON.stringify(next)) return current
       // Defaults may still name a deleted slot. Compare the projected list too, otherwise an
       // ignored stale key creates a new list forever while compatibility effects re-run.
-      const projected = current.map((slot) => write(slot, next[slot.projectFilamentId]))
+      const written = current.map((slot) => write(slot, next[slot.projectFilamentId]))
+      const projected = settle ? settle(current, written) : written
       return slotsEqual(current, projected) ? current : projected
     })
   }, [])
@@ -593,12 +663,22 @@ export function useMaterialSlots(params: MaterialSlotsParams): MaterialSlots {
   )
   const filamentColors = useMemo(() => recordFromSlots(slotList, (slot) => slot.pickedColor), [slotList])
   const setFilamentColors = useCallback<React.Dispatch<React.SetStateAction<Record<number, string>>>>(
-    (value) => writeSlotRecord(value, (slot) => slot.pickedColor, (slot, next) => ({ ...slot, pickedColor: next })),
-    [writeSlotRecord]
+    (value) => writeSlotRecord(
+      value,
+      (slot) => slot.pickedColor,
+      (slot, next) => ({ ...slot, pickedColor: next }),
+      (before, after) => recolorMixes(before, after, measuredMixesRef?.current ?? null)
+    ),
+    [writeSlotRecord, measuredMixesRef]
   )
   const filamentToolheadIds = useMemo(() => recordFromSlots(slotList, (slot) => slot.pickedToolheadId), [slotList])
   const setFilamentToolheadIds = useCallback<React.Dispatch<React.SetStateAction<Record<number, string>>>>(
     (value) => writeSlotRecord(value, (slot) => slot.pickedToolheadId, (slot, next) => ({ ...slot, pickedToolheadId: next })),
+    [writeSlotRecord]
+  )
+  const nozzleSizePicks = useMemo(() => recordFromSlots(slotList, (slot) => slot.pickedNozzleSize), [slotList])
+  const setNozzleSizePicks = useCallback<React.Dispatch<React.SetStateAction<Record<number, string>>>>(
+    (value) => writeSlotRecord(value, (slot) => slot.pickedNozzleSize, (slot, next) => ({ ...slot, pickedNozzleSize: next })),
     [writeSlotRecord]
   )
   const filamentMaterialTypeFilters = useMemo(() => recordFromSlots(slotList, (slot) => slot.materialTypeFilter), [slotList])
@@ -709,9 +789,24 @@ export function useMaterialSlots(params: MaterialSlotsParams): MaterialSlots {
   useEffect(() => {
     setFilamentColors((current) => mergeUnder(buildInitialFilamentColorSelection(file, bakedIndex), current))
   }, [bakedIndex, file, slotIdsKey, setFilamentColors])
+  // Set once the user hands a hand-made grouping back to the slicer. The file still says "by hand"
+  // until it is saved, and seeding from it again would quietly undo that choice.
+  const groupingHandedBackRef = useRef(false)
   useEffect(() => {
+    if (groupingHandedBackRef.current) return
     setFilamentToolheadIds((current) => mergeUnder(buildInitialFilamentToolheadSelection(file, bakedIndex), current))
   }, [bakedIndex, file, slotIdsKey, setFilamentToolheadIds])
+  /** Leave the nozzle grouping to the slicer: no material names a nozzle any more. */
+  const handFilamentGroupingToSlicer = useCallback(() => {
+    groupingHandedBackRef.current = true
+    setFilamentToolheadIds({})
+  }, [setFilamentToolheadIds])
+
+  useEffect(() => {
+    const projectSizes = Object.fromEntries((bakedIndex?.projectFilaments ?? [])
+      .flatMap((filament) => (filament.nozzleDiameter ? [[filament.id, filament.nozzleDiameter]] : []))) as Record<number, string>
+    setNozzleSizePicks((current) => mergeUnder(projectSizes, current))
+  }, [bakedIndex, slotIdsKey, setNozzleSizePicks])
 
   // Nozzle ids the CURRENT machine can host. A single-toolhead machine yields an empty set (its
   // one option is `primary`, which carries no nozzle id), so no slot may emit one.
@@ -737,8 +832,14 @@ export function useMaterialSlots(params: MaterialSlotsParams): MaterialSlots {
     })
   }, [catalogueReady, offeredToolheadIds, setFilamentToolheadIds])
 
-  const handleAddFilament = useCallback((choice: AddedMaterialChoice) => {
+  const handleAddFilament = useCallback((choice: AddedMaterialChoice | readonly AddedMaterialChoice[]) => {
+    // Several at once (a mixing kit, the colours of an imported model) are one edit and one undo step.
+    const choices: readonly AddedMaterialChoice[] = Array.isArray(choice) ? choice : [choice as AddedMaterialChoice]
     const template = projectFilaments[0] ?? null
+    // The slicer rejects a mix that names a material behind it, so the new one goes before them all.
+    // Each added material moves the mixes one place further, hence once per material.
+    const remap = insertionRemap(projectFilaments, physicalInsertIndex(projectFilaments))
+    if (remap) for (let added = 0; added < choices.length; added += 1) onFilamentReordered?.(remap)
     setSessionOwned(true)
     // ONE update that appends a COMPLETE slot. The picks must be written as fields of the new slot,
     // never through the setFilamentMaterialOptionIds/Colors/ToolheadIds setters: those are
@@ -746,12 +847,12 @@ export function useMaterialSlots(params: MaterialSlotsParams): MaterialSlots {
     // for an id that is not in the list yet is silently dropped. Calling them from inside this
     // updater lost every pick whose dispatch React evaluated eagerly, which is to say every add
     // after the first, because the first also flipped `sessionOwned` and took the other path.
-    setSessionSlots((slots) => {
-      const maxId = Math.max(0, ...baseProjectFilaments.map((entry) => entry.projectFilamentId), ...slots.map((entry) => entry.projectFilamentId))
-      const newId = maxId + 1
+    /** One complete slot for a choice, placed after the physical materials already there. */
+    const withAddedSlot = (slots: SessionFilamentSlot[], choice: AddedMaterialChoice): SessionFilamentSlot[] => {
+      const newId = nextMaterialId(baseProjectFilaments, slots)
       const templateSlot = template ? slots.find((slot) => slot.projectFilamentId === template.projectFilamentId) ?? null : null
       const color = normalizeSliceFilamentColor(choice.color)
-      return [...slots, {
+      const added: SessionFilamentSlot = {
         projectFilamentId: newId,
         // Clone the FIRST base slot's slicer settings, matching what the added-slot overlay did.
         sourceIndex: baseProjectFilaments.length > 0 ? 0 : null,
@@ -769,10 +870,14 @@ export function useMaterialSlots(params: MaterialSlotsParams): MaterialSlots {
         // Toolhead is a nozzle ASSIGNMENT rather than part of the material's identity, so cloning
         // the template's still matches what the user would otherwise pick by hand, unless the pick
         // named one itself (a tray belongs to a toolhead), which always wins.
-        pickedToolheadId: choice.toolheadId ?? templateSlot?.pickedToolheadId ?? ''
-      }]
-    })
-  }, [projectFilaments, baseProjectFilaments])
+        pickedToolheadId: choice.toolheadId ?? templateSlot?.pickedToolheadId ?? '',
+        ...(slots.some((slot) => slot.mixedFilament !== undefined) ? { mixedFilament: null } : {})
+      }
+      const insertIndex = physicalInsertIndex(slots)
+      return [...slots.slice(0, insertIndex), added, ...slots.slice(insertIndex)]
+    }
+    setSessionSlots((slots) => choices.reduce(withAddedSlot, slots))
+  }, [projectFilaments, baseProjectFilaments, onFilamentReordered])
 
   const handleUpsertMixedFilament = useCallback((choice: MixedMaterialChoice) => {
     setSessionOwned(true)
@@ -781,32 +886,28 @@ export function useMaterialSlots(params: MaterialSlotsParams): MaterialSlots {
     })
   }, [baseProjectFilaments])
 
-  const handleSyncFilaments = useCallback((choices: AddedMaterialChoice[]) => {
-    if (choices.length === 0) {
+  const handleSyncFilaments = useCallback((entries: readonly MaterialSyncEntry[]) => {
+    if (entries.length === 0) {
       return
     }
 
-    // Process settings name slot POSITIONS. Remove tail rows from highest to lowest so the host's
-    // existing one-slot remapper can safely update every reference without a second bulk algorithm.
-    for (let index = sessionSlots.length - 1; index >= choices.length; index -= 1) {
-      onFilamentRemoved?.(index + 1)
-    }
+    // Process settings name slot POSITIONS, so the host hears about every slot that goes or moves.
+    const plan = planMaterialSync(sessionSlots, entries.map((entry) => entry.projectFilamentId))
+    for (const position of plan.removedPositions) onFilamentRemoved?.(position)
+    if (plan.remap) onFilamentReordered?.(plan.remap)
 
     setSessionOwned(true)
     setSessionSlots((slots) => {
-      const maxId = Math.max(
-        0,
-        ...baseProjectFilaments.map((entry) => entry.projectFilamentId),
-        ...slots.map((entry) => entry.projectFilamentId)
-      )
+      let nextId = nextMaterialId(baseProjectFilaments, slots)
       const carriedMixedMetadata = slots.some((slot) => slot.mixedFilament !== undefined)
 
-      return choices.map((choice, index): SessionFilamentSlot => {
-        const current = slots[index]
+      const synced = entries.flatMap(({ projectFilamentId, choice }): SessionFilamentSlot[] => {
+        const current = slots.find((slot) => slot.projectFilamentId === projectFilamentId)
+        if (!choice) return current ? [current] : []
         const color = normalizeSliceFilamentColor(choice.color)
 
-        return {
-          projectFilamentId: current?.projectFilamentId ?? maxId + index - slots.length + 1,
+        return [{
+          projectFilamentId: current?.projectFilamentId ?? nextId++,
           sourceIndex: current?.sourceIndex ?? (baseProjectFilaments.length > 0 ? 0 : null),
           label: choice.label,
           color,
@@ -816,10 +917,12 @@ export function useMaterialSlots(params: MaterialSlotsParams): MaterialSlots {
           pickedToolheadId: choice.toolheadId,
           profileEdited: true,
           ...(carriedMixedMetadata ? { mixedFilament: null } : {})
-        }
+        }]
       })
+      const mixes = slots.filter((slot) => plan.keptMixIds.includes(slot.projectFilamentId))
+      return recolorMixes(slots, [...synced, ...mixes], measuredMixesRef?.current ?? null)
     })
-  }, [baseProjectFilaments, onFilamentRemoved, sessionSlots])
+  }, [baseProjectFilaments, measuredMixesRef, onFilamentRemoved, onFilamentReordered, sessionSlots])
 
   const handleRemoveFilament = useCallback((projectFilamentId: number, replacementId?: number) => {
     const removedPosition = projectFilaments.findIndex((filament) => filament.projectFilamentId === projectFilamentId) + 1
@@ -829,18 +932,32 @@ export function useMaterialSlots(params: MaterialSlotsParams): MaterialSlots {
 
     onFilamentRemoved?.(removedPosition, replacementPosition)
     setSessionOwned(true)
+    setSessionSlots((slots) => removeMaterialSlot(
+      slots, projectFilamentId, replacementId, baseProjectFilaments, measuredMixesRef?.current ?? null
+    ))
+  }, [projectFilaments, onFilamentRemoved, baseProjectFilaments, measuredMixesRef])
+
+  const handleReplaceWithMixedFilament = useCallback((
+    choice: MixedMaterialChoice,
+    replacedMaterialId: number,
+    beforeCommit?: (mixId: number) => void
+  ) => {
+    const removedPosition = projectFilaments.findIndex((filament) => filament.projectFilamentId === replacedMaterialId) + 1
+    // A mix made with the material cannot take its place.
+    if (removedPosition === 0 || choice.mixedFilament.componentIds.includes(replacedMaterialId)) return
+
+    const mixId = nextMaterialId(baseProjectFilaments, projectFilaments)
+    beforeCommit?.(mixId)
+    // The mix is added at the end, one place past the current list, before the material goes.
+    onFilamentRemoved?.(removedPosition, projectFilaments.length + 1)
+    setSessionOwned(true)
     setSessionSlots((slots) => {
-      const removed = slots.find((slot) => slot.projectFilamentId === projectFilamentId)
-      const aliases = [...(removed?.replacedSourceIndices ?? [])]
-      if (removed?.sourceIndex != null && baseProjectFilaments[removed.sourceIndex]?.projectFilamentId === projectFilamentId) aliases.push(removed.sourceIndex)
-      return slots.filter((slot) => slot.projectFilamentId !== projectFilamentId).map((slot) => ({
-        ...(replacementId === undefined ? slot : replaceMaterialRecipe(slot, slots, projectFilamentId, replacementId)),
-        ...(slot.projectFilamentId === replacementId
-          ? { replacedSourceIndices: [...new Set([...(slot.replacedSourceIndices ?? []), ...aliases])] }
-          : {})
-      }))
+      const withMix = upsertMixedFilamentSlot(slots, { ...choice, projectFilamentId: null }, baseProjectFilaments)
+      const added = withMix.length > slots.length ? withMix[withMix.length - 1] : undefined
+      if (!added) return slots
+      return removeMaterialSlot(withMix, replacedMaterialId, added.projectFilamentId, baseProjectFilaments, measuredMixesRef?.current ?? null)
     })
-  }, [projectFilaments, onFilamentRemoved, baseProjectFilaments])
+  }, [projectFilaments, onFilamentRemoved, baseProjectFilaments, measuredMixesRef])
 
   /**
    * Move the slot at `fromIndex` into insertion gap `insertAt` (0..N, the between-tiles semantics
@@ -850,10 +967,14 @@ export function useMaterialSlots(params: MaterialSlotsParams): MaterialSlots {
    * references (the filament-INDEX process settings) are the one thing that must move NOW, via
    * `onFilamentReordered`, they name positions, not ids.
    */
-  const handleReorderFilament = useCallback((fromIndex: number, insertAt: number) => {
+  const handleReorderFilament = useCallback((
+    fromIndex: number,
+    insertAt: number,
+    beforeCommit?: (remap: ReadonlyMap<number, number>) => void
+  ) => {
     const count = projectFilaments.length
     if (fromIndex < 0 || fromIndex >= count) return
-    const target = insertAt > fromIndex ? insertAt - 1 : insertAt
+    const target = reorderTarget(slotListRef.current, fromIndex, insertAt > fromIndex ? insertAt - 1 : insertAt)
     if (target === fromIndex || target < 0 || target >= count) return
     // 1-based old position → new position, resolved against the pre-move list (dependency on
     // `projectFilaments` is load-bearing, as in removal: stale capture = wrong permutation).
@@ -862,6 +983,7 @@ export function useMaterialSlots(params: MaterialSlotsParams): MaterialSlots {
     order.splice(target, 0, movedIndex as number)
     const remap = new Map<number, number>()
     order.forEach((oldIndex, newIndex) => remap.set(oldIndex + 1, newIndex + 1))
+    beforeCommit?.(remap)
     onFilamentReordered?.(remap)
     setSessionOwned(true)
     setSessionSlots((slots) => {
@@ -1003,11 +1125,131 @@ export function useMaterialSlots(params: MaterialSlotsParams): MaterialSlots {
     })
   }, [baseFilamentSignature])
 
+  // The one nozzle of the print's size, when the printer reports two different sizes: every material
+  // has to print there, so there is nothing to group. Left alone once the print mixes sizes, where
+  // each material's own size decides.
+  const forcedToolheadId = useMemo(() => {
+    if (Object.values(nozzleSizePicks).some(Boolean)) return null
+    const sized = (toolheadOptions ?? []).map((toolhead) => ({ id: toolhead.id, nozzleDiameter: toolhead.nozzleDiameter ?? null }))
+    return onlyToolheadOfSize(sized, printNozzleSize, extruderKindsDiffer)?.id ?? null
+  }, [toolheadOptions, printNozzleSize, extruderKindsDiffer, nozzleSizePicks])
+  /** The nozzle picked for each material, which is the forced one for all of them when there is one. */
+  const groupingToolheadIds = useMemo(() => {
+    if (!forcedToolheadId) return filamentToolheadIds
+    return Object.fromEntries(slotList.map((slot) => [slot.projectFilamentId, forcedToolheadId]))
+  }, [forcedToolheadId, filamentToolheadIds, slotList])
+
+  // Whether the user grouped the materials onto nozzles, or left it to the slicer. Decided once
+  // here, so the slice request, a save and the size rules below cannot disagree about it.
+  const filamentGroupingByHand = useMemo(() => isFilamentGroupingByHand(
+    visibleProjectFilaments,
+    (projectFilamentId) => materialOptions.find((entry) => entry.id === filamentMaterialOptionIds[projectFilamentId]) ?? null,
+    groupingToolheadIds,
+    offeredToolheadIds
+  ), [offeredToolheadIds, visibleProjectFilaments, materialOptions, filamentMaterialOptionIds, groupingToolheadIds])
+
+  /** The extruder each material is sent to, or null on a printer with one extruder. */
+  const materialToolheadIds = useMemo(() => {
+    if (offeredToolheadIds.size < 2) return null
+    return Object.fromEntries(visibleProjectFilaments.map((filament) => {
+      const option = materialOptions.find((entry) => entry.id === filamentMaterialOptionIds[filament.projectFilamentId]) ?? null
+      return [filament.projectFilamentId, resolveMaterialToolheadId(filament, option, groupingToolheadIds, offeredToolheadIds, filamentGroupingByHand)]
+    }))
+  }, [offeredToolheadIds, visibleProjectFilaments, materialOptions, filamentMaterialOptionIds, groupingToolheadIds, filamentGroupingByHand])
+
+  const nozzleSizesById = useMemo(() => {
+    const sizes = mixedNozzles
+      ? effectiveNozzleSizes(
+          slotList.map((slot) => slot.projectFilamentId),
+          nozzleSizePicks,
+          mixedNozzles.mainSize,
+          materialToolheadIds
+        )
+      : null
+    // A mix has no nozzle of its own: it prints with the one its materials share.
+    for (const slot of slotList) {
+      const source = slot.mixedFilament?.componentIds[0]
+      if (sizes && source !== undefined && sizes[source]) sizes[slot.projectFilamentId] = sizes[source]
+    }
+    return sizes
+  }, [mixedNozzles, slotList, nozzleSizePicks, materialToolheadIds])
+  const usesSeveralNozzleSizes = mixedNozzles != null
+    && Object.values(nozzleSizesById ?? {}).some((size) => size !== mixedNozzles.mainSize)
+  const materialNozzleSizes = useMemo<MaterialNozzleSizes | null>(() => {
+    if (!mixedNozzles) return null
+    /** The preset a material uses at a size; null when it has none, undefined when it resolved no preset to begin with. */
+    const presetAt = (option: SliceMaterialOption | null | undefined, size: string) => {
+      const profile = filamentProfiles.find((candidate) => candidate.id === option?.profileId)
+      if (!profile) return undefined
+      return size === mixedNozzles.mainSize ? profile : filamentProfileForNozzle(profile, size, filamentProfiles, mixedNozzles)
+    }
+    const beyondNozzles = materialsBeyondNozzles(
+      slotList.map((slot) => slot.projectFilamentId),
+      nozzleSizesById,
+      offeredToolheadIds.size > 1 ? offeredToolheadIds.size : Infinity
+    )
+    return {
+      sizes: mixedNozzles.sizes,
+      exceedsNozzles: (projectFilamentId) => beyondNozzles.has(projectFilamentId),
+      byId: nozzleSizesById,
+      isMixed: usesSeveralNozzleSizes,
+      setMixed: (mixed) => {
+        setNozzleSizePicks(Object.fromEntries(slotList.map((slot) => [slot.projectFilamentId, mixed ? mixedNozzles.mainSize : ''])))
+        materialEditListenerRef.current?.()
+      },
+      setSize: (projectFilamentId, size) => {
+        const toolheadId = materialToolheadIds?.[projectFilamentId]
+        setNozzleSizePicks((current) => Object.fromEntries(slotList.map(({ projectFilamentId: id }) => {
+          const sharesNozzle = id === projectFilamentId || (toolheadId !== undefined && materialToolheadIds?.[id] === toolheadId)
+          return [id, sharesNozzle ? size : current[id] || mixedNozzles.mainSize]
+        })))
+        materialEditListenerRef.current?.()
+      },
+      hasPreset: (option, size) => presetAt(option, size) !== null,
+      isInstalled: (size) => isNozzleSizeInstalled(size, installedHotendSizes),
+      sizedOption: (projectFilamentId, option) => {
+        const size = nozzleSizesById?.[projectFilamentId]
+        const preset = size && size !== mixedNozzles.mainSize ? presetAt(option, size) : null
+        return option && preset ? { ...option, profileId: preset.id, material: preset.name } : option
+      }
+    }
+  }, [mixedNozzles, installedHotendSizes, nozzleSizesById, usesSeveralNozzleSizes, filamentProfiles, slotList, offeredToolheadIds, materialToolheadIds, setNozzleSizePicks])
+
+  /** The size to record for a material: null when the print uses one, undefined when it cannot mix them. */
+  const recordedNozzleSize = useCallback((projectFilamentId: number): number | null | undefined => {
+    if (!mixedNozzles) return undefined
+    return usesSeveralNozzleSizes ? Number(nozzleSizesById?.[projectFilamentId] ?? mixedNozzles.mainSize) : null
+  }, [mixedNozzles, nozzleSizesById, usesSeveralNozzleSizes])
+
   // Built once and reused by every submit path so the host's gates and the request that goes out
   // can never disagree about which slots resolved.
   const filamentMappingResult = useMemo(
-    () => buildFilamentMappings(visibleProjectFilaments, filamentMaterialOptionIds, filamentColors, filamentToolheadIds, materialOptions, filamentSettingOverridesById, offeredToolheadIds),
-    [visibleProjectFilaments, filamentMaterialOptionIds, filamentColors, filamentToolheadIds, materialOptions, filamentSettingOverridesById, offeredToolheadIds]
+    () => {
+      const result = buildFilamentMappings(visibleProjectFilaments, filamentMaterialOptionIds, filamentColors, groupingToolheadIds, materialOptions, filamentSettingOverridesById, offeredToolheadIds)
+      if (!materialNozzleSizes) return result
+
+      const unresolved = [...result.unresolved]
+      const mappings = result.mappings.flatMap((mapping) => {
+        const id = mapping.projectFilamentId
+        const option = materialOptions.find((entry) => entry.id === filamentMaterialOptionIds[id]) ?? null
+        const size = materialNozzleSizes.byId?.[id]
+        if (size && !materialNozzleSizes.hasPreset(option, size)) {
+          unresolved.push({ projectFilamentId: id, label: mapping.material, reason: 'noPresetForNozzle' })
+          return []
+        }
+        if (materialNozzleSizes.exceedsNozzles(id)) {
+          unresolved.push({ projectFilamentId: id, label: mapping.material, reason: 'tooManyNozzleSizes' })
+          return []
+        }
+        return [{
+          ...mapping,
+          profileId: materialNozzleSizes.sizedOption(id, option)?.profileId ?? mapping.profileId,
+          nozzleDiameter: recordedNozzleSize(id)
+        }]
+      })
+      return { mappings, unresolved }
+    },
+    [visibleProjectFilaments, filamentMaterialOptionIds, filamentColors, groupingToolheadIds, materialOptions, filamentSettingOverridesById, offeredToolheadIds, materialNozzleSizes, recordedNozzleSize]
   )
 
   /**
@@ -1028,8 +1270,12 @@ export function useMaterialSlots(params: MaterialSlotsParams): MaterialSlots {
       // the historical fallback and stays the shape the bake expects.
       const hasSource = filament.sourceIndex != null && filament.sourceIndex < baseProjectFilaments.length
       const sourceIndex = hasSource ? filament.sourceIndex as number : 0
-      const selectedOption = materialOptions.find((option) => option.id === filamentMaterialOptionIds[filament.projectFilamentId]) ?? null
+      const pickedOption = materialOptions.find((option) => option.id === filamentMaterialOptionIds[filament.projectFilamentId]) ?? null
+      // The preset saved is the one for the size this slot prints with.
+      const selectedOption = materialNozzleSizes?.sizedOption(filament.projectFilamentId, pickedOption) ?? pickedOption
+      const nozzleDiameter = recordedNozzleSize(filament.projectFilamentId)
       return {
+        ...(nozzleDiameter !== undefined ? { nozzleDiameter } : {}),
         color: normalizeSliceFilamentColor(filamentColors[filament.projectFilamentId] ?? filament.color ?? '#FFFFFF'),
         type: selectedOption?.materialType ?? (hasSource ? null : 'PLA'),
         // The selected preset name so the material choice persists as `filament_settings_id`.
@@ -1056,13 +1302,17 @@ export function useMaterialSlots(params: MaterialSlotsParams): MaterialSlots {
         // baked nozzle so unchanged slots keep their assignment, but ONLY when the current machine
         // actually has that nozzle. A dual-nozzle project switched to a single-nozzle printer
         // otherwise carried nozzle 1 through (from the pick AND the baked value), which BambuStudio
-        // reads out of bounds and SIGSEGVs on (exit 139). Null on single-nozzle machines.
-        nozzleId: clampNozzleId(
-          parseSliceToolheadNozzleId(filamentToolheadIds[filament.projectFilamentId])
-            ?? filament.nozzleId
-            ?? null,
-          availableNozzleIds
-        ),
+        // reads out of bounds and SIGSEGVs on (exit 139). Null on single-nozzle machines, and
+        // while the slicer groups the materials: the file's nozzle is then only its last result,
+        // and saving it as a choice would pin the next slice to it.
+        nozzleId: filamentGroupingByHand
+          ? clampNozzleId(
+              parseSliceToolheadNozzleId(groupingToolheadIds[filament.projectFilamentId])
+                ?? filament.nozzleId
+                ?? null,
+              availableNozzleIds
+            )
+          : null,
         ...(filament.mixedFilament !== undefined
           ? {
               mixedFilament: filament.mixedFilament
@@ -1072,7 +1322,7 @@ export function useMaterialSlots(params: MaterialSlotsParams): MaterialSlots {
           : {})
       }
     })
-  }, [sessionSlots, baseProjectFilaments, materialOptions, filamentMaterialOptionIds, filamentColors, filamentToolheadIds, availableNozzleIds, filamentProfiles])
+  }, [sessionSlots, baseProjectFilaments, materialOptions, filamentMaterialOptionIds, filamentColors, groupingToolheadIds, availableNozzleIds, filamentProfiles, materialNozzleSizes, recordedNozzleSize, filamentGroupingByHand])
 
   const materialSnapshot = useMemo<MaterialSlotsSnapshot>(() => ({
     // Always a concrete list, which is the point of holding one: a frame describes what the user
@@ -1091,14 +1341,20 @@ export function useMaterialSlots(params: MaterialSlotsParams): MaterialSlots {
 
   return {
     projectFilaments,
+    nextMaterialId: nextMaterialId(baseProjectFilaments, projectFilaments),
     visibleProjectFilaments,
     filamentMaterialOptionIds, setFilamentMaterialOptionIds,
     filamentColors, setFilamentColors,
     filamentToolheadIds, setFilamentToolheadIds,
+    filamentGroupingByHand,
+    forcedToolheadId,
+    handFilamentGroupingToSlicer,
+    materialNozzleSizes,
     filamentMaterialTypeFilters, setFilamentMaterialTypeFilters,
     filamentSettingOverridesById, setFilamentSettingOverridesById,
     profileEditedFilamentIds,
     handleAddFilament,
+    handleReplaceWithMixedFilament,
     handleSyncFilaments,
     handleUpsertMixedFilament,
     handleRemoveFilament,

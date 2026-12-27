@@ -7,9 +7,13 @@
  * Top layer of the printer contract: depends on the wire contracts and the
  * capability/stage helpers, and is never imported by either of them.
  */
-import type { PrinterStage, PrinterStatus } from './printer-contracts.js'
-import { isPrinterActiveJobStage } from './printer-capabilities.js'
+import type { AmsSlotAddress, PrinterCommand, PrinterStage, PrinterStatus } from './printer-contracts.js'
+import { isExternalTrayIndex } from './ams-tray-index.js'
+import { hasDirectFeedRack } from './nozzle-rack.js'
+import { directRackMotionRefusal, feedsHotendsDirectly, rackSpoolChangeRefusal, slotsShareHotend } from './nozzle-rack-readiness.js'
+import { isPrinterActiveJobStage, printerModelSupportsFilamentChangeAbort } from './printer-capabilities.js'
 import { hasPrinterErrorReport, isIntentionalPrintPause } from './printer-error-state.js'
+import { isFilamentChangeFinishing, isFilamentChangeRunning, isKnownIdleStage } from './printer-idle.js'
 import { isFilamentTrackSwitchInstalled, isFilamentTrackSwitchReady } from './filament-track-switch.js'
 import { text, type LocalizedText } from './messages/catalogs.js'
 
@@ -22,7 +26,7 @@ export type PrinterActionAvailability = {
 type PrinterFilamentActionStatus = Pick<
   PrinterStatus,
   'online' | 'stage' | 'subStage' | 'deviceError' | 'hmsErrors' | 'filamentChange' | 'ams' | 'externalSpools'
-> & Partial<Pick<PrinterStatus, 'filamentTrackSwitch'>>
+> & Partial<Pick<PrinterStatus, 'filamentTrackSwitch' | 'nozzleRack' | 'gcodeFile'>>
 
 type PrinterPausedActionStatus = Pick<
   PrinterStatus,
@@ -32,7 +36,7 @@ type PrinterPausedActionStatus = Pick<
 type PrinterRecoveryActionStatus = Pick<
   PrinterStatus,
   'online' | 'stage' | 'subStage' | 'deviceError' | 'hmsErrors' | 'filamentChange' | 'jobId' | 'ams' | 'externalSpools'
->
+> & Partial<Pick<PrinterStatus, 'nozzleRack'>>
 
 export type PausedPrinterActionId =
   | 'resume'
@@ -72,11 +76,10 @@ function isStagePauseable(stage: PrinterStage | null | undefined): boolean {
 }
 
 function filamentActionBusyReason(
-  status: Pick<PrinterStatus, 'filamentChange'> | null | undefined
+  status: Parameters<typeof isFilamentChangeFinishing>[0]
 ): LocalizedText | null {
-  return status?.filamentChange.currentStepLabel != null || status?.filamentChange.currentStepIndex != null
-    ? text('printer.action-blocked.current-extruder-busy-changing-filament')
-    : null
+  if (isFilamentChangeFinishing(status)) return text('printer.action-blocked.filament-change-finishing')
+  return isFilamentChangeRunning(status) ? text('printer.action-blocked.current-extruder-busy-changing-filament') : null
 }
 
 function hasConfiguredFilamentDetails(
@@ -120,6 +123,13 @@ export function isPausedFilamentRunoutWarning(
   })
 }
 
+/**
+ * Whether the printer's own filament-change step says it is waiting for the extrusion to be
+ * confirmed. This is the older of two signals, kept because printers have been driven by it: step
+ * code 15, which the report parser names "Confirm extruded" everywhere except on a direct-feed
+ * rack, where BambuStudio 2.9 gives 15 another meaning. See {@link isFilamentExtrusionPromptOpen}
+ * for the signal BambuStudio itself acts on.
+ */
 export function isWaitingForFilamentExtrusionConfirmation(
   status: Pick<PrinterStatus, 'stage' | 'filamentChange'> | null | undefined
 ): boolean {
@@ -127,10 +137,49 @@ export function isWaitingForFilamentExtrusionConfirmation(
     && status.filamentChange.currentStepLabel === FILAMENT_CONFIRM_EXTRUDED_STEP_LABEL
 }
 
+type FilamentExtrusionPromptStatus =
+  Pick<PrinterStatus, 'stage' | 'filamentChange'> & Partial<Pick<PrinterStatus, 'deviceError' | 'hmsErrors'>>
+
+/**
+ * Whether the current error's vendor action table names an answer to the extrusion prompt. Only the
+ * error the printer is stopped on counts: a health message can linger long after its cause is gone.
+ */
+function vendorOffersExtrusionAnswer(status: FilamentExtrusionPromptStatus): boolean {
+  return status.deviceError?.actions?.some(
+    (action) => action === 'confirmAmsFilamentExtruded' || action === 'retryAmsFilamentChange'
+  ) === true
+}
+
+/**
+ * Whether a paused printer is asking "did the filament come out?", so Retry and Continue apply.
+ *
+ * BambuStudio never reads a step code for this. Its two buttons belong to the error the printer
+ * raised (`DeviceErrorDialog`, vendor actions 7 "filament extruded" and 8 "retry"), and those are
+ * the only senders of `ams_control` `done`. So an error whose vendor table names either answer
+ * opens the prompt here too, whatever step the printer reports. The step label stays as a second
+ * way in for a printer with no vendor table cached, where it was the only signal before.
+ *
+ * Deliberately not opened by step code 8 ("Check filament location") alone, although Studio shows
+ * "Confirm extruded" for 8 while loading an external spool: an ordinary load passes through 8, and
+ * the parser keeps the last step it saw.
+ */
+export function isFilamentExtrusionPromptOpen(status: FilamentExtrusionPromptStatus | null | undefined): boolean {
+  if (status?.stage !== 'paused') return false
+  return isWaitingForFilamentExtrusionConfirmation(status) || vendorOffersExtrusionAnswer(status)
+}
+
+/**
+ * Whether a print paused because its filament ran out can be given another spool from here.
+ *
+ * Never on a direct-feed rack (H3C, P3C): its loads are refused while a print is paused (see
+ * `rackSpoolChangeRefusal`), so offering this would open a dialog whose every choice is refused. The
+ * spool is changed at the printer there, and Resume stays available.
+ */
 export function getLoadFilamentAvailability(
-  status: Pick<PrinterStatus, 'online' | 'stage' | 'subStage' | 'ams' | 'externalSpools'> | null | undefined
+  status: (Pick<PrinterStatus, 'online' | 'stage' | 'subStage' | 'ams' | 'externalSpools'> & Partial<Pick<PrinterStatus, 'nozzleRack'>>) | null | undefined
 ): PrinterActionAvailability {
   if (status?.online !== true) return blockPrinterAction(text('printer.action-blocked.load-filament-available-printer-connected'))
+  if (feedsHotendsDirectly(status)) return blockPrinterAction(text('printer.action-blocked.spool-change-paused'))
   if (!isPausedFilamentRunout(status)) {
     return blockPrinterAction(text('printer.action-blocked.load-filament-available-printer-paused-filament'))
   }
@@ -138,6 +187,17 @@ export function getLoadFilamentAvailability(
     return blockPrinterAction(text('printer.action-blocked.no-configured-ams-slot-external-spool'))
   }
   return allowPrinterAction()
+}
+
+/**
+ * Whether a print paused on a filament runout waits for someone to change the spool at the printer:
+ * a direct-feed rack, where {@link getLoadFilamentAvailability} refuses every load during a pause.
+ * The card has no load action to show there, so it says this instead.
+ */
+export function needsSpoolChangeAtPrinter(
+  status: (Pick<PrinterStatus, 'online' | 'stage' | 'subStage' | 'deviceError' | 'hmsErrors' | 'ams' | 'externalSpools'> & Partial<Pick<PrinterStatus, 'nozzleRack'>>) | null | undefined
+): boolean {
+  return status?.online === true && feedsHotendsDirectly(status) && isPausedFilamentRunoutWarning(status)
 }
 
 /**
@@ -178,8 +238,12 @@ export function getPrinterRecoveryActions(
   const vendorActions = getVendorRecoveryActions(status)
   const vendorAllows = (action: PrinterRecoveryActionId) => vendorActions == null || vendorActions.has(action)
 
-  const waitingForFilamentExtrusion = getRetryAmsFilamentChangeAvailability(status).allowed
-  if (waitingForFilamentExtrusion) {
+  // Retry and Continue follow the prompt, which an error's vendor actions can open on their own.
+  // The actions below it are hidden only by the printer's own step, as they always were: when the
+  // vendor table is what opened the prompt, that same table decides the rest through `vendorAllows`.
+  const waitingForFilamentExtrusion = isWaitingForFilamentExtrusionConfirmation(status)
+  // A load that got stuck outside such a prompt has its own Retry, beside what it says about the load.
+  if (status && isFilamentExtrusionPromptOpen(status) && getRetryAmsFilamentChangeAvailability(status).allowed) {
     if (vendorAllows('retryAmsFilamentChange')) {
       actions.push({ id: 'retryAmsFilamentChange', label: 'Retry' })
     }
@@ -203,8 +267,11 @@ export function getPrinterRecoveryActions(
       actions.push({ id: 'loadFilament', label: 'Load filament' })
     }
 
+    // Both this and the prompt's answer are labelled Continue, so the prompt's one stands alone.
+    const offersPromptContinue = actions.some((action) => action.id === 'confirmAmsFilamentExtruded')
     if (
       vendorAllows('ignoreHmsError')
+      && !offersPromptContinue
       && !isPausedFilamentRunoutWarning(status)
       && getIgnoreHmsErrorAvailability(status).allowed
     ) {
@@ -294,22 +361,65 @@ export function getIgnoreHmsErrorAvailability(
 }
 
 export function getRetryAmsFilamentChangeAvailability(
-  status: Pick<PrinterStatus, 'online' | 'stage' | 'filamentChange'> | null | undefined
+  status: (Pick<PrinterStatus, 'online'> & FilamentExtrusionPromptStatus) | null | undefined
 ): PrinterActionAvailability {
   if (status?.online !== true) return blockPrinterAction(text('printer.action-blocked.retry-available-printer-connected'))
+  // A load or unload that got stuck can be retried whether or not a print is waiting for it.
+  if (status.filamentChange.failed === true && isFilamentChangeRunning(status)) return allowPrinterAction()
   if (status.stage !== 'paused') return blockPrinterAction(text('printer.action-blocked.retry-available-printer-paused'))
-  if (!isWaitingForFilamentExtrusionConfirmation(status)) {
+  if (!isFilamentExtrusionPromptOpen(status)) {
     return blockPrinterAction(text('printer.action-blocked.retry-available-printer-waiting-extrusion-confirmation'))
   }
   return allowPrinterAction()
 }
 
+/**
+ * Whether a running spool load or unload may be stopped. Mirrors BambuStudio's `can_stop`
+ * (`DevicePageFilamentChangeStatusBuilder::Build`): only while a change is running, and never
+ * during a print, where the change belongs to the job and stopping it would strand the print.
+ */
+export function getStopFilamentChangeAvailability(
+  model: string | null | undefined,
+  status: StopFilamentChangeStatus | null | undefined
+): PrinterActionAvailability {
+  if (status?.online !== true) return blockPrinterAction(text('printer.action-blocked.stop-filament-change-needs-connection'))
+  // BambuStudio offers Stop only where the firmware or the model's config says the printer can.
+  if (status.filamentChangeAbortSupported !== true && !printerModelSupportsFilamentChangeAbort(model)) {
+    return blockPrinterAction(text('printer.action-blocked.stop-filament-change-unsupported'))
+  }
+  if (!isFilamentChangeRunning(status) && !isDirectRackBusy(status)) {
+    return blockPrinterAction(text('printer.action-blocked.no-filament-change-running'))
+  }
+  // Only a stage the printer has named as idle: an unreported one, or one we do not recognise
+  // (`SLICING`), may be a job, and Studio counts `SLICING` as busy. A calibration runs as a job.
+  if (!isKnownIdleStage(status.stage)) {
+    return blockPrinterAction(text('printer.action-blocked.stop-filament-change-not-while-printing'))
+  }
+  return allowPrinterAction()
+}
+
+type StopFilamentChangeStatus =
+  Pick<PrinterStatus, 'online' | 'stage' | 'filamentChange'>
+  & Partial<Pick<PrinterStatus, 'filamentChangeAbortSupported' | 'nozzleRack'>>
+
+/**
+ * Whether a direct-feed rack (H3C, P3C) reports work that Stop ends: a hotend job, or hotends still
+ * being re-read. BambuStudio offers its Stop on exactly these two (`can_stop` in
+ * `BuilderHotendRackProgressStatus.cpp`, sent by `DevNozzleRack::CtrlStopHotendRackJob`). The motion
+ * state alone is not enough: it also names a raise, a lower and a home, which nothing stops.
+ */
+export function isDirectRackBusy(status: Partial<Pick<PrinterStatus, 'nozzleRack'>> | null | undefined): boolean {
+  const rack = status?.nozzleRack
+  if (rack?.layout !== 'direct') return false
+  return (rack.job ?? 0) !== 0 || (rack.readingCount ?? 0) > 0
+}
+
 export function getConfirmAmsFilamentExtrudedAvailability(
-  status: Pick<PrinterStatus, 'online' | 'stage' | 'filamentChange'> | null | undefined
+  status: (Pick<PrinterStatus, 'online'> & FilamentExtrusionPromptStatus) | null | undefined
 ): PrinterActionAvailability {
   if (status?.online !== true) return blockPrinterAction(text('printer.action-blocked.continue-available-printer-connected'))
   if (status.stage !== 'paused') return blockPrinterAction(text('printer.action-blocked.continue-available-printer-paused'))
-  if (!isWaitingForFilamentExtrusionConfirmation(status)) {
+  if (!isFilamentExtrusionPromptOpen(status)) {
     return blockPrinterAction(text('printer.action-blocked.continue-available-printer-waiting-extrusion-confirmation'))
   }
   return allowPrinterAction()
@@ -340,20 +450,87 @@ export function getStopAvailability(
   return allowPrinterAction()
 }
 
+/** A rack maintenance action: a movement of one of the two rack layouts, or a re-read of the hotends. */
+export type NozzleRackControlAction = Extract<PrinterCommand, { type: 'controlNozzleRack' }>['action']
+
+/** The movements that exist on one rack layout only; `home` and `refreshAll` are on both. */
+const RACK_ACTIONS_OF_LAYOUT: Readonly<Partial<Record<NozzleRackControlAction, 'ab' | 'direct'>>> = {
+  raiseA: 'ab',
+  raiseB: 'ab',
+  raise: 'direct',
+  lower: 'direct'
+}
+
 /**
  * Rack motion and hotend re-reads share BambuStudio's safety gate: the printer
  * must be connected, outside a print/filament operation, and reporting an idle
  * rack. Presence of `nozzleRack` is the runtime capability signal.
+ *
+ * A direct-feed rack (H3C, P3C) is held to the same conditions as picking a hotend up, every one of
+ * them reported (`directRackMotionRefusal`). The H2C keeps the looser gate it always had.
+ *
+ * @param action The movement asked for; leave out to ask about the rack in general.
  */
 export function getNozzleRackControlAvailability(
-  status: Pick<PrinterStatus, 'online' | 'stage' | 'filamentChange' | 'nozzleRack'> | null | undefined
+  status: Pick<PrinterStatus, 'online' | 'stage' | 'filamentChange' | 'nozzleRack'> | null | undefined,
+  action?: NozzleRackControlAction
 ): PrinterActionAvailability {
   if (status?.online !== true) return blockPrinterAction(text('printer.action-blocked.nozzle-rack-control-available-printer-connected'))
   if (!status.nozzleRack) return blockPrinterAction(text('printer.action-blocked.no-controllable-nozzle-rack'))
+  // The two layouts give the same wire action different meanings, so a name from the other one is a mistake.
+  const requiredLayout = action && RACK_ACTIONS_OF_LAYOUT[action]
+  if (requiredLayout && requiredLayout !== status.nozzleRack.layout) {
+    return blockPrinterAction(text('printer.action-blocked.rack-movement-other-layout'))
+  }
+  if (status.nozzleRack.layout === 'direct') {
+    const refusal = directRackMotionRefusal(status)
+    return refusal ? blockPrinterAction(refusal) : allowPrinterAction()
+  }
   if (isPrinterActiveJobStage(status.stage)) return blockPrinterAction(text('printer.action-blocked.finish-stop-print-moving-nozzle-rack'))
   if (filamentActionBusyReason(status)) return blockPrinterAction(text('printer.action-blocked.finish-filament-change-moving-nozzle-rack'))
   if (status.nozzleRack.status !== 'idle') return blockPrinterAction(text('printer.action-blocked.wait-nozzle-rack-finish-current-operation'))
   return allowPrinterAction()
+}
+
+/**
+ * Whether nothing but a job keeps a print from starting: no filament change, on any printer, and no
+ * nozzle rack at work. BambuStudio sends no print in either case
+ * (`SelectMachineDialog::update_show_status`, `CheckErrorRackStatus`). The print dialogs, the API and
+ * the queue all ask this; a queued item waits for it.
+ */
+export function getPrintStartAvailability(
+  status: Partial<Pick<PrinterStatus, 'nozzleRack' | 'filamentChange'>> | null | undefined
+): PrinterActionAvailability {
+  const rack = nozzleRackPrintStartAvailability(status)
+  if (!rack.allowed || !status?.filamentChange) return rack
+  const changing = filamentActionBusyReason({ filamentChange: status.filamentChange })
+  return changing ? blockPrinterAction(changing) : rack
+}
+
+/**
+ * Whether a print may start as far as the nozzle rack is concerned.
+ *
+ * Only a status that is KNOWN and not idle refuses. A printer with no rack, or a rack that has not
+ * said what it is doing, starts as before: unlike {@link getNozzleRackControlAvailability}, which
+ * moves the rack itself and so waits for a definite "idle", an unreadable status must never be able
+ * to stop a printer from printing.
+ *
+ * Narrower than BambuStudio on purpose: it refuses on the H2C as well. Nobody has captured what an idle
+ * H2C reports, and if it is not the code we expect, this would stop every print on a printer that
+ * prints today. Widen it to `ab` racks once a real report shows "idle".
+ */
+function nozzleRackPrintStartAvailability(
+  status: Partial<Pick<PrinterStatus, 'nozzleRack'>> | null | undefined
+): PrinterActionAvailability {
+  if (status?.nozzleRack?.layout !== 'direct') return allowPrinterAction()
+  // BambuStudio also holds a print back while hotends are being re-read ("Refreshing information of
+  // hotends"). A count the printer has not reported holds nothing back.
+  if ((status.nozzleRack.readingCount ?? 0) > 0) {
+    return blockPrinterAction(text('printer.action-blocked.wait-nozzle-rack-finish-current-operation'))
+  }
+  const rackStatus = status.nozzleRack.status
+  if (rackStatus == null || rackStatus === 'idle' || rackStatus === 'unknown') return allowPrinterAction()
+  return blockPrinterAction(text('printer.action-blocked.wait-nozzle-rack-finish-current-operation'))
 }
 
 /**
@@ -390,6 +567,11 @@ export function getAmsLoadFilamentAvailability(
   const switchReason = filamentTrackSwitchNotReadyReason(status)
   if (switchReason) return blockPrinterAction(switchReason)
 
+  const onRack = feedsHotendsDirectly(status)
+  const rackReason = onRack ? rackSpoolChangeRefusal(status, 'load', { amsId, slotId }) : null
+  if (rackReason) return blockPrinterAction(rackReason)
+  if (onRack && slot.occupied === false) return blockPrinterAction(text('printer.action-blocked.slot-empty'))
+
   const busyReason = isPausedFilamentRunout(status) ? null : filamentActionBusyReason(status)
   if (busyReason) return blockPrinterAction(busyReason)
   if (!hasConfiguredFilamentDetails(slot)) {
@@ -398,6 +580,45 @@ export function getAmsLoadFilamentAvailability(
   if (slot.active) return blockPrinterAction(text('printer.action-blocked.selected-filament-source-already-loaded'))
 
   return allowPrinterAction()
+}
+
+/** Whether the user may change which spool backs up which. */
+export function getAmsBackupEditAvailability(
+  status: Pick<PrinterStatus, 'online' | 'amsSettings'> | null | undefined
+): PrinterActionAvailability {
+  if (status?.online !== true) return blockPrinterAction(text('printer.action-blocked.load-filament-available-printer-connected'))
+  if (status.amsSettings.canChooseBackups !== true) return blockPrinterAction(text('printer.action-blocked.backups-not-editable'))
+  if (status.amsSettings.autoRefill === false) return blockPrinterAction(text('printer.action-blocked.backup-off'))
+  return allowPrinterAction()
+}
+
+/** Whether one AMS slot, or an external spool by its virtual tray id, can be loaded or unloaded now. */
+export function getSpoolChangeAvailability(
+  status: PrinterStatus | null | undefined,
+  action: 'load' | 'unload',
+  { amsId, slotId }: AmsSlotAddress
+): PrinterActionAvailability {
+  if (isExternalTrayIndex(amsId)) {
+    return (action === 'load' ? getExternalSpoolLoadAvailability : getExternalSpoolUnloadAvailability)(status, amsId)
+  }
+  return (action === 'load' ? getAmsLoadFilamentAvailability : getAmsUnloadFilamentAvailability)(status, amsId, slotId)
+}
+
+/** Whether every one of several spools can be loaded or unloaded now; the first refusal wins. */
+export function getAmsSpoolsChangeAvailability(
+  status: PrinterStatus | null | undefined,
+  action: 'load' | 'unload',
+  slots: readonly AmsSlotAddress[]
+): PrinterActionAvailability {
+  if (slots.length > 1 && !hasDirectFeedRack(status)) {
+    return blockPrinterAction(text('printer.action-blocked.several-spools-unsupported'))
+  }
+  const refused = slots.map((slot) => getSpoolChangeAvailability(status, action, slot)).find((result) => !result.allowed)
+  if (refused) return refused
+
+  return slots.length > 1 && status && slotsShareHotend(status, slots)
+    ? blockPrinterAction(text('printer.action-blocked.slots-share-hotend'))
+    : allowPrinterAction()
 }
 
 export function getAmsUnloadFilamentAvailability(
@@ -412,6 +633,9 @@ export function getAmsUnloadFilamentAvailability(
 
   const switchReason = filamentTrackSwitchNotReadyReason(status)
   if (switchReason) return blockPrinterAction(switchReason)
+
+  const rackReason = feedsHotendsDirectly(status) ? rackSpoolChangeRefusal(status, 'unload', { amsId, slotId }) : null
+  if (rackReason) return blockPrinterAction(rackReason)
 
   const busyReason = filamentActionBusyReason(status)
   if (busyReason) return blockPrinterAction(busyReason)
@@ -473,6 +697,9 @@ export function getExternalSpoolLoadAvailability(
 
   if (isFilamentTrackSwitchInstalled(status)) return blockPrinterAction(EXTERNAL_SPOOL_TRACK_SWITCH_REASON)
 
+  const rackReason = feedsHotendsDirectly(status) ? rackSpoolChangeRefusal(status, 'load', { amsId, slotId: 0 }) : null
+  if (rackReason) return blockPrinterAction(rackReason)
+
   const busyReason = isPausedFilamentRunout(status) ? null : filamentActionBusyReason(status)
   if (busyReason) return blockPrinterAction(busyReason)
   if (!hasConfiguredFilamentDetails(spool)) {
@@ -493,6 +720,9 @@ export function getExternalSpoolUnloadAvailability(
   if (!spool) return blockPrinterAction(text('printer.action-blocked.selected-external-spool-unavailable'))
 
   if (isFilamentTrackSwitchInstalled(status)) return blockPrinterAction(EXTERNAL_SPOOL_TRACK_SWITCH_REASON)
+
+  const rackReason = feedsHotendsDirectly(status) ? rackSpoolChangeRefusal(status, 'unload', { amsId, slotId: 0 }) : null
+  if (rackReason) return blockPrinterAction(rackReason)
 
   const busyReason = filamentActionBusyReason(status)
   if (busyReason) return blockPrinterAction(busyReason)

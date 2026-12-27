@@ -9,11 +9,14 @@
  * isn't available at boot.
  *
  * Safety: only `interrupted` rows are cleaned, and a row only becomes `interrupted` if it
- * never crossed the rob-1 start boundary, so deleting its SD file can never remove a file
- * a real print is using. We also skip a printer that has an active dispatch to avoid racing
- * a fresh upload of the same file name.
+ * never crossed the rob-1 start boundary. That says OUR dispatch never started a print, not
+ * that nobody did: the file is deleted by name, and the same file may since have been sent
+ * and started from another server, from Bambu Studio or at the printer. So nothing is deleted
+ * unless the printer itself has reported that it is idle (`maySweepUploads`); a printer that
+ * prints, or has not said, keeps its files and is asked again with its next status. We also
+ * skip a printer that has an active dispatch to avoid racing a fresh upload of the same name.
  */
-import type { PrinterStatus } from '@printstream/shared'
+import { isKnownIdleStage, type PrinterStatus } from '@printstream/shared'
 import { printerEvents } from './printer-events.js'
 import { printerManager } from './printer-manager.js'
 import { deletePrinterFile } from './printer-ftp.js'
@@ -45,8 +48,50 @@ export function stopDispatchReconcile(): void {
   sweptPrinters.clear()
 }
 
+/**
+ * Whether files may be deleted from this printer by name. Only a stage the printer reported as idle
+ * allows it: `unknown` may hide a job, and a running job may name its plate rather than its file, so
+ * comparing file names could not clear one.
+ */
+export function maySweepUploads(status: Pick<PrinterStatus, 'online' | 'stage'> | undefined): boolean {
+  return status?.online === true && isKnownIdleStage(status.stage)
+}
+
+/**
+ * Delete the uploads an interrupted dispatch left behind, one at a time.
+ *
+ * @param mayDelete Asked again before every file, because a print can begin in between. The first
+ *   "no" ends the sweep.
+ * @returns The ids of the rows that were dealt with. The others keep their row, so a later server
+ *   start tries them again.
+ */
+export async function removeInterruptedUploads(
+  orphans: ReadonlyArray<{ id: string; remoteName: string }>,
+  mayDelete: () => boolean,
+  deleteFile: (path: string) => Promise<void>
+): Promise<string[]> {
+  const handled: string[] = []
+  for (const orphan of orphans) {
+    if (!mayDelete()) break
+    try {
+      await deleteFile(`/${orphan.remoteName}`)
+    } catch {
+      // Best-effort: the file may never have landed (a queued-origin row) or already be gone.
+    }
+    handled.push(orphan.id)
+  }
+  return handled
+}
+
 const onStatus = (status: PrinterStatus): void => {
-  if (!status.online || sweptPrinters.has(status.printerId)) return
+  if (sweptPrinters.has(status.printerId)) return
+  if (!status.online) {
+    // A printer that drops off keeps the stage it last sent, and comes back with that old stage
+    // before it reports its own. Its uploads are left for the next server start.
+    if (status.stage !== 'unknown') sweptPrinters.add(status.printerId)
+    return
+  }
+  if (!maySweepUploads(status)) return
   void sweepInterruptedUploads(status.printerId)
 }
 
@@ -61,12 +106,10 @@ async function sweepInterruptedUploads(printerId: string): Promise<void> {
 
   const orphans = await listInterruptedDispatchUploads(printerId).catch(() => [])
   if (orphans.length === 0) return
-  for (const orphan of orphans) {
-    try {
-      await deletePrinterFile(printer, `/${orphan.remoteName}`)
-    } catch {
-      // Best-effort: the file may never have landed (a queued-origin row) or already be gone.
-    }
-  }
-  await deleteDispatchJournalRows(orphans.map((orphan) => orphan.id))
+  const handled = await removeInterruptedUploads(
+    orphans,
+    () => maySweepUploads(printerManager.getStatus(printerId)) && !printDispatcher.hasActiveDispatchForPrinter(printerId),
+    (path) => deletePrinterFile(printer, path)
+  )
+  await deleteDispatchJournalRows(handled)
 }

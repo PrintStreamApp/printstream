@@ -20,7 +20,7 @@ test('a schema message written as a catalog key renders as its own sentence, unc
 
 test('a custom issue passes its values to its sentence', () => {
   const schema = z.object({ field: z.string() }).superRefine((value, context) => {
-    context.addIssue({ code: z.ZodIssueCode.custom, message: validationMessage('validation.slicing.field-not-with-prepared-source'), params: { field: value.field } })
+    context.addIssue({ code: 'custom', message: validationMessage('validation.slicing.field-not-with-prepared-source'), params: { field: value.field } })
   })
   assert.equal(englishFor(schema, { field: 'plates' }), 'plates cannot be combined with a browser-prepared slicing source.')
 })
@@ -99,4 +99,15 @@ test("a schema's own message can use its size limit", () => {
 test('labels follow the field names the schemas use', () => {
   assert.equal(englishFor(z.object({ serial: z.string().min(1) }), { serial: '' }), 'Serial number is required.')
   assert.equal(englishFor(z.object({ newPassword: z.string() }), {}), 'New password is required.')
+})
+
+test('a choice, number or text that was not given reads as required, not as invalid', () => {
+  const schema = z.object({ color: z.enum(['red', 'blue']), quantity: z.number(), name: z.string() })
+  const valid = { color: 'red', quantity: 1, name: 'Ok' }
+  for (const missing of [undefined, null]) {
+    assert.equal(englishFor(schema, { ...valid, color: missing }), 'Color is required.')
+    assert.equal(englishFor(schema, { ...valid, quantity: missing }), 'Quantity is required.')
+    assert.equal(englishFor(schema, { ...valid, name: missing }), 'Name is required.')
+  }
+  assert.equal(zodErrorText(schema.safeParse({ ...valid, color: 'green' }).error).key, 'validation.invalid')
 })

@@ -81,6 +81,7 @@ export function bakePassesFor(
 
   if (save.retarget) {
     const retarget = save.retarget
+    passes.toolheads = retarget.toolheads
     if (retarget.processProfileId && slicingPresetProvenance(retarget.processProfileId) !== 'project') {
       passes.processSettings = processSettingsForSave(retarget, slicerTargetId, options)
     }

@@ -17,32 +17,44 @@
  */
 import {
   AMS_HT_TRAY_INDEX_MIN,
-  AMS_LITE_MIXED_TRAY_INDEX_OFFSET,
   MAX_PRINT_PAUSE_POINTS,
+  amsTrayIndex,
   amsUnitTypeFromCode,
   createUnsupportedPrinterPrintOptions,
   getBambuStudioPrintOptionConfig,
   getPrinterDisplayCapabilities,
   getPrinterPrintStartOptions,
   getPrinterControlCapabilities,
+  isExternalTrayIndex,
+  BATCH_PULL_BACK_STEP_LABEL,
+  FILAMENT_CHANGE_STEP_LABELS,
+  UNNAMED_FILAMENT_STEP_LABEL,
+  isKnownIdleStage,
+  isRackAmsUnitId,
+  isSameAmsSlot,
   normalizeNozzleDiameter,
-  printerModelSchema,
+  printerModelHasDualNozzles,
+  printerModelHasMultipleExternalSpools,
   printerPressureAdvanceProfileSchema,
   supportsPrinterAirductMode,
   supportsPrinterDoorSensor,
   supportsPrinterSecondaryChamberLight,
   supportsPrinterCamera,
+  trayIndexToAmsSlot,
+  type AmsSlotAddress,
   type AmsUnitType,
   type Printer,
-  type PrinterAmsDryingPhase,
+  type PrinterAmsDryingBlockedReason,
   type PrinterAirductMode,
   type PrinterFirmwareModule,
   type PrinterLightMode,
   type PrinterPressureAdvanceProfile,
+  type PrinterNozzleFlow,
   type PrinterStage,
   type PrinterStatus,
   type PrintPausePoint,
-  type PrintPauseSchedule
+  type PrintPauseSchedule,
+  printerModelHasDirectRack
 } from '@printstream/shared'
 import {
   formatHmsCode,
@@ -51,7 +63,12 @@ import {
   lookupHmsActions,
   lookupHmsMessage
 } from './hms-codes.js'
-import { parseTrayColor, parseTrayColors } from './tray-colors.js'
+import { dryStatusMeaning } from './ams-dry-status.js'
+import { applyPrintUse } from './ams-print-use.js'
+import { currentChangingSlotIndex, decodeChangingSlots, type ChangingSlots } from './filament-changing-slots.js'
+import { isExternalLoad, loadedSlot, olderChangingSlots, olderFilamentStep, olderFilamentSteps, olderPrinterStage } from './older-filament-change.js'
+import { nozzleSizeInTypeCode, parseRackToolType, parseToolheadNozzleType, type NozzleTypeInfo } from './nozzle-type-code.js'
+import { parseTrayColor, parseTrayColors, parseTrayOpacity } from './tray-colors.js'
 
 const VIRTUAL_TRAY_MAIN_ID = 255
 const VIRTUAL_TRAY_DEPUTY_ID = 254
@@ -150,25 +167,6 @@ function parseFirmwareModules(rawModules: unknown[]): PrinterFirmwareModule[] {
   return modules
 }
 
-const BAMBU_FILAMENT_CHANGE_STEP_LABELS: Record<number, string> = {
-  0: 'Idling...',
-  1: 'Pause',
-  2: 'Heat the nozzle',
-  3: 'Cut filament',
-  4: 'Pull back current filament',
-  5: 'Push new filament into extruder',
-  6: 'Grab new filament',
-  7: 'Purge old filament',
-  8: 'Check filament location',
-  9: 'Switch extruder',
-  10: 'Switch hotend',
-  11: 'Wait for AMS cooling',
-  12: 'Switch current filament at Filament Track Switch',
-  13: 'Pull back current filament at Filament Track Switch',
-  14: 'Switch track at Filament Track Switch',
-  15: 'Confirm extruded'
-}
-
 function makeDefaultFilamentChange(): PrinterStatus['filamentChange'] {
   return {
     currentStepIndex: null,
@@ -177,26 +175,112 @@ function makeDefaultFilamentChange(): PrinterStatus['filamentChange'] {
   }
 }
 
-function mapFilamentChangeStepLabel(stepCode: number | null): string | null {
+function mapFilamentChangeStepLabel(stepCode: number | null, directRack: boolean): string | null {
   if (stepCode == null || stepCode <= 1) return null
-  return BAMBU_FILAMENT_CHANGE_STEP_LABELS[stepCode] ?? null
+  if (stepCode === 15 && directRack) return BATCH_PULL_BACK_STEP_LABEL
+  return FILAMENT_CHANGE_STEP_LABELS[stepCode] ?? null
 }
 
-function parseFilamentChange(print: Record<string, unknown>, currentStatus?: PrinterStatus): PrinterStatus['filamentChange'] | null {
+/** A `cfs` list as the labels of the steps it names. */
+function mapFilamentChangeSteps(codes: unknown, directRack: boolean): string[] {
+  if (!Array.isArray(codes)) return []
+  return codes.map((code) => mapFilamentChangeStepLabel(intOrNull(code), directRack)).filter((step) => step !== null)
+}
+
+/** `ams.stat` bits 0-3 while a load or unload is stuck (`AMS_TASK_RUN_ABNORMAL`). */
+const AMS_TASK_ABNORMAL = 1
+
+/**
+ * Whether a stage change means a job began or ended, which ends any filament step seen before it.
+ *
+ * Pausing and resuming are left out on purpose. A pause can arrive in a report of its own after the
+ * step it is about, and the "did the filament come out?" prompt is read from that step
+ * (`isWaitingForFilamentExtrusionConfirmation`), so clearing it there would take Retry and Continue away.
+ */
+function crossesJobBoundary(previousStage: PrinterStage | undefined, nextStage: PrinterStage | undefined): boolean {
+  if (previousStage === undefined || nextStage === undefined) return false
+  return isKnownIdleStage(previousStage) !== isKnownIdleStage(nextStage)
+}
+
+/**
+ * Whether a report comes from a printer that says what it does with filament in `ams_status` and
+ * `tray_tar` rather than per extruder, as an X1, P1 or A1 on older firmware does. BambuStudio reads
+ * those only from a printer without the newer protocol.
+ */
+function reportsFilamentTheOlderWay(print: Record<string, unknown>, currentStatus: PrinterStatus | undefined): boolean {
+  if (parseCommandTransport(print, currentStatus?.commandTransport).newFanControl === true) return false
+  return !(isObject(print.device) && isObject(print.device.extruder))
+}
+
+/** What {@link olderChangingSlots} needs from a report: the target, and what is loaded now. */
+function parseOlderChangingSlots(
+  ams: Record<string, unknown>,
+  currentStatus: PrinterStatus | undefined,
+  previous: PrinterStatus['filamentChange']
+): { changing: ChangingSlots; loaded: AmsSlotAddress | null } {
+  const slotNamed = (index: number | null): AmsSlotAddress | null => {
+    const selection = index === null ? null : decodeActiveTraySelection(index, false)
+    return selection && { amsId: selection.amsId, slotId: selection.slot }
+  }
+  const target = numberOrNull(ams.tray_tar)
+  const trayNow = numberOrNull(ams.tray_now)
+  const loaded = trayNow === null ? loadedSlot(currentStatus) : slotNamed(trayNow)
+  return { changing: olderChangingSlots(target, slotNamed(target), loaded, previous), loaded }
+}
+
+/** Whether a printer feeds from an AMS lite, which an A1 does unless its AMS says it is another kind. */
+function usesAmsLite(model: Printer['model'], units: PrinterStatus['ams']): boolean {
+  if (units.some((unit) => unit.type === 'ams-lite')) return true
+  return (model === 'A1' || model === 'A1mini') && units.every((unit) => unit.type === 'unknown')
+}
+
+/**
+ * The filament change a report describes, or null when it says nothing new about one.
+ *
+ * The step comes from the extruder's `stat` and is remembered until a report carries another, so a
+ * report that moves the printer into or out of a job without a `stat` clears it: the change it belongs
+ * to is over, and a remembered step would offer to stop it.
+ *
+ * @param nextStage The stage this same report moves the printer to, when it names one.
+ */
+function parseFilamentChange(
+  print: Record<string, unknown>,
+  currentStatus: PrinterStatus | undefined,
+  model: Printer['model'],
+  nextStage: PrinterStage | undefined
+): PrinterStatus['filamentChange'] | null {
+  const directRack = printerModelHasDirectRack(model)
   const previous = currentStatus?.filamentChange ?? makeDefaultFilamentChange()
   let nextSteps = previous.steps
-  let nextCurrentStepLabel = previous.currentStepLabel
-  let sawUpdate = false
+  let changing: ChangingSlots = { slots: previous.slots, direction: previous.direction }
+  let slotSteps = previous.slotSteps ?? []
+  let currentSlotIndex = previous.currentSlotIndex ?? null
+  let failed = previous.failed ?? false
+  const isOlder = !directRack && reportsFilamentTheOlderWay(print, currentStatus)
+  let loadedBefore = loadedSlot(currentStatus)
+  let namesSteps = false
+  const stepIsStale = previous.currentStepLabel !== null && crossesJobBoundary(currentStatus?.stage, nextStage)
+  let nextCurrentStepLabel = stepIsStale ? null : previous.currentStepLabel
+  let sawUpdate = stepIsStale
 
   const ams = isObject(print.ams) ? print.ams : null
   if (ams) {
     sawUpdate = true
-    nextSteps = Array.isArray(ams.cfs)
-      ? ams.cfs
-        .map((step) => mapFilamentChangeStepLabel(intOrNull(step)))
-        .filter((step): step is string => step !== null)
-      : []
+    changing = decodeChangingSlots(ams.csl ?? ams.cs, currentStatus?.nozzleRack?.nozzles ?? [])
+    slotSteps = Array.isArray(ams.cfs_m) ? ams.cfs_m.map((steps) => mapFilamentChangeSteps(steps, directRack)) : []
+    nextSteps = mapFilamentChangeSteps(ams.cfs, directRack)
+    namesSteps = nextSteps.length > 0
+    failed = 'stat' in ams ? ((intOrNull(ams.stat) ?? 0) & 0xf) === AMS_TASK_ABNORMAL : failed
+    if (isOlder && !changing.slots) ({ changing, loaded: loadedBefore } = parseOlderChangingSlots(ams, currentStatus, previous))
   }
+  if (ams || 'mc_task' in print) {
+    sawUpdate = true
+    currentSlotIndex = currentChangingSlotIndex(print.mc_task)
+  }
+  const slotCount = changing.slots?.length ?? 0
+  const isSlotListed = currentSlotIndex !== null && currentSlotIndex < slotCount
+  // Each of several slots has steps of its own, in place of the one list.
+  if (slotCount > 1 && slotSteps.length > 1) nextSteps = slotSteps[currentSlotIndex ?? 0] ?? nextSteps
 
   const device = isObject(print.device) ? print.device : null
   const extruder = device && isObject(device.extruder) ? device.extruder : null
@@ -213,7 +297,7 @@ function parseFilamentChange(print: Record<string, unknown>, currentStatus?: Pri
       if (stat == null) continue
       sawExtruderStat = true
       const stepCode = stat & 0xff
-      if (mapFilamentChangeStepLabel(stepCode) != null) {
+      if (mapFilamentChangeStepLabel(stepCode, directRack) != null) {
         nextCurrentStepCode = stepCode
         break
       }
@@ -224,17 +308,49 @@ function parseFilamentChange(print: Record<string, unknown>, currentStatus?: Pri
 
     if (sawExtruderStat) {
       sawUpdate = true
-      nextCurrentStepLabel = mapFilamentChangeStepLabel(nextCurrentStepCode)
+      nextCurrentStepLabel = mapFilamentChangeStepLabel(nextCurrentStepCode, directRack)
     }
   }
 
+  // Read only while the printer is known to be idle: that is when a change can be stopped, and during a
+  // job these printers keep the load and resume controls they always had.
+  const amsStatus = isOlder && isKnownIdleStage(nextStage ?? currentStatus?.stage) ? intOrNull(print.ams_status) : null
+  if (amsStatus !== null) {
+    sawUpdate = true
+    const olderStep = olderFilamentStep(amsStatus, isExternalLoad(changing))
+    nextCurrentStepLabel = olderStep === 'wait'
+      ? nextCurrentStepLabel ?? UNNAMED_FILAMENT_STEP_LABEL
+      : mapFilamentChangeStepLabel(olderStep, directRack)
+  }
+
+  const stageCode = isOlder ? parseCurrentStageCode(print) : null
+  if (stageCode !== null) sawUpdate = true
+
   if (!sawUpdate) return null
 
-  const currentStepIndex = nextCurrentStepLabel ? nextSteps.indexOf(nextCurrentStepLabel) : -1
+  // The last slot of an unload can say "pull back" when what it waits for is the pull by hand.
+  if (nextCurrentStepLabel === FILAMENT_CHANGE_STEP_LABELS[4] && slotCount === 1 && nextSteps.at(-1) === BATCH_PULL_BACK_STEP_LABEL) {
+    nextCurrentStepLabel = BATCH_PULL_BACK_STEP_LABEL
+  }
+
+  const listedStepIndex = nextCurrentStepLabel ? nextSteps.indexOf(nextCurrentStepLabel) : -1
+  let currentStepIndex = listedStepIndex >= 0 ? listedStepIndex : null
+  if (isOlder && !namesSteps && nextCurrentStepLabel) {
+    const [target] = changing.slots ?? []
+    const replacesLoaded = loadedBefore !== null && !(target && isSameAmsSlot(loadedBefore, target))
+    const facts = { usesAmsLite: usesAmsLite(model, currentStatus?.ams ?? []), replacesLoaded }
+    ;({ steps: nextSteps, currentStepIndex } = olderFilamentSteps(nextCurrentStepLabel, changing, facts, previous))
+  }
+  const printerStage = isOlder ? olderPrinterStage(stageCode, nextCurrentStepLabel !== null, previous) : undefined
   return {
-    currentStepIndex: currentStepIndex >= 0 ? currentStepIndex : null,
+    currentStepIndex,
     currentStepLabel: nextCurrentStepLabel,
-    steps: nextSteps
+    steps: nextSteps,
+    ...(printerStage ? { printerStage } : {}),
+    // Only a change that names its slots carries what is about them.
+    ...(slotCount > 0 ? { ...changing, currentSlotIndex: isSlotListed ? currentSlotIndex : null } : {}),
+    ...(slotCount > 1 && slotSteps.length > 1 ? { slotSteps } : {}),
+    ...(failed ? { failed } : {})
   }
 }
 
@@ -275,12 +391,7 @@ function buildDefaultExternalSpools(printer: Printer): PrinterStatus['externalSp
 }
 
 type AmsUnitNozzleMap = Map<number, number>
-type InstalledNozzleSpec = {
-  diameter: string | null
-  typeCode: PrinterStatus['nozzles'][number]['typeCode']
-  material: PrinterStatus['nozzles'][number]['material']
-  flow: PrinterStatus['nozzles'][number]['flow']
-}
+type InstalledNozzleSpec = NozzleTypeInfo & { diameter: string | null }
 
 function parseCurrentStageCode(print: Record<string, unknown>): string | null {
   const rawStageCode = print.stg_cur ?? print.stage_curr
@@ -404,7 +515,7 @@ export function parseReport(value: unknown, printer: Printer, currentStatus?: Pr
   } else if (rawSubStageCode) {
     delta.subStage = rawSubStageCode
   }
-  const filamentChange = parseFilamentChange(print, currentStatus)
+  const filamentChange = parseFilamentChange(print, currentStatus, printer.model, delta.stage)
   if (filamentChange) {
     delta.filamentChange = filamentChange
   }
@@ -431,6 +542,9 @@ export function parseReport(value: unknown, printer: Printer, currentStatus?: Pr
   if (typeof print.gcode_file === 'string') {
     delta.gcodeFile = print.gcode_file || null
   }
+  // `flag3` bit 13: the firmware can stop a spool load or unload (`is_support_fila_change_abort`).
+  const flag3 = intOrNull(print.flag3)
+  if (flag3 !== null) delta.filamentChangeAbortSupported = ((flag3 >> 13) & 1) === 1
 
   const pauseSchedule = parsePrintPauseSchedule(print)
   if (pauseSchedule !== undefined) {
@@ -443,7 +557,12 @@ export function parseReport(value: unknown, printer: Printer, currentStatus?: Pr
   assignNumber(delta, 'bedTarget', print.bed_target_temper)
   assignNumber(delta, 'nozzleTemp', print.nozzle_temper)
   assignNumber(delta, 'nozzleTarget', print.nozzle_target_temper)
-  const nozzles = parseNozzles(print, currentStatus?.nozzles ?? [])
+  const nozzleRack = parseNozzleRack(print, currentStatus?.nozzleRack ?? null, printer.model)
+  if (nozzleRack !== undefined) delta.nozzleRack = nozzleRack
+  const reportedNozzles = parseNozzles(print, currentStatus?.nozzles ?? [])
+  const nozzles = reportedNozzles && listsHotends(print) && isDirectToolheadEmpty(nozzleRack)
+    ? reportedNozzles.map(withoutHotend)
+    : reportedNozzles
   if (nozzles) {
     delta.nozzles = nozzles
     const primaryNozzle = nozzles.find((nozzle) => nozzle.extruderId === 0) ?? nozzles[0]
@@ -452,8 +571,6 @@ export function parseReport(value: unknown, printer: Printer, currentStatus?: Pr
       delta.nozzleTarget = primaryNozzle.targetTemp
     }
   }
-  const nozzleRack = parseNozzleRack(print, currentStatus?.nozzleRack ?? null)
-  if (nozzleRack !== undefined) delta.nozzleRack = nozzleRack
 
   const filamentTrackSwitch = parseFilamentTrackSwitch(print, currentStatus?.filamentTrackSwitch ?? null)
   if (filamentTrackSwitch !== undefined) delta.filamentTrackSwitch = filamentTrackSwitch
@@ -542,15 +659,29 @@ export function parseReport(value: unknown, printer: Printer, currentStatus?: Pr
   delta.amsSettings = parseAmsSettings(print, currentStatus?.amsSettings)
 
   if (isObject(print.ams)) {
-    const amsNozzleMap = parseAmsUnitNozzleMap(print)
-    const ams = parseAms(print.ams, currentStatus?.ams ?? [], amsNozzleMap)
+    const amsNozzleMap = parseAmsUnitNozzleMap(print, printerModelHasDirectRack(printer.model))
+    const trackSwitch = delta.filamentTrackSwitch !== undefined ? delta.filamentTrackSwitch : currentStatus?.filamentTrackSwitch
+    const ams = parseAms(print.ams, currentStatus?.ams ?? [], amsNozzleMap, {
+      directRack: printerModelHasDirectRack(printer.model),
+      trackSwitchInstalled: trackSwitch?.installed === true
+    })
     if (ams) delta.ams = ams
   } else {
-    const amsNozzleMap = parseAmsUnitNozzleMap(print)
+    const amsNozzleMap = parseAmsUnitNozzleMap(print, printerModelHasDirectRack(printer.model))
     if (amsNozzleMap && currentStatus?.ams.length) {
       delta.ams = applyAmsUnitNozzleMap(currentStatus.ams, amsNozzleMap)
     }
   }
+
+  const dryingModule = parseDryingModuleReport(print, printer.model)
+  if (dryingModule) {
+    const withModule = applyDryingModule(delta.ams ?? currentStatus?.ams ?? [], dryingModule)
+    if (withModule) delta.ams = withModule
+  }
+
+  const unitsBeforePrintUse = delta.ams ?? currentStatus?.ams ?? []
+  const unitsWithPrintUse = applyPrintUse(unitsBeforePrintUse, print, currentStatus?.ams ?? [])
+  if (unitsWithPrintUse !== unitsBeforePrintUse) delta.ams = unitsWithPrintUse
 
   const externalSpools = parseExternalSpools(print, currentStatus?.externalSpools ?? [], printer.model)
   if (externalSpools) delta.externalSpools = externalSpools
@@ -813,7 +944,7 @@ function parseDoorOpen(print: Record<string, unknown>, model: Printer['model']):
     if (homeFlag !== null) return ((homeFlag >>> 0) & HOME_FLAG_DOOR_OPEN_MASK) !== 0
   }
 
-  if ((model === 'X2D' || model === 'P2S' || model === 'H2D' || model === 'H2DPRO' || model === 'H2C' || model === 'H2S') && typeof print.stat === 'string') {
+  if ((model === 'X2D' || model === 'P2S' || model === 'H2D' || model === 'H2DPRO' || model === 'H2C' || model === 'H2S' || model === 'H3C' || model === 'P3C') && typeof print.stat === 'string') {
     const statValue = Number.parseInt(print.stat, 16)
     if (Number.isFinite(statValue)) return (((statValue >>> 0) & STAT_DOOR_OPEN_MASK) !== 0)
   }
@@ -1096,7 +1227,8 @@ function parseDeviceError(
 function parseAms(
   value: Record<string, unknown>,
   existingUnits: PrinterStatus['ams'],
-  amsNozzleMap: AmsUnitNozzleMap | null
+  amsNozzleMap: AmsUnitNozzleMap | null,
+  machine: AmsMachineContext
 ): PrinterStatus['ams'] | null {
   const list = Array.isArray(value.ams) ? value.ams : null
   const trayExistBits = stringOrNull(value.tray_exist_bits)
@@ -1121,54 +1253,48 @@ function parseAms(
       const previousUnit = unitsById.get(unitId)
       const infoBits = stringOrNull(entry.info)
       const amsType = hexBitsValue(infoBits, 0, 4)
-      const dryStatus = hexBitsValue(infoBits, 4, 4)
-      const drySubStatus = hexBitsValue(infoBits, 22, 2)
-      const dryTime = 'dry_time' in entry ? roundedNonNegativeInt(numberOrNull(entry.dry_time)) : previousUnit?.dryTimeRemainingMinutes ?? null
-      const dryingActive = dryStatus != null
-        ? [1, 2, 5, 6].includes(dryStatus)
-        : previousUnit?.dryingActive ?? ((dryTime ?? 0) > 0)
-      const dryingPhase = parseAmsDryingPhase(dryStatus, drySubStatus, dryTime, previousUnit?.dryingPhase, dryingActive)
-      const drySetting = isObject(entry.dry_setting) ? entry.dry_setting : null
-      const nextHumidityPercent = 'humidity_raw' in entry
-        ? parseAmsHumidityPercent(entry.humidity_raw, previousUnit?.humidityPercent ?? null)
-        : previousUnit?.humidityPercent ?? null
-      const nextTemperature = 'temp' in entry
-        ? parseAmsTemperature(entry.temp, previousUnit?.temperature ?? null)
-        : previousUnit?.temperature ?? null
+      const cycle = parseDryingCycle(entry, previousUnit)
+      const ownHumidityPercent = 'humidity_raw' in entry ? parseAmsHumidityPercent(entry.humidity_raw, null) : null
+      const ownTemperature = 'temp' in entry ? parseAmsTemperature(entry.temp, null) : null
       // DevAmsType code lives in `info` bits 0-3; when a delta omits `info`,
       // keep the type resolved from an earlier report. Drives the global
       // tray-index math (AMS HT / N3S units number their trays 128+).
       const unitType = amsType != null ? amsUnitTypeFromCode(amsType) : previousUnit?.type ?? 'unknown'
+      const blockedReasons = 'dry_sf_reason' in entry
+        ? parseDryingBlockedReasons(entry.dry_sf_reason)
+        : previousUnit?.dryingBlockedReasons
       const nextUnit: PrinterStatus['ams'][number] = {
         unitId,
         type: unitType,
         nozzleId: amsNozzleMap?.get(unitId) ?? previousUnit?.nozzleId ?? null,
         switchInput: 'info' in entry
-          ? parseAmsUnitSwitchInputFromInfo(entry)
+          ? parseAmsUnitSwitchInputFromInfo(entry, machine)
           : previousUnit?.switchInput ?? null,
-        supportDrying: amsType === 3 || amsType === 4 || previousUnit?.supportDrying === true,
-        dryTimeRemainingMinutes: dryTime,
-        dryingActive,
-        dryingPhase,
-        dryFilament: drySetting && 'dry_filament' in drySetting
-          ? stringOrNull(drySetting.dry_filament)
-          : previousUnit?.dryFilament ?? null,
-        dryTemperature: drySetting && 'dry_temperature' in drySetting
-          ? numberOrNull(drySetting.dry_temperature)
-          : previousUnit?.dryTemperature ?? null,
-        dryDurationHours: drySetting && 'dry_duration' in drySetting
-          ? roundedNonNegativeInt(numberOrNull(drySetting.dry_duration))
-          : previousUnit?.dryDurationHours ?? null,
-        humidityPercent: nextHumidityPercent,
+        // An AMS built into a nozzle rack dries only through a zone or the drying module, which
+        // the zone and module passes below decide. Every other unit keeps the type-based rule.
+        supportDrying: isRackAmsUnitType(unitType)
+          ? previousUnit != null && previousUnit.supportDrying && driesByZoneOrModule(previousUnit)
+          : amsType === 3 || amsType === 4 || previousUnit?.supportDrying === true,
+        ...cycle,
+        humidityPercent: ownHumidityPercent ?? previousUnit?.humidityPercent ?? null,
         humidityLevel: 'humidity' in entry ? clampHumidityLevel(numberOrNull(entry.humidity)) : previousUnit?.humidityLevel ?? null,
-        temperature: nextTemperature,
+        temperature: ownTemperature ?? previousUnit?.temperature ?? null,
+        ...carriedDryingTarget(previousUnit),
+        ...(blockedReasons ? { dryingBlockedReasons: blockedReasons } : {}),
         slots: previousUnit?.slots.map((slot) => ({ ...slot })) ?? []
       }
 
-      if (dryStatus != null && dryStatus === 3 && drySubStatus === 0) {
-        nextUnit.dryingActive = false
-        nextUnit.dryingPhase = 'idle'
+      if ('zone_info' in entry) {
+        applyAmsDryingZones(nextUnit, parseAmsDryingZones(entry.zone_info), {
+          previousUnit,
+          reportedOwnTemperature: ownTemperature !== null,
+          reportedOwnHumidity: ownHumidityPercent !== null
+        })
+      } else if (previousUnit?.dryingZoneId != null) {
+        // The cycle of such a unit is its zone's, which this report says nothing about.
+        Object.assign(nextUnit, dryingCycleOf(previousUnit))
       }
+      if (previousUnit?.dryingModule) keepDryingModuleCycle(nextUnit, previousUnit)
 
       const trays = Array.isArray(entry.tray) ? entry.tray : []
       // Index taken BEFORE the filter: it is the fallback slot id, so it has to be the
@@ -1209,6 +1335,7 @@ function parseAms(
           && remainPercent === null
         )
         const color = 'tray_color' in tray ? parseTrayColor(tray.tray_color) : previousSlot?.color ?? null
+        const opacity = 'tray_color' in tray ? parseTrayOpacity(tray.tray_color) : previousSlot?.opacity
         const colors = 'cols' in tray
           ? parseTrayColors(tray.cols, color)
           : 'tray_color' in tray
@@ -1235,6 +1362,7 @@ function parseAms(
           filamentType,
           color,
           colors,
+          ...(opacity === undefined ? {} : { opacity }),
           remainPercent,
           active: previousSlot?.active ?? false,
           isReading: previousSlot?.isReading ?? false,
@@ -1242,7 +1370,8 @@ function parseAms(
           trayInfoIdx,
           caliIdx,
           k,
-          trayUuid
+          trayUuid,
+          ...carriedTotalWeight(tray, clearsPreviousTrayIdentity ? null : previousSlot)
         }
         if (isEmpty) clearSlotFilamentIdentity(nextSlot)
 
@@ -1306,6 +1435,327 @@ function parseAms(
   return units
 }
 
+/** What the rest of the machine changes about how an AMS reports itself. */
+interface AmsMachineContext {
+  /** The printer has a direct-feed nozzle rack (H3C, P3C), so it has one extruder. */
+  directRack: boolean
+  /** A Filament Track Switch is known to be fitted. */
+  trackSwitchInstalled: boolean
+}
+
+type ParsedAmsUnit = PrinterStatus['ams'][number]
+
+/** The fields that describe a unit's current or last drying cycle. */
+type DryingCycleState = Pick<
+  ParsedAmsUnit,
+  'dryTimeRemainingMinutes' | 'dryingActive' | 'dryingPhase' | 'dryingFault' | 'dryFilament' | 'dryTemperature' | 'dryDurationHours'
+>
+
+function isRackAmsUnitType(unitType: AmsUnitType): boolean {
+  return unitType === 'ams-3h' || unitType === 'ams-3p'
+}
+
+/** Whether the unit's drying cycle is reported by one of its zones or by the drying module. */
+function driesByZoneOrModule(unit: ParsedAmsUnit): boolean {
+  return unit.dryingZoneId != null || unit.dryingModule != null
+}
+
+function dryingCycleOf(unit: ParsedAmsUnit): DryingCycleState {
+  return {
+    dryTimeRemainingMinutes: unit.dryTimeRemainingMinutes,
+    dryingActive: unit.dryingActive,
+    dryingPhase: unit.dryingPhase,
+    dryingFault: unit.dryingFault ?? null,
+    dryFilament: unit.dryFilament,
+    dryTemperature: unit.dryTemperature,
+    dryDurationHours: unit.dryDurationHours
+  }
+}
+
+/** The optional "what dries this unit" fields, carried across a report that does not restate them. */
+function carriedDryingTarget(
+  previous: ParsedAmsUnit | undefined
+): Pick<ParsedAmsUnit, 'dryingZoneId' | 'dryingSlots' | 'dryingChamber' | 'dryingModule'> {
+  if (!previous) return {}
+  return {
+    ...(previous.dryingZoneId != null ? { dryingZoneId: previous.dryingZoneId } : {}),
+    ...(previous.dryingSlots ? { dryingSlots: [...previous.dryingSlots] } : {}),
+    ...(previous.dryingChamber ? { dryingChamber: { ...previous.dryingChamber } } : {}),
+    ...(previous.dryingModule ? { dryingModule: { ...previous.dryingModule } } : {})
+  }
+}
+
+/**
+ * A drying cycle as an AMS entry, or one zone of it, reports it: status in `info` bits 4-7,
+ * minutes left in `dry_time`, and the settings in `dry_setting`. A field the report leaves
+ * out keeps its previous value.
+ */
+function parseDryingCycle(source: Record<string, unknown>, previous: DryingCycleState | undefined): DryingCycleState {
+  const infoBits = stringOrNull(source.info)
+  const dryStatus = hexBitsValue(infoBits, 4, 4)
+  const dryTime = 'dry_time' in source
+    ? roundedNonNegativeInt(numberOrNull(source.dry_time))
+    : previous?.dryTimeRemainingMinutes ?? null
+  const drySetting = isObject(source.dry_setting) ? source.dry_setting : null
+
+  return {
+    dryTimeRemainingMinutes: dryTime,
+    ...(dryStatus != null ? reportedDryingState(dryStatus) : carriedDryingState(dryTime, previous)),
+    dryFilament: drySetting && 'dry_filament' in drySetting
+      ? stringOrNull(drySetting.dry_filament)
+      : previous?.dryFilament ?? null,
+    dryTemperature: drySetting && 'dry_temperature' in drySetting
+      ? numberOrNull(drySetting.dry_temperature)
+      : previous?.dryTemperature ?? null,
+    dryDurationHours: drySetting && 'dry_duration' in drySetting
+      ? roundedNonNegativeInt(numberOrNull(drySetting.dry_duration))
+      : previous?.dryDurationHours ?? null
+  }
+}
+
+/** `DevAms::CannotDryReason`, by wire code. */
+const DRYING_BLOCKED_REASON_BY_CODE: Record<number, PrinterAmsDryingBlockedReason> = {
+  0: 'taskOccupied',
+  1: 'insufficientPower',
+  2: 'amsBusy',
+  3: 'filamentAtOutlet',
+  4: 'starting',
+  5: 'unsupportedIn2dMode',
+  6: 'dryingInProgress',
+  7: 'upgrading',
+  8: 'powerNotConnected',
+  9: 'stopping',
+  10: 'filamentAtOutletManualUnload'
+}
+
+/**
+ * Why the printer will not start drying, from `dry_sf_reason` or the module's `forbid_reason`.
+ * Undefined when the value is not a list, so a malformed field reads as "not reported" rather than
+ * as "nothing is in the way". A code newer than the table reads as `busy`.
+ */
+function parseDryingBlockedReasons(value: unknown): PrinterAmsDryingBlockedReason[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  return value
+    .map((code) => intOrNull(code))
+    .filter((code): code is number => code !== null)
+    .map((code) => DRYING_BLOCKED_REASON_BY_CODE[code] ?? 'busy')
+}
+
+/** One entry of an AMS's `zone_info`. */
+interface AmsDryingZone {
+  zoneId: number
+  slots: number[]
+  temperature: number | null
+  humidityPercent: number | null
+  /** The raw entry, for the cycle fields it shares with an AMS entry. */
+  source: Record<string, unknown>
+}
+
+/**
+ * The zones of an AMS (`zone_info`), lowest id first, as `DevFilaSystemParser` reads them: slot ids
+ * arrive as numbers or strings, temperature and humidity as strings. An entry without a usable
+ * `zone_id` is dropped.
+ */
+function parseAmsDryingZones(value: unknown): AmsDryingZone[] {
+  if (!Array.isArray(value)) return []
+  const zones: AmsDryingZone[] = []
+  for (const entry of value.filter(isObject)) {
+    const zoneId = intOrNull(entry.zone_id)
+    if (zoneId === null || zoneId < 0) continue
+    const slots = Array.isArray(entry.zone_slots)
+      ? entry.zone_slots.map((slot) => intOrNull(slot)).filter((slot): slot is number => slot !== null && slot >= 0)
+      : []
+    zones.push({
+      zoneId,
+      slots: [...new Set(slots)].sort((left, right) => left - right),
+      temperature: parseAmsTemperature(entry.temp, null),
+      humidityPercent: parseAmsHumidityPercent(entry.humidity_raw, null),
+      source: entry
+    })
+  }
+  return zones.sort((left, right) => left.zoneId - right.zoneId)
+}
+
+/** Whether a zone entry says which slots the zone has, rather than only restating its readings. */
+function statesSlots(zone: AmsDryingZone): boolean {
+  return Array.isArray(zone.source.zone_slots)
+}
+
+/** The mean of the readings that exist, rounded like BambuStudio's integer average; null for none. */
+function averageReading(values: Array<number | null>): number | null {
+  const known = values.filter((value): value is number => value !== null)
+  if (known.length === 0) return null
+  return Math.trunc(known.reduce((sum, value) => sum + value, 0) / known.length)
+}
+
+/**
+ * Fold a unit's zones into the unit, the way BambuStudio's drying dialog reads them.
+ *
+ * A zone dries when it has exactly two slots (`DevAmsZone::SupportDrying`), and the dialog works
+ * the first such zone: its status, time left and settings ARE the unit's cycle (`get_dry_view`).
+ * The other zones are the unit's ambient reading, used only when the unit reports none of its own
+ * (`get_ambient_view`), so the unit card never shows the heated chamber as the unit's climate.
+ *
+ * An AMS-3H dries only if it has such a zone. An AMS-3P never does here: BambuStudio knows no
+ * temperature band for it (`s_ams_dryer_specs`), so only the drying module dries one.
+ *
+ * Differs from BambuStudio in one way: it forgets a unit's zones whenever an AMS entry omits
+ * `zone_info`, because it parses a report already merged into the full state. This parses partial
+ * reports, so it keeps them like every other field. Unverified on a real printer either way.
+ *
+ * A zone entry can be partial too. Only a report that states slots can say which zone dries, so one
+ * that states none updates the readings of the zones already known and takes nothing away.
+ */
+function applyAmsDryingZones(
+  unit: ParsedAmsUnit,
+  reportedZones: AmsDryingZone[],
+  context: { previousUnit: ParsedAmsUnit | undefined; reportedOwnTemperature: boolean; reportedOwnHumidity: boolean }
+): void {
+  const { previousUnit } = context
+  const knownZoneId = previousUnit?.dryingZoneId ?? null
+  const wasZoned = knownZoneId !== null
+  const zones = reportedZones.map((zone) => zone.zoneId === knownZoneId && !statesSlots(zone)
+    ? { ...zone, slots: previousUnit?.dryingSlots ?? [] }
+    : zone)
+  const dryZone = zones.find((zone) => zone.slots.length === 2)
+  const isLayoutStated = zones.some(statesSlots)
+
+  if (!dryZone && previousUnit && wasZoned && !isLayoutStated) {
+    Object.assign(unit, dryingCycleOf(previousUnit))
+  } else if (!dryZone) {
+    delete unit.dryingZoneId
+    // A drying module owns these two on the unit it dries; zones going quiet must not clear them.
+    if (!unit.dryingModule) {
+      delete unit.dryingSlots
+      delete unit.dryingChamber
+      if (isRackAmsUnitType(unit.type)) unit.supportDrying = false
+    }
+  } else if (!unit.dryingModule && unit.type !== 'ams-3p') {
+    unit.dryingZoneId = dryZone.zoneId
+    unit.dryingSlots = dryZone.slots
+    const previousChamber = statesSlots(dryZone) ? undefined : previousUnit?.dryingChamber
+    unit.dryingChamber = {
+      temperature: dryZone.temperature ?? previousChamber?.temperature ?? null,
+      humidityPercent: dryZone.humidityPercent ?? previousChamber?.humidityPercent ?? null
+    }
+    unit.supportDrying = true
+    // Only a unit that was already zoned has a previous cycle that belongs to this zone.
+    Object.assign(unit, parseDryingCycle(dryZone.source, wasZoned ? previousUnit : undefined))
+    // The zone's reasons are the unit's, and a whole zone that lists none has none: Studio rebuilds
+    // its zones from every report.
+    if (statesSlots(dryZone) || 'dry_sf_reason' in dryZone.source) {
+      const reasons = parseDryingBlockedReasons(dryZone.source.dry_sf_reason)
+      if (reasons) unit.dryingBlockedReasons = reasons
+      else delete unit.dryingBlockedReasons
+    }
+  }
+
+  // A unit whose every zone dries has no cooler zone to read, so the first zone stands in, as in
+  // `DevAms::FindEnvZone`. A partial report cannot tell: the cooler zone may just not be in it.
+  const unheatedZones = zones.filter((zone) => zone.zoneId !== (dryZone?.zoneId ?? unit.dryingZoneId))
+  const ambientZones = unheatedZones.length > 0 || !isLayoutStated ? unheatedZones : zones.slice(0, 1)
+  if (!context.reportedOwnTemperature) {
+    unit.temperature = averageReading(ambientZones.map((zone) => zone.temperature)) ?? unit.temperature
+  }
+  if (!context.reportedOwnHumidity) {
+    unit.humidityPercent = averageReading(ambientZones.map((zone) => zone.humidityPercent)) ?? unit.humidityPercent
+  }
+}
+
+/** Zero-based AMS-3P slots the P3C's drying module heats (`s_module_profiles` in `DevDryer.cpp`). */
+const P3C_DRYING_MODULE_SLOTS = [1, 3]
+
+/** A number the drying module sends either as a number or as a string. */
+function moduleNumber(module: Record<string, unknown>, key: string): number | null | undefined {
+  if (!(key in module)) return undefined
+  return numberOrNull(module[key])
+}
+
+/**
+ * The P3C drying module's report (`print.device.ht`), or null when this report has none. Only a P3C
+ * is read at all: BambuStudio knows the module for that model alone (`s_module_profiles`).
+ *
+ * BambuStudio drops the module as soon as `device` arrives without `ht`
+ * (`DevDryerMgr::ParseV1_0`), but it parses a report it has already merged into the full state. We
+ * parse the printer's partial reports as they come, where a missing `ht` only means "no news", so
+ * the module stays until the printer's status is rebuilt. An unplugged module can therefore linger;
+ * unverified on a real printer either way.
+ */
+function parseDryingModuleReport(print: Record<string, unknown>, model: Printer['model']): Record<string, unknown> | null {
+  if (model !== 'P3C') return null
+  const device = isObject(print.device) ? print.device : null
+  return device && isObject(device.ht) ? device.ht : null
+}
+
+/**
+ * Attach the drying module's state to the AMS-3P it dries. Returns null when no AMS-3P is known
+ * yet, so the AMS list is left alone.
+ *
+ * The module is not an AMS, but its cycle is written into the unit's ordinary drying fields so the
+ * one drying dialog serves it. Fields a report leaves out keep their value, as Studio keeps them.
+ * `state` packs the power adapter (bits 0-1, 1 = connected) and the drying status (bits 2-5),
+ * numbered like an AMS's.
+ */
+function applyDryingModule(units: PrinterStatus['ams'], module: Record<string, unknown>): PrinterStatus['ams'] | null {
+  const hostIndex = units.findIndex((unit) => unit.type === 'ams-3p')
+  const host = units[hostIndex]
+  if (!host) return null
+
+  const next: ParsedAmsUnit = { ...host, slots: host.slots.map((slot) => ({ ...slot })) }
+  attachDryingModule(next, module, host)
+  return units.map((unit, index) => (index === hostIndex ? next : unit))
+}
+
+/**
+ * An AMS report rebuilds the unit from the AMS's own fields. On a unit the drying module dries, the
+ * cycle and the refusals are the module's (`device.ht`), so they are put back as they were.
+ */
+function keepDryingModuleCycle(unit: ParsedAmsUnit, previous: ParsedAmsUnit): void {
+  Object.assign(unit, dryingCycleOf(previous))
+  if (previous.dryingBlockedReasons) unit.dryingBlockedReasons = [...previous.dryingBlockedReasons]
+  else delete unit.dryingBlockedReasons
+}
+
+function attachDryingModule(unit: ParsedAmsUnit, module: Record<string, unknown>, previous: ParsedAmsUnit): void {
+  const wasAttached = previous.dryingModule != null
+  const state = moduleNumber(module, 'state')
+  const targetTemperature = moduleNumber(module, 'temp_tar')
+  const temperature = moduleNumber(module, 'temp_cur')
+  const humidity = moduleNumber(module, 'humidity_raw')
+  const remaining = moduleNumber(module, 'remain_time')
+  const total = moduleNumber(module, 'total_time')
+
+  unit.supportDrying = true
+  unit.dryingSlots = [...P3C_DRYING_MODULE_SLOTS]
+  unit.dryingModule = {
+    powerConnected: typeof state === 'number' ? (Math.trunc(state) & 0x3) === 1 : previous.dryingModule?.powerConnected ?? null,
+    targetTemperature: targetTemperature !== undefined ? targetTemperature : previous.dryingModule?.targetTemperature ?? null
+  }
+  unit.dryingChamber = {
+    temperature: temperature !== undefined ? parseAmsTemperature(temperature, null) : previous.dryingChamber?.temperature ?? null,
+    humidityPercent: humidity !== undefined ? parseAmsHumidityPercent(humidity, null) : previous.dryingChamber?.humidityPercent ?? null
+  }
+
+  // The unit's own cycle fields belonged to the AMS until the module took them over.
+  const previousCycle = wasAttached ? dryingCycleOf(previous) : undefined
+  const dryTime = remaining !== undefined ? roundedNonNegativeInt(remaining) : previousCycle?.dryTimeRemainingMinutes ?? null
+  Object.assign(unit, typeof state === 'number'
+    ? reportedDryingState((Math.trunc(state) >> 2) & 0xf)
+    : { dryingActive: previousCycle?.dryingActive ?? false, dryingPhase: previousCycle?.dryingPhase ?? 'idle', dryingFault: previousCycle?.dryingFault ?? null })
+  unit.dryTimeRemainingMinutes = dryTime
+  unit.dryFilament = 'filament' in module ? stringOrNull(module.filament) : previousCycle?.dryFilament ?? null
+  // Studio reads the cycle's settings back from the live target and the total time, to the hour.
+  unit.dryTemperature = unit.dryingModule.targetTemperature != null && unit.dryingModule.targetTemperature >= 1
+    ? Math.trunc(unit.dryingModule.targetTemperature)
+    : null
+  unit.dryDurationHours = total !== undefined
+    ? (total != null && total > 0 ? Math.floor((total + 30) / 60) : null)
+    : previousCycle?.dryDurationHours ?? null
+
+  const reasons = 'forbid_reason' in module ? parseDryingBlockedReasons(module.forbid_reason) : undefined
+  if (reasons) unit.dryingBlockedReasons = reasons
+}
+
 /** The spool-identity fields an AMS slot and an external spool have in common. */
 type ClearableFilamentSlot = Pick<
   PrinterStatus['ams'][number]['slots'][number],
@@ -1341,37 +1791,29 @@ function clearSlotFilamentIdentity(slot: ClearableFilamentSlot): void {
   slot.caliIdx = null
   slot.k = null
   slot.trayUuid = null
+  // The weight belonged to the spool that left.
+  delete (slot as { totalWeightGrams?: number | null }).totalWeightGrams
 }
 
-function parseAmsDryingPhase(
-  dryStatus: number | null,
-  drySubStatus: number | null,
-  dryTimeRemainingMinutes: number | null,
-  previousPhase: PrinterAmsDryingPhase | undefined,
-  dryingActive: boolean
-): PrinterAmsDryingPhase {
-  if (dryStatus == null) {
-    if (dryingActive) return previousPhase ?? 'unknown'
-    return dryTimeRemainingMinutes != null && dryTimeRemainingMinutes > 0 ? previousPhase ?? 'drying' : 'idle'
-  }
+/** The three fields that say whether and how a unit is drying. */
+type DryingState = Pick<DryingCycleState, 'dryingActive' | 'dryingPhase' | 'dryingFault'>
 
-  if (dryStatus === 3 && drySubStatus === 0) return 'idle'
+/** The drying state a reported status code stands for (`ams-dry-status.ts`). */
+function reportedDryingState(dryStatus: number): DryingState {
+  const { active, phase, fault } = dryStatusMeaning(dryStatus)
+  return { dryingActive: active, dryingPhase: phase, dryingFault: fault }
+}
 
-  switch (dryStatus) {
-    case 0:
-    case 3:
-      return 'idle'
-    case 1:
-      return 'starting'
-    case 2:
-      return 'drying'
-    case 5:
-      return 'cooling'
-    case 6:
-      return 'finishing'
-    default:
-      return dryingActive ? previousPhase ?? 'unknown' : 'idle'
-  }
+/**
+ * The drying state of a report without a status code: what was known before. An AMS that never sent
+ * one is taken to be drying while it has time left.
+ */
+function carriedDryingState(dryTimeRemainingMinutes: number | null, previous: DryingCycleState | undefined): DryingState {
+  const hasTimeLeft = (dryTimeRemainingMinutes ?? 0) > 0
+  const dryingActive = previous?.dryingActive ?? hasTimeLeft
+  const dryingFault = previous?.dryingFault ?? null
+  if (dryingActive) return { dryingActive, dryingPhase: previous?.dryingPhase ?? 'unknown', dryingFault }
+  return { dryingActive, dryingPhase: hasTimeLeft ? previous?.dryingPhase ?? 'drying' : 'idle', dryingFault }
 }
 
 /**
@@ -1380,7 +1822,7 @@ function parseAmsDryingPhase(
  * unit-local binding bits so new H2D payloads keep working even if
  * `print.mapping` changes shape again.
  */
-function parseAmsUnitNozzleMap(print: Record<string, unknown>): AmsUnitNozzleMap | null {
+function parseAmsUnitNozzleMap(print: Record<string, unknown>, directRack: boolean): AmsUnitNozzleMap | null {
   const mapping = new Map<number, number>()
   const ams = isObject(print.ams) ? print.ams : null
   const units = ams && Array.isArray(ams.ams) ? ams.ams.filter(isObject) : []
@@ -1393,6 +1835,9 @@ function parseAmsUnitNozzleMap(print: Record<string, unknown>): AmsUnitNozzleMap
   }
 
   if (mapping.size > 0) return mapping
+  // One extruder, so there is no route to read; and on these printers `print.mapping` lists the
+  // slot of each filament in the running job, which this would misread as a unit on nozzle 1.
+  if (directRack) return null
   if (!Array.isArray(print.mapping)) return null
 
   for (const [extruderId, rawValue] of print.mapping.entries()) {
@@ -1414,14 +1859,30 @@ function parseAmsUnitNozzleIdFromInfo(unit: Record<string, unknown>): number | n
 }
 
 /**
+ * Whether an extruder nibble of `0xE` means "the machine's single extruder" rather than "through a
+ * Filament Track Switch". BambuStudio 2.9 reads it that way for the AMS built into a nozzle rack
+ * (types 6 and 7) and for any AMS on a printer with a direct-feed rack, unless a switch is fitted
+ * (`DevFilaSystemParser::ParseAmsInfo`).
+ */
+function isBoundToTheOnlyExtruder(infoBits: string | null, machine: AmsMachineContext): boolean {
+  const amsType = hexBitsValue(infoBits, 0, 4)
+  return machine.directRack || amsType === 6 || amsType === 7
+}
+
+/**
  * Filament Track Switch input a unit is routed through: `info` bits 24-27,
  * meaningful only when the extruder nibble (bits 8-11) reads `0xE` ("via
  * switch"). BambuStudio maps 0 -> input B, 1 -> input A. Such a unit is
  * reachable by both extruders, so its `nozzleId` stays null.
+ *
+ * On a direct-feed rack the same nibble says nothing about a switch (see
+ * {@link isBoundToTheOnlyExtruder}), and the unit gets no input. Its `nozzleId` is left alone too:
+ * there a file names a hotend, not an extruder, and a binding would wrongly constrain the matcher.
  */
-function parseAmsUnitSwitchInputFromInfo(unit: Record<string, unknown>): 'A' | 'B' | null {
+function parseAmsUnitSwitchInputFromInfo(unit: Record<string, unknown>, machine: AmsMachineContext): 'A' | 'B' | null {
   const infoBits = stringOrNull(unit.info)
   if (hexBitsValue(infoBits, 8, 4) !== 0xe) return null
+  if (!machine.trackSwitchInstalled && isBoundToTheOnlyExtruder(infoBits, machine)) return null
   const switchInput = hexBitsValue(infoBits, 24, 4)
   if (switchInput === 0) return 'B'
   if (switchInput === 1) return 'A'
@@ -1438,6 +1899,7 @@ function parseAmsUnitSwitchInputFromInfo(unit: Record<string, unknown>): 'A' | '
  *   AMS / AMS Lite / N3F -> unitId * 4 + slotId
  *   N3S (AMS HT)         -> 16 + (unitId - 128) + slotId
  *   AMS Lite Mixed (N9)  -> 24 + slotId
+ *   AMS-3H, AMS-3P       -> 28 + slotId, 37 + slotId
  *
  * NOT the same mapping as `amsTrayIndex` in `@printstream/shared`, despite the family
  * resemblance: that one produces `ams_mapping` VALUES for a print command (where an HT
@@ -1459,7 +1921,10 @@ function amsTrayExistBitIndex(unitId: number, slotId: number, unitType: AmsUnitT
       // numbered outside it is contradictory data, not a slot to empty.
       return unitId >= AMS_HT_TRAY_INDEX_MIN ? 16 + (unitId - AMS_HT_TRAY_INDEX_MIN) + slotId : null
     case 'ams-lite-mixed':
-      return AMS_LITE_MIXED_TRAY_INDEX_OFFSET + slotId
+    case 'ams-3h':
+    case 'ams-3p':
+      // These bitmap positions happen to equal the print-mapping index.
+      return amsTrayIndex(unitType, unitId, slotId)
     default:
       // 'unknown' (no `info` seen yet, or a DevAmsType we do not map) and 'ext-spool'
       // (external spools are not in this bitmap at all).
@@ -1546,6 +2011,12 @@ function parseActiveTraySelections(print: Record<string, unknown>): ActiveTraySe
   return selections
 }
 
+/** The slot a global tray index names when it belongs to a rack-built AMS (AMS-3H, AMS-3P). */
+function rackAmsSlot(trayIndex: number): { amsId: number; slot: number } | null {
+  const ref = trayIndexToAmsSlot(trayIndex)
+  return ref && ref.slotId !== null && isRackAmsUnitId(ref.amsId) ? { amsId: ref.amsId, slot: ref.slotId } : null
+}
+
 function decodeActiveTraySelection(rawRoute: number, packedByExtruder: boolean): { amsId: number; slot: number } | null {
   if (!Number.isInteger(rawRoute)) return null
 
@@ -1554,18 +2025,21 @@ function decodeActiveTraySelection(rawRoute: number, packedByExtruder: boolean):
     if (normalized === 0xffff) return null
     const amsId = normalized >> 8
     const rawSlot = normalized & 0xff
-    if (amsId === VIRTUAL_TRAY_MAIN_ID || amsId === VIRTUAL_TRAY_DEPUTY_ID) {
+    if (isExternalTrayIndex(amsId)) {
       // Dual-nozzle reports retain the route's full 8-bit slot. A real external
       // spool is slot 0; 0xff is the unselected sentinel. Masking to two bits
       // changed that sentinel into slot 3 and falsely highlighted Ext-L/Ext-R.
       return rawSlot === 0 ? { amsId, slot: 0 } : null
     }
-    return rawSlot <= 3 ? { amsId, slot: rawSlot } : null
+    const slotCount = isRackAmsUnitId(amsId) ? 9 : 4
+    return rawSlot < slotCount ? { amsId, slot: rawSlot } : null
   }
 
   if (rawRoute === 255) return null
   if (rawRoute === 254) return { amsId: VIRTUAL_TRAY_MAIN_ID, slot: 0 }
   if (rawRoute >= 80) return { amsId: rawRoute, slot: 0 }
+  const rackSlot = rackAmsSlot(rawRoute)
+  if (rackSlot) return rackSlot
   return { amsId: rawRoute >> 2, slot: rawRoute & 0x3 }
 }
 
@@ -1625,8 +2099,47 @@ function parseAmsSettings(
     autoRefill: (cfg ? isHexBitSet(cfg, 18) : null)
       ?? (homeFlag != null ? ((Math.trunc(homeFlag) >> 10) & 0x1) !== 0 : null)
       ?? previous.autoRefill,
-    supportFilamentBackup: booleanishOrNull(print.support_filament_backup) ?? previous.supportFilamentBackup
+    supportFilamentBackup: booleanishOrNull(print.support_filament_backup) ?? previous.supportFilamentBackup,
+    ...parseAmsBackups(print, previous)
   }
+}
+
+/**
+ * Backup chains and whether the user may edit them, for printers that report chains at all (`fun2`
+ * bit 25; bit 26 allows editing). Keys the printer never sent stay absent.
+ */
+function parseAmsBackups(
+  print: Record<string, unknown>,
+  previous: PrinterStatus['amsSettings']
+): Pick<PrinterStatus['amsSettings'], 'canChooseBackups' | 'backupGroups'> {
+  const fun2 = stringOrNull(print.fun2)
+  const canChooseBackups = fun2 ? isHexBitSet(fun2, 25) && isHexBitSet(fun2, 26) : previous.canChooseBackups
+  const backupGroups = 'RefillInfo' in print ? parseBackupGroups(print.RefillInfo) : previous.backupGroups
+  return {
+    ...(canChooseBackups !== undefined ? { canChooseBackups } : {}),
+    ...(backupGroups !== undefined ? { backupGroups } : {})
+  }
+}
+
+/** Read `RefillInfo`, whose spools are numbered with the AMS unit in the high byte and the slot in the low one. */
+function parseBackupGroups(value: unknown): NonNullable<PrinterStatus['amsSettings']['backupGroups']> {
+  const entries = Array.isArray(value) ? value.filter(isObject) : []
+  return entries.map((entry) => {
+    const id = stringOrNull(entry.tag)
+    return { ...(id ? { id } : {}), slots: parseBackupSlots(entry.spool) }
+  })
+}
+
+/** The spools of one `RefillInfo` group. `ext` 1 marks one added by hand, 0 one the printer chained itself. */
+function parseBackupSlots(value: unknown): NonNullable<PrinterStatus['amsSettings']['backupGroups']>[number]['slots'] {
+  return (Array.isArray(value) ? value.filter(isObject) : []).flatMap((spool) => {
+    const position = numberOrNull(spool.pos)
+    if (position === null || !Number.isInteger(position) || position < 0 || position > 0xffff) return []
+    const slotId = position & 0xff
+    if (slotId > 15) return []
+    const manual = spool.ext === 1 ? true : spool.ext === 0 ? false : undefined
+    return [{ amsId: position >> 8, slotId, ...(manual === undefined ? {} : { manual }) }]
+  })
 }
 
 function parseMappedAmsUnitId(route: number): number | null {
@@ -1750,6 +2263,7 @@ function clonePrintOptions(options: PrinterStatus['printOptions']): PrinterStatu
       ...options.storeSentFilesOnExternalStorage
     },
     cameraAutoRecord: { ...fallback.cameraAutoRecord, ...options.cameraAutoRecord },
+    sensorAirPrintingDetection: { ...fallback.sensorAirPrintingDetection, ...options.sensorAirPrintingDetection },
     purifyAirAtPrintEnd: { ...fallback.purifyAirAtPrintEnd, ...options.purifyAirAtPrintEnd },
     openDoorDetection: { ...fallback.openDoorDetection, ...options.openDoorDetection },
     smartNozzleBlobDetection: {
@@ -1814,6 +2328,7 @@ function parsePrintOptions(
     next.storeSentFilesOnExternalStorage.enabled = isHexBitSet(cfg, 19)
     next.openDoorDetection.current = parseDoorDetectionMode(hexBitsValue(cfg, 20, 2))
     next.cameraAutoRecord.enabled = isHexBitSet(cfg, 3)
+    next.sensorAirPrintingDetection.enabled = isHexBitSet(cfg, 41)
     next.cameraResolution.current = isHexBitSet(cfg, 4) ? '1080p' : '720p'
   }
 
@@ -1838,6 +2353,9 @@ function parsePrintOptions(
     next.foreignObjectDetection.supported = isHexBitSet(fun2, 13)
     next.printedPartDisplacementDetection.supported = isHexBitSet(fun2, 14)
     next.smartNozzleBlobDetection.supported = isHexBitSet(fun2, 15)
+    // `fun2` grows with the firmware, so a bit past its end simply reads as unsupported.
+    next.openDoorDetection.slowDownSupported = isHexBitSet(fun2, 27)
+    next.sensorAirPrintingDetection.supported = isHexBitSet(fun2, 32)
   }
 
   const reportedRemoteStorageSupport = booleanishOrNull(print.support_save_remote_print_file_to_storage)
@@ -1934,6 +2452,8 @@ function parsePurifyAirMode(value: number | null): PrinterStatus['printOptions']
 function parseDoorDetectionMode(value: number | null): PrinterStatus['printOptions']['openDoorDetection']['current'] {
   if (value === 1) return 'notify'
   if (value === 2) return 'pause'
+  // Slow down, which BambuStudio 2.9 added as the value 3 of the same two bits.
+  if (value === 3) return 'slow'
   return value === 0 ? 'off' : null
 }
 
@@ -2080,6 +2600,7 @@ function parseExternalSpools(
   existingSpools: PrinterStatus['externalSpools'],
   model: string
 ): PrinterStatus['externalSpools'] | null {
+  const isSpoolList = Array.isArray(value.vir_slot)
   const virtualSlots = Array.isArray(value.vir_slot)
     ? value.vir_slot.filter(isObject)
     : isObject(value.vt_tray)
@@ -2087,12 +2608,18 @@ function parseExternalSpools(
       : null
   if (!virtualSlots) return null
 
+  const hasDualNozzles = printerModelHasDualNozzles(model)
   const spoolsById = new Map<number, PrinterStatus['externalSpools'][number]>(
     existingSpools.map((spool) => [spool.amsId, { ...spool }])
   )
 
   for (const slot of virtualSlots) {
-    const amsId = parseVirtualTrayId(slot.id) ?? VIRTUAL_TRAY_MAIN_ID
+    // `vt_tray` always means the main spool, whatever id it carries (`DeviceManager.cpp` overwrites
+    // it). In `vir_slot` an id we cannot place must not be read that way, or it would overwrite the
+    // main spool's filament.
+    const reportedId = isSpoolList ? parseVirtualTrayId(slot.id) : VIRTUAL_TRAY_MAIN_ID
+    if (reportedId === null && numberOrNull(slot.id) !== null) continue
+    const amsId = reportedId ?? VIRTUAL_TRAY_MAIN_ID
     const previous = spoolsById.get(amsId)
     const reportedFilamentType = 'tray_type' in slot ? stringOrNull(slot.tray_type) : undefined
     const clearsPreviousTrayIdentity = reportedFilamentType === null
@@ -2135,6 +2662,7 @@ function parseExternalSpools(
       && remainPercent === null
       && trayUuid === null
     const color = 'tray_color' in slot ? parseTrayColor(slot.tray_color) : previous?.color ?? null
+    const opacity = 'tray_color' in slot ? parseTrayOpacity(slot.tray_color) : previous?.opacity
     const colors = 'cols' in slot
       ? parseTrayColors(slot.cols, color)
       : 'tray_color' in slot
@@ -2143,11 +2671,13 @@ function parseExternalSpools(
 
     const nextSpool: PrinterStatus['externalSpools'][number] = {
       amsId,
-      nozzleId: amsId === VIRTUAL_TRAY_MAIN_ID ? 0 : amsId === VIRTUAL_TRAY_DEPUTY_ID ? 1 : previous?.nozzleId ?? null,
+      // A direct-feed rack has one extruder, so only a second nozzle makes 254 the left one.
+      nozzleId: hasDualNozzles && amsId === VIRTUAL_TRAY_DEPUTY_ID ? 1 : 0,
       trayName,
       filamentType,
       color,
       colors,
+      ...(opacity === undefined ? {} : { opacity }),
       remainPercent,
       active: previous?.active ?? false,
       trayInfoIdx,
@@ -2161,7 +2691,8 @@ function parseExternalSpools(
         : clearsPreviousTrayIdentity
           ? null
           : previous?.k ?? null,
-      trayUuid
+      trayUuid,
+      ...carriedTotalWeight(slot, clearsPreviousTrayIdentity ? null : previous)
     }
     // Same one rule the AMS slots clear by, so an empty external slot cannot keep the
     // removed spool's calibration while the AMS path drops it.
@@ -2170,11 +2701,10 @@ function parseExternalSpools(
     spoolsById.set(amsId, nextSpool)
   }
 
-  const normalizedModel = printerModelSchema.safeParse(model).success ? printerModelSchema.parse(model) : 'unknown'
-  const allowDeputySpool = getPrinterControlCapabilities(normalizedModel).dualNozzles
+  const allowSeveralSpools = printerModelHasMultipleExternalSpools(model)
 
   return Array.from(spoolsById.values())
-    .filter((spool) => allowDeputySpool || spool.amsId !== VIRTUAL_TRAY_DEPUTY_ID)
+    .filter((spool) => allowSeveralSpools || spool.amsId === VIRTUAL_TRAY_MAIN_ID)
     .sort((left, right) => right.amsId - left.amsId)
 }
 
@@ -2235,9 +2765,9 @@ function parseNozzles(
   const fallbackPrimarySpec = nozzleSpecsByInstalledId.get(0)
     ?? (nozzleSpecsByInstalledId.size === 1 ? Array.from(nozzleSpecsByInstalledId.values())[0] : undefined)
     ?? null
-  const primaryTypeInfo = parseNozzleTypeInfo(print.nozzle_type)
-    ?? parseNozzleTypeInfo(nozzleDevice?.type)
-  const secondaryTypeInfo = parseNozzleTypeInfo(print.nozzle_type_2)
+  const primaryTypeInfo = parseToolheadNozzleType(print.nozzle_type)
+    ?? parseToolheadNozzleType(nozzleDevice?.type)
+  const secondaryTypeInfo = parseToolheadNozzleType(print.nozzle_type_2)
   const secondarySpec = nozzleSpecsByInstalledId.get(1) ?? null
   const primaryDiameter = parseReportedNozzleDiameter(print.nozzle_diameter)
     ?? parseReportedNozzleDiameter(nozzleDevice?.diameter)
@@ -2290,17 +2820,43 @@ function parseNozzles(
 }
 
 
+/** Whether a report carries the full list of hotends, which BambuStudio replaces its own with. */
+function listsHotends(print: Record<string, unknown>): boolean {
+  return isObject(print.device) && isObject(print.device.nozzle) && Array.isArray(print.device.nozzle.info)
+}
+
+/**
+ * Whether a rack that feeds its hotends directly has every one of them parked. The toolhead then has
+ * no size, where every other printer keeps the last one it named: BambuStudio shows it as "Empty"
+ * (`wgtDeviceNozzleRackToolHead::UpdateToolHeadInfo`).
+ */
+function isDirectToolheadEmpty(rack: PrinterStatus['nozzleRack'] | undefined): boolean {
+  return rack?.layout === 'direct' && !rack.nozzles.some((slot) => slot.present && !slot.onRack)
+}
+
+/** An extruder with nothing fitted; its heater still reports. */
+function withoutHotend(nozzle: PrinterStatus['nozzles'][number]): PrinterStatus['nozzles'][number] {
+  return { ...nozzle, diameter: null, typeCode: null, material: null, flow: null }
+}
+
+/**
+ * BambuStudio's `DevNozzleRack::RackStatus`. Its 2.9 release inserted "waiting for the hotend to
+ * heat" as code 4 and moved the later codes up by one, for every printer with a rack.
+ */
 const RACK_STATUS_BY_CODE: Record<number, NonNullable<PrinterStatus['nozzleRack']>['status']> = {
   0: 'idle',
   1: 'hotendCentre',
   2: 'toolheadCentre',
   3: 'calibrateHotendRack',
-  4: 'cutMaterial',
-  5: 'unlockHotend',
-  6: 'liftHotendRack',
-  7: 'placeHotend',
-  8: 'pickHotend',
-  9: 'lockHotend'
+  4: 'waitHotendHeating',
+  5: 'cutMaterial',
+  6: 'unlockHotend',
+  7: 'liftHotendRack',
+  8: 'placeHotend',
+  9: 'pickHotend',
+  10: 'lockHotend',
+  11: 'move',
+  12: 'refreshHotendInfo'
 }
 
 const RACK_POSITION_BY_CODE: Record<number, NonNullable<PrinterStatus['nozzleRack']>['position']> = {
@@ -2311,26 +2867,31 @@ const RACK_POSITION_BY_CODE: Record<number, NonNullable<PrinterStatus['nozzleRac
 }
 
 /**
- * Parse a nozzle `type` token into material/flow. Bambu reports either a plain
- * material name (`hardened_steel`) or a coded string (`HH01`); try the plain
- * form first, then fall back to the shared code parser.
+ * The spool's full weight from `tray_weight`, kept from the previous report when this one leaves it
+ * out. BambuStudio reads "0" and "-1" as "not known" (`AMSMaterialsSetting.cpp`).
  */
-function parseNozzleMaterialToken(value: unknown): Omit<InstalledNozzleSpec, 'diameter'> | null {
-  const raw = stringOrNull(value)
-  if (!raw) return null
-  const material = raw.toLowerCase() === 'hardened_steel'
-    ? 'hardened-steel' as const
-    : raw.toLowerCase() === 'stainless_steel'
-      ? 'stainless-steel' as const
-      : raw.toLowerCase() === 'tungsten_carbide'
-        ? 'tungsten-carbide' as const
-        : null
-  if (material) return { typeCode: raw, material, flow: null }
-  return parseNozzleTypeInfo(raw)
+function carriedTotalWeight(
+  tray: Record<string, unknown>,
+  previous: { totalWeightGrams?: number | null } | null | undefined
+): { totalWeightGrams?: number | null } {
+  if (!('tray_weight' in tray)) return previous?.totalWeightGrams != null ? { totalWeightGrams: previous.totalWeightGrams } : {}
+  const grams = numberOrNull(tray.tray_weight)
+  return { totalWeightGrams: grams !== null && grams > 0 ? grams : null }
 }
 
 /**
- * H2C nozzle-changer (rack) state, from `device.nozzle` (the nozzle list, each
+ * The rack's construction, from `holder.info2` bits 1-4: 0 is the H2C's A/B rack, anything above
+ * feeds its hotends directly. Older reports carry only `info`, which is always an A/B rack. Returns
+ * null when the block says neither, so the caller keeps what it knew.
+ */
+function parseNozzleRackLayout(holder: Record<string, unknown>): NonNullable<PrinterStatus['nozzleRack']>['layout'] | null {
+  const info2 = intOrNull(holder.info2)
+  if (info2 !== null) return ((info2 >> 1) & 0xf) > 0 ? 'direct' : 'ab'
+  return 'info' in holder ? 'ab' : null
+}
+
+/**
+ * Nozzle-changer (rack) state, from `device.nozzle` (the nozzle list, each
  * entry's `id` low nibble = nozzle id, next nibble = a parked-in-rack flag) plus
  * `device.holder` (rack motion state/position). Mirrors BambuStudio's
  * `DevNozzleSystemParser`.
@@ -2338,54 +2899,77 @@ function parseNozzleMaterialToken(value: unknown): Omit<InstalledNozzleSpec, 'di
  * Returns `undefined` when the report carries no nozzle-system data so the prior
  * rack state is preserved across partial MQTT deltas, and only yields a non-null
  * rack once the printer shows a rack marker (a `holder` block, a parked nozzle,
- * or a previously-seen rack), so non-H2C machines never surface a rack.
+ * or a previously-seen rack), so machines without one never surface a rack.
+ *
+ * On a direct-feed rack (H3C, P3C) each hotend also reports `addr_id`, its position, which it keeps
+ * while mounted; `exist` is a bitmap over the raw ids. BambuStudio ignores `pos` there.
  *
  * NOTE: `device.nozzle.info[]` is already consumed by `parseInstalledNozzleSpecs`,
  * but the rack flag, `holder` block, and swap ids have NOT been verified against
- * a live H2C report yet. Keep this defensive.
+ * a live report from an H2C, H3C or P3C yet. Keep this defensive.
  */
 function parseNozzleRack(
   print: Record<string, unknown>,
-  previous: PrinterStatus['nozzleRack']
+  previous: PrinterStatus['nozzleRack'],
+  model: Printer['model']
 ): PrinterStatus['nozzleRack'] | undefined {
   const device = isObject(print.device) ? print.device : null
   const nozzleJson = device && isObject(device.nozzle) ? device.nozzle : null
   const holderJson = device && isObject(device.holder) ? device.holder : null
   if (!nozzleJson && !holderJson) return undefined
 
-  let sawRackMarker = previous != null || holderJson != null
+  // These models only exist with a direct-feed rack, so a report that leaves it out changes nothing.
+  const hasDirectRack = printerModelHasDirectRack(model)
+  let sawRackMarker = hasDirectRack || previous != null || holderJson != null
+  const layout = hasDirectRack
+    ? 'direct'
+    : (holderJson ? parseNozzleRackLayout(holderJson) : null) ?? previous?.layout ?? 'ab'
   let nozzles = previous?.nozzles ?? []
   if (nozzleJson && Array.isArray(nozzleJson.info)) {
+    const existBits = intOrNull(nozzleJson.exist)
     const parsed: NonNullable<PrinterStatus['nozzleRack']>['nozzles'] = []
     for (const entry of nozzleJson.info.filter(isObject)) {
       const idRaw = numberOrNull(entry.id)
       if (idRaw === null) continue
       const onRack = ((idRaw >> 4) & 0xf) === 1
       if (onRack) sawRackMarker = true
-      const typeInfo = parseNozzleMaterialToken(entry.type)
+      const typeInfo = parseRackToolType(entry.type)
       parsed.push({
         nozzleId: idRaw & 0xf,
         onRack,
-        diameter: parseReportedNozzleDiameter(entry.diameter) ?? parseReportedNozzleDiameter(entry.dia) ?? null,
+        address: intOrNull(entry.addr_id),
+        present: existBits === null || ((existBits >> idRaw) & 1) === 1,
+        // Left out when no type is reported, so an entry without one still counts as a nozzle.
+        ...(typeInfo ? { tool: typeInfo.tool } : {}),
+        diameter: parseReportedNozzleDiameter(entry.diameter)
+          ?? parseReportedNozzleDiameter(entry.dia)
+          ?? parseReportedNozzleDiameter(nozzleSizeInTypeCode(entry.type)),
         typeCode: typeInfo?.typeCode ?? null,
         material: typeInfo?.material ?? null,
         flow: typeInfo?.flow ?? null,
         wear: numberOrNull(entry.wear),
-        loadedFilamentColor: 'color_m' in entry ? parseTrayColor(entry.color_m) : null
+        loadedFilamentColor: 'color_m' in entry ? parseTrayColor(entry.color_m) : null,
+        ...parseRackHotendState(entry, layout, existBits !== null, intOrNull(nozzleJson.hc))
       })
     }
-    // Mounted nozzles first, then the rack, each ordered by nozzle id.
-    parsed.sort((left, right) => (left.onRack === right.onRack ? left.nozzleId - right.nozzleId : left.onRack ? 1 : -1))
+    // Mounted nozzles first, then the rack, each in position order.
+    const order = (slot: (typeof parsed)[number]) => slot.address ?? slot.nozzleId
+    parsed.sort((left, right) => (left.onRack === right.onRack ? order(left) - order(right) : left.onRack ? 1 : -1))
     nozzles = parsed
+  } else if (nozzleJson) {
+    nozzles = applyRackPresenceBits(nozzles, intOrNull(nozzleJson.exist), intOrNull(nozzleJson.hc))
   }
 
   if (!sawRackMarker) return undefined
 
   return {
-    status: holderJson
+    layout,
+    status: holderJson && 'stat' in holderJson
       ? RACK_STATUS_BY_CODE[numberOrNull(holderJson.stat) ?? -1] ?? 'unknown'
       : previous?.status ?? 'unknown',
-    position: holderJson
+    position: layout === 'direct'
+      ? 'unknown'
+      : holderJson && (previous === null || 'pos' in holderJson)
       ? RACK_POSITION_BY_CODE[numberOrNull(holderJson.pos) ?? 0] ?? 'unknown'
       : previous?.position ?? 'unknown',
     replacingFromNozzleId: nozzleJson && 'src_id' in nozzleJson
@@ -2394,7 +2978,110 @@ function parseNozzleRack(
     replacingToNozzleId: nozzleJson && 'tar_id' in nozzleJson
       ? numberOrNull(nozzleJson.tar_id)
       : previous?.replacingToNozzleId ?? null,
-    nozzles
+    nozzles,
+    // A report on the hotends that leaves `state` out keeps the count we had, as in BambuStudio, and
+    // counts as none when there was none to keep (`m_reading_count` starts at 0). Left unknown, a
+    // printer that never sends `state` would have every rack command refused for good.
+    readingCount: !nozzleJson
+      ? previous?.readingCount ?? null
+      : 'state' in nozzleJson ? stateBits(nozzleJson.state, 4) : previous?.readingCount ?? 0,
+    readingIndex: nozzleJson && 'state' in nozzleJson ? stateBits(nozzleJson.state, 8) : previous?.readingIndex ?? null,
+    // Every report on the rack replaces the list, so one without it ends the change that had it.
+    steps: holderJson ? parseRackSteps(holderJson.step) : previous?.steps ?? [],
+    // A holder that states its status without a job has none, as BambuStudio reads it (`ParseVal` with 0).
+    job: holderJson && 'job' in holderJson ? intOrNull(holderJson.job)
+      : holderJson && 'stat' in holderJson ? 0
+      : previous?.job ?? null,
+    ...(layout === 'direct' ? { dockingCalibratedPositions: parseDockingCalibratedPositions(holderJson) ?? previous?.dockingCalibratedPositions ?? null } : {})
+  }
+}
+
+/**
+ * The rack positions that have completed docking calibration: `holder.info2` bits 5-20, one per
+ * position (`DevNozzleRack::IsHotendDockingCalibrated`). Null when the report leaves it out.
+ */
+function parseDockingCalibratedPositions(holder: Record<string, unknown> | null): number[] | null {
+  const info2 = intOrNull(holder?.info2)
+  if (info2 === null) return null
+  return Array.from({ length: 16 }, (_, position) => position).filter((position) => ((info2 >> (5 + position)) & 1) === 1)
+}
+
+/**
+ * A report that carries the presence or connection bitmaps without the hotend list still says which
+ * hotends are there, so it is applied to the list we kept: a hotend the printer now reports gone
+ * must not stay "present". `exist` is indexed by the raw id (0x10 added for a parked hotend), `hc`
+ * by position, as in the full parse.
+ */
+function applyRackPresenceBits(
+  nozzles: NonNullable<PrinterStatus['nozzleRack']>['nozzles'],
+  existBits: number | null,
+  toolConnectedBits: number | null
+): NonNullable<PrinterStatus['nozzleRack']>['nozzles'] {
+  if (existBits === null && toolConnectedBits === null) return nozzles
+  return nozzles.map((slot) => {
+    const rawId = slot.nozzleId | (slot.onRack ? 0x10 : 0)
+    return {
+      ...slot,
+      ...(existBits !== null ? { present: ((existBits >> rawId) & 1) === 1, presenceReported: true } : {}),
+      ...(toolConnectedBits !== null && slot.address !== null ? { toolConnected: ((toolConnectedBits >> slot.address) & 1) === 1 } : {})
+    }
+  })
+}
+
+/** Four bits of `device.nozzle.state`: a re-read's hotend count from bit 4, the one read now from bit 8 (`DevNozzleSystemParser::ParseV2_0`). */
+function stateBits(state: unknown, firstBit: number): number | null {
+  const bits = intOrNull(state)
+  return bits === null ? null : (bits >> firstBit) & 0xf
+}
+
+/** The motions of a running rack change (`device.holder.step`), as `stat` codes; anything else is dropped. */
+function parseRackSteps(steps: unknown): NonNullable<NonNullable<PrinterStatus['nozzleRack']>['steps']> {
+  if (!Array.isArray(steps)) return []
+  return steps.filter((step) => Number.isInteger(step)).map((step) => RACK_STATUS_BY_CODE[step as number] ?? 'unknown')
+}
+
+const RACK_HOTEND_HEALTH_BY_CODE = ['normal', 'abnormal', 'unknown'] as const
+const RACK_FILAMENT_ENGAGEMENT_BY_CODE = ['none', 'suspect', 'engaged'] as const
+
+/**
+ * What a hotend reports about itself beyond its size: health, the filament at its inlet, the slot
+ * feeding it and the AMS units plugged into it. Mirrors BambuStudio's `DevNozzle` (`stat`, `snow`,
+ * `bind_ams`, `hc`, `p_t`, `c_t`, `sn`, `fila_id`).
+ *
+ * A field the report leaves out stays null rather than reading as healthy or empty: the commands
+ * that move a hotend refuse on null. The filament bits are only defined on a direct-feed rack.
+ */
+function parseRackHotendState(
+  entry: Record<string, unknown>,
+  layout: NonNullable<PrinterStatus['nozzleRack']>['layout'],
+  presenceReported: boolean,
+  toolConnectedBits: number | null
+): Partial<NonNullable<PrinterStatus['nozzleRack']>['nozzles'][number]> {
+  const stat = intOrNull(entry.stat)
+  const address = intOrNull(entry.addr_id)
+  const engagementCode = stat === null ? null : (stat >> 6) & 0x7
+  const readsFilament = stat !== null && layout === 'direct'
+  const feeding = intOrNull(entry.snow)
+
+  return {
+    presenceReported,
+    toolConnected: toolConnectedBits !== null && address !== null ? ((toolConnectedBits >> address) & 1) === 1 : null,
+    health: stat === null ? null : RACK_HOTEND_HEALTH_BY_CODE[(stat >> 1) & 0x3] ?? null,
+    infoReliable: stat === null ? null : (stat & 1) === 0,
+    filamentAtInlet: readsFilament ? ((stat >> 5) & 1) === 1 || engagementCode !== 0 : null,
+    // Codes above "engaged" are not defined; BambuStudio reads them as "none".
+    filamentEngagement: readsFilament ? RACK_FILAMENT_ENGAGEMENT_BY_CODE[engagementCode ?? 0] ?? 'none' : null,
+    // The low byte is the slot and 0xff means nothing is feeding; the next byte is the unit.
+    feedingSlot: feeding !== null && (feeding & 0xff) !== 0xff && (feeding & 0xff) <= 15
+      ? { amsId: (feeding >> 8) & 0xff, slotId: feeding & 0xff }
+      : null,
+    boundAmsIds: Array.isArray(entry.bind_ams)
+      ? entry.bind_ams.map(intOrNull).filter((id): id is number => id !== null && id >= 0)
+      : [],
+    printSeconds: numberOrNull(entry.p_t),
+    switchCount: numberOrNull(entry.c_t),
+    serialNumber: stringOrNull(entry.sn),
+    loadedFilamentId: stringOrNull(entry.fila_id)
   }
 }
 
@@ -2525,8 +3212,8 @@ function parseInstalledNozzleSpecs(device: Record<string, unknown> | null): Map<
       ?? parseReportedNozzleDiameter(entry.dia)
       ?? parseReportedNozzleDiameter(entry.nozzle_diameter)
     if (nozzleId === null || !diameter) continue
-    const typeInfo = parseNozzleTypeInfo(entry.type)
-      ?? parseNozzleTypeInfo(entry.nozzle_type)
+    const typeInfo = parseToolheadNozzleType(entry.type)
+      ?? parseToolheadNozzleType(entry.nozzle_type)
       ?? { typeCode: null, material: null, flow: null }
     specs.set(nozzleId, {
       diameter,
@@ -2546,8 +3233,8 @@ function parseExtruderNozzleSpec(
   const diameter = parseReportedNozzleDiameter(entry.diameter)
     ?? parseReportedNozzleDiameter(entry.dia)
     ?? parseReportedNozzleDiameter(entry.nozzle_diameter)
-  const directType = parseNozzleTypeInfo(entry.type)
-    ?? parseNozzleTypeInfo(entry.nozzle_type)
+  const directType = parseToolheadNozzleType(entry.type)
+    ?? parseToolheadNozzleType(entry.nozzle_type)
 
   const installedNozzleId = numberOrNull(entry.hnow)
     ?? numberOrNull(entry.nozzle_id)
@@ -2560,32 +3247,6 @@ function parseExtruderNozzleSpec(
     typeCode: directType?.typeCode ?? installedSpec?.typeCode ?? null,
     material: directType?.material ?? installedSpec?.material ?? null,
     flow: directType?.flow ?? installedSpec?.flow ?? null
-  }
-}
-
-function parseNozzleTypeInfo(value: unknown): Omit<InstalledNozzleSpec, 'diameter'> | null {
-  const typeCode = stringOrNull(value)?.toUpperCase() ?? null
-  if (!typeCode) return null
-
-  const flowToken = typeCode.length >= 2 ? typeCode[1] : null
-  const materialToken = typeCode.length >= 2 ? typeCode.slice(-2) : null
-
-  return {
-    typeCode,
-    material: materialToken === '00'
-      ? 'stainless-steel'
-      : materialToken === '01'
-        ? 'hardened-steel'
-        : materialToken === '05'
-          ? 'tungsten-carbide'
-          : null,
-    flow: flowToken === 'H' || flowToken === 'E'
-      ? 'high'
-      : flowToken === 'U'
-        ? 'tpu-high'
-        : flowToken === 'S' || flowToken === 'A' || flowToken === 'X'
-          ? 'standard'
-          : null
   }
 }
 
@@ -2622,10 +3283,15 @@ export function stringOrNull(value: unknown): string | null {
   return trimmed === '' ? null : trimmed
 }
 
-function parseVirtualTrayId(value: unknown): 254 | 255 | null {
-  const parsed = numberOrNull(value)
-  if (parsed === VIRTUAL_TRAY_MAIN_ID || parsed === VIRTUAL_TRAY_DEPUTY_ID) return parsed
-  return null
+/**
+ * An external spool's id. Reported plainly (`254`), or packed as `unit << 8 | slot`, which
+ * BambuStudio unpacks by adding the two. Null when it names no external spool.
+ */
+function parseVirtualTrayId(value: unknown): number | null {
+  const parsed = intOrNull(value)
+  if (parsed === null) return null
+  const trayId = parsed > 0xff ? (parsed >> 8) + (parsed & 0xff) : parsed
+  return isExternalTrayIndex(trayId) ? trayId : null
 }
 
 export function parsePressureAdvanceProfilesFailure(print: Record<string, unknown>): string | null {
@@ -2635,8 +3301,69 @@ export function parsePressureAdvanceProfilesFailure(print: Record<string, unknow
   return null
 }
 
-export function parsePressureAdvanceProfiles(print: Record<string, unknown>): PrinterPressureAdvanceProfile[] {
-  const filaments = Array.isArray(print.filaments) ? print.filaments.filter(isObject) : []
+/** The nozzle a profile list was asked for, to sort out rows of others. */
+export interface PressureAdvanceNozzleFilter {
+  diameter: string
+  /** Which extruder, on a printer with several; null with one, where the row's own number means nothing. */
+  extruderId: number | null
+  /** Null when the printer does not say, which leaves rows of every flow in. */
+  flow: PrinterNozzleFlow | null
+  /** Which hotend it is, on a direct-feed rack; null on every other printer. */
+  hotend: {
+    /** Its wire position (its address plus 16) and serial, as they were requested. */
+    position: { nozzle_pos: number; nozzle_sn: string }
+    /** Whether it is on the toolhead, where the printer may number it 0 instead. */
+    mounted: boolean
+  } | null
+}
+
+/**
+ * Whether a profile row belongs to this hotend of a rack, by position and serial. BambuStudio compares
+ * the same two (`row_matches_cover` in `DevCalib.cpp`) and reads a position of 0 or 1 as the hotend on
+ * that toolhead.
+ */
+function isProfileAtHotend(entry: Record<string, unknown>, hotend: NonNullable<PressureAdvanceNozzleFilter['hotend']>): boolean {
+  const position = intOrNull(entry.nozzle_pos)
+  if (position !== null && position >= 0) {
+    const onToolhead = position < 0x10
+    if (onToolhead ? !hotend.mounted : position !== hotend.position.nozzle_pos) return false
+  }
+
+  const serial = stringOrNull(entry.nozzle_sn)
+  return !serial || !hotend.position.nozzle_sn || serial === hotend.position.nozzle_sn
+}
+
+/**
+ * Whether a profile row belongs to the nozzle it was asked for. The reply can list other nozzles'
+ * profiles, and choosing one of those would put another nozzle's value on this slot. Flow is read from
+ * the row's `nozzle_id` by its letter, so a profile filed under an exact type (`HH01-0.4`) counts as
+ * the same flow as one filed the way BambuStudio does (`HH00-0.4`). A field the row leaves out says
+ * nothing against it.
+ */
+function isProfileOfNozzle(entry: Record<string, unknown>, nozzle: PressureAdvanceNozzleFilter): boolean {
+  if (nozzle.hotend && !isProfileAtHotend(entry, nozzle.hotend)) return false
+
+  const extruderId = intOrNull(entry.extruder_id)
+  if (nozzle.extruderId !== null && extruderId !== null && extruderId !== nozzle.extruderId) return false
+
+  const diameter = parseReportedNozzleDiameter(entry.nozzle_diameter) ?? parseReportedNozzleDiameter(nozzleSizeInTypeCode(entry.nozzle_id))
+  if (diameter && diameter !== normalizeNozzleDiameter(nozzle.diameter)) return false
+
+  const flow = parseToolheadNozzleType(entry.nozzle_id)?.flow ?? null
+  return flow === null || nozzle.flow === null || flow === nozzle.flow
+}
+
+/**
+ * The pressure-advance profiles in an `extrusion_cali_get` reply.
+ *
+ * @param nozzle The nozzle asked for: rows of any other are left out. Without it every row counts.
+ */
+export function parsePressureAdvanceProfiles(
+  print: Record<string, unknown>,
+  nozzle?: PressureAdvanceNozzleFilter
+): PrinterPressureAdvanceProfile[] {
+  const filaments = (Array.isArray(print.filaments) ? print.filaments.filter(isObject) : [])
+    .filter((entry) => !nozzle || isProfileOfNozzle(entry, nozzle))
   const fallbackNozzleDiameter = stringOrNull(print.nozzle_diameter)
   const profiles = filaments.map((entry) => printerPressureAdvanceProfileSchema.parse({
     caliIdx: intOrNull(entry.cali_idx) ?? -1,
@@ -2646,7 +3373,8 @@ export function parsePressureAdvanceProfiles(print: Record<string, unknown>): Pr
     kValue: numberOrNull(entry.k_value) ?? 0,
     nCoef: numberOrNull(entry.n_coef),
     nozzleDiameter: stringOrNull(entry.nozzle_diameter) ?? fallbackNozzleDiameter,
-    confidence: intOrNull(entry.confidence)
+    confidence: intOrNull(entry.confidence),
+    nozzleId: stringOrNull(entry.nozzle_id)
   }))
 
   return profiles.filter((profile) => profile.caliIdx >= 0 && profile.kValue >= 0 && profile.kValue <= 10)
@@ -2698,10 +3426,10 @@ function resolvePressureAdvanceSelection(print: Record<string, unknown>): { amsI
 
   const trayId = intOrNull(print.tray_id)
   if (trayId === null) return null
-  if (trayId === VIRTUAL_TRAY_MAIN_ID || trayId === VIRTUAL_TRAY_DEPUTY_ID) {
-    return { amsId: trayId, slot: 0 }
-  }
+  if (isExternalTrayIndex(trayId)) return { amsId: trayId, slot: 0 }
   if (trayId < 0) return null
+  const rackSlot = rackAmsSlot(trayId)
+  if (rackSlot) return rackSlot
   return { amsId: trayId >> 2, slot: trayId & 0x3 }
 }
 

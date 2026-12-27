@@ -118,11 +118,27 @@ export interface GcodeValueRange {
    * draws all ten). Ported so a range with one real value does not draw ten identical rows.
    */
   count: number
+  /**
+   * Spread the ramp over the LOGARITHM of the value. Only layer time sets it, as in BambuStudio:
+   * most layers take a few seconds and a few take minutes, so a linear ramp would paint nearly
+   * the whole print in its first colour.
+   */
+  log?: boolean
 }
 
 /** An empty range: `min`/`max` are seeded inverted so the first sample defines both. */
 export function emptyValueRange(): GcodeValueRange {
   return { min: Number.POSITIVE_INFINITY, max: Number.NEGATIVE_INFINITY, count: 0 }
+}
+
+/**
+ * The logarithmic range of a list of layer times. A layer with no time stays out: a logarithmic
+ * ramp has no place for zero.
+ */
+export function layerTimeValueRange(layerSeconds: readonly number[]): GcodeValueRange {
+  const range: GcodeValueRange = { ...emptyValueRange(), log: true }
+  for (const seconds of layerSeconds) if (seconds > 0) updateValueRange(range, seconds)
+  return range
 }
 
 /** Whether any sample ever reached this range (an all-travel plate has no extrusion metrics). */
@@ -166,8 +182,22 @@ export function roundToBin(value: number): number {
  */
 function rampPosition(range: GcodeValueRange, value: number): number {
   const stops = GCODE_RANGE_COLORS.length - 1 // Studio's `get_color_size()` == 9
+  if (range.log) return logRampPosition(range, value, stops)
   const step = range.max > range.min ? (range.max - range.min) / stops : 0
   return step > 0 && value > range.min ? (value - range.min) / step : 0
+}
+
+/**
+ * {@link rampPosition} for a logarithmic range: equal RATIOS take equal steps.
+ *
+ * Deliberately not a line-by-line port. BambuStudio's logarithmic branch compares `log(value)` with
+ * the linear `max`, and floors a zero minimum at 0.001 when colouring but 0.0001 when labelling
+ * (`BaseRenderer.cpp:4690-4753`). Neither can be reached here, because a layer only enters the range
+ * with a time above zero, so the ramp and its labels share this one definition instead.
+ */
+function logRampPosition(range: GcodeValueRange, value: number, stops: number): number {
+  if (!(range.min > 0) || !(range.max > range.min) || !(value > range.min)) return 0
+  return (Math.log(value / range.min) / Math.log(range.max / range.min)) * stops
 }
 
 /**
@@ -213,6 +243,9 @@ function lerpHex(low: number, high: number, t: number): number {
  */
 export function rangeValueAtStep(range: GcodeValueRange, step: number): number {
   const stops = GCODE_RANGE_COLORS.length - 1
+  if (range.log && range.min > 0 && range.max > range.min) {
+    return range.min * Math.pow(range.max / range.min, step / stops)
+  }
   return range.min + (step * (range.max - range.min)) / stops
 }
 
@@ -244,20 +277,32 @@ export function rangeLegendRows(range: GcodeValueRange): Array<{ color: number; 
 /** Every way the preview can colour a toolpath. */
 export type GcodeViewMode =
   | 'feature'
+  | 'filament'
+  | 'object'
   | 'speed'
   | 'layerHeight'
   | 'lineWidth'
   | 'flow'
+  | 'layerTime'
   | 'fanSpeed'
+  | 'auxFanSpeed'
   | 'temperature'
 
 /**
  * The per-segment metric a range mode reads, naming the `ParsedGcodeLayers` array it comes from.
  *
- * `null` marks the one categorical mode. Callers switch on THIS rather than on the mode name, so
+ * `null` marks a categorical mode, whose colours name things (a feature, a filament, an object). Callers switch on THIS rather than on the mode name, so
  * adding a mode is a row in {@link GCODE_VIEW_MODES} rather than a new case in three files.
  */
-export type GcodeViewMetric = 'feedrate' | 'layerHeight' | 'lineWidth' | 'volumetric' | 'fanSpeed' | 'temperature'
+export type GcodeViewMetric =
+  | 'feedrate'
+  | 'layerHeight'
+  | 'lineWidth'
+  | 'volumetric'
+  | 'layerTime'
+  | 'fanSpeed'
+  | 'auxFanSpeed'
+  | 'temperature'
 
 export interface GcodeViewModeInfo {
   mode: GcodeViewMode
@@ -265,10 +310,12 @@ export interface GcodeViewModeInfo {
   label: string
   /** Long name with units for the legend heading (`BaseRenderer.cpp:1951-1962`). */
   legendTitle: string
-  /** The per-segment metric, or null for the categorical feature view. */
+  /** The per-segment metric, or null for a categorical view. */
   metric: GcodeViewMetric | null
   /** Decimal places the legend prints values to (`BaseRenderer.cpp:2085-2109`). */
   decimals: number
+  /** Set when the metric is a time in seconds, which the legend prints as a duration. */
+  seconds?: boolean
 }
 
 /**
@@ -276,16 +323,16 @@ export interface GcodeViewModeInfo {
  *
  * Deliberate divergences from Studio's list, each because the data does not exist on our side
  * rather than as a preference:
- * - `Summary` / `Filament` (its `ColorPrint`) are its multi-nozzle and per-filament views, which
- *   need the per-move tool assignment its own processor tracks; we parse emitted G-code.
- * - `Layer Time` needs a per-layer duration; ours is a feedrate estimate with no acceleration
- *   model, so the number would be confidently wrong rather than merely approximate. Note it is
- *   also the ONLY view Studio ramps logarithmically, so adding it means reintroducing a log path
- *   here -- deliberately absent today rather than carried unused, because Studio's own two log
- *   branches disagree about the zero floor (0.001 when colouring, 0.0001 when labelling) and an
- *   unreachable port of that would have shipped a swatch that disagreed with its own label.
- * - `AUX Fan Speed` is `M106 P2`, which only printers with a side fan emit.
+ * - `Summary` is its table of what each nozzle prints, not a way of colouring. The Filament view's
+ *   details carry the same table here.
  * - `Thermal Index` is Helio-only.
+ *
+ * `Layer Time` is the one view ramped logarithmically, as in Studio. The parser's own seconds are a
+ * feedrate estimate (no acceleration model), so the preview is handed the times to SHOW
+ * (`gcodeLayerSeconds`, shared out of the slicer's total) and paints and labels from those.
+ *
+ * The auxiliary fan, object and layer time views appear only when a file has something to tell
+ * apart, see {@link availableGcodeViewModes}.
  *
  * One naming divergence that IS a preference: Studio calls the categorical view "Line Type"; every
  * surface here already says "feature" (`GCODE_FEATURE_NAMES`, the toolpath panel's rows,
@@ -298,6 +345,18 @@ export const GCODE_VIEW_MODES: ReadonlyArray<GcodeViewModeInfo> = [
     mode: 'feature',
     get label() { return tr('editor.preview.toolpath.mode.feature-type') },
     get legendTitle() { return tr('editor.preview.toolpath.mode.feature-type-legend') },
+    metric: null, decimals: 0
+  },
+  {
+    mode: 'filament',
+    get label() { return tr('editor.preview.toolpath.mode.filament') },
+    get legendTitle() { return tr('editor.preview.toolpath.mode.filament') },
+    metric: null, decimals: 0
+  },
+  {
+    mode: 'object',
+    get label() { return tr('editor.preview.toolpath.mode.object') },
+    get legendTitle() { return tr('editor.preview.toolpath.mode.object') },
     metric: null, decimals: 0
   },
   {
@@ -325,10 +384,22 @@ export const GCODE_VIEW_MODES: ReadonlyArray<GcodeViewModeInfo> = [
     metric: 'volumetric', decimals: 2
   },
   {
+    mode: 'layerTime',
+    get label() { return tr('editor.preview.toolpath.mode.layer-time') },
+    get legendTitle() { return tr('editor.preview.toolpath.mode.layer-time-legend') },
+    metric: 'layerTime', decimals: 0, seconds: true
+  },
+  {
     mode: 'fanSpeed',
     get label() { return tr('editor.preview.toolpath.mode.fan-speed') },
     get legendTitle() { return tr('editor.preview.toolpath.mode.fan-speed-legend') },
     metric: 'fanSpeed', decimals: 0
+  },
+  {
+    mode: 'auxFanSpeed',
+    get label() { return tr('editor.preview.toolpath.mode.aux-fan-speed') },
+    get legendTitle() { return tr('editor.preview.toolpath.mode.aux-fan-speed-legend') },
+    metric: 'auxFanSpeed', decimals: 0
   },
   {
     mode: 'temperature',
@@ -337,6 +408,35 @@ export const GCODE_VIEW_MODES: ReadonlyArray<GcodeViewModeInfo> = [
     metric: 'temperature', decimals: 0
   }
 ]
+
+/** What a parsed file offers to colour by, as far as it decides which views make sense. */
+export interface GcodeViewContent {
+  objectCount: number
+  auxFanSpeed: GcodeValueRange
+  layerTime: GcodeValueRange
+}
+
+/**
+ * The views worth offering for a file: objects only when there are several, the auxiliary fan only
+ * when it runs, layer time only when the moves carry a speed to time them by.
+ */
+export function availableGcodeViewModes(content: GcodeViewContent): GcodeViewModeInfo[] {
+  return GCODE_VIEW_MODES.filter(({ mode }) => {
+    if (mode === 'object') return content.objectCount > 1
+    if (mode === 'auxFanSpeed') return hasRangeSamples(content.auxFanSpeed) && content.auxFanSpeed.max > 0
+    if (mode === 'layerTime') return hasRangeSamples(content.layerTime)
+    return true
+  })
+}
+
+/**
+ * An object's colour by its place among the plate's objects. BambuStudio spreads the ramp over the
+ * objects' internal numbers, which gives neighbours like 901 and 903 the same colour on a plate that
+ * also has a 9; spreading it over their order keeps every object apart.
+ */
+export function gcodeObjectColor(index: number, objectCount: number): number {
+  return rangeColorAt({ min: 0, max: Math.max(1, objectCount - 1), count: objectCount }, index)
+}
 
 /** Look up a mode's metadata; unknown names fall back to the feature view. */
 export function gcodeViewModeInfo(mode: GcodeViewMode): GcodeViewModeInfo {

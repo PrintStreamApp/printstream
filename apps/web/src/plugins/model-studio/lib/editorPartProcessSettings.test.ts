@@ -9,6 +9,7 @@ import {
 } from './editorModel'
 import {
   applyEditorPartProcessOverrides,
+  editorPartProcessSettingsKind,
   editorPartProcessSettingsTarget,
   readEditorPartProcessOverrides,
   type EditorPartProcessSettingsTarget
@@ -93,4 +94,18 @@ test('body settings use the promoted ordinal-zero slot', () => {
   assert.deepEqual(readEditorPartProcessOverrides(state, target), [{ old: 'source' }])
   const applied = applyEditorPartProcessOverrides(state, target, {}, ['old'])
   assert.deepEqual(applied.partProcessOverrides?.[bodySlot], {})
+})
+
+test('a selection is all modifiers, all printed parts, or neither', () => {
+  const state = seedEmptyEditorState()
+  const host = instance()
+  host.parts = [{ partIndex: 0, subtype: null }, { partIndex: 1, subtype: 'modifier_part' }, { partIndex: 2, subtype: 'support_blocker' }] as EditorInstance['parts']
+  state.plates[0]!.instances.push(host)
+  state.addedParts = { 12: [{ ...addedPart(), subtype: 'modifier_part' }] }
+  const kind = (...members: EditorPartProcessSettingsTarget['members']) => editorPartProcessSettingsKind(state, { objectId: 12, members, name: '' })
+
+  assert.equal(kind({ kind: 'baked', partIndex: 0 }), 'model')
+  assert.equal(kind({ kind: 'baked', partIndex: 1 }, { kind: 'added', key: 'volume' }), 'modifier')
+  assert.equal(kind({ kind: 'baked', partIndex: 0 }, { kind: 'baked', partIndex: 1 }), null)
+  assert.equal(kind({ kind: 'baked', partIndex: 2 }), null)
 })

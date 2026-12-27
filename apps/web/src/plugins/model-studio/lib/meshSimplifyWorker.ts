@@ -1,12 +1,11 @@
-/** Dedicated worker entry for paint-preserving mesh simplification. */
+/** Dedicated worker entry for mesh simplification. */
 import type { LocalizedText } from '@printstream/shared'
-import { simplifyTriangleSoup, type SimplifyPaint, type SimplifySettings } from './meshSimplify'
+import { simplifyTriangleSoup, type SimplifySettings } from './meshSimplify'
 import { errorWire, text } from '../../../localization/textError'
 
 export type MeshSimplifyWorkerRequest = {
   id: number
   soup: Float32Array
-  paint: SimplifyPaint
   settings: SimplifySettings
 }
 
@@ -18,9 +17,9 @@ export type MeshSimplifyWorkerResponse =
 
 self.postMessage({ kind: 'ready' } satisfies MeshSimplifyWorkerResponse)
 self.onmessage = async (event: MessageEvent<MeshSimplifyWorkerRequest>) => {
-  const { id, soup, paint, settings } = event.data
+  const { id, soup, settings } = event.data
   try {
-    const result = await simplifyTriangleSoup(soup, paint, settings)
+    const result = await simplifyTriangleSoup(soup, settings)
     self.postMessage({ kind: 'result', id, result } satisfies MeshSimplifyWorkerResponse, [result.soup.buffer])
   } catch (error) {
     // Plain fields: an Error's attached catalog text would not survive the structured clone.

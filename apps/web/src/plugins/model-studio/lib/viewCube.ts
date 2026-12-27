@@ -34,6 +34,8 @@ export const VIEW_CUBE_SIZE = 92
  * real inset and matches the 8px the toolbar keeps from the top-right.
  */
 export const VIEW_CUBE_EDGE_INSET = 8
+/** Where the space beside the cube starts, from the viewport's edge: notices and panels beside it start here. */
+export const VIEW_CUBE_CLEARANCE = VIEW_CUBE_EDGE_INSET * 2 + VIEW_CUBE_SIZE
 
 export type ViewPreset = 'iso' | 'front' | 'rear' | 'left' | 'right' | 'top' | 'bottom'
 

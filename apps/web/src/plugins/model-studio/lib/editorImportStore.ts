@@ -7,8 +7,9 @@
  * one interface both answers implement:
  *
  *  - {@link createApiImportStore} (`editorImports.ts`) uploads to `POST /api/editor/imports`, which
- *    parses server-side and keeps the mesh in a workspace-keyed LRU. The bake resolves ids from there,
- *    so {@link EditorImportStore.importsForBake} has nothing to hand over.
+ *    parses server-side and keeps the mesh in a workspace-keyed LRU. The bake runs in the tab, so
+ *    {@link EditorImportStore.importsForBake} rebuilds each mesh from the file it came from, or reads it
+ *    back. The server may drop an import at any time; the store puts it back under the same id.
  *  - `createLocalImportStore` (`localImportStore.ts`) parses in the tab and holds the geometry
  *    itself, because the public editor has no session and the file must not leave the machine. Its
  *    `importsForBake` IS how the meshes reach the bake.
@@ -18,7 +19,7 @@
  */
 import { importFormatExtensions } from '@printstream/shared'
 import type { ImportedObjectInput } from '@printstream/shared/three-mf'
-import type { ImportNormalization, SceneEdit, StagedImport, StagedImportFormat } from '@printstream/shared'
+import type { ImportNormalization, StagedImport, StagedImportFormat } from '@printstream/shared'
 import { fileInputAccept } from '../../../lib/fileInputAccept'
 
 export type { ImportNormalization }
@@ -81,6 +82,21 @@ export interface EditorImportStore {
    */
   fetchSourceColors(importId: string, partIndex?: number, signal?: AbortSignal): Promise<Float32Array | null>
   /**
+   * Stage a mesh the editor made itself, there at once: for a change that has to be complete when it
+   * returns, because a save or an undo may follow. The mesh stays where its bytes have it.
+   */
+  stageStlBytes(name: string, bytes: Uint8Array): StagedImport
+  /**
+   * A second import of the same mesh, there at once, for a copy that must not share its source's:
+   * painting is kept by import. Returns the new id. Throws when this session did not stage `importId`.
+   */
+  duplicate(importId: string): string
+  /**
+   * Make sure the host still has these imports, before an edit that names them leaves the editor.
+   * Only a host that may drop them has anything to do.
+   */
+  ensureStaged(importIds: ReadonlySet<string>, signal?: AbortSignal): Promise<void>
+  /**
    * Staged geometry to hand the bake directly, which every host must now answer: the bake runs in
    * the BROWSER on both, so nobody else is left to resolve an `importId`.
    *
@@ -96,26 +112,4 @@ export interface EditorImportStore {
   importsForBake(signal?: AbortSignal, referencedIds?: ReadonlySet<string>): Promise<ImportedObjectInput[]>
   /** Release anything the store is holding (object URLs, cached meshes). */
   dispose(): void
-}
-
-/**
- * The staged imports a `SceneEdit` still refers to.
- *
- * Mirrors the api's `resolveSceneEditImports`, which walked the same two places: an instance's own
- * `importId`, and a part added onto an object (`meshImportId`). Anything else in a store is left
- * over from an edit the session has since replaced.
- */
-export function importIdsReferencedBy(edit: SceneEdit): Set<string> {
-  const ids = new Set<string>()
-  for (const instance of edit.instances ?? []) {
-    if (instance.importId) ids.add(instance.importId)
-  }
-  for (const added of Object.values(edit.addedParts ?? {})) {
-    for (const part of Array.isArray(added) ? added : [added]) {
-      if (part.meshImportId) ids.add(part.meshImportId)
-      // An added part may itself be hosted on an import rather than on a base object.
-      if (part.importId) ids.add(part.importId)
-    }
-  }
-  return ids
 }

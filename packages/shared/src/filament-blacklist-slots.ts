@@ -18,8 +18,9 @@
  * identity takes precedence, including a user-declared vendor; RFID remains the raw-data gate. Reading `trayInfoIdx` here and calling it Bambu would brand any tray whose
  * preset id merely looks Bambu-shaped, which is exactly what the resolver exists to prevent.
  */
-import { amsTrayIndex } from './ams-tray-index.js'
-import { amsSlotLabelText, externalSpoolLabelText } from './print-compatibility.js'
+import { amsTrayIndex, amsUnitCode, isRackAmsUnitId, type AmsUnitType } from './ams-tray-index.js'
+import { hasDirectFeedRack, printerExternalSpoolLabelText, rackHotendFedByTray } from './nozzle-rack.js'
+import { amsSlotLabelText } from './print-compatibility.js'
 import type { LocalizedText } from './messages/localized-text.js'
 import { isFilamentTrackSwitchInstalled, effectiveAmsNozzleId } from './filament-track-switch.js'
 import { resolveFilamentIdentity } from './filament-identity.js'
@@ -35,7 +36,7 @@ import type { PrinterStatus } from './printer-contracts.js'
 
 /** A tray, the rules that fired on it, and enough to say which tray it was. */
 export interface FilamentBlacklistSlotFindings {
-  /** Bambu global tray index (see `amsTrayIndex`); 254/255 are the external spools. */
+  /** Bambu global tray index (see `amsTrayIndex`), or an external spool's id. */
   trayIndex: number
   /** The plate filament this tray was mapped to, 1-based, or null for a standalone slot check. */
   plateFilamentId: number | null
@@ -56,6 +57,17 @@ interface SlotDescriptor {
   occupied: boolean
   materialIdentity?: SlotMaterialIdentity | null
   nozzleId: number | null
+  amsType: AmsUnitType | null
+  amsName: string | null
+}
+
+/**
+ * How a rule's sentence names an AMS. The sentences are Bambu's English, so this is too.
+ */
+function ruleAmsName(unitId: number): string {
+  const code = amsUnitCode(unitId)
+  if (isRackAmsUnitId(unitId)) return `AMS-${code}`
+  return `AMS ${code}`
 }
 
 /**
@@ -82,14 +94,16 @@ function describeSlots(status: PrinterStatus): SlotDescriptor[] {
         color: slot.color,
         colors: slot.colors ?? [],
         occupied: slot.occupied ?? slot.filamentType != null,
-        nozzleId: unitNozzleId
+        nozzleId: unitNozzleId,
+        amsType: unit.type,
+        amsName: ruleAmsName(unit.unitId)
       })
     }
   }
   for (const spool of status.externalSpools) {
     slots.push({
       trayIndex: spool.amsId,
-      fallbackLabel: externalSpoolLabelText(spool.amsId, status.externalSpools.length),
+      fallbackLabel: printerExternalSpoolLabelText(status, spool.amsId),
       materialIdentity: spool.materialIdentity,
       filamentType: spool.filamentType,
       trayName: spool.trayName,
@@ -98,21 +112,27 @@ function describeSlots(status: PrinterStatus): SlotDescriptor[] {
       color: spool.color,
       colors: spool.colors ?? [],
       occupied: spool.filamentType != null,
-      nozzleId: spool.nozzleId
+      nozzleId: spool.nozzleId,
+      amsType: null,
+      amsName: null
     })
   }
   return slots
 }
 
 /**
- * The nozzle fitted to the extruder a tray feeds.
+ * The nozzle a tray's filament will print through.
+ *
+ * On a direct-feed rack that is the tray's own hotend, not the one mounted right now; a tray whose
+ * hotend is unknown grades without a nozzle, since the mounted one says nothing about it.
  *
  * Falls back to the sole nozzle on a single-extruder machine when the tray reports no binding,
  * which is the common case: only dual-nozzle machines populate `nozzleId`, and refusing to grade a
  * P1S because its AMS does not name an extruder would make the hardware rules dead on every
  * single-nozzle printer.
  */
-function nozzleForSlot(status: PrinterStatus, nozzleId: number | null) {
+function nozzleForSlot(status: PrinterStatus, nozzleId: number | null, trayIndex: number) {
+  if (hasDirectFeedRack(status)) return rackHotendFedByTray(status, trayIndex) ?? undefined
   if (nozzleId != null) {
     const match = status.nozzles.find((nozzle) => nozzle.extruderId === nozzleId)
     if (match) return match
@@ -250,7 +270,7 @@ export function checkFilamentBlacklistForAssignment(input: {
   const unit = input.status.ams.find((entry) => entry.unitId === input.amsId)
   if (!unit) return []
   const trayIndex = amsTrayIndex(unit.type, unit.unitId, input.slotId)
-  const nozzle = nozzleForSlot(input.status, effectiveAmsNozzleId(unit))
+  const nozzle = nozzleForSlot(input.status, effectiveAmsNozzleId(unit), trayIndex)
 
   return checkFilamentBlacklist({
     printerModel: input.printerModel,
@@ -259,6 +279,9 @@ export function checkFilamentBlacklistForAssignment(input: {
     nozzleDiameter: parseDiameter(nozzle?.diameter),
     extruderId: effectiveAmsNozzleId(unit),
     externalSpool: isExternalSpoolTrayIndex(trayIndex),
+    amsType: unit.type,
+    amsName: ruleAmsName(unit.unitId),
+    scene: 'assignment',
     hasFilamentSwitch: isFilamentTrackSwitchInstalled(input.status),
     // Assigning a spool is not a calibration, and says nothing about what will be printed with it.
     calibMode: null,
@@ -284,7 +307,7 @@ function buildQuery(input: {
     filamentType: slot.filamentType,
     trayUuid: slot.trayUuid
   })
-  const nozzle = nozzleForSlot(input.status, slot.nozzleId)
+  const nozzle = nozzleForSlot(input.status, slot.nozzleId, slot.trayIndex)
 
   return {
     printerModel: input.printerModel,
@@ -299,6 +322,9 @@ function buildQuery(input: {
     nozzleDiameter: parseDiameter(nozzle?.diameter),
     extruderId: slot.nozzleId,
     externalSpool: isExternalSpoolTrayIndex(slot.trayIndex),
+    amsType: slot.amsType,
+    amsName: slot.amsName,
+    scene: 'print',
     hasFilamentSwitch: input.hasFilamentSwitch,
     calibMode: input.calibMode,
     usedForSupport: input.usedForSupport,

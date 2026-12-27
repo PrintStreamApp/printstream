@@ -6,6 +6,7 @@ import type { MutableRefObject } from 'react'
 import type * as THREE from 'three'
 import { printableMeshBox } from './editorGeometry'
 import { HeightRangesDialog } from './HeightRangesDialog'
+import { printedBottom } from './lib/bedRest'
 import {
   effectiveHeightRanges,
   effectiveLayerHeightProfile,
@@ -36,7 +37,7 @@ export function EditorHeightRangesDialog(props: EditorHeightRangesDialogProps) {
   // With no live group the dialog leaves the top bound open rather than guessing from the bed.
   const group = groupByKeyRef.current.get(target.key)
   const box = group ? printableMeshBox(group) : null
-  const objectHeightMm = box ? box.max.z - box.min.z : null
+  const objectHeightMm = box ? box.max.z - printedBottom(box) : null
 
   return (
     <HeightRangesDialog

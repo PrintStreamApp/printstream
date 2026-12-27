@@ -36,7 +36,7 @@ type CutPreparationResult =
 
 /** Return kept halves in lower/upper order, or the reason a cut cannot be committed. */
 export function prepareEditorCut(input: CutPreparationInput): CutPreparationResult {
-  const { upper, lower } = input.mode === 'dovetail'
+  const { upper, lower, upperCapCount, lowerCapCount } = input.mode === 'dovetail'
     ? cutTriangleSoupWithGroove(input.soup, input.axis, input.offset, input.groove)
     : cutTriangleSoup(input.soup, input.axis, input.offset)
 
@@ -52,10 +52,10 @@ export function prepareEditorCut(input: CutPreparationInput): CutPreparationResu
   const sides = CUT_AXIS_SIDES[input.axis]
   const halves: CutHalfToStage[] = []
   if (input.keepLower && lower.length > 0) {
-    halves.push({ soup: lower, suffix: sides.lower, side: 'lower', orientation: input.orientLower })
+    halves.push({ soup: lower, capCount: lowerCapCount, suffix: sides.lower, side: 'lower', orientation: input.orientLower })
   }
   if (input.keepUpper && upper.length > 0) {
-    halves.push({ soup: upper, suffix: sides.upper, side: 'upper', orientation: input.orientUpper })
+    halves.push({ soup: upper, capCount: upperCapCount, suffix: sides.upper, side: 'upper', orientation: input.orientUpper })
   }
   if (halves.length === 0) {
     return { halves: null, error: tr('editor.cut.error-nothing-kept') }

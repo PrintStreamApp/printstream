@@ -5,8 +5,8 @@
  * pick, and the rule for reading a stored choice back. The table itself renders whatever this
  * hands it, so a column is added here rather than in the grid.
  *
- * The pickable set is `PER_OBJECT_PROCESS_KEYS` exactly. That is not a convenience, it is the
- * correctness boundary: a column is only meaningful if a row can carry its own value for that key,
+ * The pickable set is a short part of `PER_OBJECT_PROCESS_KEYS`, which holds some two hundred
+ * settings: too many to pick columns from. Staying inside it is the correctness boundary: a column is only meaningful if a row can carry its own value for that key,
  * and per-object overrides are restricted to those keys at every seam below this one (the settings
  * dialog's `allowedKeys`, `applyObjectProcessOverridesXml`'s allowlist, the bake). Offering a
  * column outside the set would show a value that is real but not per-object, so every row would
@@ -18,15 +18,26 @@
 import { PER_OBJECT_PROCESS_KEYS, processSettingsCatalog } from '@printstream/shared'
 
 /** Every setting a column may show. Ordered as the per-object catalog orders them. */
-export const PARAMETER_TABLE_AVAILABLE_KEYS: readonly string[] = PER_OBJECT_PROCESS_KEYS
+export const PARAMETER_TABLE_AVAILABLE_KEYS: readonly string[] = [
+  'layer_height', 'outer_wall_speed', 'inner_wall_speed',
+  'wall_loops', 'wall_generator', 'wall_distribution_count',
+  'top_shell_layers', 'top_surface_pattern', 'bottom_shell_layers',
+  'sparse_infill_density', 'sparse_infill_pattern', 'infill_direction',
+  'conformal_infill', 'conformal_stagger', 'conformal_link_keep_layers', 'conformal_link_flip_layers',
+  'conformal_pole', 'conformal_ray_count', 'conformal_hub_radius',
+  'enable_support', 'support_type', 'support_style', 'support_threshold_angle', 'support_on_build_plate_only',
+  'brim_type', 'brim_width',
+  'seam_position',
+  'ironing_type', 'ironing_flow', 'ironing_spacing',
+  'flush_into_infill', 'flush_into_objects', 'flush_into_support'
+].filter((key) => PER_OBJECT_PROCESS_KEYS.includes(key))
 
 /**
  * The columns shown before the user picks any.
  *
  * Mirrors BambuStudio's own parameter-table columns, which is the set someone arriving from Studio
  * expects: layer height, wall loops, infill density, support, brim. Studio also carries an outer
- * wall speed column, deliberately absent here -- `outer_wall_speed` is not a per-object key for us,
- * so a column for it could only repeat the global value on every row (see the module header).
+ * wall speed column, which the picker offers here.
  *
  * Five is also about as wide as the grid can be before a laptop starts scrolling sideways; the
  * picker is how someone trades one of these for something they care about more.

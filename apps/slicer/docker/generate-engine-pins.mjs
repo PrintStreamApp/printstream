@@ -75,16 +75,18 @@ async function hashUrl(url) {
  *
  * Windows has no existing pin to preserve, so it takes the portable zip, never
  * the installer .exe. The zip needs no elevation and no registry, and unpacks
- * with the yauzl already in the tree.
+ * with the yauzl already in the tree. Most releases put `win` in its name, but 2.9.2.65 does not, so
+ * a release with exactly one zip is taken at its word. Finding none is an error: an engine without a
+ * Windows pin cannot be installed by the Windows app, and nothing else would say so.
  */
 function pickAssets(assets, target) {
   const existingName = target.downloadUrl.split('/').pop()
   const linux = assets.find((asset) => asset.name === existingName)
   if (!linux) throw new Error(`${target.id}: the pinned Linux asset ${existingName} is gone from its release`)
-  return {
-    'linux-x64': linux,
-    'win32-x64': assets.find((asset) => /win.*\.zip$/i.test(asset.name)) ?? null
-  }
+  const zips = assets.filter((asset) => /\.zip$/i.test(asset.name))
+  const windows = zips.find((asset) => /win/i.test(asset.name)) ?? (zips.length === 1 ? zips[0] : null)
+  if (!windows) throw new Error(`${target.id}: no Windows zip among ${assets.map((asset) => asset.name).join(', ')}`)
+  return { 'linux-x64': linux, 'win32-x64': windows }
 }
 
 const lines = ['export const ENGINE_ASSETS = {']
@@ -95,10 +97,6 @@ for (const target of slicerTargets) {
   const picked = pickAssets(await releaseAssets(tag), target)
   lines.push(`  '${target.id}': {`)
   for (const [platform, asset] of Object.entries(picked)) {
-    if (!asset) {
-      process.stderr.write(`  !! no ${platform} asset\n`)
-      continue
-    }
     process.stderr.write(`  ${platform}: hashing ${(asset.size / 1_000_000).toFixed(0)} MB…\n`)
     const { sha256, bytes } = await hashUrl(asset.browser_download_url)
     if (bytes !== asset.size) throw new Error(`${target.id} ${platform}: expected ${asset.size} bytes, got ${bytes}`)

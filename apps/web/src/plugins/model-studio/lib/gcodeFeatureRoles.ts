@@ -31,6 +31,8 @@ export const GCODE_FEATURE_NAMES: ReadonlyArray<string> = [
   'Brim',
   'Support',
   'Support interface',
+  'Support transition',
+  'Support ironing',
   'Prime tower',
   'Custom',
   'Flush'
@@ -61,7 +63,17 @@ export const GCODE_FEATURE_ROLES = Object.freeze({
   brim: roleIndex('Brim'),
   support: roleIndex('Support'),
   supportInterface: roleIndex('Support interface'),
+  supportTransition: roleIndex('Support transition'),
+  supportIroning: roleIndex('Support ironing'),
   primeTower: roleIndex('Prime tower'),
   custom: roleIndex('Custom'),
   flush: roleIndex('Flush')
 })
+
+/** Everything the slicer prints to hold the model up, in whichever line type it writes it. */
+export const GCODE_SUPPORT_ROLES: ReadonlySet<number> = new Set([
+  GCODE_FEATURE_ROLES.support,
+  GCODE_FEATURE_ROLES.supportInterface,
+  GCODE_FEATURE_ROLES.supportTransition,
+  GCODE_FEATURE_ROLES.supportIroning
+])

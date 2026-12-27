@@ -178,7 +178,7 @@ export const bambuCloudSettingDetailSchema = z.object({
   filament_id: z.string().nullish(),
   version: z.string().nullish(),
   nickname: z.string().nullish(),
-  setting: z.record(z.unknown()).nullish()
+  setting: z.record(z.string(), z.unknown()).nullish()
 }).passthrough()
 
 export type BambuCloudSettingDetail = z.infer<typeof bambuCloudSettingDetailSchema>
@@ -201,7 +201,7 @@ export const bambuCloudSettingPayloadSchema = z.object({
   base_id: z.string(),
   /** Required by Bambu only for a root (`base_id` empty) filament preset. */
   filament_id: z.string().optional(),
-  setting: z.record(z.unknown())
+  setting: z.record(z.string(), z.unknown())
 })
 
 export type BambuCloudSettingPayload = z.infer<typeof bambuCloudSettingPayloadSchema>
@@ -268,7 +268,7 @@ export type BambuCloudRequest = z.infer<typeof bambuCloudRequestSchema>
 export const bambuCloudResponseSchema = z.object({
   status: z.number().int(),
   /** Parsed JSON body, or null when the response was not JSON (an HTML challenge page). */
-  body: z.unknown().nullable(),
+  body: z.unknown().nullable().optional(),
   /**
    * Access token Bambu returned only in its `token` response cookie. The TOTP web
    * endpoint does not consistently echo this token in the JSON body. This is a secret:

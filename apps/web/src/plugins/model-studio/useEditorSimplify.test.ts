@@ -53,3 +53,16 @@ test('bed rest preserves an exact basis and updates only its Z translation', () 
   assert.equal(result.exactMatrix?.[11], 4)
   assert.equal(result.position.z, 4)
 })
+
+test('a replaced object stays as deep in the bed as it was, each copy by itself', () => {
+  const state = seedEmptyEditorState()
+  const standing = instanceFromStagedImport(staged)
+  const sunk = { ...standing, key: 'sunk', position: new THREE.Vector3(0, 0, -3) }
+  state.plates[0]!.instances.push(standing, sunk)
+  const hostId = standing.source.kind === 'import' ? standing.source.replacedObjectId! : standing.objectId
+  const before = new Float32Array([0, 0, 0, 1, 0, 0, 0, 0, 10])
+  const after = new Float32Array([0, 0, -5, 1, 0, 0, 0, 0, 20])
+
+  const rested = restLinkedInstancesOnBed(state, hostId, after, before).plates[0]!.instances
+  assert.deepEqual(rested.map((instance) => instance.position.z), [5, 2])
+})

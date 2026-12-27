@@ -7,7 +7,7 @@
  * `capabilities` gates which rows render to what a chosen printer supports; omit it
  * (the queue's "any eligible printer" case has no single printer) to show the full set.
  */
-import { Box, FormControl, FormLabel, Option, Select, Tooltip } from '@mui/joy'
+import { Box, FormControl, FormLabel, Option, Select, Tooltip, Typography } from '@mui/joy'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import type { PrintNozzleOffsetCalibrationMode, PrintOnOffAutoMode, PrintTimelapseStorage } from '@printstream/shared'
 import { useTr } from '../../localization/i18n'
@@ -81,6 +81,11 @@ const ALL_CAPABILITIES: PrintStartOptionsCapabilities = {
 export interface PrintStartOptionsFieldsProps {
   timelapse: boolean
   onTimelapseChange: (value: boolean) => void
+  /**
+   * Why the printer would record nothing of this plate, from the sliced file. The option is then
+   * shown off and locked; the caller sends it off too (`timelapseUnavailableReason`).
+   */
+  timelapseUnavailableReason?: string | null
   timelapseStorage: PrintTimelapseStorage
   onTimelapseStorageChange: (value: PrintTimelapseStorage) => void
   externalFilamentChangeAssist: boolean
@@ -100,6 +105,7 @@ export interface PrintStartOptionsFieldsProps {
 export function PrintStartOptionsFields({
   timelapse,
   onTimelapseChange,
+  timelapseUnavailableReason = null,
   timelapseStorage,
   onTimelapseStorageChange,
   externalFilamentChangeAssist,
@@ -115,6 +121,7 @@ export function PrintStartOptionsFields({
 }: PrintStartOptionsFieldsProps) {
   const { tr } = useTr()
   const caps = capabilities ?? ALL_CAPABILITIES
+  const recordsTimelapse = timelapse && !timelapseUnavailableReason
   const off = tr('library.print.option-off')
   const on = tr('library.print.option-on')
   const auto = tr('library.print.option-auto')
@@ -124,7 +131,8 @@ export function PrintStartOptionsFields({
         <FormControl sx={printOptionFieldSx}>
           <PrintOptionLabel label={tr('library.print.timelapse')} />
           <Select<'off' | 'on'>
-            value={timelapse ? 'on' : 'off'}
+            value={recordsTimelapse ? 'on' : 'off'}
+            disabled={Boolean(timelapseUnavailableReason)}
             onChange={(_event, value) => value && onTimelapseChange(value === 'on')}
             size="sm"
             sx={printOptionSelectSx}
@@ -134,7 +142,10 @@ export function PrintStartOptionsFields({
           </Select>
         </FormControl>
       )}
-      {caps.timelapse && caps.internalTimelapseStorage && timelapse && (
+      {caps.timelapse && timelapseUnavailableReason && (
+        <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: -0.5 }}>{timelapseUnavailableReason}</Typography>
+      )}
+      {caps.timelapse && caps.internalTimelapseStorage && recordsTimelapse && (
         <FormControl sx={printOptionFieldSx}>
           <PrintOptionLabel label={tr('library.print.timelapse-storage')} />
           <Select<PrintTimelapseStorage>

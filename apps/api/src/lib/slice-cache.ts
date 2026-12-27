@@ -31,7 +31,15 @@ import type { ResolvedSlicingPresetFile } from './slicing-presets.js'
 // Version 3 includes artifact-derived per-plate print times in cached result metadata.
 // Version 4 includes predicted output warnings (by-object linked copies) in that metadata, so an
 // entry stored before the check existed cannot replay an affected slice without its warning.
-export const SLICE_CACHE_KEY_VERSION = 4
+// Version 5: preparation and the result changed with no hashed input changing. A slice with no
+// nozzle named now clears the plates' grouping mode, old multi-colour projects are corrected before
+// slicing, a "Nozzle Manual" grouping is rewritten, an empty printer id is filled in, and the
+// result names each material's nozzle and the engine's warnings. An older entry has none of that.
+// Version 6: the requested nozzle flow reaches the engine on printers without a nozzle rack. The
+// request always named it, so an entry sliced at Standard would answer a High Flow request.
+// Moving to a larger bed also takes the purge tower along with the objects.
+// Version 7: a print whose filaments share one preset keeps its prime tower.
+export const SLICE_CACHE_KEY_VERSION = 7
 
 export interface SliceCacheLookupInput {
   /** Current request provenance, not the previous cache writer's tags. Excluded from byte identity. */

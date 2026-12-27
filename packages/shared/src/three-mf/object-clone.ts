@@ -33,6 +33,8 @@ import { escapeXmlAttribute } from './xml-write.js'
 interface ClonedObjectIds {
   objectId: number
   components: Map<number, number>
+  /** The object this is a copy of, which is also its mesh's id when the mesh is inline. */
+  sourceObjectId: number
 }
 
 export interface ObjectCloneResult {
@@ -147,7 +149,7 @@ function cloneObjectXml(
     return mapped == null ? match : `${head}${mapped}${tail}`
   })
   objectsXml.push(refreshUuids(rootXml, genUuid))
-  return { objectsXml, partFileMeshes, ids: { objectId, components } }
+  return { objectsXml, partFileMeshes, ids: { objectId, components, sourceObjectId } }
 }
 
 /** Replace every `p:UUID` in a copied block with a fresh one (or strip them when unused). */
@@ -178,7 +180,8 @@ function resolveObjectId(objectId: number, clones: ReadonlyMap<number, ClonedObj
 
 /**
  * Resolve a MESH-scoped part reference (paint): both the owning object and, for a copy, the part's
- * component id, a copy gets its own mesh entries, so the id must be remapped.
+ * component id, a copy gets its own mesh entries, so the id must be remapped. An inline mesh has no
+ * component: its id is the object's own.
  */
 function resolvePartMesh<T extends { objectId: number; componentObjectId: number }>(
   entry: T,
@@ -186,10 +189,11 @@ function resolvePartMesh<T extends { objectId: number; componentObjectId: number
 ): T {
   const clone = clones.get(entry.objectId)
   if (!clone) return entry
+  const inlineMeshId = entry.componentObjectId === clone.sourceObjectId ? clone.objectId : entry.componentObjectId
   return {
     ...entry,
     objectId: clone.objectId,
-    componentObjectId: clone.components.get(entry.componentObjectId) ?? entry.componentObjectId
+    componentObjectId: clone.components.get(entry.componentObjectId) ?? inlineMeshId
   }
 }
 
@@ -294,6 +298,7 @@ export function applyObjectClones(
       ...(edit.partFilaments ? { partFilaments: edit.partFilaments.map((entry) => resolvePartSlot(entry, clones)) } : {}),
       ...(edit.partProcessOverrides ? { partProcessOverrides: edit.partProcessOverrides.map((entry) => resolvePartSlot(entry, clones)) } : {}),
       ...(edit.partTypeChanges ? { partTypeChanges: edit.partTypeChanges.map((entry) => resolvePartSlot(entry, clones)) } : {}),
+      ...(edit.partNames ? { partNames: edit.partNames.map((entry) => resolvePartSlot(entry, clones)) } : {}),
       ...(edit.partTransforms ? { partTransforms: edit.partTransforms.map((entry) => resolvePartSlot(entry, clones)) } : {}),
       ...(edit.partMeshReplacements
         ? { partMeshReplacements: edit.partMeshReplacements.map((entry) => resolvePartSlot(entry, clones)) }
@@ -332,6 +337,14 @@ export function applyObjectClones(
           addedParts: edit.addedParts.map((part) => (part.objectId != null
             ? { ...part, objectId: resolveObjectId(part.objectId, clones) }
             : part))
+        }
+        : {}),
+      // An entry names an object or a staged import; only an object can be a copy.
+      ...(edit.removedObjectBodies
+        ? {
+          removedObjectBodies: edit.removedObjectBodies.map((entry) => (entry.objectId != null
+            ? { ...entry, objectId: resolveObjectId(entry.objectId, clones) }
+            : entry))
         }
         : {}),
       // Mesh repair and per-object process overrides are keyed by object id alone.

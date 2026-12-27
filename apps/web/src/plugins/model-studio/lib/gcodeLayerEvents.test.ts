@@ -114,3 +114,10 @@ test('reserves the greatest formatted Z even when sequential printing later rest
   assert.equal(maxGcodeLayerHeightReference([0.2, 43.25, 0.2, 12.4]), '43.25 mm')
   assert.equal(maxGcodeLayerHeightReference([]), null)
 })
+
+test('a filament change the slicer skipped for mixed nozzle sizes gets no marker', () => {
+  const events = { filamentChanges: [{ z: 0.4, filamentId: 2 }], projectFilaments: [{ id: 2, color: '#FF0000', nozzleDiameter: '0.2' }] }
+  assert.deepEqual(buildGcodeLayerEventMarkers([0.2, 0.4, 0.6], events), [])
+  const oneSize = { ...events, projectFilaments: [{ id: 2, color: '#FF0000', nozzleDiameter: null }] }
+  assert.equal(buildGcodeLayerEventMarkers([0.2, 0.4, 0.6], oneSize)[0]?.layer, 1)
+})

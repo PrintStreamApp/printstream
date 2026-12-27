@@ -51,14 +51,15 @@ import {
   type ThreeMfSettingsRepairReason
 } from '@printstream/shared'
 import {
+  MODEL_UNIT_MILLIMETRES,
   TEXT_INFO_DEFAULTS,
-  TEXT_INFO_DEFAULT_SURFACE_TYPE,
+  TEXT_INFO_DEFAULT_SURFACE_TYPE
 } from '@printstream/shared/three-mf'
 import { useFlushCalibration, useFlushDatasets } from './lib/flushDatasets'
 import { buildEditorSceneEdit } from './lib/editorSceneEditOutput'
-import { commitEditorObjectAssembly } from './lib/editorObjectAssembly'
+import { afterNextPaint } from '../../lib/afterNextPaint'
+import { useCancellableRun } from './useCancellableRun'
 import { performEditorDeleteShortcut } from './lib/editorDeleteShortcut'
-import { discardedHelperVolumeNotice } from './lib/editorGeometryActionMessages'
 import { changeEditorMemberTypes } from './lib/editorMemberChanges'
 import { useAuthBootstrapQuery } from '../../lib/authQuery'
 import { toast } from '../../lib/toast'
@@ -79,13 +80,16 @@ import { useEditorPreparation } from './useEditorPreparation'
 import { useEditorProjectSession } from './useEditorProjectSession'
 import { useSelectedMachineFlushContext } from './useSelectedMachineFlushContext'
 import { useEditorMaterialUsage } from './useEditorMaterialUsage'
+import { useEditorMixStop } from './useEditorMixStop'
 import { useEditorSettingsRepair } from './useEditorSettingsRepair'
 import type { FilamentConfigResolver } from '../../components/library/FilamentSettingsDialog'
 import { StickySectionHeader, StickySectionScope } from '../../components/library/StickySectionHeader'
 import { useEditorLayerHeightEditing } from './useEditorLayerHeightEditing'
 import { TextToolPanel } from './TextToolPanel'
 import { DEFAULT_TEXT, type TextToolValue } from './lib/textToolValue'
-import { changeEditorToolMode } from './lib/editorToolModeChange'
+import { plateMaxExtent } from './lib/textPrintVolume'
+import { standaloneTextInfo } from './lib/standaloneText'
+import { changeEditorToolMode, type ToolModePartTarget } from './lib/editorToolModeChange'
 import {
   findEditorAddedSvgPart,
   findEditorAddedTextPart,
@@ -94,26 +98,35 @@ import {
 import { buildTextPlacement as placeTextOnHost } from './lib/textPlacement'
 import { removeEditorText } from './lib/editorTextRemoval'
 import { useEditorTextLivePlacement } from './useEditorTextLivePlacement'
-import { useEditorTextHighlight } from './useEditorTextHighlight'
+import { useEditorSurfaceDragHighlight } from './useEditorSurfaceDragHighlight'
+import { useEditorPartReplacement } from './useEditorPartReplacement'
+import { useEditorSvgPlacement } from './useEditorSvgPlacement'
 import { useEditorTextCommit } from './useEditorTextCommit'
+import { useTextEditSteps } from './useTextEditSteps'
+import { useEditorTextHistorySync } from './useEditorTextHistorySync'
 import { useEditorToolModeLifecycle } from './useEditorToolModeLifecycle'
 import { useEditorPlateBandUniforms } from './useEditorPlateBandUniforms'
-import { useEditorRotationSnap } from './useEditorRotationSnap'
+import { useEditorGizmoSnap } from './useEditorGizmoSnap'
 import { useEditorPlaceOnFaceOverlay } from './useEditorPlaceOnFaceOverlay'
 import {
   BUNDLED_FAMILIES,
-  bundledFace,
   loadBundledFont,
+  loadedUserFaces,
   parsedFont,
+  textFaceFor,
   type TextFontFace
 } from './lib/textFonts'
 import { moveEditorPrimeTower } from './lib/primeTowerReach'
 import type { AddedPartSource } from './lib/addedParts'
+import { isSunkenBox } from './lib/bedRest'
+import { belongsToCut } from './lib/splitPartsToObject'
+import { watchPartHost as watchPartHostRest, type PartChange } from './lib/partHostRest'
 import { commitEditorPartVolume } from './lib/editorPartVolumeCommit'
 import { useEditorInstanceInsertion } from './useEditorInstanceInsertion'
 import { useEditorObjectListProcessSettings } from './useEditorObjectListProcessSettings'
 import { attachEditorPaintOverlay, effectiveEditorPaintCodes } from './lib/editorPaintOverlay'
 import {
+  VIEW_CUBE_CLEARANCE,
   VIEW_CUBE_EDGE_INSET,
   VIEW_CUBE_SIZE,
   viewCubeHint,
@@ -135,8 +148,10 @@ import {
   type EditorInstance,
   type EditorPlate,
   type EditorState,
+  type ReplacedFootprint,
   isObjectMarkedForRepair,
-  locateObjectForReveal
+  locateObjectForReveal,
+  svgArtworkParts
 } from './lib/editorModel'
 import { collectEditorHelperVolumes } from './lib/editorHelperVolumeCollection'
 import { LazyDialogBoundary } from '../../components/LazyDialogBoundary'
@@ -144,7 +159,7 @@ import { dialogPresentationProps } from '../../lib/dialogPresentation'
 import { useShowBedModel } from './lib/useShowBedModel'
 import { buildEditorGridLayout, EDITOR_GRID_GAP_PX } from './lib/editorChromeLayout'
 import { useEditorChromeLayout } from './useEditorChromeLayout'
-import { prepareEditorObjectTransform, writeBackEditorObjectTransform } from './lib/editorObjectTransformWriteback'
+import { writeBackEditorObjectTransform } from './lib/editorObjectTransformWriteback'
 import { useMirroredRef } from '../../hooks/useMirroredRef'
 import {
   createApiImportStore
@@ -159,6 +174,9 @@ import { useEditorInstanceSelectionActions } from './useEditorInstanceSelectionA
 import { createEditorIndependentCopyImports } from './lib/editorIndependentCopyImports'
 import { useEditorObjectDuplication } from './useEditorObjectDuplication'
 import { useEditorPartRemoval } from './useEditorPartRemoval'
+import { useEditorPartGrouping } from './useEditorPartGrouping'
+import { useEditorPartSplit } from './useEditorPartSplit'
+import { useEditorPartClone } from './useEditorPartClone'
 import { createEditorInstanceGroupBuilder } from './lib/editorInstanceGroup'
 import {
   type TextInteraction,
@@ -175,7 +193,9 @@ import {
   type SelectedTransform
 } from './editorGeometry'
 import { useEditorKeyboardShortcuts } from './useEditorKeyboardShortcuts'
+import { takeFocusOnOpen } from './lib/takeFocusOnOpen'
 import { useEditorManualTransforms } from './useEditorManualTransforms'
+import { useEditorAutoOrientOptions } from './useEditorAutoOrientOptions'
 import { useEditorObjectPlacement } from './useEditorObjectPlacement'
 import {
   AddObjectMenu,
@@ -184,8 +204,10 @@ import {
   PlateThumbnailStrip,
   SaveMenuButton,
   SliceMenuButton,
-  LiveTransformPanel
+  TOOL_PANEL_ANCHOR,
+  TOOL_PANEL_ROOM_PX
 } from './editorPanels'
+import { LiveTransformPanel } from './TransformPanel'
 import { PlateFilamentChangesSection, PlatePausesSection } from '../../components/library/PlateGcodeSections'
 import { editorMaterialsFromSliceConfig, type EditorMaterials } from './lib/editorMaterials'
 import { BrimEarsPanel } from './BrimEarsPanel'
@@ -197,7 +219,8 @@ import { EditorLayerHeightToolPanel } from './EditorLayerHeightToolPanel'
 import { SvgToolPanel } from './SvgToolPanel'
 import { detectSvgBackgroundPiece, svgHeightMm } from './lib/svgGeometry'
 import { useEditorSvgArtwork } from './useEditorSvgArtwork'
-import { commitEditorSvgArtwork } from './lib/editorSvgCommit'
+import { commitEditorSvgArtwork, savedPartBox } from './lib/editorSvgCommit'
+import { standaloneArtwork } from './lib/standaloneArtwork'
 import { commitEditorCut } from './lib/editorCutAction'
 import { EditorContextMenu } from './EditorContextMenu'
 import { EditorPartContextMenu } from './EditorPartContextMenu'
@@ -206,13 +229,27 @@ import { useEditorSelectionSession } from './useEditorSelectionSession'
 import { defaultEditorLayerHeightMm, firstEditorLayerHeightMm } from './lib/editorLayerHeightSettings'
 import { editorFilamentNozzleMap, editorInstanceNozzles } from './lib/editorNozzleReach'
 import { EditorPlacementWarnings, type EditorViewportIssue } from './EditorPlacementWarnings'
+import { useEditorReversedFaces } from './useEditorReversedFaces'
+import { useEditorPlateAdvice } from './useEditorPlateAdvice'
 import { useEditorByObjectLinkedCopyIssues } from './useEditorByObjectLinkedCopyIssues'
 import { useEditorSidebarSelectionActions } from './useEditorSidebarSelectionActions'
 import { useEditorFilamentSaveAuthoring } from './useEditorFilamentSaveAuthoring'
-import { computeEditorSelectedTransform as computeSelectedTransform } from './lib/editorSelectedTransform'
+import { computeEditorSelectedTransform, computeEditorSelectionTransform } from './lib/editorSelectedTransform'
+import { seatSelectionPivot } from './lib/selectionPivot'
+import { useEditorScaleCoordinates } from './useEditorScaleCoordinates'
+import { useEditorPrintHeight } from './useEditorPrintHeight'
+import { useEditorPartPlacement } from './useEditorPartPlacement'
+import { useEditorTouchSelection } from './useEditorTouchSelection'
+import { DirectorySelectionButton } from '../../components/DirectoryToolbar'
 import { renameEditorObjectInstances } from './lib/editorObjectRename'
 import { editorObjectProcessSettingsTarget } from './lib/editorObjectProcessSettings'
 import { editorPartProcessSettingsTarget } from './lib/editorPartProcessSettings'
+import { useEditorSettingsClipboard } from './useEditorSettingsClipboard'
+import { useEditorRejectedPlateTypes } from './useEditorRejectedPlateTypes'
+import { useEditorPrintSequence } from './useEditorPrintSequence'
+import { useArrangeSpacing, useArrangeTurnsModels } from '../../lib/arrangePreferences'
+import { materialChoicesForObjects } from './lib/objectMaterialChoices'
+import { likelyImportUnit } from './lib/importUnitGuess'
 import { useEditorProcessOverrideHydration } from './useEditorProcessOverrideHydration'
 import { useEditorSourceSceneHydration } from './useEditorSourceSceneHydration'
 import { useEditorPlateSceneQueries } from './useEditorPlateSceneQueries'
@@ -230,6 +267,7 @@ import { useEditorPlateEdits } from './useEditorPlateEdits'
 import { useEditorObjectOrdering } from './useEditorObjectOrdering'
 import { useEditorActivePlateBuild } from './useEditorActivePlateBuild'
 import { useEditorMaterialSceneSync } from './useEditorMaterialSceneSync'
+import { useEditorPrimeTowerPlacement } from './useEditorPrimeTowerPlacement'
 import { useEditorPrimeTowerSync } from './useEditorPrimeTowerSync'
 import { useEditorTransformSceneSync } from './useEditorTransformSceneSync'
 import type { EditorSliceRequest } from './lib/editorSlicePreparation'
@@ -249,10 +287,11 @@ import { PaintToolPanel } from './PaintToolPanel'
 import { SourceColorImportDialog } from './SourceColorImportDialog'
 import { supportsSourceColorGamma } from './lib/sourceColorImport'
 import { useEditorSourceColorImport } from './useEditorSourceColorImport'
-import { useEditorModelImportActions } from './useEditorModelImportActions'
+import { useEditorModelImportActions, type ReplaceTarget } from './useEditorModelImportActions'
 import { useEditorShellSplit } from './useEditorShellSplit'
 import { useEditorPartTypeChanges } from './useEditorPartTypeChanges'
 import { useEditorMaterialAssignments } from './useEditorMaterialAssignments'
+import { useEditorBrimEarTool } from './useEditorBrimEarTool'
 import { useEditorBrimEarActions } from './useEditorBrimEarActions'
 import { useEditorMeasurementOverlay } from './useEditorMeasurementOverlay'
 import { useEditorCutConnectorOverlay } from './useEditorCutConnectorOverlay'
@@ -260,6 +299,7 @@ import { useEditorCutPlanePreview } from './useEditorCutPlanePreview'
 import { useEditorCutConnectorSession } from './useEditorCutConnectorSession'
 import { replaceEditorGeometry, type SourceColorPaintCommit } from './lib/editorGeometryReplacement'
 import { useEditorHistory } from './useEditorHistory'
+import type { EditorViewAccess } from './lib/editorHistoryView'
 import { useEditorPaint } from './useEditorPaint'
 import { useEditorSave } from './useEditorSave'
 import type { EditorContentBasePin } from './lib/contentBasePin'
@@ -273,7 +313,7 @@ import { useEditorMachineSwitchWarnings } from './useEditorMachineSwitchWarnings
 import type { ProcessConfigResolver } from '../../components/ProcessSettingsDialog'
 import { ViewportBuildOverlay } from './ViewportBuildOverlay'
 import { EditorOpeningStatus } from './EditorOpeningStatus'
-import { joinSentences, tr, useTr } from '../../localization/i18n'
+import { tr, useTr } from '../../localization/i18n'
 // Same treatment: it pulls in the whole grid and is opened rarely, so it must not ride the
 // editor's own chunk.
 const ParameterTableDialogImpl = lazy(() => import('./ParameterTableDialog'))
@@ -460,7 +500,7 @@ interface EditorViewProps {
  * so the pending request decides where the staged import lands. Absent = add to the plate.
  */
 type ModelSourceRequest =
-  | { kind: 'replace'; key: string }
+  | ReplaceTarget
   | { kind: 'addPart'; key: string; subtype: SceneEditPartSubtype }
 
 /** Library-picker copy per {@link ModelSourceRequest} kind ('import' = no pending request). */
@@ -472,6 +512,10 @@ const LIBRARY_PICKER_COPY: Record<'import' | ModelSourceRequest['kind'], { title
   replace: {
     title: () => tr('editor.library-picker.replace-title'),
     description: () => tr('editor.library-picker.replace-description')
+  },
+  replacePart: {
+    title: () => tr('editor.library-picker.replace-title'),
+    description: () => tr('editor.library-picker.replace-part-description')
   },
   addPart: {
     title: () => tr('editor.library-picker.add-part-title'),
@@ -666,6 +710,8 @@ function EditorView({
     supportOnlyFilamentIds,
     unverifiedFilamentIds,
     paintCommittedRef,
+    sourcePaintByMesh,
+    paintRevision,
     setSourceScenesReadyFor
   } = useEditorMaterialUsage({ state, sliceConfig, platesQuery, projectSource, hasNoBaseFile })
   const hasMaterials = materials.options.length > 0
@@ -699,7 +745,7 @@ function EditorView({
     cutAxis, setCutAxis, cutOffset, setCutOffset, cutRange, setCutRange,
     cutKeepUpper, setCutKeepUpper, cutKeepLower, setCutKeepLower,
     cutOrientUpper, setCutOrientUpper, cutOrientLower, setCutOrientLower,
-    cutting, setCutting, cutMode, setCutMode, groove, setGroove,
+    cutMode, setCutMode, groove, setGroove,
     setCutObjectSize, grooveSizedForRef, clampedCutOffset,
     grooveSizeLimits, connectorSizeLimits
   } = useEditorCutConfiguration()
@@ -713,10 +759,8 @@ function EditorView({
     resetSlot: resetMeasureSlot,
     clear: clearMeasurement
   } = useEditorMeasurement(gizmoMode, activePlateIndex)
-  // Brim-ear tool: diameter (mm) of newly placed ears.
-  const [brimEarDiameter, setBrimEarDiameter] = useState(8)
-  const brimEarDiameterRef = useRef(brimEarDiameter)
-  brimEarDiameterRef.current = brimEarDiameter
+  // Diameter (mm) of newly placed brim ears, written by `useEditorBrimEarTool`.
+  const brimEarDiameterRef = useRef(8)
   // The single part currently holding the transform gizmo, of EITHER kind: a part baked into the
   // project's 3MF (addressed by its ORDINAL within the object) or a volume added this session
   // (addressed by its own key). The move/rotate/scale gizmo attaches to that part's mesh instead
@@ -820,6 +864,7 @@ function EditorView({
   const footprintCacheRef = useRef<PlacementFootprintCache>(new Map())
   const [importing, setImporting] = useState(false)
   const [libraryPickerOpen, setLibraryPickerOpen] = useState(false)
+  const partReplacementRef = useRef<ReturnType<typeof useEditorPartReplacement> | null>(null)
   const replaceWithStagedRef = useRef<(
     key: string,
     staged: StagedImport,
@@ -873,14 +918,15 @@ function EditorView({
   /** The object whose variable layer height is open. */
   const [editingLayerHeight, setEditingLayerHeight] = useState<{ key: string; objectId: number; name: string } | null>(null)
   /** Text tool form state, and the part being edited when reopening existing text. */
-  const [textTool, setTextTool] = useState<TextToolValue>({
-    text: DEFAULT_TEXT, family: BUNDLED_FAMILIES[0] ?? 'DejaVu Sans', bold: false, italic: false,
+  const textEdits = useTextEditSteps({
+    text: DEFAULT_TEXT, family: BUNDLED_FAMILIES[0] ?? 'DejaVu Sans', bold: TEXT_INFO_DEFAULTS.bold, italic: false,
     fontSize: TEXT_INFO_DEFAULTS.fontSize, thickness: TEXT_INFO_DEFAULTS.thickness,
     textGap: TEXT_INFO_DEFAULTS.textGap, rotateAngle: TEXT_INFO_DEFAULTS.rotateAngle,
     embeddedDepth: TEXT_INFO_DEFAULTS.embeddedDepth,
     surfaceMode: TEXT_INFO_DEFAULT_SURFACE_TYPE, operation: 'normal_part'
   })
-  const [textUserFaces, setTextUserFaces] = useState<TextFontFace[]>([])
+  const { applied: textTool, replace: setTextTool } = textEdits
+  const [textUserFaces, setTextUserFaces] = useState<TextFontFace[]>(loadedUserFaces)
   const [editingTextPartKey, setEditingTextPartKey] = useState<string | null>(null)
   const editingTextPartKeyRef = useRef<string | null>(null)
   editingTextPartKeyRef.current = editingTextPartKey
@@ -959,14 +1005,19 @@ function EditorView({
   }, [])
 
   // ---- Undo/redo history -----------------------------------------------------
+  // What undo brings back beside the scene; bound below, once the selection exists.
+  const historyViewRef = useRef<EditorViewAccess | null>(null)
   // Undo/redo stacks plus unsaved-edit ("dirty") tracking, and the material add/remove
   // wrapper, live in useEditorHistory; the component just feeds it the state refs/setters.
   const {
     dirtyRef,
+    captureSavePoint,
     markSaved,
     rebaseFilamentSources: rebaseHistoryFilamentSources,
     hasUnsavedChanges,
     revision: historyRevision,
+    projectRevisionRef,
+    noteProjectChange,
     canUndo,
     canRedo,
     undo,
@@ -974,7 +1025,10 @@ function EditorView({
     undoRef,
     redoRef,
     recordHistory,
+    applyInRun,
     recordHistoryRef,
+    restoreToken: historyRestoreToken,
+    restoreTokenRef: historyRestoreTokenRef,
     recordCombinedHistory,
     recordSliceConfigHistory,
     sliceConfigForPanel
@@ -984,6 +1038,8 @@ function EditorView({
     setSelectedKey,
     setActivePlateIndex,
     setRebuildToken,
+    viewRef: historyViewRef,
+    setStaleEmbeddedPlates,
     sliceConfig,
     usedFilamentIds,
     unverifiedFilamentIds,
@@ -1082,13 +1138,17 @@ function EditorView({
     initialSceneSettled,
     scenesByPlate,
     preferredSourceIndex: preferredPlateIndex,
+    materialCount: sliceConfig?.projectFilaments.length ?? null,
     stateRef,
     setState,
     setActivePlateIndex,
-    setRebuildToken
+    setRebuildToken,
+    noteProjectChange
   })
 
-  useEditorProcessOverrideHydration({ scenesByPlate, sliceConfigRef, stateRef, setState })
+  useEditorProcessOverrideHydration({
+    scenesByPlate, sliceConfigRef, stateRef, setState, canSeedObjects: sliceConfig?.perObjectSettings != null
+  })
 
   // The first plate seeds before the others arrive. Keep source materials guarded until all
   // scenes have been merged, including their object and part assignments and process overrides.
@@ -1149,14 +1209,20 @@ function EditorView({
     const host = chromeStripElement.parentElement
     if (!host) return
     const publish = () => {
-      host.style.setProperty('--editor-chrome-height', `${Math.ceil(chromeStripElement.getBoundingClientRect().height)}px`)
+      const strip = chromeStripElement.getBoundingClientRect()
+      const height = Math.ceil(strip.height)
+      host.style.setProperty('--editor-chrome-height', `${height}px`)
+      const fitsBeside = host.clientWidth - strip.width >= TOOL_PANEL_ROOM_PX
+      host.style.setProperty('--editor-tool-panel-top', `${fitsBeside ? 8 : height + 16}px`)
     }
     publish()
     const observer = new ResizeObserver(publish)
     observer.observe(chromeStripElement)
+    observer.observe(host)
     return () => {
       observer.disconnect()
       host.style.removeProperty('--editor-chrome-height')
+      host.style.removeProperty('--editor-tool-panel-top')
     }
   }, [chromeStripElement])
 
@@ -1188,13 +1254,15 @@ function EditorView({
   // Bound after `worldFootprintCenterFor` is declared (it reads the live scene groups, set up further
   // down). A ref, like `setGroupBrimEarMarkersRef`, so the replace path can ask where an instance
   // actually SITS without a circular declaration.
-  const worldFootprintCenterForRef = useRef<((key: string) => { x: number; y: number } | null) | null>(null)
+  const worldFootprintCenterForRef = useRef<((key: string) => ReplacedFootprint | null) | null>(null)
   // Maps instance key -> Three.js group, so selection/gizmo can find the object.
   const groupByKeyRef = useRef<Map<string, THREE.Group>>(new Map())
   // View-cube preset applier, rebound by the init effect once the camera exists.
   const applyViewPresetRef = useRef<((preset: ViewPreset) => void) | null>(null)
   // Frames the default Bambu-style home view (rebound by the init effect).
   const frameDefaultViewRef = useRef<(() => void) | null>(null)
+  // Frames the selection or the bed from the home view, for the Z key (rebound by the init effect).
+  const fitViewRef = useRef<((box: THREE.Box3 | null) => void) | null>(null)
   // True once the user manually orbits/pans, so auto-reframing on resize stops.
   const userAdjustedViewRef = useRef(false)
   // True while a camera orbit/pan or gizmo drag is in flight; background work
@@ -1220,6 +1288,7 @@ function EditorView({
     setExtraSelectedKeys,
     extraSelectedKeysRef,
     partSelection,
+    selectNewParts,
     setPartSelection,
     partSelectionRef,
     objectAnchorKeyRef,
@@ -1229,7 +1298,8 @@ function EditorView({
     toggleAdditiveSelection,
     toggleAdditiveSelectionRef,
     allSelectedKeys,
-    allSelectedKeysRef
+    allSelectedKeysRef,
+    rememberSelection
   } = useEditorSelectionSession({
     activePlateIndex,
     state,
@@ -1238,7 +1308,31 @@ function EditorView({
     setSelectedKey,
     setGizmoPart
   })
+  // A part on the gizmo is not a whole object, except for the body, which is the object's own.
+  const isWholeObjectSelected = selectedKey != null && extraSelectedKeys.length === 0
+    && (gizmoPart == null || gizmoPart.member.kind === 'body')
+  const { scaleCoordinates, scaleCoordinatesRef, offeredCoordinates, setScaleCoordinates } =
+    useEditorScaleCoordinates(gizmoMode, selectedKey != null, isWholeObjectSelected)
+  historyViewRef.current = {
+    plateIndex: activePlateIndex,
+    selectedKeys: allSelectedKeys,
+    select: (keys) => {
+      const current = allSelectedKeys()
+      if (keys.length === current.length && keys.every((key, index) => key === current[index])) return
+      selectExclusive(keys[0] ?? null)
+      setExtraSelectedKeys(keys.slice(1))
+    }
+  }
   partSelectedRef.current = partSelection != null || gizmoPart != null
+  const selectAllRef = useRef<() => void>(() => undefined)
+  const selectAllByTouch = useCallback(() => selectAllRef.current(), [])
+  const clearSelectionByTouch = useCallback(() => selectExclusive(null), [selectExclusive])
+  const { touchSelection, isTouchSelectingRef } = useEditorTouchSelection({
+    objectCount: activePlate?.instances.length ?? 0,
+    selectedCount: selectedKey ? extraSelectedKeys.length + 1 : 0,
+    selectAll: selectAllByTouch,
+    clearSelection: clearSelectionByTouch
+  })
   // Latest gizmo mode for non-React pointer/keyboard handlers.
   const gizmoModeRef = useRef<GizmoMode>(gizmoMode)
   gizmoModeRef.current = gizmoMode
@@ -1263,7 +1357,9 @@ function EditorView({
     contextMenuListboxRef,
     contextMenuOpenRef,
     suppressEditorEscapeRef
-  } = useEditorContextMenuSession({ allSelectedKeysRef, selectExclusiveRef })
+  } = useEditorContextMenuSession({
+    selectedKeyRef, partSelectionRef, gizmoPartRef, allSelectedKeysRef, selectExclusiveRef
+  })
 
   // Latest panel-sync + rotation-readout callbacks for non-React handlers.
   const syncSelectedTransformRef = useRef<((object: THREE.Object3D) => void) | null>(null)
@@ -1271,6 +1367,9 @@ function EditorView({
   // Setter published by the isolated LiveTransformPanel so drag-frequency readout updates bypass
   // EditorView's render (and the many-part sidebar). Null while no transform readout is mounted.
   const transformReadoutSetterRef = useRef<((value: SelectedTransform | null) => void) | null>(null)
+  const transformReadoutLatestRef = useRef<{ seed: SelectedTransform | null; value: SelectedTransform } | null>(null)
+  const selectedTransformRef = useRef(selectedTransform)
+  selectedTransformRef.current = selectedTransform
   setRotationReadoutRef.current = setRotationReadout
   const regenerateActiveThumbnailRef = useRef<(() => void) | null>(null)
 
@@ -1407,18 +1506,20 @@ function EditorView({
   const [textInteraction, setTextInteraction] = useState<TextInteraction>('idle')
   const setTextInteractionRef = useRef(setTextInteraction)
   setTextInteractionRef.current = setTextInteraction
-  /** The text part's mesh, so the scene can hit-test IT rather than the whole model. */
-  const textMeshRef = useRef<THREE.Mesh | null>(null)
+  /** The meshes of the text or artwork being edited, so the scene can hit-test THEM rather than the whole model. */
+  const grabMeshesRef = useRef<readonly THREE.Mesh[]>([])
+  const endSurfaceDragRef = useRef<(() => void) | null>(null)
   const reseatSettleRef = useRef<number | undefined>(undefined)
   const {
-    svgTool, setSvgTool, svgArtwork, svgFileName, svgMarkup, svgEmptyReason,
+    svgTool, setSvgTool, svgArtwork, svgFileName, svgMarkup, svgEmptyReason, svgColorRegionAspect,
     reeditSvgRef, reeditSvgCount, archiveEntriesRef, svgInputRef,
     chooseFile: handleChooseSvgFile,
     fileChosen: handleSvgFileChosen,
     reopenArtwork: reopenSvgArtwork,
+    continueEditing: continueSvgEditing,
     clearReedit: clearSvgReedit
   } = useEditorSvgArtwork({
-    active: gizmoMode === 'svg', projectSourceRef, stateRef, setImporting
+    active: gizmoMode === 'svg', projectSourceRef, stateRef, setImporting, restoreToken: historyRestoreToken
   })
   /**
    * The BAKED part the open tool is re-editing, and which its first apply must therefore replace.
@@ -1430,7 +1531,7 @@ function EditorView({
    * leaves the project untouched.
    */
   const reeditBakedPartRef = useRef<{ hostId: number; partIndex: number; transform: number[] } | null>(null)
-  const applyTextPartRef = useRef<(() => Promise<void>) | null>(null)
+  const applyTextPartRef = useRef<((options?: { isDragged?: boolean }) => Promise<void>) | null>(null)
 
   /** Persist an added part or baked part after its gizmo drag. */
   const writeBackPartMesh = useCallback((mesh: THREE.Object3D) => {
@@ -1519,11 +1620,11 @@ function EditorView({
   const writeBackGroupTransform = useCallback((group: THREE.Object3D) => {
     writeBackEditorObjectTransform(stateRef.current, group)
   }, [])
-  const bakeExactMatrix = useCallback((group: THREE.Object3D) => {
-    prepareEditorObjectTransform(stateRef.current, group)
-  }, [])
-  const bakeExactMatrixRef = useRef(bakeExactMatrix)
-  bakeExactMatrixRef.current = bakeExactMatrix
+
+  /** Call before a part changes; the returned function puts its object back on the bed afterwards. */
+  const watchPartHost = useCallback((part: THREE.Object3D, change: PartChange) => watchPartHostRest({
+    state: stateRef.current, groupByKey: groupByKeyRef.current, writeBackGroupTransform
+  }, part, change), [writeBackGroupTransform])
 
   // Initialize renderer/camera/controls once a container exists (the scene effect lives
   // in useEditorScene; EditorView still owns the refs/callbacks it reads).
@@ -1542,6 +1643,7 @@ function EditorView({
     primeTowerObjRef,
     applyViewPresetRef,
     frameDefaultViewRef,
+    fitViewRef,
     framedViewKeyRef,
     userAdjustedViewRef,
     viewDistanceRef,
@@ -1555,16 +1657,19 @@ function EditorView({
     allSelectedKeysRef,
     selectExclusiveRef,
     toggleAdditiveSelectionRef,
+    isTouchSelectingRef,
+    rememberSelection,
+    scaleCoordinatesRef,
     gizmoPartRef,
     setGizmoPart,
     setSelectionHighlightRef,
     gizmoModeRef,
     setGizmoModeRef,
     multiPivotRef,
-    bakeExactMatrixRef,
     syncSelectedTransformRef,
     setRotationReadoutRef,
     writeBackPartMeshRef,
+    watchPartHost,
     activePaintChannelRef,
     paintBrushModeRef,
     paintBrushRadiusRef,
@@ -1573,7 +1678,8 @@ function EditorView({
     applyPaintStrokeRef,
     previewPaintRegionRef,
     placeTextAtRef,
-    textMeshRef,
+    endSurfaceDragRef,
+    grabMeshesRef,
     setTextInteractionRef,
     cutConnectorModeRef,
     cutConnectorTargetsRef,
@@ -1606,11 +1712,35 @@ function EditorView({
   // High-frequency path (drag / gizmo): push live values straight into the isolated LiveTransformPanel
   // via its setter ref, so a drag never re-renders EditorView (and the many-part sidebar). Selection
   // changes seed the panel through `selectedTransform` state instead (the low-frequency effect below).
+  /** The selected objects in the scene, the primary one first. */
+  const selectedGroups = useCallback(
+    () => allSelectedKeysRef.current().flatMap((key) => groupByKeyRef.current.get(key) ?? []),
+    [allSelectedKeysRef]
+  )
+  /** What the transform panel shows for a part, for one object, or for all the selected ones. */
+  const readSelectedTransform = useCallback((object: THREE.Object3D): SelectedTransform | null => {
+    const groups = selectedGroups()
+    if (groups.length > 1 && groups.includes(object as THREE.Group)) return computeEditorSelectionTransform(groups)
+    return computeEditorSelectedTransform(object, {
+      coordinates: scaleCoordinatesRef.current,
+      withSize: gizmoModeRef.current === 'scale'
+    })
+  }, [scaleCoordinatesRef, selectedGroups])
   const syncSelectedTransform = useCallback((object: THREE.Object3D) => {
-    const value = computeSelectedTransform(object)
-    if (value) transformReadoutSetterRef.current?.(value)
-  }, [])
+    const value = readSelectedTransform(object)
+    if (!value) return
+    transformReadoutLatestRef.current = { seed: selectedTransformRef.current, value }
+    transformReadoutSetterRef.current?.(value)
+  }, [readSelectedTransform])
   syncSelectedTransformRef.current = syncSelectedTransform
+  /** After an edit by field, key or menu: the panel follows, and so does the gizmo, which no drag moved. */
+  const syncAfterEdit = useCallback((object: THREE.Object3D) => {
+    syncSelectedTransform(object)
+    const mode = gizmoModeRef.current
+    if (multiPivotRef.current && isTransformGizmoMode(mode)) {
+      seatSelectionPivot(multiPivotRef.current, selectedGroups(), mode, scaleCoordinatesRef.current)
+    }
+  }, [scaleCoordinatesRef, selectedGroups, syncSelectedTransform])
 
   // Rebuild the viewport whenever the active plate changes or its instance set
   // changes (add/remove/duplicate). Gizmo drags mutate Three.js groups directly,
@@ -1679,16 +1809,17 @@ function EditorView({
       groups: groupByKeyRef.current,
       part: gizmoPart,
       mode: gizmoMode,
+      scaleCoordinates,
       pivotProxy: multiPivotRef.current,
       allSelectedKeys: () => allSelectedKeysRef.current(),
       setSelectionHighlight: (group) => { setSelectionHighlightRef.current?.(group) },
-      computeSelectedTransform,
+      computeSelectedTransform: readSelectedTransform,
       setSelectedTransform
     })
     // `extraSelectedKeys` triggers a pivot refresh even though the controller reads live refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedKey, gizmoMode, gizmoPart, extraSelectedKeys,
-    computeSelectedTransform, addedPartMeshVersion])
+    readSelectedTransform, scaleCoordinates, addedPartMeshVersion])
 
   reattachGizmoRef.current = reattachGizmo
 
@@ -1761,7 +1892,7 @@ function EditorView({
     rebuildToken
   })
 
-  useEditorRotationSnap(gizmoMode, transformRef)
+  useEditorGizmoSnap(gizmoMode, transformRef)
 
   const { regenerateActivePlateThumbnail, captureAllPlateThumbnails } = useEditorPlateThumbnails({
     state,
@@ -1776,7 +1907,9 @@ function EditorView({
     setPlateThumbnails,
     staleEmbeddedPlates,
     setStaleEmbeddedPlates,
-    regenerateActiveThumbnailRef
+    regenerateActiveThumbnailRef,
+    embeddedThumbnailUrl: embeddedPlateThumbnailUrl,
+    isActivePlateBuilt: sceneReady && !viewportBuilding
   })
 
   // ---- State mutations -------------------------------------------------------
@@ -1804,7 +1937,6 @@ function EditorView({
     transformSyncToken,
     stateRef,
     groupByKeyRef,
-    setRebuildToken,
     recomputeWarningsRef,
     regenerateActiveThumbnailRef
   })
@@ -1819,12 +1951,14 @@ function EditorView({
     regenerateActiveThumbnailRef
   })
 
+  useEditorRejectedPlateTypes(state, setState, targetPrinterModel)
   useEditorPrimeTowerSync({
     state,
     stateRef,
     activePlateIndex,
     projectFilamentCount: sliceConfig?.projectFilaments.length ?? platesQuery.data?.projectFilaments.length ?? 0,
     bakedPlates: platesQuery.data?.plates,
+    sourcePaintByMesh,
     sceneReady,
     rebuildToken,
     plateRootRef,
@@ -1833,6 +1967,19 @@ function EditorView({
     towerRequiredRef,
     projectFilamentCountRef,
     computePrimeTowerHeightRef
+  })
+  useEditorPrimeTowerPlacement({
+    state,
+    activePlateIndex,
+    projectFilamentCount: sliceConfig?.projectFilaments.length ?? platesQuery.data?.projectFilaments.length ?? 0,
+    bakedPlates: platesQuery.data?.plates,
+    sourcePaintByMesh,
+    printerModel: targetPrinterModel ?? null,
+    isActivePlateBuilt: sceneReady && !viewportBuilding,
+    groupByKeyRef,
+    pendingScenePlatesRef,
+    setState,
+    noteProjectChange
   })
 
   const {
@@ -1851,6 +1998,7 @@ function EditorView({
     gizmoPartRef,
     gizmoModeRef,
     allSelectedKeysRef,
+    isTouchSelectingRef,
     selectExclusive,
     toggleAdditiveSelection,
     setSelectedKey,
@@ -1968,6 +2116,8 @@ function EditorView({
   const {
     pending: sourceColorImport,
     canAppend: canAppendSourceColors,
+    materials: sourceColorMaterials,
+    mixComponents: sourceColorMixComponents,
     queueSourceColorMapping,
     applySourceColors: handleApplySourceColors,
     skipSourceColors: handleSkipSourceColors,
@@ -1977,16 +2127,28 @@ function EditorView({
     filaments: materials.options,
     materialOptionIds: sliceConfig?.filamentMaterialOptionIds ?? null,
     onAddFilament: sliceConfig?.onAddFilament,
+    mixSource: sliceConfig,
     recordCombinedHistory,
+    setState,
     addStagedImport,
     replaceWithStagedRef
   })
 
   /** Add immediately unless the source-colour mapper takes ownership of the staged import. */
   const addOrMapStagedImport = useCallback(async (staged: StagedImport) => {
-    if (await queueSourceColorMapping(staged, { kind: 'add' })) return false
-    return addStagedImport(staged)
-  }, [addStagedImport, queueSourceColorMapping])
+    const unit = likelyImportUnit(staged)
+    const convert = unit !== null && await confirm({
+      title: tr('editor.import.tiny-title'),
+      description: unit === 'meter'
+        ? tr('editor.import.tiny-metres', { name: staged.name })
+        : tr('editor.import.tiny-inches', { name: staged.name }),
+      confirmLabel: tr('editor.import.tiny-convert'),
+      cancelLabel: tr('editor.import.tiny-keep')
+    })
+    const scale = convert ? MODEL_UNIT_MILLIMETRES[unit] : undefined
+    if (await queueSourceColorMapping(staged, { kind: 'add', scale })) return false
+    return addStagedImport(staged, undefined, { scale })
+  }, [addStagedImport, confirm, queueSourceColorMapping, tr])
 
   const clearModelRequest = useCallback(() => setModelRequest(null), [])
   const {
@@ -2001,7 +2163,8 @@ function EditorView({
     clearModelRequest,
     addOrMapStagedImport,
     queueSourceColorMapping,
-    replaceWithStagedRef
+    replaceWithStagedRef,
+    partReplacementRef
   })
 
   /** Bind the current editor state to helper-volume collection for geometry replacement flows. */
@@ -2010,9 +2173,16 @@ function EditorView({
     [stateRef]
   )
 
+  const { busy: cutting, progress: cutProgress, start: startCut, cancel: cancelCut } =
+    useCancellableRun(gizmoMode === 'cut', projectRevisionRef)
+
   /** Commit one Cut gesture through its focused staging and state controller. */
-  const handlePerformCut = useCallback(async () => {
+  const handlePerformCut = useCallback(() => startCut(async (run) => {
+    // The cut itself is worked out on this thread, so let the busy state show first.
+    await afterNextPaint()
     await commitEditorCut({
+      run,
+      resolveFilamentId: resolveColorFilamentIdRef.current,
       selectedKey,
       activePlateIndex,
       stateRef,
@@ -2036,10 +2206,11 @@ function EditorView({
       invalidateAddedParts: () => setAddedPartMeshVersion((version) => version + 1),
       rebuildScene: () => setRebuildToken((token) => token + 1),
       selectReplacement: setSelectedKey,
-      closeCutTool: () => setGizmoMode('translate'),
-      setCutting
+      closeCutTool: () => setGizmoMode('translate')
     })
-  }, [selectedKey, activePlateIndex, cutMode, groove, activeConnectors, activeProblems, cutAxis, clampedCutOffset, cutKeepLower, cutKeepUpper, cutOrientLower, cutOrientUpper, collectHelperVolumesFor, recordHistoryRef, importStore, setAddedPartMeshVersion, setCutting])
+  }, (error) => {
+    toast.error(error instanceof Error ? error.message : tr('editor.cut.failed'))
+  }), [startCut, tr, selectedKey, activePlateIndex, cutMode, groove, activeConnectors, activeProblems, cutAxis, clampedCutOffset, cutKeepLower, cutKeepUpper, cutOrientLower, cutOrientUpper, collectHelperVolumesFor, recordHistoryRef, importStore, setAddedPartMeshVersion])
 
   const {
     handleExportMergedDownload,
@@ -2113,16 +2284,20 @@ function EditorView({
       groupByKey: groupByKeyRef.current,
       importStore,
       projectFilamentCount: () => sliceConfigRef.current?.projectFilaments?.length ?? 0,
+      projectMaterials: () => sourceColorMaterials,
       recordHistory: () => { recordHistoryRef.current?.() },
       addInstance: addInstanceToActivePlate,
       publishBakedState: (current) => setState({ ...current }),
       refreshAddedPartMeshes,
+      watchArtworkHost: (group) => watchPartHost(group, 'reshape'),
       regenerateThumbnail: () => { regenerateActiveThumbnailRef.current?.() },
+      keepEditing: continueSvgEditing,
       closeTool: () => setGizmoMode(RESTING_GIZMO_MODE),
       setImporting
     })
-  }, [activePlateIndex, addInstanceToActivePlate, archiveEntriesRef, importStore, recordHistoryRef,
-    reeditSvgRef, refreshAddedPartMeshes, selectedKeyRef, svgArtwork, svgFileName, svgMarkup, svgTool])
+  }, [activePlateIndex, addInstanceToActivePlate, archiveEntriesRef, continueSvgEditing, importStore, recordHistoryRef,
+    reeditSvgRef, refreshAddedPartMeshes, selectedKeyRef, sourceColorMaterials, svgArtwork, svgFileName, svgMarkup, svgTool,
+    watchPartHost])
 
 
   /** Change the volume type of a whole selected part set in one history step. */
@@ -2169,6 +2344,7 @@ function EditorView({
   // Mesh boolean (both of Studio's target modes). Its state, rules and the two apply paths live in
   // `useEditorMeshBoolean`; everything below just renders them.
   const meshBoolean = useEditorMeshBoolean({
+    resolveFilamentIdRef: resolveColorFilamentIdRef,
     gizmoMode,
     setGizmoMode,
     selectedKey,
@@ -2180,6 +2356,7 @@ function EditorView({
     setState,
     importStore,
     recordHistoryRef,
+    projectRevisionRef,
     collectHelperVolumesFor,
     rotorOf,
     nextInstanceKey,
@@ -2208,6 +2385,7 @@ function EditorView({
     setState,
     importStore,
     paint,
+    projectRevisionRef,
     rotorOf,
     nextInstanceKey,
     recordHistoryRef,
@@ -2221,37 +2399,6 @@ function EditorView({
     addedPartMeshVersion
   })
 
-
-  /** Assemble selected objects into one import-backed instance with recoverable shells. */
-  const handleAssembleSelection = useCallback(async () => {
-    const keys = allSelectedKeysRef.current()
-    if (keys.length < 2) return
-    setImporting(true)
-    try {
-      const result = await commitEditorObjectAssembly({
-        keys,
-        plateIndex: activePlateIndex,
-        stateRef,
-        groups: groupByKeyRef.current,
-        importStore,
-        countHelperVolumes: (instance, group) => collectHelperVolumesFor(instance, group).length,
-        updatePlates
-      })
-      if (!result) return
-      setExtraSelectedKeys([])
-      setSelectedKey(result.key)
-      setGizmoMode('translate')
-      toast.success(joinSentences([
-        tr('editor.objects.assembled', { count: result.count }),
-        discardedHelperVolumeNotice(result.discardedHelpers)
-      ]))
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : tr('editor.objects.assemble-failed'))
-    } finally {
-      setImporting(false)
-    }
-  }, [activePlateIndex, tr, updatePlates, importStore, collectHelperVolumesFor,
-    allSelectedKeysRef, setExtraSelectedKeys])
 
   useInitialLibraryImport({
     fileId: isNewProjectScaffold ? initialImportFileId : undefined,
@@ -2291,18 +2438,6 @@ function EditorView({
   }), [updatePlates, importStore, setExtraSelectedKeys])
   replaceWithStagedRef.current = handleReplaceWithStaged
 
-  const { handleSplitToObjects, handleSplitToParts } = useEditorShellSplit({
-    activePlateIndex,
-    stateRef,
-    groupByKeyRef,
-    importStore,
-    countHelperVolumes: (instance, group) => collectHelperVolumesFor(instance, group).length,
-    updatePlates,
-    setSelectedKey,
-    setImporting,
-    replaceWithStagedRef
-  })
-
   /** The whole selection when `key` belongs to it, else just `key`. */
   const selectionFor = useCallback((key: string): string[] => {
     const selection = allSelectedKeysRef.current()
@@ -2317,6 +2452,94 @@ function EditorView({
     getPerObjectSettings: () => sliceConfigRef.current?.perObjectSettings,
     onImportsChanged: () => setAddedPartMeshVersion((version) => version + 1)
   }), [stateRef, importStore, sliceConfigRef, setAddedPartMeshVersion])
+
+  /** Show a state whose objects or parts were rebuilt by a geometry action. */
+  const publishGeometry = useCallback((next: EditorState) => {
+    stateRef.current = next
+    setState(next)
+    refreshAddedPartMeshes()
+    setRebuildToken((token) => token + 1)
+    regenerateActiveThumbnailRef.current?.()
+  }, [refreshAddedPartMeshes])
+
+  const { handleSplitToObjects, handleSplitToParts } = useEditorShellSplit({
+    activePlateIndex,
+    stateRef,
+    groupByKeyRef,
+    importStore,
+    resolveFilamentIdRef: resolveColorFilamentIdRef,
+    processOverrides: independentCopyImports,
+    recordHistory,
+    publishGeometry,
+    selectExclusive,
+    setImporting
+  })
+
+  partReplacementRef.current = useEditorPartReplacement({
+    activePlateIndex,
+    stateRef,
+    groupByKeyRef,
+    selectedKeyRef,
+    importStore,
+    resolveFilamentIdRef: resolveColorFilamentIdRef,
+    projectRevisionRef,
+    confirm,
+    recordHistory,
+    publishGeometry,
+    selectNewParts
+  })
+
+  const { handleAssembleSelection, partSelectionMergeable, handleMergeParts, partSelectionPrinted, findPartOwner } = useEditorPartGrouping({
+    activePlateIndex,
+    stateRef,
+    groupByKeyRef,
+    selectedKeyRef,
+    allSelectedKeysRef,
+    importStore,
+    resolveFilamentIdRef: resolveColorFilamentIdRef,
+    processOverrides: independentCopyImports,
+    projectRevisionRef,
+    recordHistory,
+    publishGeometry,
+    selectExclusive,
+    selectNewParts,
+    setImporting
+  })
+  const splitSelectedParts = (objectId: number, members: readonly PartMember[]) => {
+    const owner = findPartOwner(objectId)
+    if (owner) void handleSplitToParts(owner.key, members)
+  }
+
+  const handleCloneParts = useEditorPartClone({
+    activePlateIndex,
+    stateRef,
+    groupByKeyRef,
+    selectedKeyRef,
+    importStore,
+    promptText,
+    recordHistory,
+    setState,
+    setImporting,
+    selectNewParts,
+    refreshAddedPartMeshes,
+    regenerateThumbnailRef: regenerateActiveThumbnailRef
+  })
+
+  const { partSelectionSplittable, handleSplitParts } = useEditorPartSplit({
+    activePlateIndex,
+    stateRef,
+    groupByKeyRef,
+    selectedKeyRef,
+    importStore,
+    independentCopyImports,
+    recordHistory,
+    setState,
+    setImporting,
+    setRebuildToken,
+    selectExclusive,
+    refreshAddedPartMeshes,
+    regenerateThumbnailRef: regenerateActiveThumbnailRef
+  })
 
   const { handleDuplicate, handleCloneWithCount, linkedCopyCountFor, handleMakeIndependent, handleMakeCopiesIndependent } = useEditorObjectDuplication({
     activePlateIndex,
@@ -2341,23 +2564,7 @@ function EditorView({
     sliceConfig,
     resolveProcessConfig
   })
-  const viewportIssues = useMemo<EditorViewportIssue[]>(() => [
-    ...placementWarnings,
-    ...linkedCopyIssues.map((issue) => ({
-      key: `linked-copies:${issue.key}`,
-      selectKey: issue.key,
-      name: issue.name,
-      issues: [issue.summary],
-      fix: { label: tr('editor.placement.make-copies-independent'), onApply: () => handleMakeCopiesIndependent(issue.instanceKeys) }
-    }))
-  ], [placementWarnings, linkedCopyIssues, handleMakeCopiesIndependent, tr])
-  // Dismissing the panel hides the CURRENT set of issues (keyed by the same JSON signature the
-  // validator dedupes on, plus the linked-copy issues); any change to the set shows it again.
-  const viewportIssuesSig = useMemo(
-    () => JSON.stringify({ placement: placementWarnings, linkedCopies: linkedCopyIssues }),
-    [placementWarnings, linkedCopyIssues]
-  )
-  const viewportIssuesVisible = viewportIssues.length > 0 && viewportIssuesSig !== dismissedWarningsSig
+  const reversedFaceKeys = useEditorReversedFaces(groupByKeyRef, viewportBuilding, activePlate)
 
   const {
     handleDelete,
@@ -2378,6 +2585,8 @@ function EditorView({
     setGizmoPart,
     objectAnchorKeyRef
   })
+
+  selectAllRef.current = handleSelectAllObjects
 
   // The whole selection (primary + multi-select extras), kept in a ref for the keyboard hook.
   const selectionKeysRef = useRef<string[]>([])
@@ -2477,6 +2686,10 @@ function EditorView({
     if (target) setEditingPart(target)
   }, [partSelectionRef])
 
+  const { objectSettingsActions, partSettingsActions } = useEditorSettingsClipboard({
+    state, setState, perObject, recordHistory, recordSliceConfigHistory
+  })
+
   const {
     setObjectHeightRanges,
     setObjectLayerHeightProfile,
@@ -2518,13 +2731,17 @@ function EditorView({
     return instance != null && addedPartHostId(instance) != null
   }, [selectedKey, activePlate, editingTextObjectKey, editingTextHostKey])
 
-  /** Route rail changes through the selected tool's session and history policy. */
-  const handleGizmoModeChange = useCallback((mode: GizmoMode) => {
+  /**
+   * Route rail changes through the selected tool's session and history policy.
+   *
+   * @param part the part to open instead of the selection, for the part menu's Edit text and Edit SVG,
+   *   which act on the row they were opened from before the selection has caught up with it
+   */
+  const handleGizmoModeChange = useCallback((mode: GizmoMode, part?: ToolModePartTarget) => {
+    const target: ToolModePartTarget = part ?? { selectedKey, selectedBakedPart, selectedAddedPartKey }
     changeEditorToolMode({
       mode,
-      selectedKey,
-      selectedBakedPart,
-      selectedAddedPartKey,
+      ...target,
       activePlateRef,
       reeditBakedPartRef,
       editingTextSurfaceRef,
@@ -2536,7 +2753,15 @@ function EditorView({
       findAddedSvgPart: (partKey) => findEditorAddedSvgPart(stateRef.current, partKey),
       findAddedTextPart: (partKey) =>
         findEditorAddedTextPart(stateRef.current, activePlateRef.current, partKey),
-      reopenSvgArtwork,
+      findStandaloneArtwork: (key) => standaloneArtwork(
+        stateRef.current, activePlateRef.current?.instances.find((entry) => entry.key === key)
+      ),
+      reopenSvgArtwork: (record, hostId, operation, savedPartIndex) => {
+        // Read before anything is replaced: a record BambuStudio wrote does not say how wide the part is.
+        const group = target.selectedKey ? groupByKeyRef.current.get(target.selectedKey) : null
+        const box = group && savedPartIndex != null ? savedPartBox(group, savedPartIndex) : null
+        return reopenSvgArtwork(record, hostId, operation, box ? box.max.x - box.min.x : null)
+      },
       clearSvgReedit,
       recordHistory: () => { recordHistoryRef.current?.() },
       setTextTool,
@@ -2547,15 +2772,29 @@ function EditorView({
     })
   }, [selectedKey, openLayerHeightFor, selectedAddedPartKey, textTool,
     recordHistoryRef, setEditingTextHost, setEditingTextObject,
-    selectedBakedPart, reopenSvgArtwork, clearSvgReedit])
+    selectedBakedPart, reopenSvgArtwork, clearSvgReedit, setTextTool])
 
-  useEditorTextHighlight({
-    mode: gizmoMode,
-    partKey: editingTextPartKey,
+  const openArtworkIsObject = gizmoMode === 'svg' && reeditSvgCount > 0
+    && standaloneArtwork(state, state?.plates.flatMap((plate) => plate.instances)
+      .find((entry) => addedPartHostId(entry) === reeditSvgRef.current?.hostId)) != null
+  /** What the open Text or SVG tool lets the pointer drag over the model. */
+  const grabbedMembers = useMemo((): PartMember[] => {
+    if (gizmoMode === 'text') return editingTextPartKey ? [{ kind: 'added', key: editingTextPartKey }] : []
+    const artwork = reeditSvgRef.current
+    if (gizmoMode !== 'svg' || !artwork || reeditSvgCount === 0) return []
+    // An object that is the artwork has no surface to drag it over.
+    if (openArtworkIsObject) return []
+    return svgArtworkParts(stateRef.current, artwork.hostId, artwork.entryPath)
+    // The artwork lives in a ref and the parts are changed in place; these say when either moved.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gizmoMode, editingTextPartKey, reeditSvgCount, openArtworkIsObject, addedPartMeshVersion, rebuildToken, historyRestoreToken])
+
+  useEditorSurfaceDragHighlight({
+    members: grabbedMembers,
     selectedKey,
     hostKeyRef: editingTextHostKeyRef,
     groupByKeyRef,
-    meshRef: textMeshRef,
+    meshesRef: grabMeshesRef,
     interaction: textInteraction,
     meshVersion: addedPartMeshVersion
   })
@@ -2589,8 +2828,7 @@ function EditorView({
    * the bold/italic fallback and the user-face lookup were four statements duplicated verbatim.
    */
   const resolveTextFace = useCallback(async () => {
-    const userFace = textUserFaces.find((face) => face.family === textTool.family)
-    const face = userFace ?? bundledFace(textTool.family, textTool.bold, textTool.italic)
+    const face = textFaceFor(textTool.family, textTool.bold, textTool.italic, textUserFaces)
     if (!face || textTool.text.trim().length === 0) return null
     return { face, font: parsedFont(face.id) ?? await loadBundledFont(face) }
   }, [textTool, textUserFaces])
@@ -2624,15 +2862,28 @@ function EditorView({
     stateRef,
     pointedRef: editingTextSurfaceRef,
     settleRef: reseatSettleRef,
+    restoreToken: historyRestoreToken,
     commitRef: applyTextPartRef,
     buildPlacement: buildTextPlacement
   })
   reseatDraggedTextRef.current = reseatDraggedText
-  placeTextAtRef.current = placeTextAt
+  const { placeArtworkAt, endArtworkDrag } = useEditorSvgPlacement({
+    artworkRef: reeditSvgRef,
+    stateRef,
+    selectedKeyRef,
+    groupByKeyRef,
+    activePlateRef,
+    importStore,
+    refreshAddedPartMeshes,
+    watchPartHost
+  })
+  placeTextAtRef.current = gizmoMode === 'svg' ? placeArtworkAt : placeTextAt
+  endSurfaceDragRef.current = gizmoMode === 'svg' ? endArtworkDrag : null
 
   const { applyTextPart, loadTextFontFile } = useEditorTextCommit({
     mode: gizmoMode,
     value: textTool,
+    isUnfinished: textEdits.isUnfinished,
     stateRef,
     activePlateIndex,
     hostKeyRef: editingTextHostKeyRef,
@@ -2658,10 +2909,30 @@ function EditorView({
     setState,
     refreshAddedPartMeshes,
     regenerateThumbnailRef: regenerateActiveThumbnailRef,
+    recordHistory,
+    restoreTokenRef: historyRestoreTokenRef,
     setUserFaces: setTextUserFaces,
-    setValue: setTextTool
+    editValue: textEdits.edit,
+    settleValue: textEdits.settle
   })
   applyTextPartRef.current = applyTextPart
+
+  useEditorTextHistorySync({
+    mode: gizmoMode,
+    restoreToken: historyRestoreToken,
+    value: textTool,
+    stateRef,
+    activePlateIndex,
+    editingPartKey: editingTextPartKey,
+    editingObjectKey: editingTextObjectKey,
+    selectedKey,
+    pointedRef: editingTextSurfaceRef,
+    loadedValueRef: textApplyLoadedRef,
+    setValue: setTextTool,
+    dropEdits: textEdits.drop,
+    setEditingObject: setEditingTextObject,
+    setMode: setGizmoMode
+  })
 
   useEditorToolModeLifecycle({
     mode: gizmoMode,
@@ -2674,23 +2945,48 @@ function EditorView({
     groupByKeyRef,
     textPartKey: editingTextPartKey,
     textHostKey: editingTextHostKey,
+    isTextUnfinished: textEdits.isUnfinished,
     textSettleRef: reseatSettleRef,
     clearTextPart: setEditingTextPartKey,
     clearTextHost: setEditingTextHost
   })
 
-  const { handleArrangeAll, handleFillBedWithCopies } = useEditorPlatePacking({
+  const printSequence = useEditorPrintSequence({
+    plate: activePlate, sliceConfig, resolveProcessConfig, enabled: (activePlate?.instances.length ?? 0) > 0
+  })
+  const [arrangeSpacing] = useArrangeSpacing()
+  const [arrangeTurnsModels] = useArrangeTurnsModels()
+  const projectPrintSequence = useEditorPrintSequence({ plate: null, sliceConfig, resolveProcessConfig, enabled: true })
+  const { handleArrangeActivePlate, handleArrangeAllPlates, handleFillBedWithCopies } = useEditorPlatePacking({
     activePlateIndex,
     stateRef,
     groupByKeyRef,
     primeTowerObjRef,
     instanceNozzlesRef,
-    updatePlates
+    printerModel: targetPrinterModel ?? null,
+    printsByObject: printSequence === 'by object',
+    spacing: arrangeSpacing,
+    turnsModels: arrangeTurnsModels,
+    updatePlates,
+    // Arrange all plates: the plates out of view are built to be measured, and plates may come and go.
+    buildInstanceGroup, pendingScenePlatesRef, projectFilamentCountRef, projectRevisionRef,
+    projectPrintsByObject: projectPrintSequence === 'by object',
+    projectMaterials: materials.options, sourcePaintByMesh, processSettings: sliceConfig?.perObjectSettings,
+    sourceIndex: platesQuery.data, setActivePlateIndex, setSelectedKey, setStaleEmbeddedPlates
   })
 
+  const nozzlePrintHeight = useEditorPrintHeight({
+    sliceConfig, projectSettingsJson: projectSettingsQuery.data ?? null, saveTarget: effectiveSaveTarget
+  })
+  const autoOrientOptionsFor = useEditorAutoOrientOptions({
+    stateRef,
+    sliceConfig,
+    projectSettingsJson: projectSettingsQuery.data ?? null,
+    saveTarget: effectiveSaveTarget
+  })
   const {
     handleDropToBed,
-    mutateSelectedGroup,
+    changeSelection,
     handleAutoOrient,
     handleConvertUnits,
     applyAlignDistribute,
@@ -2703,32 +2999,177 @@ function EditorView({
     allSelectedKeysRef,
     activePlateIndex,
     stateRef,
+    projectRevisionRef,
     groupByKeyRef,
     recordHistory,
-    bakeExactMatrix,
     writeBackGroupTransform,
-    syncSelectedTransform,
-    regenerateActivePlateThumbnail
+    syncSelectedTransform: syncAfterEdit,
+    regenerateActivePlateThumbnail,
+    autoOrientOptionsFor,
+    instanceNozzlesRef,
+    nozzlePrintHeight
   })
 
   const {
     applyManualPosition,
     applyManualRotation,
     applyManualScale,
+    applyManualSize,
     nudgeTransform,
-    rotateTransformZ
+    rotateTransformZ,
+    mirrorSelection,
+    resetRotation,
+    resetScale,
+    resetShownScale
   } = useEditorManualTransforms({
     selectedKeyRef,
     groupByKeyRef,
     gizmoPartRef,
     uniformScale,
+    scaleCoordinates,
     recordHistory,
     writeBackPart: writeBackPartMesh,
+    watchPartHost,
     syncSelectedTransform,
     regenerateActivePlateThumbnail,
-    mutateSelectedGroup,
+    selectedGroups,
+    changeSelection,
     nudgeSelection
   })
+
+  const syncAfterPartPlacement = useCallback((part: THREE.Object3D) => {
+    if (gizmoPartRef.current) syncSelectedTransform(part)
+    regenerateActivePlateThumbnail()
+  }, [regenerateActivePlateThumbnail, syncSelectedTransform])
+  const { mirrorParts, resetPart, renamePart } = useEditorPartPlacement({
+    stateRef,
+    setState,
+    activePlateIndex,
+    groupByKeyRef,
+    recordHistory,
+    watchPartHost,
+    afterPlacement: syncAfterPartPlacement,
+    promptText
+  })
+
+  /** The Z key: frame the selected objects, or the bed when nothing is selected. */
+  const fitViewToSelection = useCallback(() => {
+    const box = new THREE.Box3()
+    for (const key of allSelectedKeysRef.current()) {
+      const group = groupByKeyRef.current.get(key)
+      if (group) box.union(printableMeshBox(group))
+    }
+    fitViewRef.current?.(box.isEmpty() ? null : box)
+  }, [allSelectedKeysRef])
+
+  /** The number keys: the material at this place in the list, for the selection or the colour brush. */
+  const handlePickMaterial = useCallback((position: number) => {
+    const filamentId = filamentOptions[position - 1]?.id
+    if (filamentId == null) return
+    if (gizmoModeRef.current === 'paintColor') {
+      setPaintColorFilamentId(filamentId)
+      return
+    }
+    const part = gizmoPartRef.current
+    const parts = partSelectionRef.current ?? (part ? { objectId: part.objectId, members: [part.member] } : null)
+    if (parts) {
+      if (partsAcceptFilament(parts.objectId, parts.members)) handleChangeMemberFilament(parts.objectId, [...parts.members], filamentId)
+      return
+    }
+    if (selectedKeyRef.current) reassignSelectionFilament(selectedKeyRef.current, filamentId)
+  }, [filamentOptions, handleChangeMemberFilament, partSelectionRef, partsAcceptFilament,
+    reassignSelectionFilament, selectedKeyRef, setPaintColorFilamentId])
+  /**
+   * The part menu's Edit text or Edit SVG, for one authored part, as BambuStudio offers them: the
+   * part becomes the selection and opens in its tool, exactly as the rail would open it.
+   */
+  const authoredPartActions = (objectId: number, members: readonly PartMember[]) => {
+    const [only] = members.length === 1 ? members : []
+    if (!only || only.kind === 'body') return {}
+    const plate = activePlateRef.current
+    const host = plate?.instances.find((instance) => addedPartHostId(instance) === objectId && groupByKeyRef.current.has(instance.key))
+    if (!plate || !host) return {}
+    const kind = authoredPartKind(only, objectId, plate)
+    if (!kind) return {}
+    const open = () => {
+      setSelectedKey(host.key)
+      setGizmoPart({ objectId, member: only })
+      handleGizmoModeChange(kind, {
+        selectedKey: host.key,
+        selectedBakedPart: only.kind === 'baked' ? { objectId, partIndex: only.partIndex } : null,
+        selectedAddedPartKey: only.kind === 'added' ? only.key : null
+      })
+    }
+    return kind === 'text' ? { onEditText: open } : { onEditSvg: open }
+  }
+  /** The object menu's Edit text, for an object that is a text. */
+  const editTextObject = (key: string) => {
+    selectExclusive(key)
+    handleGizmoModeChange('text', { selectedKey: key, selectedBakedPart: null, selectedAddedPartKey: null })
+  }
+  /** The object menu's Edit SVG, for an object that is an artwork. */
+  const editSvgObject = (key: string) => {
+    selectExclusive(key)
+    handleGizmoModeChange('svg', { selectedKey: key, selectedBakedPart: null, selectedAddedPartKey: null })
+  }
+  /** Whether a part was made by the Text or the SVG tool, and so has one to open it in. */
+  const authoredPartKind = (member: PartMember, objectId: number, plate: EditorPlate): 'text' | 'svg' | null => {
+    if (member.kind === 'added') {
+      if (findEditorAddedTextPart(stateRef.current, plate, member.key)) return 'text'
+      return findEditorAddedSvgPart(stateRef.current, member.key) ? 'svg' : null
+    }
+    if (member.kind !== 'baked') return null
+    const baked = findEditorBakedAuthoredPart(plate, objectId, member.partIndex)?.part
+    if (baked?.textInfo) return 'text'
+    return baked?.svgPart ? 'svg' : null
+  }
+  /** The part menu's placement items. The body has no placement or name of its own. */
+  const partPlacementActions = (objectId: number, members: readonly PartMember[]) => {
+    if (members.some((member) => member.kind === 'body')) return {}
+    const [only] = members.length === 1 ? members : []
+    return {
+      onMirror: (axis: 'x' | 'y' | 'z') => mirrorParts(objectId, members, axis),
+      ...(only ? {
+        onRename: () => { void renamePart(objectId, only) },
+        onReset: (what: 'rotation' | 'scale') => resetPart(objectId, only, what)
+      } : {})
+    }
+  }
+  /** Whether this object, named by its instance or by its parts' host, is a piece of a cut. */
+  const isCutPiece = (isTarget: (instance: EditorInstance) => boolean) => {
+    const instance = activePlate?.instances.find(isTarget)
+    return Boolean(state && instance && belongsToCut(state, instance))
+  }
+  /** Replace for one object, through either picker. Absent for a piece of a cut. */
+  const replaceObjectFrom = (key: string, openPicker: () => void) => {
+    if (isCutPiece((instance) => instance.key === key)) return undefined
+    return () => {
+      setModelRequest({ kind: 'replace', key })
+      openPicker()
+    }
+  }
+  /** Replace for one selected part, through either picker. Absent for several, or a piece of a cut. */
+  const replacePartFrom = (objectId: number, members: readonly PartMember[], openPicker: () => void) => {
+    const [only] = members.length === 1 ? members : []
+    if (!only || isCutPiece((instance) => addedPartHostId(instance) === objectId)) return undefined
+    return () => {
+      setModelRequest({ kind: 'replacePart', objectId, member: only })
+      openPicker()
+    }
+  }
+  /** The part menu's Replace from a file, and Repair, which a save runs on the whole object. */
+  const partMeshActions = (objectId: number, members: readonly PartMember[]) => {
+    const owner = activePlate?.instances.find((instance) => addedPartHostId(instance) === objectId)
+    return {
+      onReplaceFromFile: replacePartFrom(objectId, members, () => fileInputRef.current?.click()),
+      onRepairMesh: owner ? () => handleRepairMesh(owner.key) : undefined,
+      isRepairMarked: Boolean(state && isObjectMarkedForRepair(state, objectId))
+    }
+  }
+  const materialCountRef = useRef(0)
+  materialCountRef.current = filamentOptions.length
+  const viewportElementRef = useRef<HTMLElement | null>(null)
+  viewportElementRef.current = viewerContainer
 
   useEditorKeyboardShortcuts({
     enabledRef: shortcutsEnabledRef,
@@ -2746,7 +3187,14 @@ function EditorView({
     setGizmoModeRef,
     gizmoModeRef,
     onNudge: nudgeTransform,
-    onRotateZ: rotateTransformZ
+    onRotateZ: rotateTransformZ,
+    viewportRef: viewportElementRef,
+    onArrangeAllPlates: handleArrangeAllPlates,
+    onArrangePlate: handleArrangeActivePlate,
+    onAutoOrient: handleAutoOrient,
+    materialCountRef,
+    onPickMaterial: handlePickMaterial,
+    onFitView: fitViewToSelection
   })
 
   const {
@@ -2761,7 +3209,8 @@ function EditorView({
     setActivePlateIndex,
     setSelectedKey,
     setPlateSettingsId,
-    promptText
+    promptText,
+    confirm
   })
 
   const { handleReorderObject, handleReorderPart } = useEditorObjectOrdering({
@@ -2782,13 +3231,13 @@ function EditorView({
    * modifiers"). Null when the instance has no group in the live scene, e.g. it sits on a
    * non-active plate. Only this component can answer it, so the save hook takes it as a callback.
    */
-  const worldFootprintCenterFor = useCallback((key: string): { x: number; y: number } | null => {
+  const worldFootprintCenterFor = useCallback((key: string): ReplacedFootprint | null => {
     const group = groupByKeyRef.current.get(key)
     if (!group) return null
     const box = printableMeshBox(group)
     if (box.isEmpty()) return null
     const center = box.getCenter(new THREE.Vector3())
-    return { x: center.x, y: center.y }
+    return { x: center.x, y: center.y, ...(isSunkenBox(box) ? { sunkenTo: box.min.z } : {}) }
   }, [])
   worldFootprintCenterForRef.current = worldFootprintCenterFor
 
@@ -2806,6 +3255,7 @@ function EditorView({
     stateRef,
     sliceConfigRef,
     dirtyRef,
+    captureSavePoint,
     markSaved,
     buildSceneEditOut,
     authorFilamentConfigs,
@@ -2824,6 +3274,7 @@ function EditorView({
     onClose,
     confirm,
     saveTarget: effectiveSaveTarget,
+    importStore,
     // The material gate reads the slice controller by default, which a host without one does not
     // have; answer from the materials seam instead or every local save is rejected.
     hasMaterials: () => materials.options.length > 0,
@@ -2948,14 +3399,63 @@ function EditorView({
   [projectFlushContext, flushDatasets, flushCalibration, state?.flushVolumes,
     handleFlushVolumesChange, settingsRepairReasons, handleRepairInEditor])
 
+  const mixStop = useEditorMixStop({
+    state,
+    plate: activePlate,
+    sliceConfig,
+    sourcePaintByMesh,
+    paintRevision,
+    bakedSupportIds: platesQuery.data?.supportFilamentIds,
+    bakedFeatureIds: platesQuery.data?.featureFilamentIds
+  })
+  const brimEarTool = useEditorBrimEarTool({
+    isOpen: gizmoMode === 'brimEars',
+    plate: activePlate,
+    selectedKey,
+    stateRef,
+    groupByKeyRef,
+    brimEarDiameterRef,
+    perObject,
+    resolveProcessConfig,
+    editSelectedBrimEars,
+    recordSliceConfigHistory
+  })
+  const plateAdvice = useEditorPlateAdvice({
+    state,
+    plate: activePlate,
+    sliceConfig,
+    resolveProcessConfig,
+    flushVolumes: sliceSettingsFlushVolumes,
+    usedFilamentIds,
+    bakedFeatureIds: platesQuery.data?.featureFilamentIds
+  })
+  const viewportIssues = useMemo<EditorViewportIssue[]>(() => [
+    ...placementWarnings,
+    ...linkedCopyIssues.map((issue) => ({
+      key: `linked-copies:${issue.key}`,
+      selectKey: issue.key,
+      name: issue.name,
+      issues: [issue.summary],
+      fix: { label: tr('editor.placement.make-copies-independent'), onApply: () => handleMakeCopiesIndependent(issue.instanceKeys) }
+    })),
+    ...plateAdvice
+  ], [placementWarnings, linkedCopyIssues, plateAdvice, handleMakeCopiesIndependent, tr])
+  // Dismissing the panel hides the CURRENT set of issues (keyed by the same JSON signature the
+  // validator dedupes on, plus the linked-copy issues); any change to the set shows it again.
+  const viewportIssuesSig = useMemo(
+    () => JSON.stringify({ placement: placementWarnings, linkedCopies: linkedCopyIssues, advice: plateAdvice.map((row) => row.key) }),
+    [placementWarnings, linkedCopyIssues, plateAdvice]
+  )
+  const viewportIssuesVisible = viewportIssues.length > 0 && viewportIssuesSig !== dismissedWarningsSig
+
   const sliceSettingsController = useMemo(() => (sliceConfigForPanel
     // Flush volumes are injected HERE rather than by either host's controller: the purge volumes
     // are project-file content read from the archive the editor holds and edited as session state
     // it owns, so this is the one place both hosts already share. The edit records its own history
     // checkpoint, so it does not go through the controller wrapper the slice-config setters use.
-    ? { ...sliceConfigForPanel, flushVolumes: sliceSettingsFlushVolumes }
+    ? { ...sliceConfigForPanel, flushVolumes: sliceSettingsFlushVolumes, mixInUse: mixStop.mixInUse }
     : null),
-  [sliceConfigForPanel, sliceSettingsFlushVolumes])
+  [mixStop.mixInUse, sliceConfigForPanel, sliceSettingsFlushVolumes])
 
   /**
    * Whether "Save" has somewhere to land WITHOUT asking the user for a destination, an opened
@@ -3005,7 +3505,7 @@ function EditorView({
   const canRepairInEditor = !settingsRepairReasons.includes('filamentPhysics') || Boolean(
     resolveFilamentConfig && sliceConfig?.slicerStatus.slicerDataReady
   )
-  let sliceMenuDisabledReason = sliceDisabledReason
+  let sliceMenuDisabledReason = sliceDisabledReason ?? mixStop.plateReason ?? undefined
   if (!state) {
     sliceMenuDisabledReason = tr('editor.loading.preparing-model')
   } else if (slicing || saving) {
@@ -3031,6 +3531,7 @@ function EditorView({
       })}
     >
       <ModalDialog
+        ref={takeFocusOnOpen}
         variant="outlined"
         // Size comes from the shared dialog modes: maximized over a page (a thin gutter, so the page
         // behind still reads as present) and edge-to-edge once the user asks for full screen or the
@@ -3149,13 +3650,15 @@ function EditorView({
                 embeddedThumbnailUrl={embeddedPlateThumbnailUrl}
                 onSelect={(index) => { setSelectedKey(null); setActivePlateIndex(index) }}
                 onAddPlate={handleAddPlate}
-                onRemovePlate={handleRemovePlate}
+                onRemovePlate={(index) => { void handleRemovePlate(index) }}
                 onRenamePlate={handleRenamePlate}
                 onEditPlateSettings={(index) => {
                   const plate = stateRef.current?.plates.find((entry) => entry.index === index)
                   if (plate) setPlateSettingsId(plate.plateId)
                 }}
                 onReorderPlate={handleReorderPlate}
+                onArrangeAllPlates={handleArrangeAllPlates}
+                arrangeAllPlatesDisabled={controlsBusy}
                 // Phones stack, so the rail only ever applies to the desktop grid.
                 orientation={isMobile ? 'horizontal' : plateStripOrientation}
               />
@@ -3235,21 +3738,21 @@ function EditorView({
                   onChangeMode={handleGizmoModeChange}
                   onDropToBed={handleDropToBed}
                   onAutoOrient={handleAutoOrient}
-                  onArrangeAll={handleArrangeAll}
+                  onArrangePlate={handleArrangeActivePlate}
+                  onArrangeAllPlates={state.plates.length > 1 ? handleArrangeAllPlates : undefined}
+                  touchSelection={touchSelection}
                 />
-                {/* Transform readout, top-centre (sm+). On phones it stays docked in the objects
-                    panel/bottom sheet, where there is no room to float it. */}
+                {/* Transform readout (sm+), beside the tool rail like every other tool's panel: centred, it
+                    lay under the undo strip on a viewport narrower than both. On phones it stays docked
+                    in the objects panel/bottom sheet, where there is no room to float it. */}
                 {!isMobile && selectedTransform && isTransformGizmoMode(gizmoMode) && (
                   <Box
                     sx={{
                       position: 'absolute',
-                      top: 8,
-                      left: '50%',
-                      transform: 'translateX(-50%)',
+                      ...TOOL_PANEL_ANCHOR,
                       zIndex: TOOL_PANEL_Z_INDEX,
-                      // Sized for the ONE axis group the active tool shows (three fields), and
-                      // always clearing the tool rail (left) and undo/redo + help (right).
-                      width: 'min(320px, calc(100% - 260px))'
+                      // Sized for three fields.
+                      width: 'min(320px, calc(100% - 64px))'
                     }}
                   >
                     <LiveTransformPanel
@@ -3257,6 +3760,7 @@ function EditorView({
                       mode={gizmoMode}
                       initial={selectedTransform}
                       setterRef={transformReadoutSetterRef}
+                      latestRef={transformReadoutLatestRef}
                       // With a part on the gizmo the values are the PART's placement inside
                       // its object (and edits apply to every copy): say so.
                       heading={placementPanelHeading}
@@ -3265,6 +3769,11 @@ function EditorView({
                       onPosition={applyManualPosition}
                       onRotation={applyManualRotation}
                       onScale={applyManualScale}
+                      onSize={applyManualSize}
+                      onResetScale={resetShownScale}
+                      applyInRun={applyInRun}
+                      scaleCoordinates={offeredCoordinates}
+                      onScaleCoordinates={setScaleCoordinates}
                     />
                   </Box>
                 )}
@@ -3300,6 +3809,8 @@ function EditorView({
                     cutOrientUpper={cutOrientUpper}
                     setCutOrientUpper={setCutOrientUpper}
                     cutting={cutting}
+                    cutProgress={cutProgress}
+                    onCancelRun={cancelCut}
                     onCut={handlePerformCut}
                     onCancel={() => setGizmoMode(RESTING_GIZMO_MODE)}
                   />
@@ -3319,6 +3830,8 @@ function EditorView({
                     onSolidPartsOnlyChange={meshBoolean.setSolidPartsOnly}
                     warning={meshBoolean.warning}
                     busy={meshBoolean.busy}
+                    progress={meshBoolean.progress}
+                    onCancelRun={meshBoolean.cancel}
                     onApply={meshBoolean.apply}
                     onClose={() => setGizmoMode(RESTING_GIZMO_MODE)}
                   />
@@ -3334,7 +3847,13 @@ function EditorView({
                     onDetailChange={simplify.setDetail}
                     ratio={simplify.ratio}
                     onRatioChange={simplify.setRatio}
+                    isPainted={simplify.isPainted}
+                    keepPaint={simplify.keepPaint}
+                    onKeepPaintChange={simplify.setKeepPaint}
                     busy={simplify.busy}
+                    applying={simplify.applying}
+                    progress={simplify.progress}
+                    onCancelRun={simplify.cancelRun}
                     error={simplify.error}
                     onApply={simplify.apply}
                     onClose={() => setGizmoMode(RESTING_GIZMO_MODE)}
@@ -3359,9 +3878,8 @@ function EditorView({
                 )}
                 {gizmoMode === 'brimEars' && selectedKey && (
                   <BrimEarsPanel
+                    tool={brimEarTool}
                     paintTargetIsObject={paintTargetIsObject}
-                    brimEarDiameter={brimEarDiameter}
-                    setBrimEarDiameter={setBrimEarDiameter}
                     onClear={() => editSelectedBrimEars({ kind: 'clear' })}
                     onDone={() => setGizmoMode(RESTING_GIZMO_MODE)}
                   />
@@ -3375,22 +3893,24 @@ function EditorView({
                 hasArtwork={svgArtwork != null}
                 emptyReason={svgEmptyReason}
                 busy={importing}
-                hasHost={selectedKey != null}
+                hasHost={selectedKey != null && !openArtworkIsObject}
                 hasBackground={svgArtwork != null && detectSvgBackgroundPiece(svgArtwork) != null}
                 onChooseFile={handleChooseSvgFile}
                 onAdd={() => { void handleAddSvg() }}
                 onClose={() => setGizmoMode(RESTING_GIZMO_MODE)}
                 replacingParts={reeditSvgCount}
+                colorRegionAspect={svgColorRegionAspect}
               />
             )}
             {gizmoMode === 'text' && (
               <TextToolPanel
-                value={textTool}
+                value={textEdits.shown}
                 hasHost={textHasHost}
+                maxExtent={activePlate ? plateMaxExtent(activePlate.bed) : undefined}
                 families={BUNDLED_FAMILIES}
                 userFaces={textUserFaces}
                 busy={importing}
-                onChange={setTextTool}
+                onChange={textEdits.edit}
                 onLoadFontFile={(file) => { void loadTextFontFile(file) }}
                 onRemove={() => {
                   removeTextPart()
@@ -3458,7 +3978,7 @@ function EditorView({
                   <Alert
                     color="warning"
                     variant="soft"
-                    sx={{ position: 'absolute', bottom: { xs: 50, sm: 8 }, left: 8, right: 8, zIndex: 1 }}
+                    sx={{ position: 'absolute', bottom: { xs: 50, sm: 8 }, left: VIEW_CUBE_CLEARANCE, right: 8, zIndex: 1 }}
                     endDecorator={
                       <Button
                         size="sm"
@@ -3490,20 +4010,29 @@ function EditorView({
               <>
                 <StickySectionHeader justifyContent="space-between">
                   <Typography level="title-sm">{tr('editor.objects.on-plate', { plate: activePlateIndex })}</Typography>
-                  <AddObjectMenu
-                    importing={importing}
-                    disabled={sliceConfig != null && !hasMaterials}
-                    disabledReason={tr('editor.objects.add-material-first')}
-                    onAddFromLibrary={canImportFromLibrary ? () => { setModelRequest(null); setLibraryPickerOpen(true) } : undefined}
-                    onImportFile={() => { setModelRequest(null); fileInputRef.current?.click() }}
-                    onAddPrimitive={(kind) => void addPrimitive(kind)}
-                  />
+                  <Stack direction="row" spacing={0.5} alignItems="center" sx={{ flexShrink: 0 }}>
+                    {touchSelection && <DirectorySelectionButton selection={touchSelection.button} iconOnly />}
+                    {touchSelection?.isActive && (
+                      <Button size="sm" variant="plain" color="neutral" onClick={touchSelection.toggle}>
+                        {tr('common.done')}
+                      </Button>
+                    )}
+                    <AddObjectMenu
+                      importing={importing}
+                      disabled={sliceConfig != null && !hasMaterials}
+                      disabledReason={tr('editor.objects.add-material-first')}
+                      onAddFromLibrary={canImportFromLibrary ? () => { setModelRequest(null); setLibraryPickerOpen(true) } : undefined}
+                      onImportFile={() => { setModelRequest(null); fileInputRef.current?.click() }}
+                      onAddPrimitive={(kind) => void addPrimitive(kind)}
+                    />
+                  </Stack>
                 </StickySectionHeader>
                 {isMobile && selectedTransform && isTransformGizmoMode(gizmoMode) && (
                   <LiveTransformPanel
                     mode={gizmoMode}
                     initial={selectedTransform}
                     setterRef={transformReadoutSetterRef}
+                    latestRef={transformReadoutLatestRef}
                     // With a part on the gizmo the values are the PART's placement inside
                     // its object (and edits apply to every copy): say so.
                     heading={placementPanelHeading}
@@ -3512,6 +4041,11 @@ function EditorView({
                     onPosition={applyManualPosition}
                     onRotation={applyManualRotation}
                     onScale={applyManualScale}
+                    onSize={applyManualSize}
+                    onResetScale={resetShownScale}
+                    applyInRun={applyInRun}
+                    scaleCoordinates={offeredCoordinates}
+                    onScaleCoordinates={setScaleCoordinates}
                   />
                 )}
                 <Sheet variant="outlined" sx={{ ...(options.fill ? { flex: 1 } : {}), minHeight: 120, borderRadius: 'sm', overflow: 'auto' }}>
@@ -3526,11 +4060,13 @@ function EditorView({
                       instances={listedInstances}
                       selectedKey={selectedKey}
                       extraSelectedKeys={extraSelectedKeys}
+                      isPicking={touchSelection?.isActive}
                       partSelection={partSelection}
                       gizmoPart={gizmoPart}
                       onSelect={handleSelect}
                       onSelectPart={handleSelectPart}
                       linkedCopyCountFor={linkedCopyCountFor}
+                      reversedFaceKeys={reversedFaceKeys}
                       onObjectContextMenu={handleObjectRowContextMenu}
                       onPartContextMenu={handlePartRowContextMenu}
                       filamentColors={filamentColors}
@@ -3564,6 +4100,7 @@ function EditorView({
               <>
                 {filamentOptions.length > 1 && (
                   <PlateFilamentChangesSection
+                    isIgnored={sliceConfig?.materialNozzleSizes?.isMixed}
                     changes={effectiveFilamentChanges(activePlate)}
                     filamentOptions={filamentOptions}
                     onChange={setActivePlateFilamentChanges}
@@ -3705,8 +4242,9 @@ function EditorView({
             {onSlice && (
               <SliceMenuButton
                 slicing={slicing}
-                disabled={!state || !canSlice || slicing || saving}
+                disabled={!state || !canSlice || mixStop.plateReason !== null || slicing || saving}
                 disabledReason={sliceMenuDisabledReason}
+                allPlatesDisabledReason={mixStop.allPlatesReason}
                 plateCount={state?.plates.length ?? 1}
                 onSliceAll={() => startSlice(0)}
                 onSlicePlate={() => startSlice(activePlateIndex)}
@@ -3771,7 +4309,7 @@ function EditorView({
               return
             }
             const { file, companionFiles } = selections[0]!
-            if (request?.kind === 'replace') void handleReplaceFromFile(request.key, file, companionFiles)
+            if (request?.kind === 'replace' || request?.kind === 'replacePart') void handleReplaceFromFile(request, file, companionFiles)
             else if (request?.kind === 'addPart') {
               void handleAddPartVolume(request.key, request.subtype, { kind: 'file', file, companionFiles })
             } else void handleImportFiles(selections)
@@ -3789,14 +4327,20 @@ function EditorView({
             onFillBedWithCopies={handleFillBedWithCopies}
             onAlignDistribute={applyAlignDistribute}
             onMakeIndependent={linkedCopyCountFor(contextMenu.key) > 1 ? handleMakeIndependent : undefined}
+            onEditText={standaloneTextInfo(activePlate?.instances.find((entry) => entry.key === contextMenu.key))
+              ? editTextObject
+              : undefined}
+            onEditSvg={standaloneArtwork(state, activePlate?.instances.find((entry) => entry.key === contextMenu.key))
+              ? editSvgObject
+              : undefined}
             onRename={(key) => { void handleRenameObject(key) }}
             onSplitToObjects={(key) => { void handleSplitToObjects(key) }}
             onSplitToParts={(key) => { void handleSplitToParts(key) }}
             canAssemble={extraSelectedKeys.length > 0 && (selectedKey === contextMenu.key || extraSelectedKeys.includes(contextMenu.key))}
             assembleCount={extraSelectedKeys.length + 1}
             onAssemble={() => { void handleAssembleSelection() }}
-            onReplaceFromLibrary={canImportFromLibrary ? (key) => { setModelRequest({ kind: 'replace', key }); setLibraryPickerOpen(true) } : undefined}
-            onReplaceFromFile={(key) => { setModelRequest({ kind: 'replace', key }); fileInputRef.current?.click() }}
+            onReplaceFromLibrary={canImportFromLibrary ? replaceObjectFrom(contextMenu.key, () => setLibraryPickerOpen(true)) : undefined}
+            onReplaceFromFile={replaceObjectFrom(contextMenu.key, () => fileInputRef.current?.click())}
             onExportDownload={canExportDownload ? (key) => handleExportMergedDownload([key]) : undefined}
             onExportToLibrary={canExportToLibrary ? (key) => setExportRequest({ kind: 'object', key }) : undefined}
             onExportProjectDownload={canExportDownload ? (key) => {
@@ -3835,6 +4379,7 @@ function EditorView({
             // the item rather than labelling it from a guess.
             printable={activePlate?.instances.find((instance) => instance.key === contextMenu.key)?.printable ?? null}
             onEditObjectSettings={perObject ? () => openObjectSettingsFor(contextMenu.key) : undefined}
+            {...objectSettingsActions(editorObjectProcessSettingsTarget(activePlate?.instances ?? [], selectionFor(contextMenu.key)))}
             onEditLayerHeight={openLayerHeightFor}
             onEditHeightRanges={(key) => {
               const instance = stateRef.current?.plates
@@ -3845,9 +4390,9 @@ function EditorView({
             }}
             onCenterOnPlate={centerSelectionOnPlate}
             onDropToBed={handleDropToBed}
-            onResetRotation={() => mutateSelectedGroup((group) => { rotorOf(group).rotation.set(0, 0, 0) })}
-            onResetScale={() => mutateSelectedGroup((group) => { group.scale.set(1, 1, 1) })}
-            onMirror={(axis) => mutateSelectedGroup((group) => { group.scale[axis] *= -1 })}
+            onResetRotation={resetRotation}
+            onResetScale={resetScale}
+            onMirror={mirrorSelection}
             onConvertUnits={handleConvertUnits}
             onScaleToPrintVolume={activePlate?.bed.maxZ != null ? handleScaleToPrintVolume : undefined}
             otherPlates={(state?.plates ?? []).filter((plate) => plate.index !== activePlateIndex)}
@@ -3873,6 +4418,23 @@ function EditorView({
             onExportDownload={canExportDownload ? () => handleExportPartsDownload(contextMenu.objectId, contextMenu.members) : undefined}
             onExportToLibrary={canExportToLibrary ? () => setExportRequest({ kind: 'parts', ownerId: contextMenu.objectId, members: contextMenu.members }) : undefined}
             onEditSettings={perObject ? openPartSettingsForSelection : undefined}
+            {...partSettingsActions(editorPartProcessSettingsTarget(
+              state, { objectId: contextMenu.objectId, members: contextMenu.members }, null
+            ))}
+            {...authoredPartActions(contextMenu.objectId, contextMenu.members)}
+            {...partPlacementActions(contextMenu.objectId, contextMenu.members)}
+            {...partMeshActions(contextMenu.objectId, contextMenu.members)}
+            onReplaceFromLibrary={canImportFromLibrary ? replacePartFrom(contextMenu.objectId, contextMenu.members, () => setLibraryPickerOpen(true)) : undefined}
+            onClone={() => void handleCloneParts(contextMenu.objectId, contextMenu.members)}
+            onSplitToObject={partSelectionSplittable(contextMenu.objectId, contextMenu.members)
+              ? () => void handleSplitParts(contextMenu.objectId, contextMenu.members)
+              : undefined}
+            onSplitToParts={partSelectionPrinted(contextMenu.objectId, contextMenu.members)
+              ? () => splitSelectedParts(contextMenu.objectId, contextMenu.members)
+              : undefined}
+            onMergeParts={partSelectionMergeable(contextMenu.objectId, contextMenu.members)
+              ? () => void handleMergeParts(contextMenu.objectId, contextMenu.members)
+              : undefined}
             onDelete={partSelectionRemovable(contextMenu.objectId, contextMenu.members)
               ? () => handleRemoveParts(contextMenu.objectId, contextMenu.members)
               : undefined}
@@ -3917,8 +4479,11 @@ function EditorView({
           sourceColorImport.staged.format,
           sourceColorImport.sourceColorMode
         )}
-        filaments={materials.options}
+        filaments={sourceColorMaterials}
         canAppend={canAppendSourceColors}
+        mixComponents={sourceColorMixComponents}
+        slicerTargetId={sliceConfig?.selectedSlicerTargetId || null}
+        measuredMixesPath={sliceConfig?.measuredMixesPath}
         onCancel={cancelSourceColors}
         onSkip={handleSkipSourceColors}
         onApply={handleApplySourceColors}
@@ -3940,7 +4505,7 @@ function EditorView({
         }
         onPick={(file) => {
           const request = modelRequest
-          if (request?.kind === 'replace') void handleReplaceFromLibrary(request.key, file.id)
+          if (request?.kind === 'replace' || request?.kind === 'replacePart') void handleReplaceFromLibrary(request, file.id)
           else if (request?.kind === 'addPart') {
             setLibraryPickerOpen(false)
             setModelRequest(null)
@@ -4045,6 +4610,12 @@ function EditorView({
       <EditorObjectProcessSettingsDialog
         target={editingObject}
         perObject={perObject}
+        filamentChoices={materialChoicesForObjects(
+          perObject.filamentChoices,
+          state,
+          (sliceConfig?.projectFilaments ?? []).map((filament) => filament.projectFilamentId),
+          editingObject.ids
+        )}
         recordSliceConfigHistory={recordSliceConfigHistory}
         resolveConfig={resolveProcessConfig}
         onClose={() => setEditingObject(null)}

@@ -18,22 +18,31 @@ import { Box, Button, Divider, IconButton, Option, Select, Sheet, Stack, Switch,
 import ExpandLessRoundedIcon from '@mui/icons-material/ExpandLessRounded'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import QueryStatsRoundedIcon from '@mui/icons-material/QueryStatsRounded'
-import type { ThreeMfIndex } from '@printstream/shared'
+import { useMemo, useState } from 'react'
+import { formatNozzleDiameterLabel, type ThreeMfIndex } from '@printstream/shared'
 import {
   GCODE_FEATURE_COLORS,
   gcodeMetricRange,
+  type GcodeHiddenLines,
   type GcodeMarkerVisibility,
   type GcodeStats,
   type GcodeValueRanges
 } from './lib/gcodePreview'
 import { gcodeFeatureLabel } from './lib/gcodeFeatureLabels'
+import { GCODE_FEATURE_ROLES } from './lib/gcodeFeatureRoles'
+import { gcodeUsage, type GcodeFilamentUsage } from './lib/gcodeUsage'
+import { gcodeNozzleLabel } from './lib/gcodeNozzleLabel'
+import { formatLayerTime } from './lib/gcodeLayerTime'
+import { DetailLine, LegendRow, LegendTable, type LegendRowToggle, type LegendTableRow } from './GcodeLegendRows'
 import {
+  availableGcodeViewModes,
+  gcodeObjectColor,
   gcodeViewModeInfo,
   rangeLegendRows,
   GCODE_MARKER_COLORS,
   gcodeMarkerNames,
   GCODE_TRAVEL_COLORS,
-  GCODE_VIEW_MODES,
+  GCODE_RANGE_OUT_OF_RANGE_COLOR,
   GCODE_WIPE_COLOR,
   type GcodeViewMode
 } from './lib/gcodeViewModes'
@@ -47,19 +56,25 @@ function swatchColor(hex: number): string {
   return `#${(hex >>> 0).toString(16).padStart(6, '0')}`
 }
 
-/** One legend row: a colour chip, a label, and an optional right-aligned value. */
-function LegendRow({ color, label, value }: { color: string; label: string; value?: string }) {
-  return (
-    <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
-      <Stack direction="row" spacing={0.75} alignItems="center" sx={{ minWidth: 0 }}>
-        <Box sx={{ width: 10, height: 10, borderRadius: '2px', flexShrink: 0, bgcolor: color }} />
-        <Typography level="body-xs" textColor="neutral.300" noWrap>{label}</Typography>
-      </Stack>
-      {value ? (
-        <Typography level="body-xs" textColor="neutral.100" sx={{ whiteSpace: 'nowrap' }}>{value}</Typography>
-      ) : null}
-    </Stack>
-  )
+/** A length of filament as the legend shows it. */
+function formatMeters(mm: number): string {
+  return `${(mm / 1000).toFixed(2)} m`
+}
+
+/** A weight as the legend shows it, or a dash when the file gives no way to tell. */
+function formatWeight(grams: number | null): string {
+  return grams == null ? '-' : formatGrams(grams, currentDisplayLocale(), { fractionDigits: 1 })
+}
+
+/** A fraction of the print time as a percentage with one decimal, or "<0.1%", as BambuStudio writes it. */
+function formatShare(fraction: number): string {
+  const percent = new Intl.NumberFormat(currentDisplayLocale(), { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 })
+  return fraction > 0.001 ? percent.format(fraction) : `<${percent.format(0.001)}`
+}
+
+/** A share of the print time as the legend shows it; anything under a second still reads as one. */
+function formatSeconds(seconds: number): string {
+  return formatDurationSeconds(Math.max(1, Math.round(seconds)), currentDisplayLocale())
 }
 
 /**
@@ -130,6 +145,11 @@ export interface GcodeToolpathPanelProps {
   onShowTravelChange: (show: boolean) => void
   markers: GcodeMarkerVisibility
   onMarkersChange: (markers: GcodeMarkerVisibility) => void
+  /** What is switched off in the legend; filaments apply to the Filament view only, as in BambuStudio. */
+  hidden: Required<GcodeHiddenLines>
+  onHiddenChange: (hidden: Required<GcodeHiddenLines>) => void
+  /** The plate's material cost, written out with its currency; null when no filament has a price. */
+  cost?: string | null
   /** Opens the all-plates statistics window. Omitted when the project has only one plate. */
   onShowAllPlates?: () => void
   /**
@@ -155,6 +175,9 @@ export function GcodeToolpathPanel({
   onShowTravelChange,
   markers,
   onMarkersChange,
+  hidden,
+  onHiddenChange,
+  cost = null,
   onShowAllPlates,
   bottomReservePx = 0,
   presentation = 'overlay'
@@ -165,18 +188,89 @@ export function GcodeToolpathPanel({
   const overlayBottomClearance = bottomReservePx > 0
     ? bottomReservePx
     : VIEW_CUBE_FOOTPRINT_PX + 8
-  const authoritativeTotal = plate?.prediction ?? stats.headerTotalSeconds ?? stats.totalSeconds
-  const scale = stats.totalSeconds > 0 && authoritativeTotal > 0 ? authoritativeTotal / stats.totalSeconds : 1
-  const rows = stats.featureSeconds
-    .map((seconds, role) => ({ role, seconds: seconds * scale }))
-    .filter((row) => row.seconds >= 0.5)
-    .sort((left, right) => right.seconds - left.seconds)
-  const travelSeconds = stats.travelSeconds * scale
-  const wipeSeconds = stats.wipeSeconds * scale
-  const percentOf = (seconds: number) => authoritativeTotal > 0 ? `${Math.max(1, Math.round((seconds / authoritativeTotal) * 100))}%` : ''
-  const usedFilaments = (plate?.filaments ?? []).filter((filament) => filament.usedGrams != null && filament.usedGrams > 0)
+  // Length, weight and time per line type, material and nozzle are one click away, not always on
+  // screen: the compact rows are what fits beside a print on a phone.
+  const [details, setDetails] = useState(false)
+  const usage = useMemo(() => gcodeUsage(stats, plate), [stats, plate])
+  const authoritativeTotal = usage.totalSeconds
+  const rows = usage.features
+  const { travelSeconds, wipeSeconds } = usage
+  const percentOf = (seconds: number) => authoritativeTotal > 0 ? formatShare(seconds / authoritativeTotal) : ''
+  const plateFilament = (id: number) => plate?.filaments.find((filament) => filament.id === id)
+  const filamentGrams = (filament: GcodeFilamentUsage, mm = filament.totalMm) =>
+    filament.gramsPerMm == null ? null : mm * filament.gramsPerMm
+  /** A filament's share of the print time and its weight, e.g. "12m · 4.1 g". */
+  const filamentUse = (filament: GcodeFilamentUsage) => {
+    const amount = filament.gramsPerMm == null ? formatMeters(filament.totalMm) : formatWeight(filamentGrams(filament))
+    return filament.seconds >= 0.5 ? `${formatSeconds(filament.seconds)} · ${amount}` : amount
+  }
+  const filamentLabel = (filament: GcodeFilamentUsage) => {
+    const known = plateFilament(filament.id)
+    return known?.filamentName ?? known?.filamentType ?? tr('editor.preview.toolpath.filament-number', { id: filament.id })
+  }
+  const filamentColor = (filament: GcodeFilamentUsage) => plateFilament(filament.id)?.color || null
+  /** The nozzle a filament prints with and its size, e.g. "Hotend 2 · 0.4 mm"; null on a printer with one. */
+  const filamentNozzle = (filament: GcodeFilamentUsage) => {
+    const name = gcodeNozzleLabel(stats.nozzleLayout, filament.nozzle)
+    if (!name) return null
+    return [name, formatNozzleDiameterLabel(plateFilament(filament.id)?.nozzleDiameter)].filter(Boolean).join(' · ')
+  }
+  /** A part of a filament's use as "1.20 m · 3.6 g", or the length alone when its weight is unknown. */
+  const lengthAndWeight = (filament: GcodeFilamentUsage, mm: number) =>
+    filament.gramsPerMm == null ? formatMeters(mm) : `${formatMeters(mm)} · ${formatWeight(filamentGrams(filament, mm))}`
+  const usedFilaments = usage.filaments
+
+  /** The switch of one line type or filament: a row of the legend turns its own lines off and on. */
+  const lineToggle = (kind: keyof GcodeHiddenLines, value: number): LegendRowToggle => ({
+    hidden: hidden[kind].has(value),
+    onToggle: () => {
+      const next = new Set(hidden[kind])
+      if (!next.delete(value)) next.add(value)
+      onHiddenChange({ ...hidden, [kind]: next })
+    }
+  })
+  const travelToggle: LegendRowToggle = { hidden: !showTravel, onToggle: () => onShowTravelChange(!showTravel) }
+  const wipeToggle: LegendRowToggle = { hidden: !markers.wipe, onToggle: () => onMarkersChange({ ...markers, wipe: !markers.wipe }) }
+  const hiddenHere = viewMode === 'filament' ? hidden.filaments : hidden.features
 
   const modeInfo = gcodeViewModeInfo(viewMode)
+  const viewModes = availableGcodeViewModes({
+    objectCount: stats.objectLabelIds.length,
+    auxFanSpeed: ranges.auxFanSpeed,
+    layerTime: ranges.layerTime
+  })
+  const hasDetails = viewMode === 'feature' || viewMode === 'filament'
+  const showDetails = details && hasDetails
+  // What the print spends that no drawn line accounts for. Listed only in the details, where they
+  // make the Time column add up to the total and the Length and Weight columns to the plate's.
+  const untracedSwatch = swatchColor(GCODE_RANGE_OUT_OF_RANGE_COLOR)
+  const untracedRows: LegendTableRow[] = []
+  if (usage.purgeSeconds >= 0.5 || usage.purgedMm > 0) {
+    untracedRows.push({
+      key: 'purged', color: swatchColor(GCODE_FEATURE_COLORS[GCODE_FEATURE_ROLES.flush]!), label: tr('editor.preview.toolpath.usage.purged'),
+      values: [
+        usage.purgeSeconds >= 0.5 ? formatSeconds(usage.purgeSeconds) : null,
+        usage.purgedMm > 0 ? formatMeters(usage.purgedMm) : null,
+        usage.purgedMm > 0 ? formatWeight(usage.purgedGrams) : null
+      ]
+    })
+  }
+  const timeOnlyRows: Array<[key: string, label: string, seconds: number]> = [
+    ['retraction', tr('calibration.kind.retraction'), usage.retractSeconds],
+    ['changes', tr('library.plates.filament-changes'), usage.changeSeconds],
+    ['prepare', tr('library.slice.prepare-time'), usage.prepareSeconds]
+  ]
+  for (const [key, label, seconds] of timeOnlyRows) {
+    if (seconds >= 0.5) untracedRows.push({ key, color: untracedSwatch, label, values: [formatSeconds(seconds), null, null] })
+  }
+  const tableColumns = [
+    tr('editor.dialogs.all-plates.time'),
+    tr('editor.dialogs.all-plates.length'),
+    tr('editor.dialogs.all-plates.weight')
+  ]
+  /** The sliced object's name; only its number is in the G-code. */
+  const objectName = (labelId: number, index: number) =>
+    plate?.objects.find((object) => object.identifyIds.includes(labelId))?.name || tr('editor.preview.toolpath.object-number', { number: index + 1 })
   // The Speed ramp depends on whether travel is on screen, because travel feedrates only join the
   // range while they are shown. Passing `showTravel` here is what keeps the legend's numbers equal
   // to the ones the geometry was painted with.
@@ -220,7 +314,8 @@ export function GcodeToolpathPanel({
         // mode, which recreated the faint toolpaths the cover is meant to replace.
         bgcolor: cover ? 'neutral.900' : 'rgba(13, 19, 34, 0.78)',
         backdropFilter: cover ? undefined : 'blur(2px)',
-        width: cover ? '100%' : 'min(248px, calc(100% - 110px))',
+        // The details table needs room for three figures beside each name.
+        width: cover ? '100%' : `min(${showDetails ? 330 : 248}px, calc(100% - 110px))`,
         // The panel grows downward from its top inset. Subtract both that inset and the chrome at
         // the bottom so it cannot cover the view cube or a conflict banner stacked above it.
         maxHeight: cover ? '100%' : `calc(100% - ${overlayTop + overlayBottomClearance}px)`,
@@ -262,7 +357,7 @@ export function GcodeToolpathPanel({
         onChange={(_event, value) => { if (value) onViewModeChange(value) }}
         slotProps={{ button: { 'aria-label': tr('editor.preview.toolpath.color-by') } }}
       >
-        {GCODE_VIEW_MODES.map((entry) => (
+        {viewModes.map((entry) => (
           <Option key={entry.mode} value={entry.mode}>{entry.label}</Option>
         ))}
       </Select>
@@ -274,39 +369,143 @@ export function GcodeToolpathPanel({
             <LegendRow
               key={`${row.color}-${row.value}`}
               color={swatchColor(row.color)}
-              label={row.value.toFixed(modeInfo.decimals)}
+              label={modeInfo.seconds ? formatLayerTime(row.value, currentDisplayLocale()) : row.value.toFixed(modeInfo.decimals)}
             />
           )) : (
             <Typography level="body-xs" textColor="neutral.400">{tr('editor.preview.toolpath.not-recorded')}</Typography>
           )}
         </>
+      ) : viewMode === 'filament' ? (
+        <>
+          {usedFilaments.map((filament) => {
+            const nozzle = filamentNozzle(filament)
+            return (
+              <Stack key={filament.id} spacing={0.25}>
+                <LegendRow
+                  color={filamentColor(filament) ?? swatchColor(GCODE_RANGE_OUT_OF_RANGE_COLOR)}
+                  label={filamentLabel(filament)}
+                  value={filamentUse(filament)}
+                  // A lone filament is the whole print: switching it off would only empty the view.
+                  toggle={usedFilaments.length > 1 ? lineToggle('filaments', filament.id - 1) : undefined}
+                />
+                {showDetails && (
+                  <>
+                    {nozzle && <DetailLine label={tr('printer.controls.nozzle')} value={nozzle} />}
+                    {filament.modelMm > 0 && <DetailLine label={tr('editor.dialogs.project-files.model')} value={lengthAndWeight(filament, filament.modelMm)} />}
+                    {filament.supportMm > 0 && <DetailLine label={gcodeFeatureLabel(GCODE_FEATURE_ROLES.support)} value={lengthAndWeight(filament, filament.supportMm)} />}
+                    {filament.towerMm > 0 && <DetailLine label={gcodeFeatureLabel(GCODE_FEATURE_ROLES.primeTower)} value={lengthAndWeight(filament, filament.towerMm)} />}
+                    {filament.purgedMm > 0 && <DetailLine label={tr('editor.preview.toolpath.usage.purged')} value={lengthAndWeight(filament, filament.purgedMm)} />}
+                    <DetailLine label={tr('editor.dialogs.all-plates.total')} value={lengthAndWeight(filament, filament.totalMm)} />
+                  </>
+                )}
+              </Stack>
+            )
+          })}
+          {showDetails && usage.nozzles.length > 0 && (
+            <>
+              <Typography level="body-xs" textColor="neutral.400" sx={{ mt: 0.25 }}>{tr('editor.preview.toolpath.by-nozzle')}</Typography>
+              {usage.nozzles.map((nozzle) => (
+                <DetailLine
+                  key={nozzle.nozzle}
+                  label={gcodeNozzleLabel(stats.nozzleLayout, nozzle.nozzle) ?? String(nozzle.nozzle)}
+                  value={`${formatSeconds(nozzle.seconds)} · ${nozzle.grams == null ? formatMeters(nozzle.mm) : formatWeight(nozzle.grams)}`}
+                />
+              ))}
+            </>
+          )}
+          {showDetails && stats.filamentChanges > 0 && (
+            <Stack direction="row" justifyContent="space-between" spacing={1}>
+              <Typography level="body-xs" textColor="neutral.300">{tr('library.plates.filament-changes')}</Typography>
+              <Typography level="body-xs" textColor="neutral.100">{stats.filamentChanges}</Typography>
+            </Stack>
+          )}
+        </>
+      ) : viewMode === 'object' ? (
+        stats.objectLabelIds.map((labelId, index) => (
+          <LegendRow key={labelId} color={swatchColor(gcodeObjectColor(index, stats.objectLabelIds.length))} label={objectName(labelId, index)} />
+        ))
       ) : (
-        rows.length > 0 ? (
+        rows.length > 0 && showDetails ? (
+          <LegendTable
+            columns={tableColumns}
+            rows={[
+              ...rows.map((row) => ({
+                key: row.role,
+                color: swatchColor(GCODE_FEATURE_COLORS[row.role] ?? 0x888888),
+                label: gcodeFeatureLabel(row.role),
+                values: [formatSeconds(row.seconds), formatMeters(row.mm), formatWeight(row.grams)],
+                toggle: lineToggle('features', row.role)
+              })),
+              // Travel and wipes use no filament, so only their time is filled in.
+              ...(travelSeconds >= 0.5 ? [{
+                key: 'travel', color: swatchColor(GCODE_TRAVEL_COLORS[0]!), label: tr('editor.preview.toolpath.travel'),
+                values: [formatSeconds(travelSeconds), null, null], toggle: travelToggle
+              }] : []),
+              ...(wipeSeconds >= 0.5 ? [{
+                key: 'wipe', color: swatchColor(GCODE_WIPE_COLOR), label: tr('editor.preview.toolpath.wipe'),
+                values: [formatSeconds(wipeSeconds), null, null], toggle: wipeToggle
+              }] : []),
+              ...untracedRows
+            ]}
+          />
+        ) : rows.length > 0 ? (
           <>
             {rows.map((row) => (
               <LegendRow
                 key={row.role}
                 color={swatchColor(GCODE_FEATURE_COLORS[row.role] ?? 0x888888)}
                 label={gcodeFeatureLabel(row.role)}
-                value={`${formatDurationSeconds(Math.max(1, Math.round(row.seconds)), currentDisplayLocale())} · ${percentOf(row.seconds)}`}
+                value={`${formatSeconds(row.seconds)} · ${percentOf(row.seconds)}`}
+                toggle={lineToggle('features', row.role)}
               />
             ))}
             {travelSeconds >= 0.5 && (
               <LegendRow
                 color={swatchColor(GCODE_TRAVEL_COLORS[0]!)}
                 label={tr('editor.preview.toolpath.travel')}
-                value={`${formatDurationSeconds(Math.max(1, Math.round(travelSeconds)), currentDisplayLocale())} · ${percentOf(travelSeconds)}`}
+                value={`${formatSeconds(travelSeconds)} · ${percentOf(travelSeconds)}`}
+                toggle={travelToggle}
               />
             )}
             {wipeSeconds >= 0.5 && (
               <LegendRow
                 color={swatchColor(GCODE_WIPE_COLOR)}
                 label={tr('editor.preview.toolpath.wipe')}
-                value={`${formatDurationSeconds(Math.max(1, Math.round(wipeSeconds)), currentDisplayLocale())} · ${percentOf(wipeSeconds)}`}
+                value={`${formatSeconds(wipeSeconds)} · ${percentOf(wipeSeconds)}`}
+                toggle={wipeToggle}
               />
             )}
           </>
         ) : null
+      )}
+      {(hasDetails || hiddenHere.size > 0) && (
+        // The panel is a column that shrinks its rows before it scrolls, and a button gives way first.
+        <Stack direction="row" justifyContent="space-between" spacing={1} sx={{ flexShrink: 0 }}>
+          {hasDetails && (
+            <Button
+              size="sm"
+              variant="plain"
+              color="neutral"
+              onClick={() => setDetails(!details)}
+              aria-expanded={showDetails}
+              sx={{ minHeight: 0, px: 0.5, py: 0.25, fontSize: 'xs' }}
+            >
+              {showDetails ? tr('editor.preview.toolpath.less') : tr('editor.dialogs.project-files.details')}
+            </Button>
+          )}
+          {/* In every view, because a line type hidden here stays hidden in the Speed view and the rest. */}
+          {hiddenHere.size > 0 && (
+            <Button
+              size="sm"
+              variant="soft"
+              color="neutral"
+              onClick={() => onHiddenChange({ features: new Set(), filaments: new Set() })}
+              sx={{ minHeight: 0, px: 0.75, py: 0.25, fontSize: 'xs' }}
+            >
+              {tr('editor.preview.toolpath.line.show-all')}
+            </Button>
+          )}
+        </Stack>
       )}
 
       <Divider sx={{ my: 0.25 }} />
@@ -350,15 +549,21 @@ export function GcodeToolpathPanel({
           </Typography>
         </Stack>
       )}
-      {usedFilaments.length > 1 && usedFilaments.map((filament) => (
+      {cost && (
+        <Stack direction="row" justifyContent="space-between" spacing={1}>
+          <Typography level="body-xs" textColor="neutral.300">{tr('editor.dialogs.all-plates.cost')}</Typography>
+          <Typography level="body-xs" textColor="neutral.100">{cost}</Typography>
+        </Stack>
+      )}
+      {usedFilaments.length > 1 && viewMode !== 'filament' && usedFilaments.map((filament) => (
         <Stack key={filament.id} direction="row" justifyContent="space-between" alignItems="center" spacing={1}>
           <Stack direction="row" spacing={0.75} alignItems="center" sx={{ minWidth: 0 }}>
-            <Box sx={{ width: 10, height: 10, borderRadius: '2px', flexShrink: 0, bgcolor: filament.color || 'neutral.softBg', border: '1px solid rgba(255,255,255,0.18)' }} />
+            <Box sx={{ width: 10, height: 10, borderRadius: '2px', flexShrink: 0, bgcolor: filamentColor(filament) ?? 'neutral.softBg', border: '1px solid rgba(255,255,255,0.18)' }} />
             <Typography level="body-xs" textColor="neutral.300" noWrap>
-              {filament.filamentName ?? filament.filamentType ?? tr('editor.preview.toolpath.filament-number', { id: filament.id })}
+              {filamentLabel(filament)}
             </Typography>
           </Stack>
-          <Typography level="body-xs" textColor="neutral.100">{formatGrams(filament.usedGrams!, currentDisplayLocale(), { fractionDigits: 1 })}</Typography>
+          <Typography level="body-xs" textColor="neutral.100" sx={{ whiteSpace: 'nowrap' }}>{filamentUse(filament)}</Typography>
         </Stack>
       ))}
       {onShowAllPlates && (

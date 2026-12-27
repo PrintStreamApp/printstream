@@ -14,7 +14,9 @@
  * occupies position floats `[i*9, i*9+9)` and matches source-mesh triangle `i`.
  */
 import * as THREE from 'three'
+import { MAX_PROJECT_FILAMENTS } from '@printstream/shared'
 import type { SupportPaintCodes } from './threeMfScene'
+import { liftedTriangle } from './paintOverlayLift'
 import {
   createCapsule2DCursor,
   createCapsule3DCursor,
@@ -529,7 +531,7 @@ export function applyHeightRangePaint(options: {
   return changed
 }
 
-/** Overlay lift along the face normal (mm); see the z-fighting note in the builder. */
+/** How far the overlay floats above the surface (mm); see the z-fighting note in the builder. */
 const PAINT_OVERLAY_LIFT = 0.05
 
 export const SUPPORT_PAINT_OVERLAY_NAME = 'supportPaintOverlay'
@@ -558,11 +560,11 @@ export function decodeWholeTriangleColorState(code: string): number | null {
     const state = nibble >> 2
     return state >= 1 && state <= 2 ? state : null
   }
-  if (upper.length === 2 && upper[1] === 'C') {
-    const extra = Number.parseInt(upper[0]!, 16)
-    return Number.isFinite(extra) ? extra + 3 : null
-  }
-  return null
+  // Filaments 18 and up need more digits (BambuStudio allows 96), so the tree codec reads those.
+  // A split code always ends in a digit with split bits set, so it is ruled out without a decode.
+  if (!upper.endsWith('C')) return null
+  const tree = decodePaintTree(upper)
+  return tree?.kind === 'leaf' && tree.state >= 3 ? tree.state : null
 }
 
 /**
@@ -589,9 +591,8 @@ export function collectColorPaintFilamentIds(code: string, into: Set<number>): v
 
 /** Inverse of {@link decodeWholeTriangleColorState}: whole-triangle code for a filament. */
 export function encodeWholeTriangleColorState(filamentId: number): string | null {
-  if (!Number.isInteger(filamentId) || filamentId < 1 || filamentId > 15) return null
-  if (filamentId <= 2) return (filamentId << 2).toString(16).toUpperCase()
-  return `${(filamentId - 3).toString(16).toUpperCase()}C`
+  if (!Number.isInteger(filamentId) || filamentId < 1 || filamentId > MAX_PROJECT_FILAMENTS) return null
+  return encodePaintTree({ kind: 'leaf', state: filamentId })
 }
 
 /**
@@ -619,9 +620,6 @@ export function buildTrianglePaintOverlay(
   const sourceArray = sourcePositions.array as Float32Array
 
   const color = new THREE.Color()
-  const edgeAB = new THREE.Vector3()
-  const edgeAC = new THREE.Vector3()
-  const faceNormal = new THREE.Vector3()
   const stateColor = (state: number): number => {
     const custom = options.colorForState?.(state)
     if (custom != null) return custom
@@ -646,30 +644,18 @@ export function buildTrianglePaintOverlay(
     }
     const tree = decodePaintTree(code)
     if (!tree) { cache?.delete(triangle); continue }
-    const o = triangle * 9
-    const vertices: [PaintVec3, PaintVec3, PaintVec3] = [
-      { x: sourceArray[o]!, y: sourceArray[o + 1]!, z: sourceArray[o + 2]! },
-      { x: sourceArray[o + 3]!, y: sourceArray[o + 4]!, z: sourceArray[o + 5]! },
-      { x: sourceArray[o + 6]!, y: sourceArray[o + 7]!, z: sourceArray[o + 8]! }
-    ]
-    edgeAB.set(vertices[1].x - vertices[0].x, vertices[1].y - vertices[0].y, vertices[1].z - vertices[0].z)
-    edgeAC.set(vertices[2].x - vertices[0].x, vertices[2].y - vertices[0].y, vertices[2].z - vertices[0].z)
-    faceNormal.crossVectors(edgeAB, edgeAC)
-    if (faceNormal.lengthSq() > 1e-12) faceNormal.normalize()
+    // Lift the overlay slightly off the surface: both viewers render with a logarithmic depth
+    // buffer, which writes gl_FragDepth and so BYPASSES polygonOffset, and without the physical lift
+    // the overlay z-fights the base mesh into stripes. The corners are lifted before the triangle is
+    // split, so neighbours stay joined along their whole edge however each of them is split.
+    const vertices = liftedTriangle(sourceArray, triangle, PAINT_OVERLAY_LIFT)
     const positions: number[] = []
     const colors: number[] = []
     walkPaintTree(tree, vertices, (state, leaf) => {
       if (state <= 0) return
       color.setHex(stateColor(state))
       for (const vertex of leaf) {
-        // Lift the overlay slightly off the surface along the face normal: both viewers render with
-        // a logarithmic depth buffer, which writes gl_FragDepth and so BYPASSES polygonOffset,
-        // without the physical lift the overlay z-fights the base mesh into stripes.
-        positions.push(
-          vertex.x + faceNormal.x * PAINT_OVERLAY_LIFT,
-          vertex.y + faceNormal.y * PAINT_OVERLAY_LIFT,
-          vertex.z + faceNormal.z * PAINT_OVERLAY_LIFT
-        )
+        positions.push(vertex.x, vertex.y, vertex.z)
         colors.push(color.r, color.g, color.b)
       }
     })

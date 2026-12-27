@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
-import { resolveSceneEditImports, stageImport } from './import-store.js'
+import { meshToBinaryStl, parseStlMesh } from '@printstream/shared/three-mf'
+import { sceneEditImportIds, type SceneEdit } from '@printstream/shared'
+import { getStagedImport, heldTriangles, missingStagedImports, resolveSceneEditImports, stageImport } from './import-store.js'
 import type { ImportedMesh } from './mesh-import.js'
 
 /** A trivial single-triangle mesh with the given bounds, for staging tests. */
@@ -21,10 +24,25 @@ test('stageImport summarizes a single-solid import as one part named after the i
 })
 
 test('stageImport reports retained source vertex colours without putting them in the summary', () => {
-  const coloured = { ...mesh(10), triangleCornerColors: [1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1] }
+  const coloured = { ...mesh(10), triangleCornerColors: Uint8Array.of(255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255) }
   const summary = stageImport({ workspaceId: 't1', name: 'Coloured', format: 'obj', mesh: coloured, normalize: 'object' })
   assert.equal(summary.sourceColorMode, 'vertex')
   assert.equal('triangleCornerColors' in summary, false, 'large per-corner data stays in the staged record')
+})
+
+test('stageImport keeps a coloured model, its colours and its STL on one triangle list', () => {
+  // The second triangle names one vertex twice, which the STL the editor reads back cannot hold.
+  const coloured: ImportedMesh = {
+    ...mesh(10),
+    indices: [0, 1, 2, 1, 1, 2, 0, 2, 1],
+    triangleCornerColors: Uint8Array.from({ length: 36 }, (_unused, at) => at % 4 === 3 ? 255 : Math.floor(at / 12)),
+    sourceColorMode: 'material'
+  }
+  const summary = stageImport({ workspaceId: 't1', name: 'Coloured', format: '3mf', mesh: coloured, normalize: 'object' })
+  assert.equal(summary.triangleCount, 2)
+  const staged = getStagedImport(summary.importId, 't1')!.mesh
+  assert.deepEqual([staged.triangleCornerColors?.length, staged.triangleCornerColors?.[0], staged.triangleCornerColors?.[12]], [24, 0, 2])
+  assert.equal(parseStlMesh(meshToBinaryStl(staged)).indices.length, staged.indices.length)
 })
 
 test('stageImport summarizes a multi-solid import as one part per named solid', () => {
@@ -82,4 +100,40 @@ test('part mesh replacements resolve both their host and replacement imports', (
   })
 
   assert.deepEqual(new Set(imports.map((entry) => entry.importId)), new Set([host.importId, replacement.importId]))
+})
+
+/** An edit in which every kind of reference names an import of its own. */
+test('an edit brings in every mesh the bake will ask for', () => {
+  const workspaceId = 'every-reference'
+  const stage = (name: string) => stageImport({ workspaceId, name, format: 'stl', mesh: mesh(10), normalize: 'part' }).importId
+  const ids = { placed: stage('placed'), part: stage('part'), simplified: stage('simplified'), solid: stage('solid') }
+  const edit = {
+    plates: [{ index: 1 }],
+    instances: [{ importId: ids.placed }],
+    addedParts: [{ objectId: 1, meshImportId: ids.part }],
+    partMeshReplacements: [{ objectId: 1, partIndex: 0, meshImportId: ids.simplified }],
+    importPartMeshReplacements: [{ importId: ids.placed, partIndex: 0, meshImportId: ids.solid }]
+  } as unknown as SceneEdit
+  const resolved = resolveSceneEditImports(workspaceId, edit).map((entry) => entry.importId)
+  assert.deepEqual(resolved.sort(), Object.values(ids).sort())
+  assert.deepEqual(new Set(resolved), sceneEditImportIds(edit))
+})
+
+test('an import that was dropped can be put back under its own id, by its own workspace only', () => {
+  const importId = randomUUID()
+  assert.deepEqual(missingStagedImports([importId, importId], 'owner'), [importId])
+  const restaged = stageImport({ workspaceId: 'owner', name: 'Widget', format: 'stl', mesh: mesh(10), normalize: 'part', importId })
+  assert.equal(restaged.importId, importId)
+  assert.deepEqual(missingStagedImports([importId], 'owner'), [])
+  assert.deepEqual(missingStagedImports([importId], 'someone-else'), [importId])
+  assert.throws(() => stageImport({ workspaceId: 'someone-else', name: 'Other', format: 'stl', mesh: mesh(5), normalize: 'part', importId }))
+  assert.equal(getStagedImport(importId, 'owner')?.name, 'Widget')
+})
+
+test('an assembly counts for its solids as well as for the merged mesh', () => {
+  assert.equal(heldTriangles(mesh(10)), 1)
+  assert.equal(heldTriangles({ ...mesh(10), parts: [{ name: 'A', mesh: mesh(1) }, { name: 'B', mesh: mesh(2) }] }), 3)
+  const lone = mesh(10)
+  lone.parts = [{ name: 'Only', mesh: lone }]
+  assert.equal(heldTriangles(lone), 1)
 })

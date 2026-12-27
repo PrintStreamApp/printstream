@@ -12,6 +12,8 @@
  */
 import { ModelImportError, type ImportedMesh, type ImportedMeshPart } from './imported-mesh.js'
 import { text } from '../messages/localized-text.js'
+import { linearToSrgb, sourceColorBytes } from './source-color-bytes.js'
+import { turnYUpMeshUpright } from './mesh-upright.js'
 import {
   assertImportTriangleBudget,
   computeMeshBounds,
@@ -136,7 +138,8 @@ export function importedMeshFromFbxScene(
   if (parts.length === 0) throw new ModelImportError(text('editor.import.fbx-no-triangles'))
   const merged = mergeImportedMeshes(parts.map((part) => part.mesh))
   assertImportTriangleBudget(merged.indices.length / 3)
-  return parts.length > 1 ? { ...merged, parts } : merged
+  // The FBX loader hands every scene over Y-up, converting a Z-up file itself.
+  return turnYUpMeshUpright(parts.length > 1 ? { ...merged, parts } : merged)
 }
 
 /** Read the FBX `UnitScaleFactor`, returning the format default when it is absent. */
@@ -221,7 +224,7 @@ function meshFromNode(
     indices,
     bounds: computeMeshBounds(positions),
     ...(appearance.triangleCornerColors
-      ? { triangleCornerColors: appearance.triangleCornerColors, sourceColorMode: 'material' as const }
+      ? { triangleCornerColors: sourceColorBytes(appearance.triangleCornerColors), sourceColorMode: 'material' as const }
       : {})
   })
 }
@@ -308,11 +311,6 @@ function materialColor(material: FbxSceneMaterial | undefined): [number, number,
   return color
     ? [linearToSrgb(color.r), linearToSrgb(color.g), linearToSrgb(color.b), 1]
     : [1, 1, 1, 1]
-}
-
-function linearToSrgb(value: number): number {
-  const clamped = Math.max(0, Math.min(1, value))
-  return clamped <= 0.0031308 ? clamped * 12.92 : 1.055 * Math.pow(clamped, 1 / 2.4) - 0.055
 }
 
 function meshPoint(positions: readonly number[], vertex: number): readonly [number, number, number] {

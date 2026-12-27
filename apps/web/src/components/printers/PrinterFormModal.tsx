@@ -19,11 +19,11 @@ import { DialogSection } from '../../components/DialogSection'
 import { buildPrinterConnectionValidationFeedback } from '../../lib/printerConnectionValidation'
 import { useRuntimePolicy } from '../../lib/runtimePolicy'
 import { uploadLibraryFileInChunks, type ChunkedLibraryUploadPhase } from '../../lib/chunkedLibraryUpload'
-import { NOZZLE_DIAMETER_OPTIONS, COMMON_PLATE_TYPES, formatLocalUploadPhase, printerNozzles, formatNozzleHardwareSummary } from '../../lib/printersViewHelpers'
+import { NOZZLE_DIAMETER_OPTIONS, installedPlateTypeChoices, formatLocalUploadPhase, printerNozzles, formatDualNozzleHardware, formatNozzleHardwareSummary } from '../../lib/printersViewHelpers'
 import { DUAL_NOZZLE_PRINTER_MODELS, publicDemoPrinterMutationNotice, DEMO_TEMP_UPLOAD_MAX_BYTES } from '../../lib/printerViewConstants'
 import { ProgressBar } from '../ProgressBar'
 import { useTr } from '../../localization/i18n'
-import { plateTypeDisplayLabel } from '../../lib/slicingPresetMatching'
+import { plateTypeDisplayLabel, plateTypeRejectedWarning } from '../../lib/slicingPresetMatching'
 import { fileInputAccept } from '../../lib/fileInputAccept'
 
 /**
@@ -92,8 +92,8 @@ function formatManualStatPrefill(value: number | undefined): string {
 
 const PRINTER_MODEL_GROUPS: Array<{ label: string; models: PrinterModel[] }> = [
   { label: 'A-series', models: ['A1', 'A1mini', 'A2L'] },
-  { label: 'P-series', models: ['P1P', 'P1S', 'P2S'] },
-  { label: 'H-series', models: ['H2C', 'H2D', 'H2DPRO', 'H2S'] },
+  { label: 'P-series', models: ['P1P', 'P1S', 'P2S', 'P3C'] },
+  { label: 'H-series', models: ['H2C', 'H2D', 'H2DPRO', 'H2S', 'H3C'] },
   { label: 'X-series', models: ['X1', 'X1C', 'X1E', 'X2D'] }
 ]
 const OTHER_PRINTER_MODELS: PrinterModel[] = ['unknown']
@@ -297,7 +297,7 @@ export function PrinterFormModal({
     ?? currentNozzleDiameters.find((entry) => entry.extruderId === 0)?.diameter
     ?? currentNozzleDiameters[0]?.diameter
     ?? null
-  const sharedDetectedNozzleSummary = sharedDetectedNozzle ? formatNozzleHardwareSummary(sharedDetectedNozzle) : null
+  const detectedDualNozzles = isDualNozzleModel ? formatDualNozzleHardware(printerNozzles(status)) : []
   const discoveredPrinterGroups = useMemo(() => {
     const bridgeNamesById = new Map(bridges.map((bridge) => [bridge.id, bridge.name] as const))
     const groups: Array<{ key: string; label: string; entries: DiscoveredPrinter[] }> = []
@@ -691,10 +691,15 @@ export function PrinterFormModal({
                       onChange={(_event, value) => setCurrentPlateType(value && value !== '__unset__' ? value : null)}
                     >
                       <Option value="__unset__">{tr('printer.form.clear-selection')}</Option>
-                      {COMMON_PLATE_TYPES.map((entry) => (
+                      {installedPlateTypeChoices(model, currentPlateType).map((entry) => (
                         <Option key={entry} value={entry}>{plateTypeDisplayLabel(entry)}</Option>
                       ))}
                     </Select>
+                    {plateTypeRejectedWarning(currentPlateType, model) && (
+                      <Typography level="body-xs" color="warning" sx={{ mt: 0.5 }}>
+                        {plateTypeRejectedWarning(currentPlateType, model)}
+                      </Typography>
+                    )}
                     <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
                       {tr('printer.form.plate-type-help')}
                     </Typography>
@@ -715,11 +720,11 @@ export function PrinterFormModal({
                       <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
                         {tr('printer.form.nozzle-size-dual-help')}
                       </Typography>
-                      {sharedDetectedNozzleSummary && (
-                        <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
-                          {tr('printer.form.detected-live', { summary: sharedDetectedNozzleSummary })}
+                      {detectedDualNozzles.map((summary) => (
+                        <Typography key={summary} level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
+                          {tr('printer.form.detected-live', { summary })}
                         </Typography>
-                      )}
+                      ))}
                     </FormControl>
                   ) : editableExtruderIds.map((extruderId) => {
                     const detectedNozzle = detectedNozzleMap.get(extruderId)

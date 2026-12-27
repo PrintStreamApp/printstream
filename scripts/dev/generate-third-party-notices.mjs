@@ -11,11 +11,15 @@
  * Apache-2.0) deps and carry the full text of the weak-copyleft ones
  * (occt-import-js -> LGPL-2.1/OpenCASCADE, web-push -> MPL-2.0).
  *
+ * Code ported into our own source under its own license has no package to read, so it is listed in
+ * PORTED_CODE. Every distributable bundles the shared package, and a minified build drops the comment
+ * that carries the license there.
+ *
  * NOT covered here: the AGPL-3.0 slicer engines (Bambu Studio / OrcaSlicer).
  * Those are external binaries pulled at build time, not npm deps, and are
  * attributed by hand in apps/slicer/THIRD-PARTY-SLICERS.md.
  *
- * Run with `npm run notices`. Re-run whenever production dependencies change.
+ * Run with `npm run notices`. Re-run whenever production dependencies or PORTED_CODE change.
  */
 import { execFileSync } from 'node:child_process'
 import { readdirSync, readFileSync, writeFileSync, statSync } from 'node:fs'
@@ -32,6 +36,16 @@ const DISTRIBUTABLES = [
   { workspace: '@printstream/api', out: 'apps/api/THIRD-PARTY-NOTICES.txt', title: 'PrintStream API server' },
   { workspace: '@printstream/slicer', out: 'apps/slicer/THIRD-PARTY-NOTICES.txt', title: 'PrintStream Slicer sidecar (npm deps only)' },
   { workspace: '@printstream/bridge', out: 'apps/bridge/THIRD-PARTY-NOTICES.txt', title: 'PrintStream Bridge (desktop app)' }
+]
+
+/** Third-party code in our own source. The license text is read from the header comment of `file`. */
+const PORTED_CODE = [
+  {
+    name: 'FilamentMixer (pigment colour model)',
+    license: 'MIT',
+    repository: 'https://github.com/bambulab/BambuStudio (src/libslic3r/FilamentMixerModel.hpp)',
+    file: 'packages/shared/src/generated/filament-mixer-model.generated.ts'
+  }
 ]
 
 const LICENSE_FILE_RE = /^(licen[sc]e|copying|notice|unlicense)(\..*)?$/i
@@ -106,6 +120,15 @@ function readLicenseText(dir) {
   return chunks.join('\n\n')
 }
 
+/** The license in a source file's header comment, from its "... License" title to the comment's end. */
+function readHeaderLicense(file) {
+  const comment = /^\/\*\*([\s\S]*?)\*\//.exec(readFileSync(path.join(repoRoot, file), 'utf8'))?.[1] ?? ''
+  const lines = comment.split('\n').map((line) => line.replace(/^\s*\* ?/, '').trimEnd())
+  const start = lines.findIndex((line) => /^[\w. -]+ License$/.test(line))
+  if (start < 0) throw new Error(`No license found in the header of ${file}`)
+  return lines.slice(start).join('\n').trim()
+}
+
 /** Collect a de-duplicated, sorted package record set for a workspace closure. */
 function collectPackages(workspace) {
   const byKey = new Map()
@@ -169,7 +192,16 @@ function render(title, packages) {
     return lines.join('\n')
   })
 
-  return `${header.join('\n')}\n${body.join('\n\n')}\n`
+  const ported = PORTED_CODE.map((code) => [
+    '-'.repeat(78),
+    `${code.name}, ported into PrintStream's source`,
+    `License: ${code.license}`,
+    `Repository: ${code.repository}`,
+    '',
+    readHeaderLicense(code.file)
+  ].join('\n'))
+
+  return `${header.join('\n')}\n${[...body, ...ported].join('\n\n')}\n`
 }
 
 let total = 0

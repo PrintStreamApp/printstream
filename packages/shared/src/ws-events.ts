@@ -160,7 +160,7 @@ export type WsErrorEvent = z.infer<typeof wsErrorEventSchema>
 export const wsPluginEventSchema = z.object({
   type: z.literal('plugin.event'),
   pluginName: z.string(),
-  event: z.unknown()
+  event: z.unknown().optional()
 })
 export type WsPluginEvent = z.infer<typeof wsPluginEventSchema>
 

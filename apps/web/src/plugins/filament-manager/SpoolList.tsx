@@ -86,6 +86,11 @@ export function SpoolList({
                     <Typography level="title-sm" noWrap>{spoolTitle(spool)}</Typography>
                     <EntityTagChips kind="spool" id={spool.id} />
                   </Stack>
+                  {spool.notes?.trim() && (
+                    <Typography level="body-xs" textColor="text.tertiary" noWrap title={spool.notes} sx={{ fontWeight: 'md' }}>
+                      {tr('spools.note', { note: spool.notes.trim() })}
+                    </Typography>
+                  )}
                 </th>
                 <td>
                   <Chip size="sm" variant="soft">{spool.filamentType}</Chip>

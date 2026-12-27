@@ -40,6 +40,8 @@ export interface AutoRefillTrayIdentity {
   colors?: readonly string[] | null
   trayName?: string | null
   trayInfoIdx?: string | null
+  /** The backup group the printer reports for this tray (`amsBackupGroupKey`); undefined when it reports none at all. */
+  backupGroup?: string | null
 }
 
 /**
@@ -54,10 +56,16 @@ export interface AutoRefillTrayIdentity {
  * through `trayInfoIdx`/`trayName` just as an RFID one does, and the printer
  * chains the two the same way. Nothing here may gate on `trayUuid`.
  *
+ * A printer that reports its backup groups settles it: those include spools of another colour the
+ * user added by hand, and leave out look-alikes the user took apart.
+ *
  * Callers still own the surrounding conditions (auto-refill enabled, both trays
  * are physical AMS slots, both satisfy the print's requirement).
  */
 export function traysMatchForAutoRefill(anchor: AutoRefillTrayIdentity, candidate: AutoRefillTrayIdentity): boolean {
+  if (anchor.backupGroup !== undefined || candidate.backupGroup !== undefined) {
+    return anchor.backupGroup != null && anchor.backupGroup === candidate.backupGroup
+  }
   if (!sameExactText(anchor.filamentType, candidate.filamentType)) return false
   if (!samePalette(anchor, candidate)) return false
 

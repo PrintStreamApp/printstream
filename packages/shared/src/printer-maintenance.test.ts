@@ -7,6 +7,7 @@ import {
   PRINTER_MAINTENANCE_SCHEDULES,
   evaluateMaintenanceTask,
   isMaintenanceAttentionStatus,
+  maintenanceReminderCodes,
   resolveMaintenanceSchedule,
   unclassifiedMaintenanceModelKeys,
   type MaintenanceCompletion,
@@ -45,7 +46,8 @@ test('schedules carry a source URL and non-empty, uniquely keyed tasks', () => {
     assert.equal(new Set(keys).size, keys.length, `${schedule.id} has duplicate task keys`)
     for (const task of schedule.tasks) {
       const hasInterval = task.intervalDays != null || task.intervalPrintHours != null || task.intervalFilamentKilograms != null
-      assert.ok(hasInterval || (task.hmsCodes?.length ?? 0) > 0, `${schedule.id}/${task.key} has no trigger at all`)
+      // A job with no interval must say so, or it reads as one we forgot to fill in.
+      assert.ok(hasInterval || (task.hmsCodes?.length ?? 0) > 0 || task.intervalNote, `${schedule.id}/${task.key} has no trigger and does not say why`)
     }
   }
 })
@@ -66,6 +68,42 @@ test('H2 models keep their own schedules rather than sharing one family', () => 
   assert.equal(yInterval('h2d'), 30)
   assert.equal(yInterval('h2c'), 90)
   assert.equal(yInterval('h2s'), 90)
+})
+
+test('the rack printers use their own pages, and only the filter has an interval', () => {
+  for (const model of ['H3C', 'P3C']) {
+    const schedule = resolveMaintenanceSchedule(model)
+    assert.equal(schedule.id, model.toLowerCase())
+    assert.notEqual(schedule.generic, true)
+    assert.ok(schedule.wikiUrl.includes(`/${model.toLowerCase()}/`))
+    const timed = schedule.tasks.filter((task) => task.intervalDays != null || task.intervalPrintHours != null || task.intervalFilamentKilograms != null)
+    assert.deepEqual(timed.map((task) => [task.key, task.intervalPrintHours]), [['air-filter', 1440]])
+  }
+})
+
+test('a service reminder makes exactly the jobs it names due', () => {
+  const asked = (model: string, code: string) => resolveMaintenanceSchedule(model).tasks
+    .filter((task) => evaluateMaintenanceTask({ definition: task, usage: USAGE, activeHmsCodes: [code], now: NOW }).printerRequested)
+    .map((task) => task.key)
+  for (const model of ['H3C', 'P3C']) {
+    assert.deepEqual(asked(model, '0501040000030002'), ['z-lead-screw'])
+    assert.deepEqual(asked(model, '0501040000030004'), ['rails-and-rods'])
+    assert.deepEqual(asked(model, '0501040000030005'), ['toolhead-lock', 'hotend-rack'])
+  }
+  for (const model of ['H2C', 'H2D']) {
+    assert.deepEqual(asked(model, '0501040000030004'), ['x-axis', 'y-axis', 'z-axis', 'nozzle-lift-rail'])
+  }
+  assert.deepEqual(asked('X1C', '0501040000030001'), ['x-axis'])
+  assert.deepEqual(asked('X1C', '0501040000030002'), ['z-lead-screw'])
+  assert.deepEqual(asked('H2C', '0501040000030005'), ['hotend-rack'])
+  assert.deepEqual(asked('H2S', '0501040000030004'), ['x-axis', 'y-axis', 'z-axis'])
+  assert.deepEqual(asked('X2D', '0501040000030003'), ['xy-axis', 'z-axis'])
+  assert.deepEqual(asked('P2S', '0501040000030002'), ['z-axis'])
+})
+
+test('only service reminders are picked out of the active codes', () => {
+  assert.deepEqual(maintenanceReminderCodes(['0C0003000002001C', '0501040000030005', '0501040000030002']), ['0501040000030002', '0501040000030005'])
+  assert.deepEqual(maintenanceReminderCodes(['0501040000010044']), [])
 })
 
 test('X1 and P1 carbon rods are marked as taking no lubricant', () => {

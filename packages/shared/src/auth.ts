@@ -337,13 +337,13 @@ export const bootstrapLocalAdminResponseSchema = z.object({
 export type BootstrapLocalAdminResponse = z.infer<typeof bootstrapLocalAdminResponseSchema>
 
 export const passkeyRegistrationBeginResponseSchema = z.object({
-  options: z.unknown()
+  options: z.unknown().optional()
 })
 
 export type PasskeyRegistrationBeginResponse = z.infer<typeof passkeyRegistrationBeginResponseSchema>
 
 export const passkeyRegistrationFinishRequestSchema = z.object({
-  response: z.unknown(),
+  response: z.unknown().optional(),
   nickname: z.string().trim().min(1).max(120).nullable().optional()
 })
 
@@ -361,13 +361,13 @@ export const passkeyRegistrationFinishResponseSchema = z.object({
 export type PasskeyRegistrationFinishResponse = z.infer<typeof passkeyRegistrationFinishResponseSchema>
 
 export const passkeyAuthenticationBeginResponseSchema = z.object({
-  options: z.unknown()
+  options: z.unknown().optional()
 })
 
 export type PasskeyAuthenticationBeginResponse = z.infer<typeof passkeyAuthenticationBeginResponseSchema>
 
 export const passkeyAuthenticationFinishRequestSchema = z.object({
-  response: z.unknown()
+  response: z.unknown().optional()
 })
 
 export type PasskeyAuthenticationFinishRequest = z.infer<typeof passkeyAuthenticationFinishRequestSchema>

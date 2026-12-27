@@ -21,6 +21,7 @@ import {
   canUseMotionControl,
   canUsePrintSpeedControl,
   getPrinterCalibrationCapabilities,
+  shouldUnloadBeforeHighTempBedLeveling,
   getPrinterChamberTemperatureMax,
   getPrinterDisplayCapabilities,
   getPrinterControlCapabilities,
@@ -129,7 +130,7 @@ test('printer capability helpers reflect model-specific feature sets', () => {
     bedLeveling: true,
     vibration: true,
     motorNoise: true,
-    nozzleOffset: true,
+    nozzleOffset: false,
     highTempHeatbed: true,
     nozzleClumping: true
   })
@@ -140,8 +141,23 @@ test('printer capability helpers reflect model-specific feature sets', () => {
     motorNoise: true,
     nozzleOffset: true,
     highTempHeatbed: true,
-    nozzleClumping: true
+    nozzleClumping: false
   })
+  // BambuStudio's N6.json: the X2D has no Micro Lidar, and aligns two nozzles.
+  assert.deepEqual(getPrinterCalibrationCapabilities('X2D'), {
+    xcam: false,
+    bedLeveling: true,
+    vibration: true,
+    motorNoise: true,
+    nozzleOffset: true,
+    highTempHeatbed: true,
+    nozzleClumping: false
+  })
+  assert.equal(getPrinterCalibrationCapabilities('A2L').highTempHeatbed, true)
+  assert.equal(getPrinterCalibrationCapabilities('X1C').xcam, true)
+  // BambuStudio's `support_high_tempbed_calibration_unload_tips`: set for the H2 family and P2S only.
+  assert.equal(shouldUnloadBeforeHighTempBedLeveling('H2D'), true)
+  assert.equal(shouldUnloadBeforeHighTempBedLeveling('X2D'), false)
   assert.equal(getPrinterControlCapabilities('H2S').chamberTemperature, true)
   assert.equal(getPrinterControlCapabilities('A1mini').dualNozzles, false)
   assert.equal(getPrinterPrintOptionCapabilities('A1').flowCalibration, true)

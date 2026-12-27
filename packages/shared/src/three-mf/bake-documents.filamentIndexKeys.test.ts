@@ -148,3 +148,9 @@ test('filament_self_index is rebuilt for the new slot order when TPU changes the
   assert.deepEqual(after.filament_self_index, ['1', '1', '2', '2', '3', '3'])
   assert.deepEqual(after.filament_type, ['TPU', 'PLA', 'ABS'])
 })
+
+test('prime tower positions belong to plates, even with as many plates as materials', () => {
+  const towers = { wipe_tower_x: ['10', '20', '30'], wipe_tower_y: ['1', '2', '3'] }
+  const after = JSON.parse(applyFilamentList(project(towers), reversed)) as Record<string, unknown>
+  assert.deepEqual([after.wipe_tower_x, after.wipe_tower_y], [towers.wipe_tower_x, towers.wipe_tower_y])
+})

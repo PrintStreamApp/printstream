@@ -122,6 +122,15 @@ export function parseNumber(expr) {
   return m ? Number(m[0]) : undefined
 }
 
+/** Replace a limit given as a local constant (`def->max = max_temp;`) with that constant's number. */
+function inlineNamedLimits(content) {
+  const constants = new Map(
+    [...content.matchAll(/const\s+(?:int|float|double)\s+(\w+)\s*=\s*(-?\d+(?:\.\d+)?)\s*;/g)].map((match) => [match[1], match[2]])
+  )
+  return content.replace(/(def->(?:min|max)\s*=\s*)([A-Za-z_]\w*)\s*;/g, (statement, assignment, name) =>
+    constants.has(name) ? `${assignment}${constants.get(name)};` : statement)
+}
+
 /** Parse a single option-definition block's statements into metadata. */
 export function parseBlock(coType, block) {
   const { fieldType, vector } = mapType(coType)
@@ -306,7 +315,8 @@ export function parseDefault(stmt, fieldType) {
  * copy-assignments (`def->enum_values = other_def->enum_values`) can be resolved. Returns
  * `{ blocks: Map<key,{coType,block}>, varToKey: Map<var,key> }`.
  */
-export function indexOptionBlocks(content) {
+export function indexOptionBlocks(source) {
+  const content = inlineNamedLimits(source)
   const addRe = /def\s*=\s*this->add(?:_nullable)?\(\s*"([^"]+)"\s*,\s*(co\w+)/g
   const matches = []
   let m

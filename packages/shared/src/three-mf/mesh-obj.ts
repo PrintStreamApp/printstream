@@ -27,7 +27,9 @@
 import { assertImportTriangleBudget, computeMeshBounds, weldImportedMeshVertices } from './mesh-stl.js'
 import { ModelImportError } from './imported-mesh.js'
 import { text } from '../messages/localized-text.js'
+import { turnYUpMeshUpright } from './mesh-upright.js'
 import type { ImportedMesh } from './imported-mesh.js'
+import { sourceColorBytes } from './source-color-bytes.js'
 import { sampleTexturedTriangles, type DecodedTextureImage, type TexturedTriangle } from './mesh-texture.js'
 import { MAX_MODEL_TEXTURE_PIXELS } from './texture-resources.js'
 
@@ -235,14 +237,15 @@ export function parseObjMesh(
   }
 
   if (indices.length === 0) throw new ModelImportError(text('editor.import.obj-no-triangles'))
-  if (hasTexture) return sampleTexturedTriangles(texturedTriangles)
+  // Only a textured OBJ is turned, as in BambuStudio: plain and colour-only files stay as stored.
+  if (hasTexture) return turnYUpMeshUpright(sampleTexturedTriangles(texturedTriangles))
   return weldImportedMeshVertices({
     positions,
     indices,
     bounds: computeMeshBounds(positions),
     ...(hasVertexColors || usedMaterialColors
       ? {
-          triangleCornerColors,
+          triangleCornerColors: sourceColorBytes(triangleCornerColors),
           sourceColorMode: hasVertexColors ? 'vertex' as const : 'material' as const
         }
       : {})

@@ -11,12 +11,14 @@ import * as THREE from 'three'
 export interface EditorPartDragOptions {
   recordHistory: () => void
   writeBackPartMesh: (mesh: THREE.Object3D) => void
+  /** Put the part's object back on the bed, once a drag that moved the part is over. */
+  settleHost: (mesh: THREE.Object3D) => void
   reseatPivot: () => void
 }
 
 /** Return per-mount drag state; pointer capture and final panel sync stay in the viewport. */
 export function createEditorPartDrag(options: EditorPartDragOptions) {
-  const { recordHistory, writeBackPartMesh, reseatPivot } = options
+  const { recordHistory, writeBackPartMesh, settleHost, reseatPivot } = options
   let mesh: THREE.Object3D | null = null
   let rotor: THREE.Object3D | null = null
   let recorded = false
@@ -48,11 +50,12 @@ export function createEditorPartDrag(options: EditorPartDragOptions) {
       return true
     },
 
-    /** End the drag and return its mesh for final panel sync. */
+    /** End the drag, settle the object if the part moved, and return the mesh for final panel sync. */
     finish(): THREE.Object3D | null {
       const completed = mesh
       mesh = null
       rotor = null
+      if (completed && recorded) settleHost(completed)
       return completed
     }
   }

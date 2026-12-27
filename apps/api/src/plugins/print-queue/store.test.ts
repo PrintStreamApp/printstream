@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { LibraryFile } from '@prisma/client'
 import type { AnyPrismaClient } from '../../lib/prisma.js'
-import { mergeAmsMapping, parseAmsMapping, parsePrintOptions, parseRequiredFilaments, resolveQueueableLibraryFile, withPlateSliceDataFrom } from './store.js'
+import { mergeAmsMapping, parseAmsMapping, parsePrintOptions, parseRequiredFilaments, resolveQueueableLibraryFile, resolveQueuedFileSource, withPlateSliceDataFrom } from './store.js'
 
 type FakeRow = Pick<LibraryFile, 'id' | 'name' | 'hidden' | 'origin' | 'deletedAt'>
 
@@ -147,4 +147,28 @@ test('resolveQueueableLibraryFile rejects recycled, missing, hidden-non-slice, a
     ),
     /can be queued/i
   )
+})
+
+test('a queued item keeps the bytes it was added with once its file is replaced', () => {
+  const file = (storedPath: string, ...archived: string[]) => ({
+    id: 'f', name: 'part.gcode.3mf', ownerBridgeId: 'b', storedPath,
+    versions: archived.map((path, index) => ({ id: `v${index + 1}`, name: 'part.gcode.3mf', ownerBridgeId: 'b', storedPath: path }))
+  })
+  const queued = (libraryFileStoredPath: string | null, libraryFile: ReturnType<typeof file> | null) => (
+    resolveQueuedFileSource({ libraryFileStoredPath, libraryFile })
+  )
+
+  assert.equal(queued('first', file('first'))?.versionId, null)
+  assert.deepEqual(queued('first', file('second', 'first')), { name: 'part.gcode.3mf', ownerBridgeId: 'b', storedPath: 'first', versionId: 'v1' })
+  assert.equal(queued(null, file('second', 'first'))?.storedPath, 'second', 'an older row follows the file')
+  assert.equal(queued('first', file('second')), null, 'its version was deleted')
+  assert.equal(queued('first', null), null, 'its file was deleted')
+})
+
+test('a material chosen by hand keeps the nozzle size and flow the file was sliced for', () => {
+  const [filament] = withPlateSliceDataFrom(
+    [{ id: 1, filamentType: 'PETG', color: null }],
+    [{ id: 1, filamentType: 'PLA', color: null, nozzleDiameter: '0.6', nozzleFlow: 'high' }]
+  )
+  assert.deepEqual([filament?.nozzleDiameter, filament?.nozzleFlow], ['0.6', 'high'])
 })

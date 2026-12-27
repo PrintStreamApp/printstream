@@ -24,6 +24,7 @@ import {
   fallbackPlateNumber,
   formatBytes,
   formatNozzleDiameterLabel,
+  isPlateTypeRejectedByPrinter,
   isPrinterErrorState,
   normalizeNozzleDiameter,
   normalizePlateType,
@@ -83,6 +84,16 @@ export const PRINTER_STATE_FILTER_OPTIONS = ['all', 'idle', 'printing', 'paused'
 export const NOZZLE_DIAMETER_OPTIONS = ['0.2', '0.4', '0.6', '0.8', '1.0']
 
 export const COMMON_PLATE_TYPES = ['Cool Plate', 'Engineering Plate', 'High Temp Plate', 'Smooth PEI Plate', 'Supertack Plate', 'Textured PEI Plate']
+
+/**
+ * The plates the printer form offers as "installed" for a printer model: the common ones minus
+ * those the model does not take (an H3C has no Cool Plate). A plate the printer is ALREADY set to
+ * stays in the list whatever it is, so opening the form never shows a blank or quietly drops it.
+ */
+export function installedPlateTypeChoices(printerModel: string, currentPlateType: string | null): string[] {
+  const offered = COMMON_PLATE_TYPES.filter((plateType) => !isPlateTypeRejectedByPrinter(plateType, printerModel))
+  return currentPlateType && !offered.includes(currentPlateType) ? [currentPlateType, ...offered] : offered
+}
 
 /** The overview's name in the current language. */
 export function overviewViewLabel(): string {
@@ -1205,6 +1216,10 @@ export function formatNozzleFlow(flow: PrinterStatus['nozzles'][number]['flow'])
       return tr('printer.nozzle.flow-high')
     case 'tpu-high':
       return tr('printer.nozzle.flow-tpu-high')
+    case 'e3d-high':
+      return tr('printer.nozzle.flow-e3d-high')
+    case 'tpu-285':
+      return tr('printer.nozzle.flow-tpu-285')
     default:
       return null
   }
@@ -1223,4 +1238,20 @@ export function formatNozzleHardwareSummary(nozzle: PrinterStatus['nozzles'][num
 
   if (parts.length === 0 && nozzle.typeCode) parts.push(nozzle.typeCode)
   return parts.length > 0 ? parts.join(' · ') : null
+}
+
+/**
+ * The nozzles of a two-nozzle printer in words: one line while both are the same, otherwise a line for
+ * each that starts with its side, left first. Empty when the printer says nothing about them.
+ */
+export function formatDualNozzleHardware(nozzles: PrinterStatus['nozzles']): string[] {
+  const summaryOf = (extruderId: number): string | null => {
+    const nozzle = nozzles.find((entry) => entry.extruderId === extruderId)
+    return nozzle ? formatNozzleHardwareSummary(nozzle) : null
+  }
+  const left = summaryOf(1)
+  const right = summaryOf(0)
+  if (left === null || right === null || left === right) return [right ?? left].filter((line) => line !== null)
+
+  return [`${tr('printer.controls.left-nozzle')} · ${left}`, `${tr('printer.controls.right-nozzle')} · ${right}`]
 }

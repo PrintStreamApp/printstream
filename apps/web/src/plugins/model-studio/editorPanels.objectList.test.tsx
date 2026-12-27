@@ -417,3 +417,11 @@ test('every row type reaches its menu by BUTTON, not only by right-click', () =>
   assert.deepEqual(bakedParts, [0], 'the baked part is addressed by its ORDINAL')
   assert.deepEqual(addedParts, ['vol-text'], 'the added volume by its KEY')
 })
+
+test('only an object with reversed faces is marked', () => {
+  renderList()
+  assert.equal(screen.queryByRole('img', { name: /point the wrong way/ }), null)
+  cleanup()
+  renderList({ reversedFaceKeys: new Set(['obj-7-0']) })
+  assert.ok(screen.getByRole('img', { name: /point the wrong way/ }))
+})

@@ -52,6 +52,14 @@ export interface PrinterEvents {
    */
   'print-job.start-unconfirmed': (event: { printerId: string; jobId: string }) => void
   /**
+   * A dispatch ended without its start command being sent, only because the printer was busy (another
+   * job, a filament change, its nozzle rack). Nothing is wrong with the file, so a list of prints to
+   * run (the print queue) takes its item back instead of marking it failed.
+   */
+  'print-dispatch.refused-busy': (event: { printerId: string; jobId: string }) => void
+  /** A failed dispatch is being sent again under the same id, so its item is on its way once more. */
+  'print-dispatch.retried': (event: { printerId: string; jobId: string }) => void
+  /**
    * Cross-plugin lifecycle for a queue item linked to an order print (the
    * print-queue emits; the orders plugin listens). Keeps the plugins decoupled,
    * neither imports the other, while letting queuing/dispatch advance the order:

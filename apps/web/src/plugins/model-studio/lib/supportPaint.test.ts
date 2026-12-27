@@ -158,8 +158,11 @@ test('colour-paint codes round-trip the Bambu nibble encoding', () => {
   assert.equal(encodeWholeTriangleColorState(3), '0C')
   assert.equal(encodeWholeTriangleColorState(4), '1C')
   assert.equal(encodeWholeTriangleColorState(0), null)
-  assert.equal(encodeWholeTriangleColorState(16), null)
-  for (const filamentId of [1, 2, 3, 4, 15]) {
+  // BambuStudio 2.9 allows 96 materials; 18 and up need a third digit.
+  assert.equal(encodeWholeTriangleColorState(16), 'DC')
+  assert.equal(encodeWholeTriangleColorState(18), '0FC')
+  assert.equal(encodeWholeTriangleColorState(97), null)
+  for (const filamentId of [1, 2, 3, 4, 15, 16, 17, 18, 33, 96]) {
     assert.equal(decodeWholeTriangleColorState(encodeWholeTriangleColorState(filamentId)!), filamentId)
   }
   // Split codes are not whole-triangle states.

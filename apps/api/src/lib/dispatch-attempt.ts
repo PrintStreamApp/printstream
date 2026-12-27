@@ -20,7 +20,10 @@ export const DISPATCH_JOURNAL_WRITE_GRACE_MS = 5 * 60_000
 type PrintJobRow = NonNullable<Awaited<ReturnType<AnyPrismaClient['printJob']['findFirst']>>>
 
 export type DispatchAttempt =
-  /** The printer job exists; its own result fields say how the print went. */
+  /**
+   * The printer job exists; its own result fields say how the print went. `unknown` covers a start that
+   * was refused or never confirmed; once a Retry sends that dispatch again it reads as `in-flight`.
+   */
   | { state: 'recorded'; job: PrintJobRow }
   /**
    * Still queued or uploading, or too recent to judge. `printerId` is the journal's
@@ -52,12 +55,19 @@ export async function resolveDispatchAttempt(
   now: Date = new Date()
 ): Promise<DispatchAttempt> {
   const job = await prismaClient.printJob.findFirst({ where: { id: dispatchJobId } })
-  if (job) return { state: 'recorded', job }
+  // A start that was never sent closes its row as `unknown`, and a Retry then reuses the same id. The
+  // journal tells the two apart, so it has the last word on such a row.
+  if (job && (job.finishedAt === null || job.result !== 'unknown')) return { state: 'recorded', job }
 
   const journal = await prismaClient.dispatchJob.findFirst({
     where: { id: dispatchJobId },
     select: { status: true, printerId: true, finishedAt: true, updatedAt: true }
   })
+
+  if (job) {
+    const isBeingRetried = journal?.status === 'queued' || journal?.status === 'uploading'
+    return isBeingRetried ? { state: 'in-flight', printerId: journal.printerId } : { state: 'recorded', job }
+  }
 
   if (!journal) {
     if (now.getTime() - boundAt.getTime() < DISPATCH_JOURNAL_WRITE_GRACE_MS) return { state: 'in-flight', printerId: null }

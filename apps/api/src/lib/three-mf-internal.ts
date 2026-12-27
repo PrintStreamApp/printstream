@@ -391,3 +391,8 @@ export function readZipEntryBuffer(zipFile: ZipFile, entry: Entry, signal?: Abor
     })
   })
 }
+
+/** Whether reading an archive entry failed because it is over the caller's limit, rather than missing or damaged. */
+export function isEntryTooLargeError(error: unknown): boolean {
+  return error instanceof Error && /^(Entry too large:|Entry exceeds the maximum decoded size)/.test(error.message)
+}

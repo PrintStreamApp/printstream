@@ -1,16 +1,17 @@
 /**
  * Two-nozzle filament grouping for the slice settings surface.
  *
- * Profile resolution happens only while the dialog is open. Automatic modes feed the shared
- * solver; Custom mode edits the same assignment map directly, so every path persists through the
- * existing material-to-toolhead contract used by save and slice.
+ * Filament saving hands the grouping to the slicer, which works it out from the real order the
+ * materials are printed in, as BambuStudio does by default. The other automatic modes are solved
+ * here, because the slicer cannot be told what is loaded in the printer, and Custom edits the same
+ * assignment map directly. Whatever is solved or edited here persists through the existing
+ * material-to-toolhead contract used by save and slice.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   Alert,
   Box,
   Button,
-  Checkbox,
   CircularProgress,
   DialogActions,
   ModalClose,
@@ -19,39 +20,17 @@ import {
 } from '@mui/joy'
 import SwapHorizRoundedIcon from '@mui/icons-material/SwapHorizRounded'
 import {
-  filamentPrintableOnExtruder,
   solveFilamentGrouping,
-  type FilamentGroupingMode,
-  type ProcessConfig
+  type FilamentGroupingMode
 } from '@printstream/shared'
 import { BackAwareModal } from '../BackAwareModal'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../ScrollableDialog'
-import type { FilamentConfigResolver } from './FilamentSettingsDialog'
-import { i18n, useTr } from '../../localization/i18n'
+import { filamentPrintsOnToolhead, findUnprintableGrouping, type GroupingToolhead } from '../../lib/filamentGroupingRules'
+import type { GroupingFilament, GroupingFilamentConfigs } from './useGroupingFilamentConfigs'
+import { useTr } from '../../localization/i18n'
 
 /** A translator, as `useTr` returns. */
 type Translate = ReturnType<typeof useTr>['tr']
-
-export interface GroupingFilament {
-  id: number
-  label: string
-  color: string
-  profileId: string | null
-  projectFilamentId: number
-  loadedToolheadId: string | null
-  supportOnly: boolean
-  overrides: Record<string, string | string[]>
-}
-
-export interface GroupingToolhead {
-  id: string
-  label: string
-  /** Position in Bambu's slicer extruder arrays, not the runtime nozzle id encoded in `id`. */
-  printableBitIndex: number
-  nozzleFlow: 'standard' | 'high' | 'tpu-high'
-  extruderType: 'direct' | 'bowden'
-  preferSupport: boolean
-}
 
 type GroupingChoice = FilamentGroupingMode | 'custom'
 
@@ -59,105 +38,56 @@ interface FilamentGroupingDialogProps {
   open: boolean
   filaments: GroupingFilament[]
   toolheads: [GroupingToolhead, GroupingToolhead]
+  /** The nozzle each material is on now; empty while the slicer does the grouping. */
   initialAssignments: Record<number, string>
+  /** Whether the current grouping is the user's own, which opens the dialog on Custom. */
+  groupedByHand: boolean
+  /** What each material's profile allows, resolved by the host so its check before slicing agrees. */
+  profiles: GroupingFilamentConfigs
   flushVolumes: number[][] | null
-  slicerTargetId: string
-  sourceFileId: string
-  resolveConfig: FilamentConfigResolver | undefined
   qualityAvailable: boolean
   matchAvailable: boolean
-  dynamicMapping: boolean
   onClose: () => void
-  onApply: (assignments: Record<number, string>, dynamicMapping: boolean) => void
+  /** Null hands the grouping to the slicer; a map is a grouping to keep. */
+  onApply: (assignments: Record<number, string> | null) => void
 }
 
-/** Resolves profile constraints and offers automatic or manual two-nozzle grouping. */
+/** Offers automatic or manual two-nozzle grouping within what each material's profile allows. */
 export function FilamentGroupingDialog({
   open,
   filaments,
   toolheads,
   initialAssignments,
+  groupedByHand,
+  profiles,
   flushVolumes,
-  slicerTargetId,
-  sourceFileId,
-  resolveConfig,
   qualityAvailable,
   matchAvailable,
-  dynamicMapping,
   onClose,
   onApply
 }: FilamentGroupingDialogProps): JSX.Element {
   const { tr } = useTr()
-  const [mode, setMode] = useState<GroupingChoice>('saving')
+  const [mode, setMode] = useState<GroupingChoice>(groupedByHand ? 'custom' : 'saving')
   const [assignments, setAssignments] = useState<Record<number, string>>(initialAssignments)
-  const [smartAssign, setSmartAssign] = useState(dynamicMapping)
-  const [configs, setConfigs] = useState<Record<number, ProcessConfig | null>>({})
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { configs, loading, error } = profiles
 
-  useEffect(() => {
-    if (!open) {
-      return
-    }
+  // A material tied to a loaded spool can only print on the nozzle that spool feeds, which the
+  // slicer cannot be told. Saving is then solved here, as the other automatic modes are.
+  const slicerGroups = mode === 'saving' && !filaments.some((filament) => filament.spoolToolheadId)
 
-    if (!resolveConfig) {
-      setConfigs(Object.fromEntries(filaments.map((filament) => [filament.id, null])))
-      setLoading(false)
-      setError(null)
-      return
-    }
-
-    let cancelled = false
-
-    /** Resolve every profile as one operation so loading, failure, and cancellation stay atomic. */
-    const loadConfigs = async () => {
-      setLoading(true)
-      setError(null)
-
-      try {
-        const resolved = await resolveGroupingFilamentConfigs({
-          filaments,
-          resolveConfig,
-          slicerTargetId,
-          sourceFileId
-        })
-
-        if (!cancelled) {
-          setConfigs(resolved)
-        }
-      } catch (cause: unknown) {
-        if (!cancelled) {
-          const message = cause instanceof Error
-            ? cause.message
-            : i18n.t('library.materials.grouping-resolve-failed')
-          setError(message)
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false)
-        }
-      }
-    }
-
-    void loadConfigs()
-
-    return () => {
-      cancelled = true
-    }
-  }, [filaments, open, resolveConfig, slicerTargetId, sourceFileId])
-
-  const automatic = useMemo(() => {
-    if (mode === 'custom' || loading || error) {
+  /** Solve one automatic mode here, within what each material's profile allows. */
+  const solutions = useMemo(() => {
+    if (loading || error) {
       return null
     }
 
-    return solveFilamentGrouping({
-      mode,
+    const solve = (solverMode: FilamentGroupingMode) => solveFilamentGrouping({
+      mode: solverMode,
       toolheadIds: [toolheads[0].id, toolheads[1].id],
       filaments: filaments.map((filament) => ({
         id: filament.id,
         compatibleToolheadIds: toolheads
-          .filter((toolhead) => compatibleWithToolhead(configs[filament.id], toolhead))
+          .filter((toolhead) => filamentPrintsOnToolhead(configs[filament.id], toolhead))
           .map((toolhead) => toolhead.id),
         loadedToolheadId: filament.loadedToolheadId,
         qualityPenaltyByToolheadId: Object.fromEntries(toolheads.map((toolhead) => [
@@ -167,12 +97,25 @@ export function FilamentGroupingDialog({
       })),
       flushVolumes
     })
-  }, [configs, error, filaments, flushVolumes, loading, mode, toolheads])
 
-  const displayedAssignments = mode === 'custom' ? assignments : automatic?.assignments ?? assignments
-  const hasUnassignedFilament = filaments.some((filament) => !displayedAssignments[filament.id])
-  const automaticModeFailed = mode !== 'custom' && !automatic
-  const invalid = hasUnassignedFilament || automaticModeFailed
+    return { saving: solve('saving'), match: solve('match'), quality: solve('quality') }
+  }, [configs, error, filaments, flushVolumes, loading, toolheads])
+
+  const automatic = mode === 'custom' || slicerGroups ? null : solutions?.[mode] ?? null
+
+  // Custom never shows a material without a nozzle: one that has none yet (the slicer was doing
+  // the grouping) starts where the filament-saving estimate puts it.
+  const customAssignments = useMemo(() => Object.fromEntries(filaments.map((filament) => [
+    filament.id,
+    assignments[filament.id] ?? solutions?.saving?.assignments[filament.id] ?? toolheads[0].id
+  ])), [assignments, filaments, solutions, toolheads])
+
+  const displayedAssignments = mode === 'custom' ? customAssignments : automatic?.assignments ?? customAssignments
+  const automaticModeFailed = mode !== 'custom' && !slicerGroups && !automatic
+  // Custom starts from the grouping in use, which may already hold a material on a nozzle that
+  // cannot print it. It must be fixed here rather than found by a failed slice.
+  const unprintable = mode === 'custom' ? findUnprintableGrouping(filaments, customAssignments, configs, toolheads) : []
+  const invalid = !slicerGroups && (automaticModeFailed || unprintable.length > 0)
 
   const selectMode = (next: GroupingChoice) => {
     if (next === 'custom') {
@@ -186,7 +129,7 @@ export function FilamentGroupingDialog({
     const config = configs[filamentId]
     const toolhead = toolheads.find((candidate) => candidate.id === toolheadId)
 
-    if (!toolhead || !compatibleWithToolhead(config, toolhead)) {
+    if (!toolhead || !filamentPrintsOnToolhead(config, toolhead)) {
       return
     }
 
@@ -242,11 +185,25 @@ export function FilamentGroupingDialog({
                 {error}
               </Alert>
             )}
-            {!loading && !error && mode !== 'custom' && !automatic && (
+            {!loading && !error && automaticModeFailed && (
               <Alert color="danger" variant="soft">{tr('library.materials.grouping-unprintable')}</Alert>
             )}
+            {unprintable.length > 0 && (
+              <Alert color="danger" variant="soft">
+                <Stack spacing={0.25}>
+                  {unprintable.map((issue) => (
+                    <span key={issue.filamentId}>
+                      {tr('library.materials.grouping-cannot-print', { nozzle: issue.toolheadLabel, material: issue.filamentLabel })}
+                    </span>
+                  ))}
+                </Stack>
+              </Alert>
+            )}
+            {slicerGroups && (
+              <Typography level="body-sm">{tr('library.materials.grouping-automatic-note')}</Typography>
+            )}
 
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+            {!slicerGroups && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
               {toolheads.map((toolhead) => (
                 <Box
                   key={toolhead.id}
@@ -262,7 +219,7 @@ export function FilamentGroupingDialog({
                   <Stack spacing={0.5}>
                     {filaments.filter((filament) => displayedAssignments[filament.id] === toolhead.id).map((filament) => {
                       const other = toolheads.find((candidate) => candidate.id !== toolhead.id)!
-                      const canMove = mode === 'custom' && compatibleWithToolhead(configs[filament.id], other)
+                      const canMove = mode === 'custom' && filamentPrintsOnToolhead(configs[filament.id], other)
                       return (
                         <Button
                           key={filament.id}
@@ -297,13 +254,8 @@ export function FilamentGroupingDialog({
                   </Stack>
                 </Box>
               ))}
-            </Stack>
+            </Stack>}
 
-            <Checkbox
-              checked={smartAssign}
-              onChange={(event) => setSmartAssign(event.target.checked)}
-              label={tr('library.materials.grouping-smart-assign')}
-            />
             {automatic && (
               <Typography level="body-xs" textColor="text.tertiary">
                 {describeAutomaticGrouping(tr, automatic, mode)}
@@ -316,7 +268,7 @@ export function FilamentGroupingDialog({
           <Button
             type="button"
             disabled={loading || Boolean(error) || invalid}
-            onClick={() => onApply(displayedAssignments, smartAssign)}
+            onClick={() => onApply(slicerGroups ? null : displayedAssignments)}
           >
             {tr('common.apply')}
           </Button>
@@ -366,110 +318,4 @@ function ModeButton({ selected, onClick, label, detail }: ModeButtonProps) {
       </Stack>
     </Button>
   )
-}
-
-/**
- * Resolve and merge the effective config for each physical project filament.
- *
- * A filament without a profile deliberately resolves to `null`. The compatibility check treats
- * that as unknown and permits both sides, so an incomplete profile catalog does not invent a hard
- * restriction the slicer never reported.
- */
-async function resolveGroupingFilamentConfigs({
-  filaments,
-  resolveConfig,
-  slicerTargetId,
-  sourceFileId
-}: {
-  filaments: GroupingFilament[]
-  resolveConfig: FilamentConfigResolver
-  slicerTargetId: string
-  sourceFileId: string
-}): Promise<Record<number, ProcessConfig | null>> {
-  const entries = await Promise.all(filaments.map(async (filament) => {
-    if (!filament.profileId) {
-      return [filament.id, null] as const
-    }
-
-    const response = await resolveConfig({
-      filamentProfileId: filament.profileId,
-      targetId: slicerTargetId || null,
-      sourceFileId,
-      projectFilamentId: filament.projectFilamentId
-    })
-
-    return [filament.id, { ...response.config, ...filament.overrides }] as const
-  }))
-
-  return Object.fromEntries(entries)
-}
-
-/**
- * Whether one effective filament profile permits one concrete toolhead.
- *
- * `filament_printable` uses slicer-extruder position, while the saved assignment uses a runtime
- * nozzle id. `GroupingToolhead` carries both meanings separately so this function never converts
- * between them implicitly. Unknown profile data remains permissive; explicit masks and recognized
- * Bambu variant names are hard constraints.
- */
-function compatibleWithToolhead(
-  config: ProcessConfig | null | undefined,
-  toolhead: GroupingToolhead
-): boolean {
-  if (!config) {
-    return true
-  }
-
-  const printable = filamentPrintableOnExtruder(
-    config.filament_printable,
-    toolhead.printableBitIndex
-  )
-  if (!printable) {
-    return false
-  }
-
-  const rawVariants = Array.isArray(config.filament_extruder_variant)
-    ? config.filament_extruder_variant
-    : [config.filament_extruder_variant]
-  const variants = rawVariants
-    .filter((entry): entry is string => typeof entry === 'string')
-    .map((entry) => entry.toLowerCase())
-
-  const recognizable = variants.some(isRecognizedExtruderVariant)
-
-  if (!recognizable) {
-    return true
-  }
-
-  return variants.some((variant) => {
-    return variantMatchesExtruderType(variant, toolhead.extruderType)
-      && variantMatchesNozzleFlow(variant, toolhead.nozzleFlow)
-  })
-}
-
-/** Whether a profile variant uses a Bambu name this client knows how to compare safely. */
-function isRecognizedExtruderVariant(variant: string): boolean {
-  return variant.includes('standard') || variant.includes('high flow')
-}
-
-/** Match the feed mechanism named by a Bambu filament variant. */
-function variantMatchesExtruderType(variant: string, extruderType: GroupingToolhead['extruderType']): boolean {
-  if (extruderType === 'bowden') {
-    return variant.includes('bowden')
-  }
-
-  return variant.includes('direct drive')
-}
-
-/** Match standard, high-flow, and TPU high-flow variants without conflating their substrings. */
-function variantMatchesNozzleFlow(variant: string, nozzleFlow: GroupingToolhead['nozzleFlow']): boolean {
-  if (nozzleFlow === 'standard') {
-    return variant.includes('standard') && !variant.includes('high flow')
-  }
-
-  if (nozzleFlow === 'tpu-high') {
-    return variant.includes('tpu') && variant.includes('high flow')
-  }
-
-  return !variant.includes('tpu') && variant.includes('high flow')
 }

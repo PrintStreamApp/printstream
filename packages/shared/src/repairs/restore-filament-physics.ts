@@ -31,6 +31,7 @@
  * Detection is {@link inspectProjectFilamentPhysics}; see the `repairs/index.ts` contract for why
  * repair is user-invoked and never heals at rest.
  */
+import { dropFilamentDevValueCounts } from '../three-mf/filament-dev-values.js'
 import { filamentSettingsCatalog } from '../filament-settings.js'
 import { FILAMENT_PRESET_DEFAULTS, FILAMENT_PRESET_OPTIONS } from '../generated/preset-options.generated.js'
 import { filamentVariantRowCount, filamentVariantRowsPerSlot, isFilamentVariantOption } from '../variant-options.js'
@@ -250,5 +251,6 @@ export function restoreFilamentPhysics(
     restoredKeys.push(key)
   }
 
+  dropFilamentDevValueCounts(record, restoredKeys)
   return { restoredKeys: restoredKeys.sort(), unresolvedSlots, skippedKeys: skippedKeys.sort() }
 }

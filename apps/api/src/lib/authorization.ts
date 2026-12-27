@@ -55,6 +55,12 @@ export function assertRequestPermission(request: Request, permission: Permission
   }
 }
 
+/** Like {@link assertRequestPermission}, satisfied by any one of the permissions, which is the one audited. */
+export function assertAnyRequestPermission(request: Request, permissions: readonly [PermissionScope, ...PermissionScope[]]): void {
+  const held = permissions.find((permission) => !shouldEnforcePermission(request, permission) || requestHasPermission(request, permission))
+  assertRequestPermission(request, held ?? permissions[0])
+}
+
 export function requireRequestPermission(permission: PermissionScope, input: {
   unauthenticatedMessage?: string
   forbiddenMessage?: string

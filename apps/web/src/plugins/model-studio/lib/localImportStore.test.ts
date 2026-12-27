@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { meshToBinaryStl } from '@printstream/shared/three-mf'
+import { meshToBinaryStl, parseStlMesh } from '@printstream/shared/three-mf'
 import { LocalImportError, createLocalImportStore } from './localImportStore'
 
 /** A binary STL of one triangle, the smallest thing the parser accepts. */
@@ -95,6 +95,23 @@ test('an OBJ with vertex colours reports its retained source appearance', async 
   }
 })
 
+test('a coloured model with a triangle its STL cannot hold stages one triangle list everywhere', async () => {
+  const store = createLocalImportStore()
+  try {
+    // The last two vertices are one point in an STL's 32-bit coordinates, so the second face is nothing.
+    const source = ['v 0 0 0 1 0 0', 'v 10 0 0 1 0 0', 'v 0 10 0 1 0 0', 'v 10.0000000001 0 0 0 1 0',
+      'f 1 2 3', 'f 2 4 3', 'f 1 3 2'].join('\n')
+    const staged = await store.stageFile(new File([source], 'Sliver.obj'), 'object')
+    assert.equal(staged.triangleCount, 2)
+    assert.equal((await store.fetchSourceColors(staged.importId))?.length, 2 * 12)
+    assert.equal(parseStlMesh(store.meshBytes(staged.importId)).indices.length, 2 * 3)
+    const [forBake] = await store.importsForBake()
+    assert.equal(forBake?.mesh.indices.length, 2 * 3)
+  } finally {
+    store.dispose()
+  }
+})
+
 test('an OBJ selected with its MTL reports retained per-face material colours', async () => {
   const store = createLocalImportStore()
   try {
@@ -107,10 +124,11 @@ test('an OBJ selected with its MTL reports retained per-face material colours', 
     )
 
     assert.equal(staged.sourceColorMode, 'material')
-    assert.deepEqual(Array.from(await store.fetchSourceColors(staged.importId) ?? []), [
-      1, 0.5, 0, 1,
-      1, 0.5, 0, 1,
-      1, 0.5, 0, 1
+    // Stored as bytes, so half reads back as 128/255.
+    assert.deepEqual(Array.from(await store.fetchSourceColors(staged.importId) ?? [], (value) => Math.round(value * 255)), [
+      255, 128, 0, 255,
+      255, 128, 0, 255,
+      255, 128, 0, 255
     ])
   } finally {
     store.dispose()
@@ -185,4 +203,15 @@ test('a file the staging worker refused is not parsed again on the main thread',
     store.dispose()
     delete (globalThis as { Worker?: unknown }).Worker
   }
+})
+
+test('a duplicated import is a second one over the same mesh', async () => {
+  const store = createLocalImportStore()
+  const { importId } = store.stageStlBytes('Piece', triangleStl())
+  const copyId = store.duplicate(importId)
+  assert.notEqual(copyId, importId)
+  const [first, copy] = await store.importsForBake()
+  assert.deepEqual([first!.importId, copy!.importId, copy!.mesh], [importId, copyId, first!.mesh])
+  assert.throws(() => store.duplicate('never-staged'))
+  store.dispose()
 })

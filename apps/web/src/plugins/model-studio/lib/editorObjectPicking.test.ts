@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
 import { BRIM_EAR_MARKER_NAME } from '../editorGeometry'
-import { pickBrimEarEdit, pickEditorInstanceGroup } from './editorObjectPicking'
+import { pickBrimEarEdit, pickEditorInstanceGroup, pickEditorPartMember } from './editorObjectPicking'
 
 function downRay(): THREE.Raycaster {
   const raycaster = new THREE.Raycaster()
@@ -25,6 +25,39 @@ test('object picking resolves a nested mesh to its live instance group', () => {
   assert.equal(pickEditorInstanceGroup(downRay(), groups), null)
 
   mesh.geometry.dispose()
+})
+
+test('part picking names the nearest part, whichever way it is drawn', () => {
+  const group = new THREE.Group()
+  const geometry = new THREE.BoxGeometry(2, 2, 2)
+  const body = new THREE.Mesh(geometry)
+  group.add(body)
+  group.updateMatrixWorld(true)
+  assert.deepEqual(pickEditorPartMember(downRay(), group), { kind: 'body' })
+
+  const baked = new THREE.Group()
+  baked.userData.partRef = { componentObjectId: 4, partIndex: 2 }
+  baked.position.z = 2
+  baked.add(new THREE.Mesh(geometry))
+  group.add(baked)
+  group.updateMatrixWorld(true)
+  assert.deepEqual(pickEditorPartMember(downRay(), group), { kind: 'baked', partIndex: 2 })
+
+  // A paint overlay hangs under the added volume's own mesh.
+  const added = new THREE.Mesh(geometry)
+  added.userData.addedPartKey = 'added-1'
+  added.position.z = 4
+  const overlay = new THREE.Mesh(geometry)
+  overlay.position.z = 0.1
+  added.add(overlay)
+  group.add(added)
+  group.updateMatrixWorld(true)
+  assert.deepEqual(pickEditorPartMember(downRay(), group), { kind: 'added', key: 'added-1' })
+
+  group.position.x = 50
+  group.updateMatrixWorld(true)
+  assert.equal(pickEditorPartMember(downRay(), group), null)
+  geometry.dispose()
 })
 
 test('brim-ear picking removes a marker near the surface and adds on a farther hit', () => {

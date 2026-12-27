@@ -25,7 +25,8 @@ import {
   type SlicingPresetKind,
   renderText,
   text,
-  zodErrorText
+  zodErrorText,
+  type SliceNotice
 } from '@printstream/shared'
 import { env } from './env.js'
 import { anyInstallStatus, installHealthSummary } from './engines/progress.js'
@@ -34,6 +35,7 @@ import { appendStatusLine, buildOutputLinesHeader } from './slice-output.js'
 import { buildPerMaterialFilamentOverrides } from './cli-profile-selection.js'
 import { readBedModel } from './bed-model.js'
 import { readFlushDatasets } from './flush-data.js'
+import { readMeasuredMixes } from './measured-mixes.js'
 import { runFlushCalibration } from './flush-calibration.js'
 import { isRetractionCalibration } from './retraction-calibration.js'
 import { buildSlicedArtifactMetadata } from './output-metadata.js'
@@ -47,8 +49,10 @@ import { assertNoSlicerHostScripts, validateSlicerInputArchive } from './input-a
 import { prepareEngineWritableDirectoryTree } from './engine-process-security.js'
 import { getSupportedCliFlags } from './cli-process.js'
 import { registerEngineRoutes } from './engine-routes.js'
+import { EngineWarningCollector } from './engine-warnings.js'
 import { buildDefaultOutputFileName, normalizeOutputFileName } from './slice-output-files.js'
 import { prepareSlicedResult, SliceOutputLimitError } from './slice-result-preparation.js'
+import { dropIgnoredFeatureMaterialsFromInput } from './slice-input-materials.js'
 import { prepareInputThreeMf, shouldStripEmbeddedProfileRefs } from './slice-input-preparation.js'
 import { runCli } from './slice-cli-runner.js'
 import { SliceFailure, sliceFailureBody, sliceRefusalBody } from './slice-failure.js'
@@ -148,6 +152,18 @@ app.get('/flush-data', async (request, response) => {
     return
   }
   response.json({ datasets: await readFlushDatasets(target.appDir ?? null) })
+})
+
+/** Bambu's measured filament mixes, for the colour mixing dialog. `null` for an engine without them. */
+app.get('/measured-mixes', async (request, response) => {
+  const registry = await getSlicerTargetRegistry()
+  const targetId = typeof request.query.targetId === 'string' ? request.query.targetId : null
+  const target = resolveSlicerTarget(registry, targetId)
+  if (!target) {
+    response.status(400).json(sliceRefusalBody(targetId ? text('slicer.error.unknown-target') : text('slicer.error.no-targets')))
+    return
+  }
+  response.json({ recipes: await readMeasuredMixes(target.appDir ?? null) })
 })
 
 /**
@@ -394,15 +410,17 @@ app.post('/slice', async (request, response) => {
       outputLines,
       inputPolicy.projectSettingsAuthoritative ? text('slicing.progress.starting-engine') : text('slicing.progress.applying-settings')
     )
+    const notices: SliceNotice[] = []
     const preparedInput = await prepareInputThreeMf({
       slicerTarget,
-      inputPath,
+      inputPath: await dropIgnoredFeatureMaterialsFromInput(inputPath, path.join(workDir, 'input.corrected.3mf')),
       outputPath: path.join(workDir, 'input.materials.3mf'),
       request: parsed.data.request,
       profileFiles: parsed.data.profileFiles ?? [],
       stripEmbeddedProfileRefs: shouldStripEmbeddedProfileRefs(parsed.data.request),
       processSettingOverrides: parsed.data.request.target.processSettingOverrides ?? {},
-      outputLines
+      outputLines,
+      notices
     })
     // A browser-prepared project is already the complete record of what this slice means. Do not
     // restamp the packaged result from request metadata after the engine has consumed that record.
@@ -410,7 +428,11 @@ app.post('/slice', async (request, response) => {
       ? buildSlicedArtifactMetadata(parsed.data.request, parsed.data.profileFiles ?? [])
       : null
     appendStatusLine(outputLines, text('slicing.progress.starting-slicer'))
-    await runCli({
+    // The engine's own non-fatal warnings, read off its output as it runs. Its text can quote
+    // paths under the work folder, which never leave this service.
+    const engineWarnings = new EngineWarningCollector([workDir])
+    const pinnedNozzle = parsed.data.request.target.mode === 'realPrinter' ? parsed.data.request.target.pinnedNozzle ?? null : null
+    const { installedNozzles, failedPlates } = await runCli({
       slicerTarget,
       inputPath: preparedInput.inputPath,
       outputPath,
@@ -427,6 +449,11 @@ app.post('/slice', async (request, response) => {
       supportedFlags,
       rewroteProjectSettings: preparedInput.rewroteProjectSettings,
       manualFilamentMap: preparedInput.manualFilamentMap,
+      nozzleInventory: parsed.data.request.target.mode === 'realPrinter' ? parsed.data.request.target.nozzleInventory ?? null : null,
+      pinnedNozzle,
+      toolheads: parsed.data.request.target.toolheads,
+      notices,
+      targetsRealPrinter: parsed.data.request.target.mode === 'realPrinter',
       allowNewerProjectFile: parsed.data.request.allowNewerProjectFile === true,
       inputPolicy,
       executionPrinterModel: parsed.data.executionHints?.printerModel ?? null,
@@ -437,7 +464,8 @@ app.post('/slice', async (request, response) => {
       jobKey: parsed.data.jobId,
       jobTempDir,
       maxOutputBytes,
-      signal: cliAbort.signal
+      signal: cliAbort.signal,
+      engineWarnings
     })
     appendStatusLine(outputLines, text('slicing.progress.collecting-file'))
     const result = await prepareSlicedResult({
@@ -447,7 +475,13 @@ app.post('/slice', async (request, response) => {
       originalInputPath: inputPath,
       retractionCalibration,
       metadata: slicedArtifactMetadata,
-      maxOutputBytes
+      printerModel: parsed.data.executionHints?.printerModel ?? null,
+      maxOutputBytes,
+      installedNozzles,
+      pinnedNozzle,
+      notices,
+      failedPlates,
+      engineWarnings
     })
 
     response.setHeader('Content-Type', 'application/octet-stream')

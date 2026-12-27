@@ -10,12 +10,14 @@ import {
   Alert, Box, Button, Checkbox, CircularProgress, Divider, FormControl, FormLabel, Link, ModalClose, ModalDialog, Option, Select, Sheet, Stack, Typography
 } from '@mui/joy'
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
+import PlayArrowRoundedIcon from '@mui/icons-material/PlayArrowRounded'
 import VisibilityRoundedIcon from '@mui/icons-material/VisibilityRounded'
 import AddIcon from '@mui/icons-material/Add'
 import {
   getPrinterCalibrationCapabilities,
   getPrinterDisplayCapabilities,
   isPausedFilamentRunoutWarning,
+  needsSpoolChangeAtPrinter,
   isPrinterDeviceFault,
   type PrinterActivePrintObjects,
   type PrinterAirductMode,
@@ -208,12 +210,15 @@ export function PrinterSettingsDialog({
 
 export function CalibrationModal({
   capabilities,
+  unloadBeforeHighTempBed = false,
   printerName,
   submitting,
   onClose,
   onSubmit
 }: {
   capabilities: ReturnType<typeof getPrinterCalibrationCapabilities>
+  /** Whether this model should have its filament unloaded before high-temperature bed leveling. */
+  unloadBeforeHighTempBed?: boolean
   printerName: string
   submitting: boolean
   onClose: () => void
@@ -249,6 +254,9 @@ export function CalibrationModal({
           )}
           {capabilities.highTempHeatbed && (
             <Checkbox label={tr('printer.dialogs.calibrate-high-temp-bed')} checked={highTempHeatbed} onChange={(event) => setHighTempHeatbed(event.target.checked)} />
+          )}
+          {highTempHeatbed && unloadBeforeHighTempBed && (
+            <Alert color="warning" size="sm">{tr('printer.dialogs.calibrate-high-temp-unload')}</Alert>
           )}
           {capabilities.xcam && (
             <Checkbox label={tr('printer.dialogs.calibrate-micro-lidar')} checked={xcam} onChange={(event) => setXcam(event.target.checked)} />
@@ -558,9 +566,11 @@ export function PrinterAssistantDialog({
   status,
   canOpenLiveView,
   canLoadFilament,
+  canResume,
   onClose,
   onOpenLiveView,
-  onLoadFilament
+  onLoadFilament,
+  onResume
 }: {
   printerName: string
   printerModel: PrinterModel
@@ -568,9 +578,12 @@ export function PrinterAssistantDialog({
   status: PrinterStatus
   canOpenLiveView: boolean
   canLoadFilament: boolean
+  /** Offer Resume, which the advice above can send the user to. The card's own button is behind this dialog. */
+  canResume: boolean
   onClose: () => void
   onOpenLiveView: () => void
   onLoadFilament: () => void
+  onResume: () => void
 }) {
   const { tr } = useTr()
   // An assistant left open while status changes must not turn a cancellation
@@ -591,7 +604,7 @@ export function PrinterAssistantDialog({
           <Stack spacing={1.25}>
             {isPausedFilamentRunoutWarning(status) && (
               <Alert color="warning" variant="soft" startDecorator={<WarningAmberRoundedIcon />}>
-                {tr('printer.dialogs.assistant-runout')}
+                {needsSpoolChangeAtPrinter(status) ? tr('printer.card.runout-change-at-printer') : tr('printer.dialogs.assistant-runout')}
               </Alert>
             )}
             {attentionEntries.map((entry) => (
@@ -616,7 +629,7 @@ export function PrinterAssistantDialog({
             ))}
           </Stack>
         </ScrollableDialogBody>
-        <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
+        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" justifyContent="flex-end" sx={{ pt: 1 }}>
           <Button variant="plain" onClick={onClose}>{tr('common.close')}</Button>
           {canOpenLiveView && (
             <Button variant="soft" color="neutral" startDecorator={<VisibilityRoundedIcon />} onClick={onOpenLiveView}>
@@ -626,6 +639,11 @@ export function PrinterAssistantDialog({
           {canLoadFilament && (
             <Button variant="soft" color="neutral" startDecorator={<AddIcon />} onClick={onLoadFilament}>
               {tr('printer.dialogs.load-filament')}
+            </Button>
+          )}
+          {canResume && (
+            <Button startDecorator={<PlayArrowRoundedIcon />} onClick={onResume}>
+              {tr('printer.actions.resume')}
             </Button>
           )}
         </Stack>

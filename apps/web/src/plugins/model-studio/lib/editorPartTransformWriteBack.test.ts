@@ -92,3 +92,28 @@ test('baked-part drag updates linked copies by part ordinal and mirrors their li
   assert.equal(otherOrdinal.position.x, 0, 'sharing a mesh ID does not move another ordinal')
   assert.equal(buildSceneEdit(state).importPartTransforms?.[0]?.partIndex, 1)
 })
+
+test('an added part moves on the linked copies in view as well', () => {
+  const state = seedEmptyEditorState()
+  const first = instanceFromStagedImport({
+    importId: 'solid', name: 'Solid', format: 'stl', triangleCount: 1, bounds, parts: [{ name: 'Solid', triangleCount: 1, bounds, subtype: null }]
+  })
+  const linked = { ...first, key: 'linked' }
+  state.plates[0]!.instances.push(first, linked)
+  state.addedParts = { [addedPartHostId(first)!]: [{
+    key: 'lid', position: new THREE.Vector3(), rotation: new THREE.Euler(), scale: new THREE.Vector3(1, 1, 1)
+  }] } as unknown as EditorState['addedParts']
+  const groups = new Map([first, linked].map((instance) => {
+    const group = new THREE.Group()
+    const lid = new THREE.Group()
+    lid.userData.addedPartKey = 'lid'
+    group.add(lid)
+    return [instance.key, group]
+  }))
+  const dragged = groups.get(first.key)!.children[0]!
+  dragged.position.z = 7
+  writeBackEditorPartTransform(dragged, {
+    state, selectedPart: null, activePlate: state.plates[0]!, groupByKey: groups, reseatDraggedText: null
+  })
+  assert.equal(groups.get('linked')!.children[0]!.position.z, 7)
+})

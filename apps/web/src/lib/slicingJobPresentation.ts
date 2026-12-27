@@ -1,5 +1,6 @@
 import {
   getSlicingJobStatusLabel as getSharedSlicingJobStatusLabel,
+  type SlicePlateFailure,
   type SlicingJob,
   type SlicingMetadata,
   type LocalizedText,
@@ -60,6 +61,11 @@ export function getSlicingProgressPercent(
 /** Adds durable per-plate context to the status chip while an all-plates slice is running. */
 export function getSlicingJobStatusLabel(job: SlicingJob): string {
   const baseLabel = getSharedSlicingJobStatusLabel(job)
+  const missing = job.status === 'ready' ? job.metadata?.failedPlates?.length ?? 0 : 0
+  if (missing > 0) {
+    const sliced = job.metadata?.plates?.length ?? 0
+    return tr('slicing.status-plates-sliced', { sliced, count: sliced + missing })
+  }
   if (job.status !== 'slicing' || job.plate !== 0) return baseLabel
 
   const plate = getCurrentSlicingPlate(job)
@@ -126,8 +132,27 @@ export function formatSlicingMetadataDisplay(metadata: SlicingMetadata | undefin
   return parts.length > 0 ? parts.join(' • ') : ''
 }
 
-export function slicingStatusColor(status: SlicingJob['status']): 'neutral' | 'primary' | 'success' | 'warning' | 'danger' {
-  switch (status) {
+/**
+ * The plates of a job that could not be sliced: from the result once there is one, and until then
+ * from the slicer's status lines, so a problem shows while the other plates are still being sliced.
+ */
+export function slicingPlateFailures(job: Pick<SlicingJob, 'status' | 'metadata' | 'output'>): SlicePlateFailure[] {
+  if (job.status === 'ready') return job.metadata?.failedPlates ?? []
+
+  const byPlate = new Map<number, SlicePlateFailure>()
+  for (const line of job.output) {
+    if (line.messageText?.key !== 'slicing.progress.plate-failed') continue
+    const { plate, reason } = line.messageText.params ?? {}
+    if (typeof plate !== 'number') continue
+    byPlate.set(plate, { plate, text: line.text, ...(typeof reason === 'object' && 'key' in reason ? { message: reason } : {}) })
+  }
+  return [...byPlate.values()]
+}
+
+/** The colour of a job's status; a result with plates missing is no plain success. */
+export function slicingStatusColor(job: Pick<SlicingJob, 'status' | 'metadata'>): 'neutral' | 'primary' | 'success' | 'warning' | 'danger' {
+  if (job.status === 'ready' && job.metadata?.failedPlates?.length) return 'warning'
+  switch (job.status) {
     case 'queued': return 'neutral'
     case 'preparing':
     case 'slicing':

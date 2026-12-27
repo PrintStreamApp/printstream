@@ -39,9 +39,10 @@ if [ "$(id -u)" = "0" ]; then
   TARGETS_FILE="${SLICER_TARGETS_FILE:-/data/engines/targets.json}"
   engines_dir="$(dirname "$TARGETS_FILE")"
   secure_directory "$engines_dir" "engines dir" 0755
-  permissions_marker="$engines_dir/.runner-permissions-v1"
+  permissions_marker="$engines_dir/.runner-permissions-v2"
   if [ ! -f "$permissions_marker" ]; then
-    # Existing installs may predate the runner split and carry node-owned or group-writable files.
+    # Existing installs may predate the runner split and carry node-owned or group-writable files, or
+    # folders only their owner can open (Bambu Studio 2.9.2.65 ships them so), which no job can enter.
     # Finish any old launch-time profile links before making the tree immutable, then traverse the
     # multi-GB tree once, including when only descendants have stale ownership.
     echo "[slicer-entrypoint] migrating installed engines to the native-runner boundary"
@@ -60,7 +61,7 @@ if [ "$(id -u)" = "0" ]; then
       done
     done
     chown -R root:root "$engines_dir"
-    chmod -R go-w "$engines_dir"
+    chmod -R a+rX,go-w "$engines_dir"
     : > "$permissions_marker"
     chmod 0644 "$permissions_marker"
   fi

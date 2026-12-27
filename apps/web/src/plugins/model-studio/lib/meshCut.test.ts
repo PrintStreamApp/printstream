@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import * as THREE from 'three'
 import { isClosedSoup } from './meshBooleanCore'
 import { CONNECTOR_DEFAULTS, CONNECTOR_SHAPE_SIDES, connectorVolumes } from './cutConnectors'
-import { GROOVE_CUT_DEFAULTS, axisAlignedCutFor, capSoupForHalf, cutHalfForSide, drillBoresIntoHalf, grooveCutPieces, grooveDefaultsForSize, grooveSizeLimitsForSize, isGrooveShapeValid, cutTriangleSoup, cutTriangleSoupAtZ, cutTriangleSoupByPlane, cutTriangleSoupWithGroove, helperVolumeCutSides, orientCutHalfSoup, planeEpsilonAt, rebaseTriangleSoup, shiftTriangleSoup, splitTriangleSoup, triangleSoupToBinaryStl, triangleSoupXYCenter, triangleSoupsEqual } from './meshCut'
+import { GROOVE_CUT_DEFAULTS, axisAlignedCutFor, capSoupForHalf, cutHalfForSide, drillBoresIntoHalf, grooveCutPieces, grooveDefaultsForSize, grooveSizeLimitsForSize, isGrooveShapeValid, cutTriangleSoup, cutTriangleSoupAtZ, cutTriangleSoupByPlane, cutTriangleSoupWithGroove, helperVolumeCutSides, orientCutHalfSoup, planeEpsilonAt, rebaseTriangleSoup, shiftTriangleSoup, connectedTriangleGroups, triangleSoupToBinaryStl, trianglesOfSoup, triangleSoupXYCenter, triangleSoupsEqual } from './meshCut'
 
 /** Append a quad (two triangles) a->b->c->d with the given winding. */
 function quad(out: number[], a: number[], b: number[], c: number[], d: number[]): void {
@@ -151,13 +151,13 @@ test('triangleSoupToBinaryStl writes a well-formed binary STL', () => {
   assert.ok(Math.abs(view.getFloat32(84 + 4, true) - -1) < 1e-6)
 })
 
-test('splitTriangleSoup separates disconnected shells, largest first', () => {
+test('connectedTriangleGroups separates disconnected shells, largest first', () => {
   const big = boxSoup(0, 0, 0, 20, 20, 20)
   const small = boxSoup(50, 50, 0, 60, 60, 10)
   const combined = new Float32Array(big.length + small.length)
   combined.set(small, 0)
   combined.set(big, small.length)
-  const parts = splitTriangleSoup(combined)
+  const parts = connectedTriangleGroups(combined).map((triangles) => trianglesOfSoup(combined, triangles))
   assert.equal(parts.length, 2)
   // Both shells come out intact (exact volumes, watertight), in either order:
   // the largest-first sort is by triangle count and these tie at 12 triangles.
@@ -166,7 +166,7 @@ test('splitTriangleSoup separates disconnected shells, largest first', () => {
   assertWatertight(parts[0]!, 'first shell')
   assertWatertight(parts[1]!, 'second shell')
   // A single connected shell comes back whole.
-  assert.equal(splitTriangleSoup(big).length, 1)
+  assert.equal(connectedTriangleGroups(big).length, 1)
 })
 
 // USER-REPORTED DATA LOSS (2026-07-29): cutting an object lost its modifiers/blockers. A helper
@@ -675,11 +675,10 @@ test('the default groove on a 40mm cube at the origin is closed on every axis', 
 })
 
 test('the default groove is measured across sizes and placements, not just one cube', () => {
-  // A CHARACTERISATION of the known defect (see cutTriangleSoupWithGroove), not an endorsement.
   // Testing one 40mm cube at the origin is what let an earlier note claim the defaults were safe;
-  // across sizes and a plate placement they are not. Pinning the exact count means a fix fails this
-  // test (update the number) and so does a regression, where a single-case test would notice
-  // neither. `EditorView` refuses these cuts, so the user never receives the broken geometry.
+  // across sizes and a plate placement 7 of these 42 used to come back open (see
+  // cutTriangleSoupWithGroove). The plane cut underneath now gives its cap and its walls the same
+  // points, and all 42 are closed.
   const failures: string[] = []
   let total = 0
   for (const size of [10, 20, 40, 60, 100, 150, 200]) {
@@ -698,15 +697,7 @@ test('the default groove is measured across sizes and placements, not just one c
     }
   }
   assert.equal(total, 42)
-  assert.equal(
-    failures.length,
-    7,
-    `known-defect count moved; failures are now: ${failures.join(', ')}`
-  )
-  // Every one is the Y axis or a 200mm model, which is the shape of the defect worth remembering.
-  for (const failure of failures) {
-    assert.ok(/\/y$|^200mm/.test(failure), `unexpected failure shape: ${failure}`)
-  }
+  assert.deepEqual(failures, [])
 })
 
 /**
@@ -916,4 +907,56 @@ test('a drilled cut face carries no sliver triangles, which is what shades as a 
   // At 360 sides this measured 6.8 million; the bound is loose enough not to be brittle and tight
   // enough that returning to a very fine circle fails here rather than in the viewport.
   assert.ok(worstAspect < 50_000, `worst cap aspect ratio ${Math.round(worstAspect)} is sliver territory`)
+})
+
+/**
+ * A 40 mm slab 10 mm high with a 20 mm tower on it, on a 2 mm grid: cut at the top of the slab, the
+ * ledge around the tower is a face of the model lying in the plane.
+ */
+function ledgeSoup(): Float32Array {
+  const isSolid = (i: number, j: number, k: number) => i >= 0 && j >= 0 && k >= 0 && i < 20 && j < 20
+    && (k < 5 || (k < 10 && i >= 5 && i < 15 && j >= 5 && j < 15))
+  const out: number[] = []
+  const face = (i: number, j: number, k: number, corners: ReadonlyArray<readonly [number, number, number]>) => {
+    const [a, b, c, d] = corners.map(([x, y, z]) => [(i + x) * 2 - 20, (j + y) * 2 - 20, (k + z) * 2])
+    out.push(...a!, ...b!, ...c!, ...a!, ...c!, ...d!)
+  }
+  for (let i = 0; i < 20; i += 1) for (let j = 0; j < 20; j += 1) for (let k = 0; k < 10; k += 1) {
+    if (!isSolid(i, j, k)) continue
+    if (!isSolid(i + 1, j, k)) face(i, j, k, [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]])
+    if (!isSolid(i - 1, j, k)) face(i, j, k, [[0, 1, 0], [0, 0, 0], [0, 0, 1], [0, 1, 1]])
+    if (!isSolid(i, j + 1, k)) face(i, j, k, [[1, 1, 0], [0, 1, 0], [0, 1, 1], [1, 1, 1]])
+    if (!isSolid(i, j - 1, k)) face(i, j, k, [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]])
+    if (!isSolid(i, j, k + 1)) face(i, j, k, [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]])
+    if (!isSolid(i, j, k - 1)) face(i, j, k, [[0, 1, 0], [1, 1, 0], [1, 0, 0], [0, 0, 0]])
+  }
+  return new Float32Array(out)
+}
+
+/** A soup's triangles as strings, for looking one up. */
+function triangleKeys(soup: Float32Array): string[] {
+  return Array.from({ length: soup.length / 9 }, (_, triangle) => soup.subarray(triangle * 9, triangle * 9 + 9).join())
+}
+
+test('drilling leaves the model\'s own faces in the cut plane exactly as they were', () => {
+  const model = ledgeSoup()
+  const { lower, lowerCapCount } = cutTriangleSoup(model, 'z', 10)
+  const bore = connectorVolumes({ ...CONNECTOR_DEFAULTS, type: 'dowel', id: 'c', x: 0, y: 0, z: 10 }, 'z').lower.soup
+  const { soup, drilled } = drillBoresIntoHalf(lower, [bore], 'z', 10, 'lower', lowerCapCount)
+  assert.deepEqual(drilled, [true])
+  assert.ok(isClosedSoup(soup))
+
+  const ledge = triangleKeys(model).filter((key) => key.split(',').filter((_, at) => at % 3 === 2).every((z) => z === '10'))
+  assert.equal(ledge.length, 600, 'fixture: the ledge is 300 squares')
+  const after = new Set(triangleKeys(soup))
+  assert.equal(ledge.filter((key) => !after.has(key)).length, 0, 'ledge triangles were rebuilt')
+})
+
+test('a bore that opens onto a face of the model is left as a negative volume', () => {
+  const { lower, lowerCapCount } = cutTriangleSoup(ledgeSoup(), 'z', 10)
+  const boreAt = (x: number) => connectorVolumes({ ...CONNECTOR_DEFAULTS, type: 'dowel', id: `${x}`, x, y: 0, z: 10 }, 'z').lower.soup
+  // The tower's foot ends at x = 10, so the second bore is half on the new face and half on the ledge.
+  const { soup, drilled } = drillBoresIntoHalf(lower, [boreAt(0), boreAt(10)], 'z', 10, 'lower', lowerCapCount)
+  assert.deepEqual(drilled, [true, false])
+  assert.ok(isClosedSoup(soup))
 })

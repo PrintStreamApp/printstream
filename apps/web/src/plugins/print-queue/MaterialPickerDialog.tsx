@@ -17,7 +17,7 @@ import { EmptyState } from '../../components/EmptyState'
 import { FilamentOptionLabel } from '../../components/library/FilamentOptionLabel'
 import { colorDistance, filamentColorDisplayName } from '../../lib/filamentColor'
 import { tr, useTr } from '../../localization/i18n'
-import { rankMaterialsForFilament, type LibraryMaterial } from './useFilamentLibrary'
+import { isOtherMaterialType, rankMaterialsForFilament, type LibraryMaterial } from './useFilamentLibrary'
 
 /** The picker's sort options, labeled in the current language. */
 function sortOptions() {
@@ -58,7 +58,7 @@ export function MaterialPickerDialog({
   const [types, setTypes] = useState<string[]>(() => {
     const required = (filamentType ?? '').trim().toLowerCase()
     if (!required) return []
-    const match = materials.find((material) => material.filamentType.trim().toLowerCase() === required)
+    const match = materials.find((material) => !isOtherMaterialType(material.filamentType, filamentType))
     return match ? [match.filamentType] : []
   })
   const [excludeLoaded, setExcludeLoaded] = useState(false)
@@ -191,9 +191,8 @@ export function MaterialPickerDialog({
               >
                 <Stack spacing={0.75}>
                   {pageItems.map((material) => {
-                    const requiredType = (filamentType ?? '').trim()
-                    const exact = colorDistance(material.color, color) === 0 && material.filamentType.toLowerCase() === requiredType.toLowerCase()
-                    const mismatch = requiredType !== '' && material.filamentType.trim().toLowerCase() !== requiredType.toLowerCase()
+                    const exact = colorDistance(material.color, color) === 0 && !isOtherMaterialType(material.filamentType, filamentType)
+                    const mismatch = isOtherMaterialType(material.filamentType, filamentType)
                     // Show where it's loaded (unless we're hiding loaded spools, where it'd be noise).
                     const loadedHint = !excludeLoaded && material.loadedSpoolCount > 0
                       ? (material.loadedPrinterNames.length > 0 ? tr('queue.material-picker.loaded-in', { printers: material.loadedPrinterNames.join(', ') }) : tr('queue.material-picker.loaded-count', { count: material.loadedSpoolCount }))

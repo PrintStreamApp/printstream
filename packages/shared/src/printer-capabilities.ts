@@ -29,12 +29,17 @@ export interface PrinterCalibrationCapabilities {
   nozzleClumping: boolean
 }
 
+/**
+ * The self-calibrations a model's calibrate dialog offers. Follows BambuStudio's printer files
+ * (`resources/printers/<code>.json`: `support_lidar_calibration`, `support_nozzle_offset_calibration`,
+ * `support_high_tempbed_calibration`, `support_clump_position_calibration`), where a missing key
+ * means no. Motor noise is a firmware bit there, so that column is ours.
+ */
 export function getPrinterCalibrationCapabilities(model: PrinterModel): PrinterCalibrationCapabilities {
   switch (model) {
     case 'X1':
     case 'X1C':
     case 'X1E':
-    case 'X2D':
       return {
         xcam: true,
         bedLeveling: true,
@@ -44,11 +49,21 @@ export function getPrinterCalibrationCapabilities(model: PrinterModel): PrinterC
         highTempHeatbed: false,
         nozzleClumping: false
       }
+    // Two nozzles and no Micro Lidar (`N6.json`).
+    case 'X2D':
+      return {
+        xcam: false,
+        bedLeveling: true,
+        vibration: true,
+        motorNoise: true,
+        nozzleOffset: true,
+        highTempHeatbed: true,
+        nozzleClumping: false
+      }
     case 'P1S':
     case 'P1P':
     case 'A1':
     case 'A1mini':
-    case 'A2L':
       return {
         xcam: false,
         bedLeveling: true,
@@ -58,11 +73,20 @@ export function getPrinterCalibrationCapabilities(model: PrinterModel): PrinterC
         highTempHeatbed: false,
         nozzleClumping: false
       }
+    case 'A2L':
+      return {
+        xcam: false,
+        bedLeveling: true,
+        vibration: true,
+        motorNoise: true,
+        nozzleOffset: false,
+        highTempHeatbed: true,
+        nozzleClumping: false
+      }
+    // Two nozzles to align, and no clump position calibration (`O1D.json`, `O1E.json`, `O1C.json`).
     case 'H2D':
     case 'H2DPRO':
     case 'H2C':
-    case 'H2S':
-    case 'P2S':
       return {
         xcam: false,
         bedLeveling: true,
@@ -70,7 +94,32 @@ export function getPrinterCalibrationCapabilities(model: PrinterModel): PrinterC
         motorNoise: true,
         nozzleOffset: true,
         highTempHeatbed: true,
+        nozzleClumping: false
+      }
+    // One nozzle, so nothing to align (`O1S.json`, `N7.json`).
+    case 'H2S':
+    case 'P2S':
+      return {
+        xcam: false,
+        bedLeveling: true,
+        vibration: true,
+        motorNoise: true,
+        nozzleOffset: false,
+        highTempHeatbed: true,
         nozzleClumping: true
+      }
+    // Single-extruder machines that swap between racked nozzles. BambuStudio's `N10.json` and
+    // `N11.json` turn off motor noise, high-temperature bed and clump detection for both.
+    case 'H3C':
+    case 'P3C':
+      return {
+        xcam: false,
+        bedLeveling: true,
+        vibration: true,
+        motorNoise: false,
+        nozzleOffset: true,
+        highTempHeatbed: false,
+        nozzleClumping: false
       }
     case 'unknown':
     default:
@@ -84,6 +133,17 @@ export function getPrinterCalibrationCapabilities(model: PrinterModel): PrinterC
         nozzleClumping: false
       }
   }
+}
+
+/** Models BambuStudio's printer files mark `support_high_tempbed_calibration_unload_tips`. */
+const UNLOAD_BEFORE_HIGH_TEMP_BED_MODELS: ReadonlySet<PrinterModel> = new Set(['P2S', 'H2S', 'H2D', 'H2DPRO', 'H2C'])
+
+/**
+ * Whether filament should be unloaded before this model's high-temperature bed leveling, where the
+ * heat can soften filament left in the extruder. BambuStudio asks the same before it starts.
+ */
+export function shouldUnloadBeforeHighTempBedLeveling(model: PrinterModel): boolean {
+  return UNLOAD_BEFORE_HIGH_TEMP_BED_MODELS.has(model)
 }
 
 export interface PrinterPrintOptionCapabilities {
@@ -121,7 +181,9 @@ const CAMERA_MODELS: ReadonlySet<PrinterModel> = new Set([
   'H2D',
   'H2DPRO',
   'H2C',
-  'H2S'
+  'H2S',
+  'H3C',
+  'P3C'
 ])
 
 const AUTO_BED_LEVELING_MODELS: ReadonlySet<PrinterModel> = new Set([
@@ -130,7 +192,9 @@ const AUTO_BED_LEVELING_MODELS: ReadonlySet<PrinterModel> = new Set([
   'H2D',
   'H2DPRO',
   'H2C',
-  'H2S'
+  'H2S',
+  'H3C',
+  'P3C'
 ])
 
 const FLOW_CALIBRATION_MODELS: ReadonlySet<PrinterModel> = new Set([
@@ -145,7 +209,9 @@ const FLOW_CALIBRATION_MODELS: ReadonlySet<PrinterModel> = new Set([
   'H2D',
   'H2DPRO',
   'H2C',
-  'H2S'
+  'H2S',
+  'H3C',
+  'P3C'
 ])
 
 const AUTO_FLOW_CALIBRATION_MODELS: ReadonlySet<PrinterModel> = new Set([
@@ -154,7 +220,9 @@ const AUTO_FLOW_CALIBRATION_MODELS: ReadonlySet<PrinterModel> = new Set([
   'H2D',
   'H2DPRO',
   'H2C',
-  'H2S'
+  'H2S',
+  'H3C',
+  'P3C'
 ])
 
 const DOOR_SENSOR_MODELS: ReadonlySet<PrinterModel> = new Set([
@@ -166,7 +234,9 @@ const DOOR_SENSOR_MODELS: ReadonlySet<PrinterModel> = new Set([
   'H2D',
   'H2DPRO',
   'H2C',
-  'H2S'
+  'H2S',
+  'H3C',
+  'P3C'
 ])
 
 const CHAMBER_TEMP_DISPLAY_MODELS: ReadonlySet<PrinterModel> = new Set([
@@ -178,7 +248,9 @@ const CHAMBER_TEMP_DISPLAY_MODELS: ReadonlySet<PrinterModel> = new Set([
   'H2D',
   'H2DPRO',
   'H2C',
-  'H2S'
+  'H2S',
+  'H3C',
+  'P3C'
 ])
 
 const AIRDUCT_MODELS: ReadonlySet<PrinterModel> = new Set([
@@ -187,14 +259,18 @@ const AIRDUCT_MODELS: ReadonlySet<PrinterModel> = new Set([
   'H2D',
   'H2DPRO',
   'H2C',
-  'H2S'
+  'H2S',
+  'H3C',
+  'P3C'
 ])
 
 const SECONDARY_CHAMBER_LIGHT_MODELS: ReadonlySet<PrinterModel> = new Set([
   'X2D',
   'H2D',
   'H2DPRO',
-  'H2C'
+  'H2C',
+  'H3C',
+  'P3C'
 ])
 
 const ACTIVE_SKIP_OBJECT_EXTERNAL_STORAGE_MODELS: ReadonlySet<PrinterModel> = new Set([
@@ -255,7 +331,9 @@ const CORE_XY_MOTION_MODELS: ReadonlySet<PrinterModel> = new Set([
   'H2D',
   'H2DPRO',
   'H2C',
-  'H2S'
+  'H2S',
+  'H3C',
+  'P3C'
 ])
 
 export function usesCoreXyMotionSystem(model: PrinterModel): boolean {
@@ -459,9 +537,9 @@ export interface PrinterControlCapabilities {
 }
 
 const DUAL_NOZZLE_MODELS: ReadonlySet<PrinterModel> = new Set(['X2D', 'H2D', 'H2DPRO', 'H2C'])
-const CHAMBER_HEATER_MODELS: ReadonlySet<PrinterModel> = new Set(['X1E', 'H2D', 'H2DPRO', 'H2C', 'H2S'])
-const AUX_FAN_MODELS: ReadonlySet<PrinterModel> = new Set(['X1C', 'X1E', 'X2D', 'P1S', 'P2S', 'H2D', 'H2DPRO', 'H2C', 'H2S'])
-const CHAMBER_FAN_MODELS: ReadonlySet<PrinterModel> = new Set(['X1C', 'X1E', 'X2D', 'P1S', 'P2S', 'H2D', 'H2DPRO', 'H2C', 'H2S'])
+const CHAMBER_HEATER_MODELS: ReadonlySet<PrinterModel> = new Set(['X1E', 'H2D', 'H2DPRO', 'H2C', 'H2S', 'H3C'])
+const AUX_FAN_MODELS: ReadonlySet<PrinterModel> = new Set(['X1C', 'X1E', 'X2D', 'P1S', 'P2S', 'H2D', 'H2DPRO', 'H2C', 'H2S', 'H3C', 'P3C'])
+const CHAMBER_FAN_MODELS: ReadonlySet<PrinterModel> = new Set(['X1C', 'X1E', 'X2D', 'P1S', 'P2S', 'H2D', 'H2DPRO', 'H2C', 'H2S', 'H3C', 'P3C'])
 
 export function getPrinterControlCapabilities(model: PrinterModel): PrinterControlCapabilities {
   return {
@@ -476,6 +554,57 @@ export function getPrinterControlCapabilities(model: PrinterModel): PrinterContr
     motion: true,
     extruderControl: true
   }
+}
+
+/**
+ * Models whose BambuStudio config says a spool load or unload can be stopped
+ * (`support_ams_filament_change_abort` in `resources/printers/*.json`, 2.9.2.65). The P1P, P1S, A1
+ * and A1 mini are absent: on those only the firmware's own flag (`flag3` bit 13) allows it.
+ */
+const FILAMENT_CHANGE_ABORT_MODELS: ReadonlySet<PrinterModel> = new Set([
+  'X1', 'X1C', 'X1E', 'X2D', 'P2S', 'H2S', 'H2D', 'H2DPRO', 'H2C', 'H3C', 'P3C'
+])
+
+/** Whether a RAW stored model string names a model that can stop a spool change by design. */
+export function printerModelSupportsFilamentChangeAbort(model: string | null | undefined): boolean {
+  const parsed = printerModelSchema.safeParse(model)
+  return parsed.success && FILAMENT_CHANGE_ABORT_MODELS.has(parsed.data)
+}
+
+/** Machines with one extruder that picks hotends from a rack, each with its own filament path. */
+const DIRECT_RACK_MODELS: ReadonlySet<PrinterModel> = new Set(['H3C', 'P3C'])
+
+/** Whether a RAW stored model string names one of those machines; unknown models say no. */
+export function printerModelHasDirectRack(model: string): boolean {
+  const parsed = printerModelSchema.safeParse(model)
+  return parsed.success && DIRECT_RACK_MODELS.has(parsed.data)
+}
+
+/**
+ * The first BambuStudio engine that prints several nozzle sizes on each machine. An older one does not
+ * refuse: 2.9.1.70 slices an H2D project with one size throughout and reports success.
+ */
+const MIXED_NOZZLE_MIN_ENGINES: Partial<Record<PrinterModel, string>> = {
+  H3C: '2.9.1.70',
+  P3C: '2.9.2.62',
+  H2D: '2.9.2.62',
+  H2DPRO: '2.9.2.62'
+}
+
+/** That engine version for a RAW stored model string, or null when the machine cannot mix sizes. */
+export function mixedNozzleMinEngineVersion(model: string): string | null {
+  const parsed = printerModelSchema.safeParse(model)
+  return parsed.success ? MIXED_NOZZLE_MIN_ENGINES[parsed.data] ?? null : null
+}
+
+/**
+ * Whether a printer can have more than one external spool, so the chosen spool's own id must reach
+ * the printer: one per nozzle on a dual-nozzle machine, one per hotend on a direct-feed rack. Takes
+ * the RAW stored model string, like {@link printerModelHasDualNozzles}; unknown models say no.
+ */
+export function printerModelHasMultipleExternalSpools(model: string): boolean {
+  const parsed = printerModelSchema.safeParse(model)
+  return parsed.success && (DUAL_NOZZLE_MODELS.has(parsed.data) || printerModelHasDirectRack(model))
 }
 
 /**
@@ -498,13 +627,13 @@ export function getPrinterChamberTemperatureMax(model: PrinterModel): number {
  *
  * A STATIC table rather than a parsed wire flag, because BambuStudio's is static too: it reads
  * `support_ams_settings_reorder` out of its bundled `resources/printers/<code>.json`, and the only
- * file that sets it is `N9.json`, i.e. the A2L. Nothing in the MQTT report carries it, so there is
+ * files that set it are `N9.json`, `N10.json` and `N11.json`: the A2L, H3C and P3C. Nothing in the MQTT report carries it, so there is
  * no runtime signal to prefer over this the way `getPrinterPrintStartOptions` prefers one.
  *
  * Deliberately narrow: sending `ams_reset` to a machine that does not implement it disconnects
  * every AMS and offers nothing in return, so an unknown model must not get the affordance.
  */
-const AMS_SETTINGS_REORDER_MODELS: ReadonlySet<PrinterModel> = new Set(['A2L'])
+const AMS_SETTINGS_REORDER_MODELS: ReadonlySet<PrinterModel> = new Set(['A2L', 'H3C', 'P3C'])
 
 /** Whether this model offers "Arrange AMS order" (the `ams_reset` command). */
 export function supportsAmsSettingsReorder(model: PrinterModel): boolean {

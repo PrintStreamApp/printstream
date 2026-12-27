@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three'
 import type { OrbitControls } from 'three-stdlib'
-import { allowsSelectionPicking, paintChannelForGizmoMode, type GizmoMode } from '../editorGeometry'
+import { allowsSelectionPicking, isSurfaceDragMode, paintChannelForGizmoMode, type GizmoMode } from '../editorGeometry'
 import { pickBrimEarEdit, type BrimEarPick } from './editorObjectPicking'
 import { pickCutConnectorEdit, type CutConnectorEdit, type CutConnectorTargets } from './editorCutConnectorPicking'
 
@@ -68,7 +68,7 @@ export function handleEditorPreselectionPress(options: PreselectionPressOptions)
   }
 
   if (paintChannelForGizmoMode(mode) !== null && beginPaint(event)) return true
-  if (mode === 'text' && beginText(event)) return true
+  if (isSurfaceDragMode(mode) && beginText(event)) return true
 
   // The tower is never selectable and has no gizmo. It remains directly draggable in resting
   // and transform modes, while picking tools must not move it under their own click or stroke.

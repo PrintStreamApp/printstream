@@ -18,6 +18,8 @@ export {
   decodePaintTree,
   encodePaintTree,
   isPaintTreeEmpty,
+  MAX_PAINT_CODE_LENGTH,
+  paintLeafCodeLength,
   remapColorPaintCode,
   remapColorPaintMap,
   type PaintTreeNode
@@ -133,6 +135,27 @@ function distanceSq(a: PaintVec3, b: PaintVec3): number {
   const dy = a.y - b.y
   const dz = a.z - b.z
   return dx * dx + dy * dy + dz * dz
+}
+
+/**
+ * How TriangleSelector::split_triangle divides a triangle: only the sides longer than the limit are
+ * bisected. One such side is the special side; with two, the KEPT side is; with three it is 0.
+ * Null when no side is longer, so the triangle is already as fine as the limit asks for.
+ */
+export function splitOfLongSides(
+  vertices: [PaintVec3, PaintVec3, PaintVec3],
+  edgeLimitSq: number
+): { splits: 1 | 2 | 3; special: 0 | 1 | 2 } | null {
+  // Sides opposite each vertex, matching split_triangle's ordering.
+  const isLong = [
+    distanceSq(vertices[2], vertices[1]) > edgeLimitSq,
+    distanceSq(vertices[0], vertices[2]) > edgeLimitSq,
+    distanceSq(vertices[1], vertices[0]) > edgeLimitSq
+  ]
+  const splits = isLong.filter(Boolean).length
+  if (splits === 0) return null
+  const special = splits === 1 ? isLong.indexOf(true) : splits === 2 ? isLong.indexOf(false) : 0
+  return { splits: splits as 1 | 2 | 3, special: special as 0 | 1 | 2 }
 }
 
 /** Recursion backstop well past any realistic edge-limit refinement depth. */
@@ -432,24 +455,10 @@ export function paintTreeWithBrush(
 
   if (node.kind === 'leaf') {
     if (node.state === state) return node
-    // Sides opposite each vertex, matching split_triangle's ordering.
-    const sides = [
-      distanceSq(vertices[2], vertices[1]),
-      distanceSq(vertices[0], vertices[2]),
-      distanceSq(vertices[1], vertices[0])
-    ]
-    const sidesToSplit: number[] = []
-    let sideToKeep = 0
-    for (let side = 0; side < 3; side += 1) {
-      if (sides[side]! > cursor.edgeLimitSq) sidesToSplit.push(side)
-      else sideToKeep = side
-    }
-    if (sidesToSplit.length === 0 || depth >= MAX_SPLIT_DEPTH) {
-      // Finer than the brush resolution: paint the whole (tiny) leaf.
-      return { kind: 'leaf', state }
-    }
-    const splits = sidesToSplit.length as 1 | 2 | 3
-    const special = (splits === 1 ? sidesToSplit[0]! : splits === 2 ? sideToKeep : 0) as 0 | 1 | 2
+    const split = depth >= MAX_SPLIT_DEPTH ? null : splitOfLongSides(vertices, cursor.edgeLimitSq)
+    // Finer than the brush resolution: paint the whole (tiny) leaf.
+    if (!split) return { kind: 'leaf', state }
+    const { splits, special } = split
     node = {
       kind: 'split',
       splits,

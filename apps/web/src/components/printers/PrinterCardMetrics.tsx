@@ -26,8 +26,8 @@ export interface PrinterCardMetricsProps {
   canOpenControls: boolean
   onOpenTemperatureControls: () => void
   onOpenSpeedControls: () => void
-  /** Opens the controls dialog on the Nozzles (nozzle changer) tab. */
-  onOpenNozzleControls: () => void
+  /** Opens the controls dialog on the Nozzles (hotend rack) tab. */
+  onOpenNozzleRack: () => void
   /** Opens the controls dialog on the Track switch (FTS) tab. */
   onOpenTrackSwitchControls: () => void
   showChamberTemperature: boolean
@@ -45,7 +45,7 @@ export function PrinterCardMetrics({
   canOpenControls,
   onOpenTemperatureControls,
   onOpenSpeedControls,
-  onOpenNozzleControls,
+  onOpenNozzleRack,
   onOpenTrackSwitchControls,
   showChamberTemperature,
   chamberTemperature,
@@ -124,14 +124,15 @@ export function PrinterCardMetrics({
         const summary = summarizeNozzleRack(status.nozzleRack)
         const mountedLabel = summary.mounted.map(formatNozzleSlotHardware).join(', ')
         const rackLabel = summary.spares.map(formatNozzleSlotHardware).join(', ')
-        const tooltip = nozzleChangerTooltip(mountedLabel, rackLabel)
+        // Nine hotends would make the tooltip a paragraph; the dialog behind the chip shows them.
+        const tooltip = nozzleChangerTooltip(mountedLabel, status.nozzleRack.layout === 'direct' ? '' : rackLabel)
         return (
           <MetricChip
             icon={<SwapVertRoundedIcon fontSize="inherit" />}
-            ariaLabel={tr('printer.metric.label-value', { label: tr('printer.metric.nozzle-changer'), value: summary.chipLabel })}
+            ariaLabel={tr('printer.metric.label-value', { label: tr('printer.metric.hotend-rack'), value: summary.chipLabel })}
             value={summary.chipLabel}
             tooltipTitle={tooltip}
-            onClick={canOpenControls ? onOpenNozzleControls : undefined}
+            onClick={canOpenControls ? onOpenNozzleRack : undefined}
           />
         )
       })() : null}
@@ -185,8 +186,8 @@ function ductChipLabel(mode: NonNullable<PrinterStatus['ductMode']>): string {
  * to the module's name when the rack reports neither.
  */
 function nozzleChangerTooltip(mountedLabel: string, rackLabel: string): string {
-  if (mountedLabel && rackLabel) return tr('printer.metric.nozzle-changer-loaded-and-rack', { loaded: mountedLabel, rack: rackLabel })
-  if (mountedLabel) return tr('printer.metric.nozzle-changer-loaded', { loaded: mountedLabel })
-  if (rackLabel) return tr('printer.metric.nozzle-changer-rack', { rack: rackLabel })
-  return tr('printer.metric.nozzle-changer')
+  if (mountedLabel && rackLabel) return tr('printer.metric.hotend-rack-loaded-and-rack', { loaded: mountedLabel, rack: rackLabel })
+  if (mountedLabel) return tr('printer.metric.hotend-rack-loaded', { loaded: mountedLabel })
+  if (rackLabel) return tr('printer.metric.hotend-rack-rack', { rack: rackLabel })
+  return tr('printer.metric.hotend-rack')
 }

@@ -23,6 +23,8 @@ interface ToolModeLifecycleOptions {
   groupByKeyRef: MutableRefObject<Map<string, THREE.Group>>
   textPartKey: string | null
   textHostKey: string | null
+  /** A text edit is still being built and needs its session a moment longer. */
+  isTextUnfinished?: boolean
   textSettleRef: MutableRefObject<number | undefined>
   clearTextPart: (value: null) => void
   clearTextHost: (value: null) => void
@@ -40,6 +42,7 @@ export function useEditorToolModeLifecycle({
   groupByKeyRef,
   textPartKey,
   textHostKey,
+  isTextUnfinished = false,
   textSettleRef,
   clearTextPart,
   clearTextHost
@@ -64,13 +67,15 @@ export function useEditorToolModeLifecycle({
     }
   }, [mode, layerHeightTarget, clearLayerHeight, clearLayerHeightBrush])
 
-  // Leaving Text cancels the delayed reseat before it can commit an edit later.
+  // Leaving Text ends the delayed reseat before it can commit an edit later. A move still waiting
+  // for it has just been staged by `useEditorTextLivePlacement`, whose effects run before these.
   useEffect(() => {
     if (mode === 'text' || (textPartKey == null && textHostKey == null)) return
     window.clearTimeout(textSettleRef.current)
+    if (isTextUnfinished) return
     clearTextPart(null)
     clearTextHost(null)
-  }, [mode, textPartKey, textHostKey, textSettleRef, clearTextPart, clearTextHost])
+  }, [mode, textPartKey, textHostKey, isTextUnfinished, textSettleRef, clearTextPart, clearTextHost])
 
   // Capture the ref object, then inspect its current group at teardown. A scene
   // rebuild can replace the map and the old group before a target switch.

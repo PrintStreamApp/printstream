@@ -6,6 +6,8 @@
 import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
 import type { LibraryThreeMfScene } from '@printstream/shared'
 import { bedsEqual } from './editorGeometry'
+import { estimatedTowerSize } from './lib/primeTower'
+import type { TowerSize } from './lib/primeTowerPlacement'
 import {
   fillPlateFromScene,
   movePlateContentsToBed,
@@ -16,16 +18,25 @@ import {
   type EditorState
 } from './lib/editorModel'
 
+/** The size a plate's tower will be drawn at, or null when it has none or its materials are unknown. */
+function expectedTowerSize(plate: EditorPlate, materialCount: number): TowerSize | null {
+  return plate.primeTower && materialCount > 0 ? estimatedTowerSize(plate.primeTower, materialCount) : null
+}
+
 interface SourceSceneHydrationOptions {
   hasNoBaseFile: boolean
   sourceIndex: Parameters<typeof seedEditorState>[0] | undefined
   initialSceneSettled: boolean
   scenesByPlate: Map<number, LibraryThreeMfScene>
   preferredSourceIndex: number | null
+  /** How many materials the session has now, which may differ from the file's. Null until known. */
+  materialCount: number | null
   stateRef: MutableRefObject<EditorState | null>
   setState: Dispatch<SetStateAction<EditorState | null>>
   setActivePlateIndex: Dispatch<SetStateAction<number>>
   setRebuildToken: Dispatch<SetStateAction<number>>
+  /** Tell background work that the plates changed: filling one or giving it another bed is no undo step. */
+  noteProjectChange: () => void
 }
 
 /** Return the pending plate IDs so readiness and viewport build use the same source state. */
@@ -36,12 +47,16 @@ export function useEditorSourceSceneHydration(options: SourceSceneHydrationOptio
     initialSceneSettled,
     scenesByPlate,
     preferredSourceIndex,
+    materialCount: sessionMaterialCount,
     stateRef,
     setState,
     setActivePlateIndex,
-    setRebuildToken
+    setRebuildToken,
+    noteProjectChange
   } = options
   const pendingScenePlatesRef = useRef<Set<number>>(new Set())
+  const materialCountRef = useRef(sessionMaterialCount)
+  materialCountRef.current = sessionMaterialCount
 
   useEffect(() => {
     // Seed side effects once from the ref, outside a state updater that StrictMode may replay.
@@ -98,8 +113,10 @@ export function useEditorSourceSceneHydration(options: SourceSceneHydrationOptio
     }
     if (filledPlates.size === 0 && nextBeds.size === 0) return
 
+    const materialCount = materialCountRef.current ?? sourceIndex?.projectFilaments?.length ?? 0
     // Resolve by stable plate ID against the latest state, since a reorder can land in this flush.
     // Retarget from each live bed to avoid applying a rapid machine change twice.
+    noteProjectChange()
     setState((prev) => {
       if (!prev) return prev
       return {
@@ -108,14 +125,14 @@ export function useEditorSourceSceneHydration(options: SourceSceneHydrationOptio
           const filled = filledPlates.get(plate.plateId)
           if (filled) return { ...filled, index: plate.index }
           const bed = nextBeds.get(plate.plateId)
-          return bed ? movePlateContentsToBed(plate, bed) : plate
+          return bed ? movePlateContentsToBed(plate, bed, expectedTowerSize(plate, materialCount)) : plate
         })
       }
     })
     // Bed model geometry is a build dependency, so even a bed-only target change rebuilds.
     // The incremental builder still reuses its surface until bedSurfaceSignature changes.
     setRebuildToken((token) => token + 1)
-  }, [scenesByPlate, stateRef, setState, setRebuildToken])
+  }, [noteProjectChange, scenesByPlate, sourceIndex, stateRef, setState, setRebuildToken])
 
   return pendingScenePlatesRef
 }

@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { Box, Tooltip } from '@mui/joy'
-import { isPrinterIdleCompatibleStage, type LocalizedText, type PrinterActionAvailability, type PrinterStatus } from '@printstream/shared'
+import { isFilamentChangeRunning, isPrinterIdleCompatibleStage, type LocalizedText, type PrinterActionAvailability, type PrinterStatus } from '@printstream/shared'
 import { trText } from '../../localization/i18n'
 
 export function usePendingFilamentActionLabel(status: PrinterStatus | undefined) {
@@ -24,10 +24,8 @@ export function usePendingFilamentActionLabel(status: PrinterStatus | undefined)
   useEffect(() => {
     if (!pendingActionLabel) return
 
-    const hasLiveProgress = Boolean(status?.filamentChange.currentStepLabel)
-      || (status?.filamentChange.steps.length ?? 0) > 0
-
-    if (hasLiveProgress) {
+    // Not whether steps are listed: a real printer keeps those of its last change.
+    if (isFilamentChangeRunning(status)) {
       if (!sawLiveProgress) setSawLiveProgress(true)
       return
     }

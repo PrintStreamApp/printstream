@@ -3,7 +3,9 @@
  *
  * On each changed printer status it:
  * - auto-adds RFID-tagged Bambu spools not yet in the library (when the
- *   per-workspace `autoAddBambuSpools` setting is on),
+ *   per-workspace `autoAddBambuSpools` setting is on), unless the user assigned a matching
+ *   hand-entered spool to that very slot, which then takes the tag (`tag-adoption.ts`); a tag whose
+ *   first read is unfinished is left for a later frame (`FIRST_READ_GRACE_MS`),
  * - re-associates a known spool (matched by `bambuUuid`) with its current slot,
  * - syncs `remainingGrams` from the printer's reported remain% for
  *   printer-tracked spools (the Bambu half of the hybrid tracking model),
@@ -40,6 +42,7 @@ import { rootPrisma } from '../../lib/prisma.js'
 import { serializeColors } from './dto.js'
 import { broadcastSpoolsChanged } from './events.js'
 import { loadAutoAddBambuSpools } from './settings.js'
+import { adoptTagOntoLibrarySpool } from './tag-adoption.js'
 
 type SlotPresence = {
   amsId: number
@@ -50,6 +53,8 @@ type SlotPresence = {
   color: string | null
   colors: string[]
   trayInfoIdx: string | null
+  /** The slot's tag read is still running, so its colour may be a placeholder. */
+  reading?: boolean
 }
 
 function hasUuid(value: string | null): value is string {
@@ -69,7 +74,8 @@ export function collectPresences(status: PrinterStatus): SlotPresence[] {
         filamentType: slot.filamentType,
         color: slot.color,
         colors: slot.colors,
-        trayInfoIdx: slot.trayInfoIdx
+        trayInfoIdx: slot.trayInfoIdx,
+        ...(slot.isReading ? { reading: true } : {})
       })
     }
   }
@@ -93,7 +99,8 @@ export function signature(presences: SlotPresence[]): string {
   // Colour + preset id are part of the signature so a corrected late RFID read
   // (e.g. colour arriving after a placeholder #000000) re-triggers the sync.
   return presences
-    .map((p) => `${p.amsId}:${p.slotId ?? 'x'}:${p.trayUuid}:${p.remainPercent ?? 'x'}:${p.color ?? 'x'}:${p.trayInfoIdx ?? 'x'}`)
+    // The reading flag is part of it too: the frame that ends a read may differ in nothing else.
+    .map((p) => `${p.amsId}:${p.slotId ?? 'x'}:${p.trayUuid}:${p.remainPercent ?? 'x'}:${p.color ?? 'x'}:${p.trayInfoIdx ?? 'x'}:${p.reading ? 'r' : ''}`)
     .sort()
     .join('|')
 }
@@ -103,7 +110,45 @@ function remainGramsFromPercent(remainPercent: number | null, netWeightGrams: nu
   return Math.round((remainPercent / 100) * netWeightGrams)
 }
 
-export function createStatusObserver(context: ApiPluginContext): (status: PrinterStatus) => void {
+/**
+ * How long a tag seen for the first time may stay incomplete before it is handled anyway. A spool
+ * that never reports a preset id or a colour is then added exactly as it always was, only later.
+ */
+export const FIRST_READ_GRACE_MS = 30_000
+
+/**
+ * Whether a tray's first read may not be finished: the slot says it is reading, or the preset id or
+ * colour is missing. Black alone says nothing: it is the placeholder of an unfinished read, but also
+ * what every genuinely black spool reports, and those must not wait.
+ * Acting on such a frame matched the wrong library spool, or made a second row for a spool the
+ * next frame would have matched.
+ */
+export function isFirstReadIncomplete(presence: Pick<SlotPresence, 'reading' | 'trayInfoIdx' | 'color'>): boolean {
+  return presence.reading || !presence.trayInfoIdx || !presence.color
+}
+
+export function createStatusObserver(
+  context: ApiPluginContext,
+  /** The clock, replaceable in tests. */
+  now: () => number = Date.now
+): (status: PrinterStatus) => void {
+  // When each not-yet-complete new tag was first seen, per printer and tag; see `FIRST_READ_GRACE_MS`.
+  const firstSeenIncomplete = new Map<string, number>()
+
+  /** Whether a new tag's incomplete read should be waited for, rather than acted on now. */
+  function shouldAwaitFirstRead(printerId: string, presence: SlotPresence): boolean {
+    const key = `${printerId}:${presence.trayUuid}`
+    if (!isFirstReadIncomplete(presence)) {
+      firstSeenIncomplete.delete(key)
+      return false
+    }
+    const firstSeen = firstSeenIncomplete.get(key) ?? now()
+    firstSeenIncomplete.set(key, firstSeen)
+    if (now() - firstSeen < FIRST_READ_GRACE_MS) return true
+    firstSeenIncomplete.delete(key)
+    return false
+  }
+
   // Last SUCCESSFULLY processed slot signature per printer; skips redundant DB work.
   // Recorded only once a pass completes, so a pass that throws part-way is retried by
   // the next frame instead of being remembered as handled. The pass is idempotent
@@ -165,13 +210,33 @@ export function createStatusObserver(context: ApiPluginContext): (status: Printe
     if (lastSignature.get(status.printerId) === sig) return
 
     const autoAdd = await loadAutoAddBambuSpools(context.settings, workspaceId)
+    // Forget the wait for a tag that left before its read finished.
+    for (const key of firstSeenIncomplete.keys()) {
+      const stillThere = presences.some((presence) => key === `${status.printerId}:${presence.trayUuid}`)
+      if (key.startsWith(`${status.printerId}:`) && !stillThere) firstSeenIncomplete.delete(key)
+    }
     let mutated = false
     let deferredAssignment = false
+    /** New tags whose first read is still running: left untouched until a later frame. */
+    const awaitingRead = new Set<SlotPresence>()
 
     for (const presence of presences) {
-      const existing = await rootPrisma.filamentSpool.findFirst({
+      const known = await rootPrisma.filamentSpool.findFirst({
         where: { workspaceId, bambuUuid: presence.trayUuid, deletedAt: null }
       })
+      // A new tag is neither matched nor added while its read is unfinished. Only where the
+      // workspace adds spools at all: with that off nothing is matched or added either way.
+      if (!known && autoAdd && shouldAwaitFirstRead(status.printerId, presence)) {
+        awaitingRead.add(presence)
+        continue
+      }
+      // A tag seen for the first time may belong to the spool the user assigned to this very slot.
+      // Only tried where the workspace lets the printer add spools, since it changes the library too.
+      const adopted = !known && autoAdd
+        ? await adoptTagOntoLibrarySpool(workspaceId, { ...presence, printerId: status.printerId })
+        : null
+      if (adopted) mutated = true
+      const existing = known ?? adopted
 
       if (existing) {
         const data: Record<string, unknown> = { lastSeenAt: new Date() }
@@ -320,7 +385,8 @@ export function createStatusObserver(context: ApiPluginContext): (status: Printe
     for (const spool of loadedHere) {
       const tagged = hasBambuRfidTag(spool.bambuUuid)
       const stillPresent = presences.some((p) => p.trayUuid === spool.bambuUuid && p.amsId === spool.loadedAmsId && p.slotId === spool.loadedSlotId)
-      const replaced = presences.some((p) => p.amsId === spool.loadedAmsId && p.slotId === spool.loadedSlotId)
+      // A tag still being read has replaced nothing yet: the row here may be the one it belongs to.
+      const replaced = presences.some((p) => !awaitingRead.has(p) && p.amsId === spool.loadedAmsId && p.slotId === spool.loadedSlotId)
       if (tagged ? !stillPresent : replaced) {
         const result = await rootPrisma.filamentSpool.updateMany({
           // The location and time checks must be part of the write: a user can
@@ -338,7 +404,8 @@ export function createStatusObserver(context: ApiPluginContext): (status: Printe
 
     // A newer assignment needs a later observation, even when RFID is unchanged.
     // Remembering this signature would suppress that later evidence indefinitely.
-    if (deferredAssignment) lastSignature.delete(status.printerId)
+    // The same goes for a tag whose read is unfinished: the frame that completes it must be handled.
+    if (deferredAssignment || awaitingRead.size > 0) lastSignature.delete(status.printerId)
     else lastSignature.set(status.printerId, sig)
     if (mutated) broadcastSpoolsChanged(context, workspaceId)
   }

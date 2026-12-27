@@ -11,8 +11,11 @@ import path from 'node:path'
 import { isDirectPrintableFileName } from '@printstream/shared'
 import yauzl, { type Entry } from 'yauzl'
 import yazl from 'yazl'
-import { parseProjectSettings, rewriteProjectSettingsMetadata, rewriteSliceInfoMetadata, type SlicedArtifactMetadata } from './output-metadata.js'
-import { openZip, readZipEntryBuffer } from './zip-io.js'
+import { fillMissingPrinterModelId, parseProjectSettings, rewriteProjectSettingsMetadata, rewriteSliceInfoMetadata, type SlicedArtifactMetadata } from './output-metadata.js'
+import { openZip, readZipEntryBuffer, readZipEntryText } from './zip-io.js'
+
+const PROJECT_SETTINGS_ENTRY = 'Metadata/project_settings.config'
+const SLICE_INFO_ENTRY = 'Metadata/slice_info.config'
 
 /** Move a unique printable CLI result to the requested path and optionally restamp legacy metadata. */
 export async function normalizeCliOutput(input: {
@@ -34,11 +37,35 @@ export async function normalizeCliOutput(input: {
   }
   if (!outputReady) return
   if (input.outputFileName.toLowerCase().endsWith('.3mf') && input.metadata) {
-    await rewritePackagedOutputMetadata(input.outputPath, input.metadata)
+    const metadata = input.metadata
+    await rewritePackagedOutputEntries(input.outputPath, {
+      [PROJECT_SETTINGS_ENTRY]: (settings) =>
+        JSON.stringify(rewriteProjectSettingsMetadata(parseProjectSettings(Buffer.from(settings, 'utf8')), metadata), null, 2),
+      [SLICE_INFO_ENTRY]: (xml) => rewriteSliceInfoMetadata(xml, metadata)
+    })
   }
 }
 
-async function rewritePackagedOutputMetadata(filePath: string, metadata: SlicedArtifactMetadata): Promise<void> {
+/**
+ * Give a packaged result its printer ID when the engine wrote none, and change nothing else. For
+ * browser-prepared projects, whose own settings are authoritative and are never restamped.
+ */
+export async function fillPackagedPrinterModelId(filePath: string, fallbackModel: string | null): Promise<void> {
+  const sliceInfoXml = await readZipEntryText(filePath, SLICE_INFO_ENTRY).catch(() => null)
+  if (!sliceInfoXml) return
+  const projectSettings = await readZipEntryText(filePath, PROJECT_SETTINGS_ENTRY)
+    .then((json) => parseProjectSettings(Buffer.from(json, 'utf8')))
+    .catch(() => null)
+
+  const filled = fillMissingPrinterModelId(sliceInfoXml, projectSettings, fallbackModel)
+  if (filled !== sliceInfoXml) await rewritePackagedOutputEntries(filePath, { [SLICE_INFO_ENTRY]: () => filled })
+}
+
+/** Rewrite the named text entries of a packaged result in place, copying every other entry unchanged. */
+async function rewritePackagedOutputEntries(
+  filePath: string,
+  transforms: Readonly<Record<string, (content: string) => string>>
+): Promise<void> {
   const inputBuffer = await readFile(filePath)
   if (inputBuffer.length < 4 || inputBuffer[0] !== 0x50 || inputBuffer[1] !== 0x4b) return
 
@@ -75,32 +102,12 @@ async function rewritePackagedOutputMetadata(filePath: string, metadata: SlicedA
         sourceZip.readEntry()
         return
       }
-      if (entry.fileName === 'Metadata/project_settings.config') {
-        readZipEntryBuffer(sourceZip, entry).then(
-          (buffer) => {
-            outputZip.addBuffer(
-              Buffer.from(JSON.stringify(rewriteProjectSettingsMetadata(parseProjectSettings(buffer), metadata), null, 2), 'utf8'),
-              entry.fileName,
-              { mtime: entry.getLastModDate() }
-            )
-            sourceZip.readEntry()
-          },
-          (error) => finish(error as Error)
-        )
-        return
-      }
-      if (entry.fileName === 'Metadata/slice_info.config') {
-        readZipEntryBuffer(sourceZip, entry).then(
-          (buffer) => {
-            outputZip.addBuffer(
-              Buffer.from(rewriteSliceInfoMetadata(buffer.toString('utf8'), metadata), 'utf8'),
-              entry.fileName,
-              { mtime: entry.getLastModDate() }
-            )
-            sourceZip.readEntry()
-          },
-          (error) => finish(error as Error)
-        )
+      const transform = Object.hasOwn(transforms, entry.fileName) ? transforms[entry.fileName] : undefined
+      if (transform) {
+        readZipEntryBuffer(sourceZip, entry).then((buffer) => {
+          outputZip.addBuffer(Buffer.from(transform(buffer.toString('utf8')), 'utf8'), entry.fileName, { mtime: entry.getLastModDate() })
+          sourceZip.readEntry()
+        }).catch((error: unknown) => finish(error as Error))
         return
       }
       sourceZip.openReadStream(entry, (error, stream) => {

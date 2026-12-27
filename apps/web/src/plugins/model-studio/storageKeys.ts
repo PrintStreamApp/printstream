@@ -22,6 +22,7 @@ export const previewGcodeStatsOpenKey = preference('printstream.preview.gcodeSta
 export const previewGcodeViewModeKey = preference('printstream.preview.gcodeViewMode', ['bambu.preview.gcodeViewMode'])
 export const previewGcodeShowTravelKey = preference('printstream.preview.gcodeShowTravel', ['bambu.preview.gcodeShowTravel'])
 export const previewGcodeMarkersKey = preference('printstream.preview.gcodeMarkers', ['bambu.preview.gcodeMarkers'])
+export const previewGcodeMoveReadoutKey = preference('printstream.preview.gcodeMoveReadout')
 export const previewPlateStripCollapsedKey = preference('printstream.preview.plateStripCollapsed', ['bambu.preview.plateStripCollapsed'])
 export const objImportGammaCorrectionKey = preference('printstream.modelStudio.objImportGammaCorrection')
 

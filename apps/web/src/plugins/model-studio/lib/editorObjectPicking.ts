@@ -3,7 +3,8 @@
  * The caller aims the shared raycaster first and owns the resulting selection or edit.
  */
 import * as THREE from 'three'
-import { BRIM_EAR_MARKER_NAME } from '../editorGeometry'
+import { BRIM_EAR_MARKER_NAME, partGroupRef } from '../editorGeometry'
+import type { PartMember } from './selectionModel'
 
 export type BrimEarPick =
   | { kind: 'add'; group: THREE.Group; worldPoint: THREE.Vector3 }
@@ -24,6 +25,24 @@ export function pickEditorInstanceGroup(
     }
   }
   return null
+}
+
+/**
+ * The part under the pointer in one object's group, or null when the ray misses its meshes.
+ * A mesh that belongs to neither an added volume nor a part of the file is the object's body.
+ */
+export function pickEditorPartMember(raycaster: THREE.Raycaster, group: THREE.Group): PartMember | null {
+  const hit = raycaster.intersectObject(group, true)
+    .find(({ object }) => (object as THREE.Mesh).isMesh && object.name !== BRIM_EAR_MARKER_NAME)
+  if (!hit) return null
+
+  // Paint overlays are children of the part's mesh, so the tag can be on any ancestor.
+  for (let node: THREE.Object3D | null = hit.object; node && node !== group; node = node.parent) {
+    if (typeof node.userData.addedPartKey === 'string') return { kind: 'added', key: node.userData.addedPartKey }
+    const ref = partGroupRef(node)
+    if (ref) return { kind: 'baked', partIndex: ref.partIndex }
+  }
+  return { kind: 'body' }
 }
 
 /** Prefer an ear marker at the model surface; otherwise add at the printable mesh hit. */

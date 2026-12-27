@@ -113,6 +113,7 @@ const PRINTER_SETTINGS_SECTION_OPTIONS: Array<{ title: () => string; options: Pr
       'buildPlateAlignmentDetection',
       'autoRecovery',
       'filamentTangleDetection',
+      'sensorAirPrintingDetection',
       'idleHeatingProtection',
       'promptSound'
     ]
@@ -141,7 +142,8 @@ const PRINTER_SETTING_LABELS: Record<PrinterPrintOptionKey, () => string> = {
   idleHeatingProtection: () => tr('printer.settings.idle-heating-protection'),
   printStatusSnapshot: () => tr('printer.settings.print-status-snapshot'),
   storeSentFilesOnExternalStorage: () => tr('printer.settings.store-sent-files-on-external-storage'),
-  cameraAutoRecord: () => tr('printer.settings.camera-auto-record')
+  cameraAutoRecord: () => tr('printer.settings.camera-auto-record'),
+  sensorAirPrintingDetection: () => tr('printer.settings.sensor-air-printing-detection')
 }
 
 /** A print option's explanation in the current language. */
@@ -162,7 +164,8 @@ const PRINTER_SETTING_DESCRIPTIONS: Record<PrinterPrintOptionKey, () => string> 
   idleHeatingProtection: () => tr('printer.settings.idle-heating-protection-description'),
   printStatusSnapshot: () => tr('printer.settings.print-status-snapshot-description'),
   storeSentFilesOnExternalStorage: () => tr('printer.settings.store-sent-files-on-external-storage-description'),
-  cameraAutoRecord: () => tr('printer.settings.camera-auto-record-description')
+  cameraAutoRecord: () => tr('printer.settings.camera-auto-record-description'),
+  sensorAirPrintingDetection: () => tr('printer.settings.sensor-air-printing-detection-description')
 }
 
 export function printerSettingsLabel(option: PrinterPrintOptionKey): string {

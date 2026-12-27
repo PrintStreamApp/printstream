@@ -33,15 +33,34 @@ export function writeBackEditorPartTransform(
 function writeBackAddedPart(mesh: THREE.Object3D, context: PartTransformWriteBackContext): void {
   const key = mesh.userData.addedPartKey
   if (!context.state?.addedParts || typeof key !== 'string') return
-  for (const parts of Object.values(context.state.addedParts)) {
+  for (const [hostId, parts] of Object.entries(context.state.addedParts)) {
     const part = parts.find((entry) => entry.key === key)
     if (!part) continue
     part.position.copy(mesh.position)
     part.rotation.copy(mesh.rotation)
     part.scale.copy(mesh.scale)
+    showOnLinkedCopies(mesh, Number(hostId), context, (node) => node.userData.addedPartKey === key)
     // Surface text rebuilds around its new location instead of merely translating its old mesh.
     context.reseatDraggedText?.(mesh)
     return
+  }
+}
+
+/** Put the same part of the object's other copies in view where this one is, without a rebuild. */
+function showOnLinkedCopies(
+  part: THREE.Object3D,
+  hostId: number,
+  context: PartTransformWriteBackContext,
+  isSamePart: (node: THREE.Object3D) => boolean
+): void {
+  for (const instance of context.activePlate?.instances ?? []) {
+    if (addedPartHostId(instance) !== hostId) continue
+    context.groupByKey.get(instance.key)?.traverse((node) => {
+      if (node === part || !isSamePart(node)) return
+      node.position.copy(part.position)
+      node.quaternion.copy(part.quaternion)
+      node.scale.copy(part.scale)
+    })
   }
 }
 
@@ -73,18 +92,5 @@ function writeBackBakedPart(partGroup: THREE.Object3D, context: PartTransformWri
     }
   }
 
-  // Mirror the drag delta to visible copies without rebuilding the active plate.
-  for (const instance of context.activePlate?.instances ?? []) {
-    if (!ownsSelectedPart(instance)) continue
-    const group = context.groupByKey.get(instance.key)
-    if (!group) continue
-    group.traverse((node) => {
-      if (node === partGroup) return
-      const nodeRef = partGroupRef(node)
-      if (nodeRef?.partIndex !== selected.partIndex) return
-      node.position.copy(partGroup.position)
-      node.quaternion.copy(partGroup.quaternion)
-      node.scale.copy(partGroup.scale)
-    })
-  }
+  showOnLinkedCopies(partGroup, selected.objectId, context, (node) => partGroupRef(node)?.partIndex === selected.partIndex)
 }

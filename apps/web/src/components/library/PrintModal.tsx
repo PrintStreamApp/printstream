@@ -8,7 +8,7 @@
  * tray/compatibility derivations live in `../../lib/libraryViewHelpers`; this
  * file only owns the dialog's React surface.
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   Alert,
   Box,
@@ -46,10 +46,10 @@ import type {
 } from '@printstream/shared'
 import {
   PRINTERS_CLEAR_PLATE_PERMISSION,
-  buildRequiredNozzleDiametersByExtruder,
   fileNozzleLayout,
   findFilamentCompatibilityIssues,
-  findNozzleDiameterCompatibilityIssues,
+  findPrintNozzleDiameterIssues,
+  findRackPrintAdvisories,
   formatNozzleDiameterLabel,
   getPrinterPrintStartOptions,
   getPrinterPrintOptionCapabilities,
@@ -82,20 +82,31 @@ import { FilamentBlacklistAlert } from '../FilamentBlacklistAlert'
 import { FilamentTrackSwitchArrangementAlert } from '../FilamentTrackSwitchArrangementAlert'
 import { FilamentTrackSwitchMismatchAlert } from '../FilamentTrackSwitchMismatchAlert'
 import { LowFilamentAlert } from '../LowFilamentAlert'
+import { PrintStartBlockedAlert } from '../PrintStartBlockedAlert'
+import { PrintTrayIssuesAlert } from '../PrintTrayIssuesAlert'
+import { findPrintStartBlocks } from '../../lib/printStartBlocks'
+import { hasPrintTrayIssues, printTrayIssueEntry } from '../../lib/printTrayIssues'
+import { RackPrintAdvisoriesAlert } from '../RackPrintAdvisoriesAlert'
+import { RackPrintIssuesNote } from '../RackPrintIssuesNote'
 import { LibraryPlateCardPicker } from '../LibraryPlateSelect'
 import { PrintObjectsSection } from './PrintObjectsSection'
 import { PrintSentDialog } from './PrintSentDialog'
 import { PrinterMapping } from './PrinterMapping'
 import { PrintStartOptionsFields } from './PrintStartOptionsFields'
+import { NozzleMismatchAlert } from './NozzleMismatchAlert'
+import { isUnverifiedNozzle, nozzleIssueEntriesWhere, nozzleIssueKey } from '../../lib/nozzleMismatch'
+import { confirmTimelapseRisks, timelapseUnavailableReason } from '../../lib/timelapseIssues'
 import { usePromptDialog } from '../PromptDialogProvider'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../ScrollableDialog'
 import { PluginSlot } from '../../plugin/PluginSlot'
 import { usePlateObjectDeselection } from '../../hooks/usePlateObjectDeselection'
 import { formatLibraryFileName } from '../../lib/libraryDisplay'
 import { filterTrayGroupsForFilament, sanitizeTrayMapping } from '../../lib/printerTrayMapping'
+import { slicedNozzlesByFilament } from '../../lib/slicedNozzles'
 import {
   applyRecordedPrintStartOptions,
   arePrintStartModesAvailable,
+  clampPrintStartMode,
   DEFAULT_PRINT_START_OPTIONS,
   mergePrintStartOptions,
   resolveFirstLayerInspectionDefault,
@@ -175,6 +186,11 @@ interface PrintModalProps {
    * leaves the toast as the only signal, which is what every other entry point does.
    */
   showSentConfirmation?: boolean
+  /**
+   * Shown above everything else in the dialog: what the user has to know before sending, such as
+   * the warnings of the slice that just produced this file.
+   */
+  notice?: ReactNode
   /** Override the dialog heading (default "Send to printer"). */
   title?: string
   /** Override the submit-button label (default "Print on N printers"). */
@@ -220,6 +236,7 @@ export function PrintModal({
   submitPrint,
   onSubmitted,
   showSentConfirmation = false,
+  notice,
   title,
   submitLabel
 }: PrintModalProps) {
@@ -398,6 +415,10 @@ export function PrintModal({
     return map
   }, [activePlate])
 
+  const slicedNozzles = useMemo(
+    () => slicedNozzlesByFilament(activePlate?.filaments, activePlate?.nozzleSizes),
+    [activePlate]
+  )
   const visibleFilaments = useMemo(
     () => visibleMappingFilaments(filamentEntries, usedIds, activePlateIsSliced),
     [filamentEntries, usedIds, activePlateIsSliced]
@@ -434,10 +455,10 @@ export function PrintModal({
   const autoMappings = useMemo(() => {
     const next: Record<string, number[]> = {}
     for (const printerId of selectedIds) {
-      next[printerId] = computeAutoTrayMapping(printerId, statuses[printerId], filamentsByPrinter[printerId] ?? visibleFilaments, usedGramsById, resolveSlotFilament)
+      next[printerId] = computeAutoTrayMapping(printerId, statuses[printerId], filamentsByPrinter[printerId] ?? visibleFilaments, usedGramsById, resolveSlotFilament, slicedNozzles)
     }
     return next
-  }, [filamentsByPrinter, resolveSlotFilament, selectedIds, statuses, usedGramsById, visibleFilaments])
+  }, [filamentsByPrinter, resolveSlotFilament, selectedIds, slicedNozzles, statuses, usedGramsById, visibleFilaments])
   const effectiveMappings = useMemo(() => {
     const next: Record<string, number[]> = {}
     for (const printerId of selectedIds) {
@@ -471,10 +492,6 @@ export function PrintModal({
     }
     return next
   }, [autoMappings, mappings, selectedIds, visibleFilaments])
-  const requiredNozzleDiameters = useMemo(
-    () => buildRequiredNozzleDiametersByExtruder(activePlate?.filaments ?? [], activePlate?.nozzleSizes ?? []),
-    [activePlate]
-  )
   const setSlot = (printerId: string, filamentId: number, trayValue: number) => {
     setMappings((prev) => {
       const current = prev[printerId] ? [...prev[printerId]] : []
@@ -620,6 +637,39 @@ export function PrintModal({
     })).filter((entry) => entry.issues.length > 0),
     [effectiveMappings, filamentsByPrinter, printers, resolveSlotFilament, selectedIds, statuses, usedGramsById, visibleFilaments]
   )
+  /** Advice about the hotends each selected rack printer would print this plate with. */
+  const rackAdvisoryEntries = useMemo(
+    () => selectedIds.map((printerId) => {
+      const printer = printers.find((entry) => entry.id === printerId)
+      return {
+        printerId,
+        printerName: selectedIds.length > 1 ? printer?.name ?? printerId : null,
+        advisories: findRackPrintAdvisories({
+          status: statuses[printerId],
+          printerModel: printer?.model,
+          plateFilaments: activePlate?.filaments ?? [],
+          amsMapping: effectiveMappings[printerId]
+        })
+      }
+    }),
+    [activePlate, effectiveMappings, printers, selectedIds, statuses]
+  )
+  /** Chosen slots a selected printer does not have, or cannot print from; these stop the print. */
+  const trayIssueEntries = useMemo(
+    () => selectedIds.flatMap((printerId) => {
+      const printer = printers.find((entry) => entry.id === printerId)
+      return printer ? [printTrayIssueEntry({
+        printer,
+        printerName: selectedIds.length > 1 ? printer.name : null,
+        status: statuses[printerId],
+        plateFilaments: activePlate?.filaments,
+        amsMapping: effectiveMappings[printerId]
+      })] : []
+    }),
+    [activePlate, effectiveMappings, printers, selectedIds, statuses]
+  )
+  /** Chosen printers busy with a filament change or their rack; nothing starts on them until they are done. */
+  const startBlocks = findPrintStartBlocks(selectedPrinters, statuses)
   /** The plate's own filament ids, so the alert grades exactly what the dispatch guard grades. */
   const plateFilamentIds = useMemo(
     () => (activePlate?.filaments ?? []).map((filament) => filament.id),
@@ -835,19 +885,22 @@ export function PrintModal({
     selectedPrinterSelectionKey
   ])
 
+  // A plate whose recording can mark the surface starts with timelapse off, also where a re-print
+  // brought the option back on: Bambu Studio lets the slice overrule the remembered choice the same
+  // way. Once per plate, so turning it on again holds, and sending then asks (`submit`).
+  const timelapseClearedForPlateRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (initializedPrintOptionsSelectionKey === null || !activePlate?.timelapseIssues?.includes('surfaceMarks')) return
+    if (timelapseClearedForPlateRef.current === activePlate.index) return
+    timelapseClearedForPlateRef.current = activePlate.index
+    setTimelapse(false)
+  }, [activePlate, initializedPrintOptionsSelectionKey])
+
   // Adding another printer must not reset choices already made in this dialog. Only
   // clamp Auto when the combined selection cannot represent it.
   useEffect(() => {
-    if (bedLevel === 'auto'
-      && visiblePrintStartOptions?.bedLevel.supported
-      && !visiblePrintStartOptions.bedLevel.autoSupported) {
-      setBedLevel('on')
-    }
-    if (flowCalibration === 'auto'
-      && visiblePrintStartOptions?.flowCalibration.supported
-      && !visiblePrintStartOptions.flowCalibration.autoSupported) {
-      setFlowCalibration('on')
-    }
+    setBedLevel((mode) => clampPrintStartMode(mode, visiblePrintStartOptions?.bedLevel))
+    setFlowCalibration((mode) => clampPrintStartMode(mode, visiblePrintStartOptions?.flowCalibration))
   }, [bedLevel, flowCalibration, visiblePrintStartOptions])
 
   const hasValidPrintOptions = arePrintStartModesAvailable(
@@ -880,8 +933,7 @@ export function PrintModal({
     for (const printerId of selectedIds) {
       const printer = printersById.get(printerId)
       const selection = {
-        plateType: printer?.currentPlateType ?? null,
-        nozzleDiameters: resolvePrinterNozzleDiameters(statuses[printerId], printer?.currentNozzleDiameters ?? [])
+        plateType: printer?.currentPlateType ?? null
       }
       const plateTypeIssue = activePlate?.plateType
         ? !selection.plateType || !isPlateTypeCompatible(activePlate.plateType, selection.plateType)
@@ -891,13 +943,19 @@ export function PrintModal({
           }
           : null
         : null
-      const nozzleDiameters = findNozzleDiameterCompatibilityIssues(requiredNozzleDiameters, selection.nozzleDiameters)
+      const nozzleDiameters = findPrintNozzleDiameterIssues({
+        status: statuses[printerId],
+        savedNozzleDiameters: printer?.currentNozzleDiameters,
+        plateFilaments: activePlate?.filaments ?? [],
+        plateNozzleSizes: activePlate?.nozzleSizes ?? null,
+        amsMapping: effectiveMappings[printerId]
+      })
       if (plateTypeIssue || nozzleDiameters.length > 0) {
         next[printerId] = { plateType: plateTypeIssue, nozzleDiameters }
       }
     }
     return next
-  }, [activePlate, printersById, requiredNozzleDiameters, selectedIds, statuses])
+  }, [activePlate, effectiveMappings, printersById, selectedIds, statuses])
   const plateTypeIssueEntries = useMemo(
     () => selectedIds
       .map((printerId) => [printerId, hardwareIssuesByPrinter[printerId]?.plateType ?? null] as const)
@@ -915,9 +973,13 @@ export function PrintModal({
   // selected diameter means detection failed and nothing is saved, "unknown",
   // not "incompatible", so it warns without blocking, matching the API guard
   // (`assertPrinterHardwareCompatibility` ignores unknowns the same way).
-  const hasHardNozzleDiameterIssues = nozzleDiameterIssueEntries
-    .some(([, issues]) => issues.some((issue) => issue.selectedDiameter !== null))
-  const hasUnknownNozzleDiameterIssues = !hasHardNozzleDiameterIssues && nozzleDiameterIssueEntries.length > 0
+  const hardNozzleIssueEntries = nozzleIssueEntriesWhere(nozzleDiameterIssueEntries, (issue) => issue.selectedDiameter !== null)
+  const unknownNozzleIssueEntries = nozzleIssueEntriesWhere(nozzleDiameterIssueEntries, (issue, printerId) => (
+    isUnverifiedNozzle(issue, trayIssueEntries.find((entry) => entry.printerId === printerId)?.issues ?? [])
+  ))
+  const hasHardNozzleDiameterIssues = hardNozzleIssueEntries.length > 0
+  // Said only when nothing is known to be wrong, so a refusal is not diluted by a maybe.
+  const hasUnknownNozzleDiameterIssues = !hasHardNozzleDiameterIssues && unknownNozzleIssueEntries.length > 0
   const hardwareSignature = useMemo(
     () => JSON.stringify({ plateTypeIssueEntries, nozzleDiameterIssueEntries }),
     [nozzleDiameterIssueEntries, plateTypeIssueEntries]
@@ -943,6 +1005,11 @@ export function PrintModal({
   const updateFlowCalibration = (value: PrintOnOffAutoMode) => {
     setFlowCalibration(value)
   }
+
+  // What the slice says about recording this plate. The option is kept as chosen, so another plate
+  // gets it back, and only what is sent follows the file.
+  const noTimelapseReason = timelapseUnavailableReason(activePlate?.timelapseIssues)
+  const recordsTimelapse = timelapse && noTimelapseReason === null
 
   const updateTimelapse = (value: boolean) => {
     setTimelapse(value)
@@ -1005,10 +1072,13 @@ export function PrintModal({
     }
 
     submitInFlightRef.current = true
-    setSubmitting(true)
-    setErrors({})
 
     try {
+      const sendsTimelapse = visiblePrintOptionCapabilities.timelapse && recordsTimelapse
+      if (!await confirmTimelapseRisks(sendsTimelapse, activePlate?.timelapseIssues, confirm)) return
+
+      setSubmitting(true)
+      setErrors({})
       // Resolved against the units currently on screen, so a key left over from another plate
       // can never reach the dispatch.
       const { skipInstances } = showObjectSelection ? objectDeselection.skipSelection : { skipInstances: [] }
@@ -1052,7 +1122,7 @@ export function PrintModal({
               vibrationCompensation: false,
               flowCalibration: normalizedFlowCalibration,
               firstLayerInspection: resolveFirstLayerInspectionDefault(printStartOptions),
-              timelapse: capabilities.timelapse && timelapse,
+              timelapse: capabilities.timelapse && recordsTimelapse,
               timelapseStorage:
                 capabilities.internalTimelapseStorage ? timelapseStorage : 'external',
               externalFilamentChangeAssist:
@@ -1176,6 +1246,7 @@ export function PrintModal({
         </Stack>
         <ScrollableDialogBody sx={{ p: 0, overflowX: 'hidden' }}>
         <Stack spacing={2} sx={{ width: '100%', minWidth: 0 }}>
+          {notice}
           {platesQuery.isError ? (
             <Alert color="danger" variant="soft" startDecorator={<ErrorOutlineRoundedIcon />}>
               <Stack spacing={0.5} alignItems="flex-start">
@@ -1337,6 +1408,8 @@ export function PrintModal({
                         </Typography>
                       )}
 
+                      <RackPrintIssuesNote status={status} />
+
                       {checked && filamentEntries.length > 0 && (
                         <Box
                           onClick={stopEventPropagation}
@@ -1355,6 +1428,7 @@ export function PrintModal({
                             usedGramsById={usedGramsById}
                             mapping={effectiveMappings[printer.id] ?? []}
                             issues={compatibilityIssuesByPrinter[printer.id] ?? []}
+                            slicedNozzles={slicedNozzles}
                             autoSelectedFilamentIds={autoSelectedIdsByPrinter[printer.id]}
                             onChange={(filamentId, tray) => setSlot(printer.id, filamentId, tray)}
                           />
@@ -1435,6 +1509,7 @@ export function PrintModal({
               <PrintStartOptionsFields
                 timelapse={timelapse}
                 onTimelapseChange={updateTimelapse}
+                timelapseUnavailableReason={noTimelapseReason}
                 timelapseStorage={timelapseStorage}
                 onTimelapseStorageChange={updateTimelapseStorage}
                 externalFilamentChangeAssist={externalFilamentChangeAssist}
@@ -1451,28 +1526,26 @@ export function PrintModal({
             )}
           </Sheet>
 
-          {(hasHardNozzleDiameterIssues || hasUnknownNozzleDiameterIssues || hasPlateTypeIssues) && (
+          <NozzleMismatchAlert printers={selectedPrinters} statuses={statuses} entries={hardNozzleIssueEntries} />
+
+          {(hasUnknownNozzleDiameterIssues || hasPlateTypeIssues) && (
             <Alert
-              color={hasHardNozzleDiameterIssues ? 'danger' : 'warning'}
+              color="warning"
               variant="soft"
-              startDecorator={hasHardNozzleDiameterIssues ? <ErrorOutlineRoundedIcon /> : <WarningAmberRoundedIcon />}
+              startDecorator={<WarningAmberRoundedIcon />}
             >
               <Stack spacing={1} sx={{ width: '100%' }}>
                 <Typography level="title-sm">
-                  {hasHardNozzleDiameterIssues
-                    ? tr('library.print.hardware-must-be-fixed')
-                    : hasPlateTypeIssues
-                      ? tr('library.print.plate-type-mismatch')
-                      : tr('library.print.nozzle-not-verified')}
+                  {hasPlateTypeIssues
+                    ? tr('library.print.plate-type-mismatch')
+                    : tr('library.print.nozzle-not-verified')}
                 </Typography>
                 <Typography level="body-sm">
-                  {hasHardNozzleDiameterIssues
-                    ? tr('library.print.hardware-must-be-fixed-detail')
-                    : hasPlateTypeIssues
-                      ? tr('library.print.plate-type-mismatch-detail')
-                      : tr('library.print.nozzle-not-verified-detail')}
+                  {hasPlateTypeIssues
+                    ? tr('library.print.plate-type-mismatch-detail')
+                    : tr('library.print.nozzle-not-verified-detail')}
                 </Typography>
-                {nozzleDiameterIssueEntries.map(([printerId, issues]) => {
+                {unknownNozzleIssueEntries.map(([printerId, issues]) => {
                   const printer = printers.find((entry) => entry.id === printerId)
                   const printerName = printer?.name ?? printerId
                   const nozzleCount = printer ? resolvePrinterNozzleCount(printer, statuses[printerId]) : null
@@ -1480,7 +1553,7 @@ export function PrintModal({
                     <Stack key={`nozzle-${printerId}`} spacing={0.25}>
                       <Typography level="body-sm" fontWeight="lg">{printerName}</Typography>
                       {issues.map((issue) => (
-                        <Typography key={`nozzle-${printerId}-${issue.extruderId}`} level="body-xs">
+                        <Typography key={nozzleIssueKey(issue)} level="body-xs">
                           {formatNozzleDiameterIssue(issue, nozzleCount)}
                         </Typography>
                       ))}
@@ -1548,6 +1621,10 @@ export function PrintModal({
               </Stack>
             </Alert>
           ) : null}
+
+          <PrintStartBlockedAlert blocks={startBlocks} />
+          <PrintTrayIssuesAlert entries={trayIssueEntries} />
+          <RackPrintAdvisoriesAlert entries={rackAdvisoryEntries} />
 
           <LowFilamentAlert
             entries={lowFilamentEntries}
@@ -1642,6 +1719,8 @@ export function PrintModal({
                 || platesQuery.isError
                 || selectedIds.length === 0
                 || !allMappingsComplete
+                || startBlocks.length > 0
+                || hasPrintTrayIssues(trayIssueEntries)
                 || hasHardNozzleDiameterIssues
                 || (hasPlateTypeIssues && !allowPlateTypeMismatch)
                 || (selectedModelMismatchPrinters.length > 0 && !allowPrinterModelMismatch)

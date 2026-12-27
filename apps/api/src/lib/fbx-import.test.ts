@@ -111,7 +111,8 @@ const ASCII_TEXTURED_TRIANGLE = ASCII_TRIANGLE
 test('server FBX loader imports ASCII geometry in millimetres', async () => {
   const mesh = await parseFbxMesh(new TextEncoder().encode(ASCII_TRIANGLE))
   assert.equal(mesh.indices.length, 3)
-  assert.deepEqual(mesh.bounds, { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 0 } })
+  // An FBX scene is Y-up; the import stands it on the bed.
+  assert.deepEqual(mesh.bounds, { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 0, z: 1 } })
 })
 
 test('server FBX loader classifies malformed files as data errors', async () => {
@@ -137,5 +138,5 @@ test('server FBX loader converts an embedded diffuse texture to source paint', a
 
   assert.equal(mesh.sourceColorMode, 'texture')
   assert.ok(mesh.indices.length / 3 >= 10_000)
-  assert.equal(mesh.triangleCornerColors?.[3], 1)
+  assert.equal(mesh.triangleCornerColors?.[3], 255)
 })

@@ -27,7 +27,7 @@ test('nested message values travel as data for the client to render', () => {
     })),
     null
   )
-  assert.match(String(body.error), /A1 Unidentified filament: safe up to 45 °C/)
+  assert.match(String(body.error), /Slot A1, Unidentified filament: safe up to 45 °C/)
   assert.deepEqual((body.params as { risks: unknown[] }).risks[0], {
     key: 'ams.drying.risk-label',
     params: { slot: 'A1', filamentType: { key: 'ams.drying.unidentified-filament' }, maxTemperature: 45 }

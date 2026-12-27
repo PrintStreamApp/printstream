@@ -26,7 +26,6 @@ export function useEditorCutConfiguration() {
   // change cuts users already understand, even though Studio defaults the upper half differently.
   const [cutOrientUpper, setCutOrientUpper] = useState<CutHalfOrientation>('keep')
   const [cutOrientLower, setCutOrientLower] = useState<CutHalfOrientation>('keep')
-  const [cutting, setCutting] = useState(false)
   const [cutMode, setCutMode] = useState<CutMode>('plane')
   const [groove, setGroove] = useState<GrooveCut>(() => ({ depth: 4, width: 16, ...GROOVE_CUT_DEFAULTS }))
   const [cutObjectSize, setCutObjectSize] = useState<{ x: number; y: number; z: number } | null>(null)
@@ -49,7 +48,6 @@ export function useEditorCutConfiguration() {
     cutKeepLower, setCutKeepLower,
     cutOrientUpper, setCutOrientUpper,
     cutOrientLower, setCutOrientLower,
-    cutting, setCutting,
     cutMode, setCutMode,
     groove, setGroove,
     cutObjectSize, setCutObjectSize,

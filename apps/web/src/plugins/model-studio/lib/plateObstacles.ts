@@ -33,6 +33,8 @@ export interface PlateObstacleTower {
   centerY: number
   width: number
   depth: number
+  /** The width of its brim, printed around it and kept clear like the tower itself. */
+  brim?: number
 }
 
 export interface PlateObstacleInput {
@@ -51,7 +53,7 @@ export interface PlateObstacleInput {
 export interface PlateObstacles {
   /** The rectangle every listed object can actually reach and print in. */
   safeArea: { minX: number; maxX: number; minY: number; maxY: number }
-  /** Cells that must stay empty: unprintable zones and the prime tower. */
+  /** Cells that must stay empty: unprintable zones and the prime tower with its brim. */
   blockedCells: Set<number>
 }
 
@@ -86,9 +88,10 @@ export function computePlateObstacles(input: PlateObstacleInput): PlateObstacles
 
   const tower = input.primeTower
   if (tower) {
-    const halfW = tower.width / 2
-    const halfD = tower.depth / 2
-    if (halfW > 0 && halfD > 0) {
+    const brim = tower.brim ?? 0
+    const halfW = tower.width / 2 + brim
+    const halfD = tower.depth / 2 + brim
+    if (tower.width > 0 && tower.depth > 0) {
       for (let cx = Math.floor((tower.centerX - halfW) / FOOTPRINT_CELL_MM); cx <= Math.floor((tower.centerX + halfW) / FOOTPRINT_CELL_MM); cx += 1) {
         for (let cy = Math.floor((tower.centerY - halfD) / FOOTPRINT_CELL_MM); cy <= Math.floor((tower.centerY + halfD) / FOOTPRINT_CELL_MM); cy += 1) {
           blockedCells.add(footprintCellKey(cx, cy))

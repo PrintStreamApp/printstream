@@ -7,6 +7,7 @@ import type { Dispatch, SetStateAction } from 'react'
 import type { StagedImport } from '@printstream/shared'
 import { paintMapsAfterMeshReplacement } from './meshReplacementPaint'
 import type { EditorImportStore } from './editorImportStore'
+import { objectSourceOffset, placeBySourceOffset, rememberImportSource } from './importedMeshSource'
 import {
   addedPartHostId,
   carriedPartSubtypes,
@@ -15,12 +16,16 @@ import {
   replaceInstanceGeometry,
   type EditorInstance,
   type EditorPlate,
-  type EditorState
+  type EditorState,
+  type ReplacedFootprint
 } from './editorModel'
 
 export interface SourceColorPaintCommit {
   filamentId: number
+  /** Paint of the model's first part, which is the whole model unless it has several. */
   colorPaint: Record<number, string>
+  /** Paint of the parts after the first, by part index, for a model of several solids. */
+  otherPartColorPaint?: Record<number, Record<number, string>>
 }
 
 interface GeometryReplacementOptions {
@@ -36,7 +41,7 @@ interface GeometryReplacementOptions {
     options: { recordHistory?: boolean }
   ) => void
   meshUrl: EditorImportStore['meshUrl']
-  worldFootprintCenterFor: (key: string) => { x: number; y: number } | null
+  worldFootprintCenterFor: (key: string) => ReplacedFootprint | null
   selectReplacement: (key: string) => void
 }
 
@@ -64,6 +69,9 @@ export function replaceEditorGeometry(options: GeometryReplacementOptions): bool
 
   // Named helpers keep their slicing subtype across a revised export of the same object.
   const carriedSubtypes = carriedPartSubtypes(target.parts, options.staged.parts)
+  // Where both files drew their one solid, the two are laid over each other by it.
+  const oldOffset = options.stateRef.current && objectSourceOffset(options.stateRef.current, target)
+  const newOffset = options.staged.parts.length === 1 ? options.staged.parts[0]!.sourceOffset : undefined
   let selectedReplacementKey: string | null = null
   options.updatePlates((plates) => plates.map((plate) => ({
     ...plate,
@@ -77,6 +85,8 @@ export function replaceEditorGeometry(options: GeometryReplacementOptions): bool
         options.worldFootprintCenterFor(instance.key),
         carriedSubtypes
       )
+      if (oldOffset && newOffset) placeBySourceOffset(replacement, instance, oldOffset, newOffset)
+      rememberImportSource(replacement, options.staged)
       if (options.sourceColorPaint) replacement.filamentId = options.sourceColorPaint.filamentId
       if (instance.key === options.key) selectedReplacementKey = replacement.key
       return replacement
@@ -100,7 +110,12 @@ export function replaceEditorGeometry(options: GeometryReplacementOptions): bool
   if (replacementHostId != null) {
     options.setState((current) => current ? {
       ...current,
-      ...paintMapsAfterMeshReplacement(current, replacementHostId, options.sourceColorPaint?.colorPaint)
+      ...paintMapsAfterMeshReplacement(
+        current,
+        replacementHostId,
+        options.sourceColorPaint?.colorPaint,
+        options.sourceColorPaint?.otherPartColorPaint
+      )
     } : current)
   }
   if (selectedReplacementKey) options.selectReplacement(selectedReplacementKey)

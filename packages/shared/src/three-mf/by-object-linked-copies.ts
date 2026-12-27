@@ -23,7 +23,7 @@
  *
  * Versions are listed explicitly rather than as an open range. Each entry was checked against
  * that tag's source (`git show <tag>:src/libslic3r/GCode.cpp`, `PrintApply.cpp`, `Print.hpp`);
- * 2.8.2.61 was also confirmed by slicing. An engine missing from the list (a newer Bambu Studio,
+ * 2.8.2.61, 2.9.1.70, 2.9.2.62 and 2.9.2.65 were also confirmed by slicing. An engine missing from the list (a newer Bambu Studio,
  * OrcaSlicer, a legacy target with no version) gets no warning until someone verifies it, because
  * claiming a defect we have not seen is its own kind of wrong. `apps/slicer`'s engine-assets test
  * fails when a shipped Bambu Studio build is not classified here, so vendoring one forces the check.
@@ -46,10 +46,10 @@ export type ByObjectLinkedCopyDefect = 'printsTogether' | 'copiesDropped'
 export const BY_OBJECT_LINKED_COPY_DEFECT_VERSIONS: Readonly<Record<ByObjectLinkedCopyDefect, readonly string[]>> = {
   printsTogether: [
     '2.4.0.70', '2.5.0.66',
-    '2.6.0.51', '2.6.1.55', '2.7.0.55', '2.7.1.57', '2.7.1.62', '2.8.0.50', '2.8.1.55', '2.8.2.60', '2.8.2.61', '2.8.4.57'
+    '2.6.0.51', '2.6.1.55', '2.7.0.55', '2.7.1.57', '2.7.1.62', '2.8.0.50', '2.8.1.55', '2.8.2.60', '2.8.2.61', '2.8.4.57', '2.9.1.70', '2.9.2.62', '2.9.2.65'
   ],
   copiesDropped: [
-    '2.6.0.51', '2.6.1.55', '2.7.0.55', '2.7.1.57', '2.7.1.62', '2.8.0.50', '2.8.1.55', '2.8.2.60', '2.8.2.61', '2.8.4.57'
+    '2.6.0.51', '2.6.1.55', '2.7.0.55', '2.7.1.57', '2.7.1.62', '2.8.0.50', '2.8.1.55', '2.8.2.60', '2.8.2.61', '2.8.4.57', '2.9.1.70', '2.9.2.62', '2.9.2.65'
   ]
 }
 

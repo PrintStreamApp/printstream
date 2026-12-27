@@ -6,7 +6,7 @@
  * file-default + Custom paths still work.
  */
 import { useQuery } from '@tanstack/react-query'
-import { normalizeHexColor, type FilamentSpoolList } from '@printstream/shared'
+import { normalizeHexColor, type FilamentSpoolList, plainFilamentType } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
 import { colorDistance, resolveProjectFilamentColorName } from '../../lib/filamentColor'
 
@@ -39,12 +39,23 @@ export interface LibraryMaterial {
 
 /** `type|color` identity used to match a required filament against a library material. */
 export function materialKey(type: string | null | undefined, color: string | null | undefined): string {
-  return `${(type ?? '').trim().toLowerCase()}|${normalizeHexColor(color) ?? ''}`
+  return `${comparableType(type)}|${normalizeHexColor(color) ?? ''}`
+}
+
+/** A type to compare by: a sliced file writes "PLA-BASIC" for what a spool calls "PLA". */
+function comparableType(type: string | null | undefined): string {
+  return plainFilamentType((type ?? '').trim()).toLowerCase()
+}
+
+/** Whether two stated types name different materials; an unstated one differs from nothing. */
+export function isOtherMaterialType(type: string | null | undefined, required: string | null | undefined): boolean {
+  const [own, wanted] = [comparableType(type), comparableType(required)]
+  return own !== '' && wanted !== '' && own !== wanted
 }
 
 function typeMatches(materialType: string, filamentType: string | null | undefined): boolean {
-  const type = (filamentType ?? '').trim().toLowerCase()
-  return type === '' || materialType.trim().toLowerCase() === type
+  const type = comparableType(filamentType)
+  return type === '' || comparableType(materialType) === type
 }
 
 /**

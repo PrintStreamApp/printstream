@@ -11,7 +11,7 @@
  *
  * Due dates do NOT only move on the scale of days, which is what an earlier version of
  * this note assumed: print hours and filament kilograms advance on every completed
- * print. `useMaintenanceSync` below carries that.
+ * print, and a printer can ask for a job at any moment. `useMaintenanceSync` below carries both.
  */
 import type {
   MaintenanceCompleteRequest,
@@ -22,6 +22,7 @@ import type {
   MaintenanceTaskPatchRequest
 } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
+import { createReminderChangeDetector } from './maintenanceReminders'
 import { createWsQuerySync } from '../../lib/wsQuerySync'
 
 const BASE = '/api/plugins/maintenance'
@@ -65,6 +66,8 @@ export function deleteMaintenanceTask(printerId: string, taskKey: string): Promi
   return apiFetch<void>(`${BASE}/printers/${printerId}/tasks/${encodeURIComponent(taskKey)}`, { method: 'DELETE' })
 }
 
+const remindersChanged = createReminderChangeDetector()
+
 /**
  * Keeps the maintenance caches live. Mounted by the plugin's read surfaces rather than
  * offered to them, so a surface cannot show a stale due-date by forgetting to subscribe.
@@ -75,7 +78,10 @@ export function deleteMaintenanceTask(printerId: string, taskKey: string): Promi
  * The header below used to reason only about calendar days, which is why nothing
  * refreshed these, a shop-floor grid left open all day would never surface a task that
  * came due mid-afternoon.
+ *
+ * The other trigger is a printer that starts or stops asking for a job, which only its status says.
  */
-export const useMaintenanceSync = createWsQuerySync((event) => (
-  event.type === 'resource.changed' && event.resource === 'jobs' ? [maintenanceKeys.all] : null
-))
+export const useMaintenanceSync = createWsQuerySync((event) => {
+  if (event.type === 'printer.status') return remindersChanged(event.status) ? [maintenanceKeys.all] : null
+  return event.type === 'resource.changed' && event.resource === 'jobs' ? [maintenanceKeys.all] : null
+})

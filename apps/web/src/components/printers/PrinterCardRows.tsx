@@ -5,10 +5,10 @@
  * `ExternalSpoolRow` renders an external spool. Both are presentational, driven
  * by status data and optional action callbacks.
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Box, IconButton, Menu, Stack, Tooltip, Typography } from '@mui/joy'
 import LocalFireDepartmentRoundedIcon from '@mui/icons-material/LocalFireDepartmentRounded'
-import { calibrationFilamentIdentityFromTray, type AmsSlot, type AmsUnit, type ExternalSpool } from '@printstream/shared'
+import { calibrationFilamentIdentityFromTray, rackExternalSpoolLabelText, rackExternalSpoolNumber, type AmsSlot, type AmsUnit, type ExternalSpool } from '@printstream/shared'
 import { AmsSlotTooltipBody, ExternalSpoolTooltipBody } from './FilamentTooltipBodies'
 import { AmsSlotMenuItems } from './AmsSlotMenuItems'
 import { useControlledMenuClickAway } from '../../hooks/useControlledMenuClickAway'
@@ -23,6 +23,7 @@ import {
   unknownFilamentTypeLabel
 } from '../../lib/filamentColor'
 import { amsSlotBadge, amsUnitDryingActionLabel, amsUnitName, amsUnitRefreshLabel } from '../../lib/printerTrayMapping'
+import { amsDryingStateColor } from '../../lib/amsDrying'
 import { PluginSlot } from '../../plugin/PluginSlot'
 import {
   externalSpoolLabel,
@@ -32,6 +33,21 @@ import {
 } from '../../lib/printersViewHelpers'
 import { SlotRescanOverlay } from './SlotRescanOverlay'
 import { useTr } from '../../localization/i18n'
+
+/** Slot tiles side by side: one row for an ordinary AMS, wrapping after five for a nozzle rack. */
+function SlotTileGrid({ count, children }: { count: number; children: ReactNode }) {
+  return (
+    <Box
+      sx={{
+        display: 'grid',
+        gap: { xs: 0.375, sm: 0.5 },
+        gridTemplateColumns: `repeat(${Math.min(Math.max(count, 1), 5)}, minmax(0, 1fr))`
+      }}
+    >
+      {children}
+    </Box>
+  )
+}
 
 export function AmsUnitRow({
   unit,
@@ -203,7 +219,7 @@ export function AmsUnitRow({
                 variant="plain"
                 onClick={onOpenDrying}
                 aria-label={amsUnitDryingActionLabel(unit.unitId, unit.dryingActive)}
-                color={unit.dryingActive ? 'warning' : 'neutral'}
+                color={amsDryingStateColor(unit)}
                 sx={{ minHeight: 0, minWidth: 0, p: 0.25, fontSize: '0.95rem' }}
               >
                 <LocalFireDepartmentRoundedIcon fontSize="inherit" />
@@ -225,7 +241,7 @@ export function AmsUnitRow({
           )}
         </Stack>
       </Stack>
-      <Stack direction="row" spacing={{ xs: 0.375, sm: 0.5 }}>
+      <SlotTileGrid count={unit.slots.length}>
         {unit.slots.map((slot) => {
           const contextMenuOpenForSlot = contextMenu?.slot.slot === slot.slot
           const tooltipSuppressedForSlot = tooltipSuppression?.slot === slot.slot
@@ -238,7 +254,7 @@ export function AmsUnitRow({
             ?? slot.filamentType
             ?? filament.material
           )
-          const textColor = filamentTextColor(filament.colors, slot.color, 'var(--joy-palette-neutral-400)')
+          const textColor = filamentTextColor(filament.colors, slot.color, 'var(--joy-palette-neutral-400)', slot.opacity)
           const slotColorName = filamentColorDisplayName(filament.name)
           const hasColorName = Boolean(slotColorName)
           const centerFilamentType = !hasColorName
@@ -335,7 +351,7 @@ export function AmsUnitRow({
                     ? '2px solid var(--joy-palette-primary-400)'
                     : '1px solid var(--joy-palette-neutral-700)',
                   background: hasFilament
-                    ? filamentBackground(filament.colors, slot.color, 'var(--joy-palette-neutral-800)')
+                    ? filamentBackground(filament.colors, slot.color, 'var(--joy-palette-neutral-800)', slot.opacity)
                     : 'var(--joy-palette-neutral-800)',
                   display: 'flex',
                   alignItems: 'center',
@@ -467,7 +483,7 @@ export function AmsUnitRow({
             </Tooltip>
           )
         })}
-      </Stack>
+      </SlotTileGrid>
       {contextMenu && (
         <Menu
           id={`ams-slot-context-menu-${unit.unitId}`}
@@ -498,27 +514,29 @@ export function AmsUnitRow({
   )
 }
 
-export function ExternalSpoolRow({
+/** One external spool's coloured tile. `badge` numbers it when several tiles share one card. */
+function ExternalSpoolTile({
   spool,
-  spoolCount,
-  compact = false,
+  label,
+  badge,
+  compact,
   onEdit,
   printerId
 }: {
   spool: ExternalSpool
-  spoolCount: number
-  compact?: boolean
+  label: string
+  badge?: string
+  compact: boolean
   onEdit?: () => void
   printerId?: string
 }) {
-  const label = externalSpoolLabel(spool.amsId, spoolCount)
   const filament = resolveFilamentDisplay(spool)
   const compactFilamentType = resolveCompactFilamentTypeLabel(
     filamentPresetLabel(spool.trayInfoIdx, filament.material, spool.filamentType, { trayUuid: spool.trayUuid })
     ?? spool.filamentType
     ?? filament.material
   )
-  const textColor = filamentTextColor(filament.colors, spool.color, 'var(--joy-palette-neutral-400)')
+  const textColor = filamentTextColor(filament.colors, spool.color, 'var(--joy-palette-neutral-400)', spool.opacity)
   const filamentTypeLabel = compactFilamentType ?? unknownFilamentTypeLabel()
   const filamentTypeLabelColor = compactFilamentType ? textColor : 'var(--joy-palette-warning-300)'
   const hasFilament = hasLoadedFilament(spool.filamentType, spool.color, spool.colors, {
@@ -537,6 +555,159 @@ export function ExternalSpoolRow({
       : remaining <= 15 ? 'var(--joy-palette-danger-400)'
       : remaining <= 35 ? 'var(--joy-palette-warning-300)'
       : 'var(--joy-palette-success-400)'
+  const isActive = spool.active
+
+  return (
+    <Tooltip
+      variant="outlined"
+      placement="top"
+      arrow
+      title={<ExternalSpoolTooltipBody spool={spool} label={label} printerId={printerId} />}
+      sx={{ maxWidth: 280, p: 0 }}
+    >
+      <Box
+        onClick={onEdit}
+        role={onEdit ? 'button' : undefined}
+        tabIndex={onEdit ? 0 : undefined}
+        onKeyDown={(event) => {
+          if (!onEdit) return
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            onEdit()
+          }
+        }}
+        sx={{
+          position: 'relative',
+          minHeight: compact ? { xs: 48, sm: 54 } : { xs: 52, sm: 60 },
+          borderRadius: 'sm',
+          border: isActive
+            ? '2px solid var(--joy-palette-primary-400)'
+            : '1px solid var(--joy-palette-neutral-700)',
+          background: hasFilament
+            ? filamentBackground(filament.colors, spool.color, 'var(--joy-palette-neutral-800)', spool.opacity)
+            : 'var(--joy-palette-neutral-800)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          overflow: 'hidden',
+          cursor: onEdit ? 'pointer' : 'default',
+          boxShadow: isActive ? '0 0 0 1px rgba(122, 162, 255, 0.35), 0 0 18px rgba(122, 162, 255, 0.18)' : 'none'
+        }}
+      >
+        {badge && (
+          <Typography
+            level="body-xs"
+            sx={{ position: 'absolute', top: 2, left: 4, color: textColor, opacity: 0.75, fontWeight: 'md', lineHeight: 1 }}
+          >
+            {badge}
+          </Typography>
+        )}
+        {/*
+          The same two states the AMS tile distinguishes, and for the same reason: an external
+          spool with nothing on it is EMPTY, not filament we failed to identify. Rendering the
+          type label unconditionally made the empty spool claim "Unknown", which is a definite and
+          wrong statement where the `?` it replaced was merely vague.
+        */}
+        <Typography
+          level="body-xs"
+          noWrap
+          sx={hasFilament
+            ? { color: filamentTypeLabelColor, fontWeight: compactFilamentType ? 'md' : 'lg', maxWidth: '100%' }
+            : { color: textColor, fontWeight: 'md', opacity: 0.6, px: 0.75, maxWidth: '100%' }}
+        >
+          {hasFilament ? filamentTypeLabel : emptyFilamentSlotLabel()}
+        </Typography>
+        {remaining != null && remainingFill != null && (
+          <Box
+            aria-hidden
+            sx={{
+              position: 'absolute',
+              left: 4,
+              right: 4,
+              bottom: { xs: 3, sm: 4 },
+              height: { xs: 6, sm: 8 },
+              borderRadius: 4,
+              backgroundColor: 'rgba(0, 0, 0, 0.55)',
+              border: `1px solid ${textColor === '#fff'
+                ? 'rgba(255, 255, 255, 0.15)'
+                : 'rgba(0, 0, 0, 0.22)'}`,
+              overflow: 'hidden',
+              boxSizing: 'border-box'
+            }}
+          >
+            <Box
+              sx={{
+                width: `${remaining}%`,
+                height: '100%',
+                backgroundColor: remainingFill,
+                transition: 'width 200ms ease, background-color 200ms ease'
+              }}
+            />
+          </Box>
+        )}
+      </Box>
+    </Tooltip>
+  )
+}
+
+/**
+ * A nozzle rack's external spools, one per hotend, as numbered tiles in one card. Separate cards
+ * would give nine mostly empty holders more room than the AMS itself.
+ */
+export function ExternalSpoolGroup({
+  spools,
+  onEdit,
+  printerId
+}: {
+  spools: readonly ExternalSpool[]
+  onEdit?: (spool: ExternalSpool) => void
+  printerId?: string
+}) {
+  const { tr, trText } = useTr()
+  return (
+    <Stack
+      sx={{
+        height: '100%',
+        p: { xs: 0.75, sm: 1 },
+        borderRadius: 'sm',
+        border: '1px solid var(--joy-palette-neutral-700)',
+        backgroundColor: 'var(--joy-palette-background-surface)'
+      }}
+      spacing={{ xs: 0.5, sm: 0.75 }}
+    >
+      <Typography level="body-xs" textColor="text.tertiary">{tr('printer.external-spool.group')}</Typography>
+      <SlotTileGrid count={spools.length}>
+        {spools.map((spool) => (
+          <ExternalSpoolTile
+            key={spool.amsId}
+            spool={spool}
+            // A rack's holders carry their hotend's number, however many of them it reports.
+            label={trText(rackExternalSpoolLabelText(spool.amsId))}
+            badge={String(rackExternalSpoolNumber(spool.amsId))}
+            compact
+            onEdit={onEdit ? () => onEdit(spool) : undefined}
+            printerId={printerId}
+          />
+        ))}
+      </SlotTileGrid>
+    </Stack>
+  )
+}
+
+export function ExternalSpoolRow({
+  spool,
+  spoolCount,
+  compact = false,
+  onEdit,
+  printerId
+}: {
+  spool: ExternalSpool
+  spoolCount: number
+  compact?: boolean
+  onEdit?: () => void
+  printerId?: string
+}) {
+  const label = externalSpoolLabel(spool.amsId, spoolCount)
   const isActive = spool.active
 
   return (
@@ -564,87 +735,7 @@ export function ExternalSpoolRow({
           <Box sx={{ width: '0.85rem', height: '0.85rem', visibility: 'hidden', flexShrink: 0 }} />
         </Stack>
       </Stack>
-      <Tooltip
-        variant="outlined"
-        placement="top"
-        arrow
-        title={<ExternalSpoolTooltipBody spool={spool} label={label} printerId={printerId} />}
-        sx={{ maxWidth: 280, p: 0 }}
-      >
-        <Box
-          onClick={onEdit}
-          role={onEdit ? 'button' : undefined}
-          tabIndex={onEdit ? 0 : undefined}
-          onKeyDown={(event) => {
-            if (!onEdit) return
-            if (event.key === 'Enter' || event.key === ' ') {
-              event.preventDefault()
-              onEdit()
-            }
-          }}
-          sx={{
-            position: 'relative',
-            minHeight: compact ? { xs: 48, sm: 54 } : { xs: 52, sm: 60 },
-            borderRadius: 'sm',
-            border: isActive
-              ? '2px solid var(--joy-palette-primary-400)'
-              : '1px solid var(--joy-palette-neutral-700)',
-            background: hasFilament
-              ? filamentBackground(filament.colors, spool.color, 'var(--joy-palette-neutral-800)')
-              : 'var(--joy-palette-neutral-800)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            overflow: 'hidden',
-            cursor: onEdit ? 'pointer' : 'default',
-            boxShadow: isActive ? '0 0 0 1px rgba(122, 162, 255, 0.35), 0 0 18px rgba(122, 162, 255, 0.18)' : 'none'
-          }}
-        >
-          {/*
-            The same two states the AMS tile distinguishes, and for the same reason: an external
-            spool with nothing on it is EMPTY, not filament we failed to identify. Rendering the
-            type label unconditionally made the empty spool claim "Unknown", which is a definite and
-            wrong statement where the `?` it replaced was merely vague.
-          */}
-          <Typography
-            level="body-xs"
-            noWrap
-            sx={hasFilament
-              ? { color: filamentTypeLabelColor, fontWeight: compactFilamentType ? 'md' : 'lg', maxWidth: '100%' }
-              : { color: textColor, fontWeight: 'md', opacity: 0.6, px: 0.75, maxWidth: '100%' }}
-          >
-            {hasFilament ? filamentTypeLabel : emptyFilamentSlotLabel()}
-          </Typography>
-          {remaining != null && remainingFill != null && (
-            <Box
-              aria-hidden
-              sx={{
-                position: 'absolute',
-                left: 4,
-                right: 4,
-                bottom: { xs: 3, sm: 4 },
-                height: { xs: 6, sm: 8 },
-                borderRadius: 4,
-                backgroundColor: 'rgba(0, 0, 0, 0.55)',
-                border: `1px solid ${textColor === '#fff'
-                  ? 'rgba(255, 255, 255, 0.15)'
-                  : 'rgba(0, 0, 0, 0.22)'}`,
-                overflow: 'hidden',
-                boxSizing: 'border-box'
-              }}
-            >
-              <Box
-                sx={{
-                  width: `${remaining}%`,
-                  height: '100%',
-                  backgroundColor: remainingFill,
-                  transition: 'width 200ms ease, background-color 200ms ease'
-                }}
-              />
-            </Box>
-          )}
-        </Box>
-      </Tooltip>
+      <ExternalSpoolTile spool={spool} label={label} compact={compact} onEdit={onEdit} printerId={printerId} />
     </Stack>
   )
 }

@@ -17,12 +17,12 @@
  * - An ABSENT predicate matches everything. There is no wildcard sentinel; a rule naming no model
  *   applies to every model. That is why the generator refuses an unresolvable model code: a rule
  *   whose model list silently emptied would widen from "P1 series" to "every printer".
- * - `nozzleFlow` and `nozzleDiameter` treat "unknown" OPPOSITE ways, mirroring Studio exactly. An
- *   unknown flow never matches a flow-constrained rule (Studio compares `value_or("")`), while an
- *   unknown diameter BYPASSES a diameter constraint and the rule still matches (Studio guards that
- *   filter on `has_value()`). Do not "make them consistent": a diameter we failed to parse should
- *   still raise the material-level warning, and a flow we failed to parse should not invent an
- *   E3D-hotend prohibition for someone who has a stock nozzle.
+ * - An unknown nozzle flow or diameter never matches a rule constrained on it: a rule about one
+ *   nozzle cannot be judged without knowing the nozzle. (BambuStudio let an unknown DIAMETER match
+ *   until 2.9, and so did this port.) An unknown AMS TYPE does the opposite and bypasses the
+ *   constraint, because Studio would rather warn about an AMS it cannot identify.
+ * - Rules can share a `group`, where a higher `priority` replaces a lower one, so one spool does
+ *   not collect three sentences about the same hazard.
  * - An unknown VENDOR reads as third party, because Studio's `third party` predicate is literally
  *   "not bambu lab" and an empty string satisfies it.
  * - `usedForSupport` / `usedForObject` are three-valued. A rule constraining one never matches when
@@ -38,11 +38,13 @@
  * `apps/api/src/lib/print-filament-compatibility.ts`; the browser adapter is
  * `apps/web/src/lib/filamentBlacklist.ts`, rendered by `components/FilamentBlacklistAlert.tsx`.
  */
+import { isExternalTrayIndex, type AmsUnitType } from './ams-tray-index.js'
 import { chainTexts, text, type LocalizedText } from './messages/catalogs.js'
 import {
   FILAMENT_BLACKLIST_RULES,
   type FilamentBlacklistAction,
-  type FilamentBlacklistRule
+  type FilamentBlacklistRule,
+  type FilamentBlacklistSubstitution
 } from './generated/filament-blacklist.generated.js'
 
 export type { FilamentBlacklistAction, FilamentBlacklistRule }
@@ -69,8 +71,14 @@ export interface FilamentBlacklistQuery {
   nozzleDiameter: number | null
   /** Physical extruder the slot feeds: 0 = right/main, 1 = left/deputy. */
   extruderId: number | null
-  /** True for an external spool (tray 254/255), false for a slot in an AMS unit. */
+  /** True for an external spool, false for a slot in an AMS unit. */
   externalSpool: boolean
+  /** Generation of the AMS the slot is in; null for an external spool or when not reported. */
+  amsType: AmsUnitType | null
+  /** How to name that AMS in a sentence, e.g. "AMS A". Null reads as plain "AMS". */
+  amsName: string | null
+  /** `print` grades a job; `assignment` grades a spool being assigned, where a few rules only show. */
+  scene: 'print' | 'assignment'
   /** Whether a Filament Track Switch is fitted; some rules only bite when one is. */
   hasFilamentSwitch: boolean
   /** `auto_pa` while running automatic pressure-advance calibration, else null. */
@@ -90,12 +98,9 @@ export interface FilamentBlacklistFinding {
   wikiUrl: string | null
 }
 
-/** Tray indexes Bambu reserves for the external spool(s); everything else is an AMS slot. */
-const EXTERNAL_SPOOL_TRAY_INDEXES = new Set([254, 255])
-
 /** Whether a tray index addresses an external spool rather than a slot inside an AMS unit. */
 export function isExternalSpoolTrayIndex(trayIndex: number | null | undefined): boolean {
-  return trayIndex != null && EXTERNAL_SPOOL_TRAY_INDEXES.has(trayIndex)
+  return trayIndex != null && isExternalTrayIndex(trayIndex)
 }
 
 function lower(value: string | null | undefined): string {
@@ -140,12 +145,15 @@ function ruleMatches(rule: FilamentBlacklistRule, query: FilamentBlacklistQuery)
   const vendor = lower(query.filamentVendor)
   const calibMode = lower(query.calibMode)
 
-  // Model, flow, diameter. Note the deliberate asymmetry between flow and diameter on "unknown",
-  // explained in the module header.
+  if (rule.assignmentOnly && query.scene !== 'assignment') return false
+
+  // Model, nozzle, AMS generation. The module header explains what each does with "unknown".
   if (rule.modelKeys && !rule.modelKeys.includes(query.printerModel)) return false
   if (rule.nozzleFlows && !rule.nozzleFlows.includes(query.nozzleFlow ?? '')) return false
-  if (rule.nozzleDiameters && query.nozzleDiameter != null
-    && !diameterMatches(rule.nozzleDiameters, query.nozzleDiameter)) return false
+  if (rule.nozzleDiameters && (query.nozzleDiameter == null
+    || !diameterMatches(rule.nozzleDiameters, query.nozzleDiameter))) return false
+  if (rule.amsTypes && query.amsType != null && query.amsType !== 'unknown'
+    && !rule.amsTypes.includes(query.amsType)) return false
 
   // `third party` is literally "not Bambu", which an unknown vendor satisfies.
   if (rule.vendor === 'bambu lab' && !isBambuVendor(vendor)) return false
@@ -158,6 +166,7 @@ function ruleMatches(rule: FilamentBlacklistRule, query: FilamentBlacklistQuery)
   if (rule.typeSuffix && !type.endsWith(rule.typeSuffix)) return false
   if (rule.name && rule.name !== name) return false
   if (rule.nameSuffix && !name.endsWith(rule.nameSuffix)) return false
+  if (rule.filamentIds && !rule.filamentIds.includes(query.filamentId ?? '')) return false
 
   // Three-valued: a rule that cares never matches a caller that does not know.
   if (rule.usedForSupport !== undefined && rule.usedForSupport !== query.usedForSupport) return false
@@ -179,26 +188,50 @@ function ruleMatches(rule: FilamentBlacklistRule, query: FilamentBlacklistQuery)
 }
 
 /**
- * The value a matched rule's `%s` is replaced with.
+ * The value one `%s` of a matched rule is replaced with.
  *
  * DIVERGENCE from BambuStudio, deliberately: Studio formats whatever it has, so an unknown filament
  * name renders "  has a risk of nozzle clogging when using 0.4mm high-flow nozzles". We fall back
  * to the material type and then to a generic noun, because the sentence has to read as English to
  * someone who is being asked to accept a risk.
  */
-function substitutionValue(rule: FilamentBlacklistRule, query: FilamentBlacklistQuery): string {
-  if (rule.substitution === 'filamentType') {
+function substitutionValue(
+  substitution: FilamentBlacklistSubstitution,
+  rule: FilamentBlacklistRule,
+  query: FilamentBlacklistQuery
+): string {
+  if (substitution === 'amsName') return query.amsName ?? 'AMS'
+  // Never reached with an unknown diameter by a shipped rule, since those also constrain it.
+  if (substitution === 'nozzleDiameter') return query.nozzleDiameter != null ? `${query.nozzleDiameter}mm` : 'fitted'
+  if (substitution === 'filamentType') {
     return query.filamentType ?? query.filamentName ?? 'This filament'
   }
-  if (rule.substitution === 'nameSuffixOrFilamentName' && rule.nameSuffix) {
+  if (substitution === 'nameSuffixOrFilamentName' && rule.nameSuffix) {
     return rule.nameSuffix.toUpperCase()
   }
   return query.filamentName ?? query.filamentType ?? 'This filament'
 }
 
 function formatMessage(rule: FilamentBlacklistRule, query: FilamentBlacklistQuery): string {
-  if (!rule.substitution) return rule.description
-  return rule.description.replace('%s', substitutionValue(rule, query))
+  // A replacer function, so a `$` in a filament name is not read as a replacement pattern.
+  return (rule.substitutions ?? []).reduce<string>(
+    (message, substitution) => message.replace('%s', () => substitutionValue(substitution, rule, query)),
+    rule.description
+  )
+}
+
+/**
+ * Keep one rule per `group`: the highest priority, and the earliest among equals. Rules without a
+ * group are all kept.
+ */
+function resolveRuleGroups(rules: readonly FilamentBlacklistRule[]): FilamentBlacklistRule[] {
+  const winners = new Map<string, FilamentBlacklistRule>()
+  for (const rule of rules) {
+    if (!rule.group) continue
+    const current = winners.get(rule.group)
+    if (!current || (rule.priority ?? 0) > (current.priority ?? 0)) winners.set(rule.group, rule)
+  }
+  return rules.filter((rule) => !rule.group || winners.get(rule.group) === rule)
 }
 
 /**
@@ -211,16 +244,12 @@ function formatMessage(rule: FilamentBlacklistRule, query: FilamentBlacklistQuer
  * (a hardware prohibition plus a handling warning for the same spool).
  */
 export function checkFilamentBlacklist(query: FilamentBlacklistQuery): FilamentBlacklistFinding[] {
-  const findings: FilamentBlacklistFinding[] = []
-  for (const rule of FILAMENT_BLACKLIST_RULES) {
-    if (!ruleMatches(rule, query)) continue
-    findings.push({
-      action: rule.action,
-      message: formatMessage(rule, query),
-      wikiUrl: rule.wiki ?? null
-    })
-  }
-  return dedupeFindings(findings)
+  const matched = FILAMENT_BLACKLIST_RULES.filter((rule) => ruleMatches(rule, query))
+  return dedupeFindings(resolveRuleGroups(matched).map((rule) => ({
+    action: rule.action,
+    message: formatMessage(rule, query),
+    wikiUrl: rule.wikiByModel?.[query.printerModel] ?? rule.wiki ?? null
+  })))
 }
 
 /**
@@ -249,11 +278,14 @@ export function blacklistProhibitions(
   return findings.filter((finding) => finding.action === 'prohibition')
 }
 
-/** The findings that merely advise against it. */
+/** The findings that merely advise against it, critical warnings first. */
 export function blacklistWarnings(
   findings: readonly FilamentBlacklistFinding[]
 ): FilamentBlacklistFinding[] {
-  return findings.filter((finding) => finding.action === 'warning')
+  return [
+    ...findings.filter((finding) => finding.action === 'critical_warning'),
+    ...findings.filter((finding) => finding.action === 'warning')
+  ]
 }
 
 /**

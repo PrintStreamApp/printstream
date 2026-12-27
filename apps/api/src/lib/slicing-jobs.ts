@@ -26,6 +26,7 @@ import { conflict, HttpError, notFound } from './http-error.js'
 import { persistHistoryThumbnailFromLibrary } from './job-history-thumbnail-source.js'
 import { discardHiddenSlicedOutput, persistLibraryFileFromLocalPath } from './library-files.js'
 import { printerManager } from './printer-manager.js'
+import { sameNozzleInventory, withLiveNozzleInventory } from './slicing-nozzle-inventory.js'
 import { authorSliceSettingsIntoProject, readProjectProcessLayout } from './slice-settings-authoring.js'
 import { preserveSlicedProject } from './sliced-project-preservation.js'
 import { deletePrintJobThumbnail } from './print-job-thumbnails.js'
@@ -417,7 +418,7 @@ export class SlicingJobs {
       outputFileId: null,
       outputFileName: input.request.outputFileName ?? null,
       thumbnailPath: null,
-      request: input.request,
+      request: withLiveNozzleInventory(input.request, (printerId) => printerManager.getStatus(printerId)),
       profileFiles: input.profileFiles ?? [],
       status: 'queued',
       queuePosition: null,
@@ -913,7 +914,7 @@ export class SlicingJobs {
 
   private async runSlicerJob(job: SlicingJobState, signal: AbortSignal) {
     const profileFiles = job.profileFiles
-    const request = job.request
+    let request = job.request
     // Re-resolve the source instead of blindly trusting the persisted path: a
     // job re-driven after a restart (or a source delete/replace) may hold a
     // _bridge-cache path that no longer exists. resolveSource re-fetches on
@@ -1009,7 +1010,8 @@ export class SlicingJobs {
             arrangedPath: sourcePath,
             fileName: path.basename(job.sourceFileName) || 'source.3mf',
             slicerTargetId: job.request.slicerTargetId,
-            machineFile: machineProfile
+            machineFile: machineProfile,
+            movesLayout: !sceneEdit
           }).catch((error: unknown) => {
             this.logJobEvent(job, 'warn', `Could not author the machine into the project: ${error instanceof Error ? error.message : String(error)}`)
             return null
@@ -1045,6 +1047,18 @@ export class SlicingJobs {
           job.cacheKey = null
           job.cacheHasFilamentTrackSwitch = hasFilamentTrackSwitch
           this.logJobEvent(job, 'info', 'Live printer configuration changed while queued; skipping slice cache write')
+        }
+        // The installed hotends are a live fact too. A job can wait in the queue, or come back
+        // after a restart, while a hotend is swapped; it must be sliced for the set that is there
+        // now, or for none when the printer can no longer vouch for one.
+        const liveRequest = withLiveNozzleInventory(job.request, (printerId) => printerManager.getStatus(printerId))
+        if (!sameNozzleInventory(job.request, liveRequest)) {
+          job.request = liveRequest
+          request = liveRequest
+          if (job.cacheKey) {
+            job.cacheKey = null
+            this.logJobEvent(job, 'info', 'Installed hotends changed while queued; skipping slice cache write')
+          }
         }
         const authoredPath = await this.authorSliceSettings({
           workspaceId: job.workspaceId,
@@ -1349,6 +1363,8 @@ export class SlicingJobs {
     sourceProjectFileId: string | null
   ): Promise<void> {
     if (!job.cacheKey || !saved.ownerBridgeId || job.request.hiddenOutput !== true) return
+    // A result with plates missing is not what the same request should get next time.
+    if (job.metadata?.failedPlates?.length) return
     try {
       await this.storeResultCache({
         workspaceId: job.workspaceId,

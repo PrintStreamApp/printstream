@@ -35,10 +35,12 @@ import {
 /** Bed footprint (mm) per Bambu model; defaults to the 256mm class when unknown. */
 const BED_SIZE_BY_MODEL: Record<string, { width: number; depth: number }> = {
   A1mini: { width: 180, depth: 180 },
+  A2L: { width: 330, depth: 320 },
   H2D: { width: 350, depth: 320 },
   H2DPRO: { width: 350, depth: 320 },
   H2C: { width: 330, depth: 320 },
-  H2S: { width: 340, depth: 320 }
+  H2S: { width: 340, depth: 320 },
+  H3C: { width: 330, depth: 320 }
 }
 
 function bedCenter(printerModel: string): { x: number; y: number } {

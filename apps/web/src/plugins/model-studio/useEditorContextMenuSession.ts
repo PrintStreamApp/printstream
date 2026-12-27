@@ -5,32 +5,51 @@
  */
 import { useEffect, useRef, useState, type MutableRefObject } from 'react'
 import { isInsideContextMenu, type ContextMenuAnchor } from './contextMenuChrome'
-import type { PartMember } from './lib/selectionModel'
+import { partRowMenuSelection, type PartMember, type PartRef, type PartSelection } from './lib/selectionModel'
 
 type EditorContextMenu = (ContextMenuAnchor & (
   | { kind: 'object'; key: string }
   | { kind: 'parts'; objectId: number; members: ReadonlyArray<PartMember> }
 )) | null
 
+/** A right-click on an object in the 3D view, with the part under the pointer when there is one. */
+export type ViewportContextMenu = ContextMenuAnchor & { key: string; part?: PartRef | null }
+
 interface ContextMenuSessionOptions {
+  selectedKeyRef: MutableRefObject<string | null>
+  partSelectionRef: MutableRefObject<PartSelection | null>
+  gizmoPartRef: MutableRefObject<PartRef | null>
   allSelectedKeysRef: MutableRefObject<() => string[]>
   selectExclusiveRef: MutableRefObject<(key: string | null) => void>
 }
 
 /** Return shared context menu state, viewport entry, and Escape suppression refs. */
 export function useEditorContextMenuSession(options: ContextMenuSessionOptions) {
-  const { allSelectedKeysRef, selectExclusiveRef } = options
+  const { selectedKeyRef, partSelectionRef, gizmoPartRef, allSelectedKeysRef, selectExclusiveRef } = options
   const [contextMenu, setContextMenu] = useState<EditorContextMenu>(null)
   const contextMenuListboxRef = useRef<HTMLDivElement | null>(null)
   const contextMenuOpenRef = useRef(false)
   contextMenuOpenRef.current = contextMenu !== null
   const suppressEditorEscapeRef = useRef(false)
 
-  const openContextMenuRef = useRef<(menu: (ContextMenuAnchor & { key: string }) | null) => void>(() => {})
+  const openContextMenuRef = useRef<(menu: ViewportContextMenu | null) => void>(() => {})
   openContextMenuRef.current = (menu) => {
     if (!menu) {
       setContextMenu(null)
       return
+    }
+    // On a part that is already selected the menu is that part's, as in BambuStudio, whose
+    // right-click keeps a selection holding what was clicked. Any other part means its object.
+    if (menu.part) {
+      const { selectFirst, members } = partRowMenuSelection(
+        menu.part, partSelectionRef.current, gizmoPartRef.current, selectedKeyRef.current, menu.key
+      )
+      if (!selectFirst) {
+        setContextMenu({
+          x: menu.x, y: menu.y, align: menu.align, kind: 'parts', objectId: menu.part.objectId, members: [...members]
+        })
+        return
+      }
     }
     // A right-click inside the current bulk selection preserves it. An unrelated object becomes
     // the sole selection before its menu opens, matching the sidebar row path.

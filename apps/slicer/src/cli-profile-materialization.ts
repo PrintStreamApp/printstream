@@ -74,7 +74,12 @@ export async function prepareProfileArgs(input: {
       ? processSettingOverrides
       : profile.kind === 'machine' ? machineSettingOverrides : undefined
     const needsProject = profile.kind === 'process' && Object.values(processSettingOverrides).some(Array.isArray)
-    settingsPaths.push(await materializeProfileFile(profile, customDir, input.profileDir, presetOverrides, needsProject ? await readEmbeddedSettings() : null))
+    const printerNames = profile.kind === 'process' && profile.source !== 'builtin'
+      ? await selectedPrinterNames(input.profileFiles, readEmbeddedSettings)
+      : []
+    settingsPaths.push(await materializeProfileFile(
+      profile, customDir, input.profileDir, presetOverrides, needsProject ? await readEmbeddedSettings() : null, printerNames
+    ))
   }
 
   if (input.includeFilamentProfiles === false) {
@@ -129,6 +134,27 @@ export async function prepareProfileArgs(input: {
   return args
 }
 
+/**
+ * The names the engine may know the chosen printer by when it asks whether a process fits it: the
+ * preset's own, and the system preset it derives from (`new_printer_system_name`, `BambuStudio.cpp`).
+ * The project names the printer when no machine file is loaded.
+ */
+async function selectedPrinterNames(
+  profileFiles: readonly SlicingPresetFile[],
+  readProject: () => Promise<Record<string, unknown> | null>
+): Promise<string[]> {
+  const machine = profileFiles.find((profile) => profile.kind === 'machine')
+  let names: unknown[]
+  if (machine) {
+    const content = machine.content ? JSON.parse(machine.content) as { inherits?: unknown } : null
+    names = [machine.name, content?.inherits]
+  } else {
+    const project = await readProject()
+    names = [project?.printer_settings_id, Array.isArray(project?.inherits_group) ? project.inherits_group.at(-1) : undefined]
+  }
+  return names.filter((name): name is string => typeof name === 'string' && name.trim().length > 0)
+}
+
 /** Trimmed non-empty strings of a `ConfigOptionStrings` value, preserving slot order. */
 function stringArrayValue(value: unknown): string[] {
   return Array.isArray(value) ? value.map((entry) => typeof entry === 'string' ? entry : '') : []
@@ -145,7 +171,9 @@ async function materializeProfileFile(
   outputDir: string,
   profileDir: string,
   overrides?: Record<string, string | string[]>,
-  embeddedSettings?: Record<string, unknown> | null
+  embeddedSettings?: Record<string, unknown> | null,
+  /** What the chosen printer is called, for a process that names no printer of its own. */
+  printerNames: readonly string[] = []
 ): Promise<string> {
   await mkdir(outputDir, { recursive: true })
   const profilePath = path.join(outputDir, `${sanitizeProfileFileName(profile.id)}.json`)
@@ -177,6 +205,11 @@ async function materializeProfileFile(
   }
   if (profile.kind === 'machine') {
     resolved = await materializePortableBedAssets(resolved, outputDir)
+  }
+  // BambuStudio's window takes a process that names no printer as fitting them all; its command line
+  // refuses it. One saved from a project's own settings is such a process.
+  if (profile.kind === 'process' && printerNames.length > 0 && stringArrayValue(resolved.compatible_printers).length === 0) {
+    resolved = { ...resolved, compatible_printers: [...printerNames] }
   }
   await writeFile(profilePath, `${JSON.stringify(resolved, null, 2)}\n`)
   return profilePath

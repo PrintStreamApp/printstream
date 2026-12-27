@@ -14,13 +14,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Box, FormControl, FormLabel, Option, Select, Stack, Typography } from '@mui/joy'
 import { DeferredKeyboardAutocomplete } from '../../components/DeferredKeyboardAutocomplete'
-import { normalizeHexColor, type QueueRequiredFilament } from '@printstream/shared'
+import { normalizeHexColor, type QueueRequiredFilament, plainFilamentType } from '@printstream/shared'
 import { FilamentOptionLabel } from '../../components/library/FilamentOptionLabel'
 import { FilamentColorPicker } from '../../components/library/FilamentColorPicker'
 import { COMMON_FILAMENT_TYPES } from '../../lib/filamentColor'
 import { useTr } from '../../localization/i18n'
 import { MaterialPickerDialog } from './MaterialPickerDialog'
-import { materialKey, suggestMaterials, type LibraryMaterial } from './useFilamentLibrary'
+import { isOtherMaterialType, materialKey, suggestMaterials, type LibraryMaterial } from './useFilamentLibrary'
 import { useFilamentBrands } from './useFilamentBrands'
 
 export function QueueMaterialRow({
@@ -57,9 +57,8 @@ export function QueueMaterialRow({
   const isCustom = mode === 'custom'
 
   // The gcode is sliced for the file's type; a different type may print badly: warn (not block).
-  const fileType = (file.filamentType ?? '').trim()
   const currentType = (value.filamentType ?? '').trim()
-  const typeMismatch = fileType !== '' && currentType !== '' && currentType.toLowerCase() !== fileType.toLowerCase()
+  const typeMismatch = isOtherMaterialType(currentType, file.filamentType)
   const typeMissing = currentType === ''
   const warn = typeMismatch || typeMissing
   const mismatchText = tr('queue.material.type-mismatch', { type: file.filamentType ?? '' })
@@ -67,7 +66,7 @@ export function QueueMaterialRow({
   const selectedWarningLabel = typeMismatch ? mismatchText : typeMissing ? tr('queue.material.type-missing') : null
   // Warn on a suggestion whose type differs from what the file was sliced for.
   const suggestionWarningLabel = (materialType: string): string | null =>
-    fileType !== '' && materialType.trim() !== '' && materialType.trim().toLowerCase() !== fileType.toLowerCase() ? mismatchText : null
+    isOtherMaterialType(materialType, file.filamentType) ? mismatchText : null
 
   // Nearest compatible materials to suggest inline; always include the current pick if it's a
   // library material so re-opening an item shows its selection even when it's not a top suggestion.
@@ -97,7 +96,7 @@ export function QueueMaterialRow({
       // Seed a one-off custom from the sliced file's brand + type + colour; all are editable below.
       // Brand is display-only (the matcher routes on type + colour).
       setForceCustom(true)
-      return onChange({ id: file.id, filamentType: file.filamentType, color: file.color, filamentName: file.filamentName })
+      return onChange({ id: file.id, filamentType: file.filamentType && plainFilamentType(file.filamentType), color: file.color, filamentName: file.filamentName })
     }
     if (next === 'browse') return setBrowseOpen(true)
     const material = materials.find((entry) => `lib:${entry.key}` === next)

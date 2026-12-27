@@ -29,6 +29,7 @@
  * Split out of `three-mf-scene-builder.ts`, which retains the I/O orchestration and re-exports this
  * module's surface so existing api call sites are unaffected.
  */
+import { randomUUID } from '../random-id.js'
 import { repairModelSettingsObjectExtruders } from '../repairs/object-extruder.js'
 import { parseSourcePlateMetadata } from './plate-metadata.js'
 import {
@@ -38,7 +39,7 @@ import {
   type ArrangedInstance
 } from './bake-arranged-model-settings.js'
 import { remapColorPaintInModelXml } from './triangle-paint-codec.js'
-import type { SceneEdit, SceneEditObjectBrimEars } from '../slicing.js'
+import type { SceneEdit } from '../slicing.js'
 import type { ImportedMesh } from './imported-mesh.js'
 import { parseAttrs } from './index-parser.js'
 import { applyObjectClones } from './object-clone.js'
@@ -55,7 +56,6 @@ export { applyGlobalProcessOverrides, applyModelKindMarker, repairProjectSetting
 
 export { PAINT_ATTRIBUTE_BY_CHANNEL } from './import-edit-index.js'
 export type { TrianglePaintAttribute } from './import-edit-index.js'
-import { parseRootModelObjectIdOrder } from './scene-parser.js'
 import { escapeXmlAttribute } from './xml-write.js'
 import { injectModelSettingsObjects, injectResourcesObjects } from './bake-xml-inject.js'
 import { applyAddedParts } from './bake-added-parts.js'
@@ -66,6 +66,7 @@ export { applyAddedParts } from './bake-added-parts.js'
 import {
   applyPartFilamentOverrides,
   applyPartProcessOverrides,
+  applyPartNames,
   applyPartTypeChanges,
   applyPartTransforms,
   applyPartLayout
@@ -279,6 +280,12 @@ export function buildEditedThreeMfDocuments(
   partFileEntries: ImportedPartFileEntry[]
   clonedObjectIds: Array<{ originalObjectId: number; bakedObjectId: number }>
   /**
+   * The edit with every independent copy's placeholder replaced by the id it was written as. Whatever
+   * is written after these documents reads this one: a placeholder names nothing in the saved model,
+   * so a sidecar or paint looked up by it is silently left out.
+   */
+  edit: SceneEdit
+  /**
    * Per-object volume permutations this bake applied, base ordinals in their new order, for the
    * objects whose part layout actually changed.
    *
@@ -292,7 +299,7 @@ export function buildEditedThreeMfDocuments(
   // When the source is a Production-Extension project, BambuStudio's GUI requires a p:UUID on every
   // injected object/component/build-item (see modelUsesProductionExtension); a fresh/core 3MF needs
   // none. Null disables UUID emission for the non-production case.
-  const genUuid: (() => string) | null = modelUsesProductionExtension(baseModelXml) ? () => globalThis.crypto.randomUUID() : null
+  const genUuid: (() => string) | null = modelUsesProductionExtension(baseModelXml) ? randomUUID : null
   // A save that PERMUTES the filament slots must re-key the BASE file's colour paint before
   // anything copies or builds on it: paint leaf states are 1-based filament ids, and a part the
   // session never painted otherwise streams its codes through in the OLD slot order: the painted
@@ -429,6 +436,7 @@ export function buildEditedThreeMfDocuments(
     importIdToObjectId,
     partFileEntries,
     clonedObjectIds: cloned.resolvedIds,
+    edit,
     volumeLayouts,
     partMeshReplacementsByEntry
   }
@@ -586,6 +594,10 @@ function applyPartScopedDocumentEdits(
     modelSettingsXml = applyPartTypeChanges(modelSettingsXml, edit.partTypeChanges, modelXml)
   }
 
+  if (edit.partNames && edit.partNames.length > 0) {
+    modelSettingsXml = applyPartNames(modelSettingsXml, edit.partNames, modelXml)
+  }
+
   if (edit.partTransforms && edit.partTransforms.length > 0) {
     const applied = applyPartTransforms(modelXml, modelSettingsXml, edit.partTransforms)
     modelXml = applied.modelXml
@@ -658,26 +670,3 @@ export {
 export { applyTrianglePaintToModelEntry, resolvePartPaintByEntry, resolveRepairMeshesByEntry } from './bake-paint-and-repair.js'
 
 export { customGcodePlateIds, mergeCustomGcodePerLayer, remapCustomGcodeFilamentIds } from './bake-custom-gcode.js'
-
-/**
- * Serialize per-object manual brim ears into BambuStudio's `brim_ear_points.txt`
- * format: a version header plus one `object_id=<1-based root-object ordinal>|x y z r ...`
- * line per object with ears. Returns '' when nothing serializes (clears the file).
- */
-export function serializeBrimEarPoints(brimEars: SceneEditObjectBrimEars[], modelXml: string): string {
-  const ordinalByObjectId = new Map<number, number>()
-  parseRootModelObjectIdOrder(modelXml).forEach((id, index) => {
-    if (!ordinalByObjectId.has(id)) ordinalByObjectId.set(id, index + 1)
-  })
-  const lines: string[] = []
-  for (const entry of brimEars) {
-    const ordinal = ordinalByObjectId.get(entry.objectId)
-    if (!ordinal || entry.points.length === 0) continue
-    const points = entry.points
-      .map((point) => `${point.x.toFixed(6)} ${point.y.toFixed(6)} ${point.z.toFixed(6)} ${point.radius.toFixed(6)}`)
-      .join(' ')
-    lines.push(`object_id=${ordinal}|${points}`)
-  }
-  if (lines.length === 0) return ''
-  return `brim_points_format_version=0\n${lines.join('\n')}\n`
-}

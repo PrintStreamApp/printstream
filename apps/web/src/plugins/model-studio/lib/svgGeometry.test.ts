@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
 import type { JSDOM } from 'jsdom'
 import { installJsdomGlobals } from '../../../test-utils/jsdom'
+import { SVGLoader } from 'three-stdlib'
 
 let dom: JSDOM
 let parseSvgShapes: typeof import('./svgGeometry').parseSvgShapes
@@ -23,7 +24,9 @@ before(async () => {
   // `installJsdomGlobals` deliberately ships a core set and leaves extras to the caller, and this is
   // the first suite to need this one.
   dom = installJsdomGlobals()
-  Object.assign(globalThis, { DOMParser: dom.window.DOMParser })
+  // Clip paths are rewritten through the DOM before the loader sees them, so the serializer is
+  // needed as well.
+  Object.assign(globalThis, { DOMParser: dom.window.DOMParser, XMLSerializer: dom.window.XMLSerializer })
   const mod = await import('./svgGeometry')
   parseSvgShapes = mod.parseSvgShapes
   buildSvgSoup = mod.buildSvgSoup
@@ -143,7 +146,7 @@ test('a path with BOTH a fill and a stroke yields both', () => {
     <path d="M 20 20 H 80 V 80 H 20 Z" fill="black" stroke="black" stroke-width="4"/></svg>`)
   assert.equal(parsed.pieces.length, 2)
   assert.ok(parsed.pieces[0]!.shapes.length > 0, 'the fill should be outlines')
-  assert.ok(parsed.pieces[1]!.strokeTriangles != null, 'the stroke should be tessellated triangles')
+  assert.ok(parsed.pieces[1]!.flatTriangles != null, 'the stroke should be tessellated triangles')
 })
 
 test('a path with no paint at all yields nothing', () => {
@@ -173,7 +176,7 @@ test('a thickened stroke is a CLOSED solid, walled only on its boundary', () => 
 
   // A simple ribbon has far fewer boundary edges than edges overall, so walls are a minority of it.
   const triangles = soup.length / 9
-  const walls = soup.length === 0 ? 0 : triangles - (parsed.pieces[0]!.strokeTriangles!.length / 9) * 2
+  const walls = soup.length === 0 ? 0 : triangles - (parsed.pieces[0]!.flatTriangles!.length / 9) * 2
   assert.ok(walls > 0, 'no walls were emitted, so the solid has no sides')
   assert.ok(walls < triangles * 0.75, `every edge appears walled (${walls} of ${triangles})`)
 })
@@ -294,7 +297,7 @@ test('the solid is not inside-out', () => {
 test('a backdrop that spans the artwork is detected', () => {
   // It has to be found BEFORE the import picks a body, because the body cannot be deleted later.
   const parsed = parseSvgShapes(LOGO_WITH_BACKGROUND)
-  assert.equal(detectSvgBackgroundPiece(parsed), 0)
+  assert.equal(detectSvgBackgroundPiece(parsed), 1)
 })
 
 test('a large mark is not mistaken for a backdrop', () => {
@@ -393,4 +396,187 @@ test('a round-joined polyline is closed, like its butt-capped equivalent', () =>
   const counts = [...edgeUsage(soup).values()]
   assert.equal(counts.filter((count) => count > 2).length, 0, 'internal partitions inside the ribbon')
   assert.equal(counts.filter((count) => count !== 2).length, 0, 'the ribbon is not a closed solid')
+})
+
+/** Signed volume of a soup: positive only when it is closed and its faces point outward. */
+function signedVolume(soup: Float32Array): number {
+  let volume = 0
+  for (let i = 0; i < soup.length; i += 9) {
+    const ax = soup[i]!, ay = soup[i + 1]!, az = soup[i + 2]!
+    const bx = soup[i + 3]!, by = soup[i + 4]!, bz = soup[i + 5]!
+    const cx = soup[i + 6]!, cy = soup[i + 7]!, cz = soup[i + 8]!
+    volume += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)
+  }
+  return volume / 6
+}
+
+const CLIPPED_SQUARE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs><clipPath id="left"><rect x="0" y="0" width="50" height="100"/></clipPath></defs>
+  <rect x="10" y="10" width="80" height="80" fill="red" clip-path="url(#left)"/>
+</svg>`
+
+test('artwork under a clip path is trimmed to it', () => {
+  // three's loader skips <defs> whole, so the square used to come in 80 wide instead of 40.
+  const parsed = parseSvgShapes(CLIPPED_SQUARE)
+  assert.equal(parsed.pieces.length, 1)
+  assert.equal(parsed.clipsLeftWhole, 0)
+  assert.ok(Math.abs(parsed.width - 40) < 1e-6, `trimmed width ${parsed.width}`)
+  assert.ok(Math.abs(parsed.height - 80) < 1e-6)
+
+  // 40 x 80 source units at 20 mm wide is 20 x 40 mm, 2 mm thick. Positive volume also proves the
+  // trimmed solid is not inside-out.
+  const soup = buildSvgSoup(parsed, { widthMm: 20, thickness: 2 })
+  assert.ok(Math.abs(signedVolume(soup) - 20 * 40 * 2) < 0.01, `volume ${signedVolume(soup)}`)
+})
+
+test('a clip path outside <defs> is not drawn as geometry', () => {
+  // Outside <defs> the loader walks a clipPath like a group, so its rectangle arrived as a shape.
+  const parsed = parseSvgShapes(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+    <clipPath id="c"><rect x="0" y="0" width="100" height="30"/></clipPath>
+    <circle cx="50" cy="50" r="10" fill="black"/>
+  </svg>`)
+  assert.equal(parsed.pieces.length, 1, 'only the circle is artwork')
+  assert.ok(Math.abs(parsed.width - 20) < 0.5)
+})
+
+test('a clip on a transformed group is read in that group\'s coordinates', () => {
+  // The clip keeps x < 10 in the GROUP's coordinates, which the translate puts at 50..60 on the
+  // page. Read at the document root instead, it would miss the square entirely.
+  const parsed = parseSvgShapes(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+    <defs><clipPath id="c"><rect x="0" y="0" width="10" height="100"/></clipPath></defs>
+    <g transform="translate(50 0)" clip-path="url(#c)"><rect x="0" y="0" width="30" height="30"/></g>
+  </svg>`)
+  assert.equal(parsed.pieces.length, 1)
+  assert.ok(Math.abs(parsed.width - 10) < 1e-6, `trimmed width ${parsed.width}`)
+})
+
+test('a clip named by a class rule or an inline style applies too', () => {
+  for (const use of ['class="cut"', 'style="clip-path: url(#c)"']) {
+    const parsed = parseSvgShapes(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+      <style>.cut { clip-path: url(#c); }</style>
+      <defs><clipPath id="c"><rect x="0" y="0" width="25" height="100"/></clipPath></defs>
+      <rect x="0" y="0" width="60" height="60" ${use}/>
+    </svg>`)
+    assert.ok(Math.abs(parsed.width - 25) < 1e-6, `${use}: trimmed width ${parsed.width}`)
+  }
+})
+
+test('a shape wholly outside its clip is not drawn, and a stroke is trimmed like a fill', () => {
+  const parsed = parseSvgShapes(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+    <defs><clipPath id="c"><rect x="0" y="0" width="50" height="100"/></clipPath></defs>
+    <rect x="70" y="10" width="20" height="20" clip-path="url(#c)"/>
+    <path d="M 10 50 L 90 50" stroke="black" stroke-width="4" fill="none" clip-path="url(#c)"/>
+  </svg>`)
+  assert.equal(parsed.pieces.length, 1, 'only the trimmed stroke remains')
+  assert.ok(Math.abs(parsed.width - 40) < 1e-6, `stroke trimmed to ${parsed.width}`)
+  const soup = buildSvgSoup(parsed, { widthMm: 40, thickness: 1 })
+  assert.ok(Math.abs(signedVolume(soup) - 40 * 4 * 1) < 0.01, `volume ${signedVolume(soup)}`)
+})
+
+test('a clip this import cannot apply leaves the shape whole and says so', () => {
+  const parsed = parseSvgShapes(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+    <defs><clipPath id="c" clipPathUnits="objectBoundingBox"><rect x="0" y="0" width="0.5" height="1"/></clipPath></defs>
+    <rect x="10" y="10" width="80" height="80" clip-path="url(#c)"/>
+  </svg>`)
+  assert.equal(parsed.pieces.length, 1)
+  assert.ok(Math.abs(parsed.width - 80) < 1e-6)
+  assert.equal(parsed.clipsLeftWhole, 1)
+})
+
+test('a file without clip paths parses exactly as before', () => {
+  const parsed = parseSvgShapes(L_SHAPE)
+  assert.equal(parsed.clipsLeftWhole, 0)
+  assert.ok(parsed.pieces[0]!.shapes.length > 0, 'an unclipped fill stays an outline')
+  assert.equal(parsed.pieces[0]!.flatTriangles, null)
+})
+
+test('a clip path written as a <use> of a shape in <defs> trims and is not drawn', () => {
+  // How Illustrator exports a clipping mask. The loader reports the referenced shape as the
+  // element in <defs>, so without inlining the clip trims nothing and its rectangle is drawn.
+  const parsed = parseSvgShapes(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100">
+    <defs><rect id="SVGID_1_" x="0" y="0" width="30" height="100"/></defs>
+    <clipPath id="SVGID_2_"><use xlink:href="#SVGID_1_" style="overflow:visible;"/></clipPath>
+    <rect x="10" y="10" width="80" height="80" style="clip-path:url(#SVGID_2_);fill:#ff0000;"/>
+  </svg>`)
+  assert.equal(parsed.pieces.length, 1, 'only the trimmed square is artwork')
+  assert.equal(parsed.clipsLeftWhole, 0)
+  assert.ok(Math.abs(parsed.width - 20) < 1e-6, `trimmed width ${parsed.width}`)
+})
+
+/**
+ * The numbers the importer gave pieces before it knew clip paths, as saved parts still carry them:
+ * every shape the loader draws, a clip path's own outside `<defs>` included, in order.
+ */
+function numbersBeforeClips(markup: string): string[] {
+  const loaded = new SVGLoader().parse(markup).paths
+  return loaded.flatMap((path) => {
+    const style = path.userData?.style as { fill?: string; stroke?: string }
+    const id = (path.userData?.node as Element).getAttribute('id') ?? ''
+    return [...(style.fill !== 'none' ? [`${id} fill`] : []), ...(style.stroke && style.stroke !== 'none' ? [`${id} stroke`] : [])]
+  })
+}
+
+const CLIP_DRAWN_AS_A_SHAPE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <clipPath id="c"><rect id="clip" x="0" y="0" width="50" height="100"/></clipPath>
+  <rect id="bar" x="10" y="10" width="80" height="30" fill="red" clip-path="url(#c)"/>
+  <circle id="disc" cx="70" cy="70" r="20" fill="blue" stroke="black" stroke-width="2"/>
+  <rect id="tile" x="5" y="60" width="20" height="20" fill="green"/>
+</svg>`
+
+const SHAPE_REMOVED_BY_ITS_CLIP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs><clipPath id="c"><rect x="0" y="0" width="30" height="100"/></clipPath></defs>
+  <rect id="gone" x="60" y="0" width="20" height="20" fill="red" clip-path="url(#c)"/>
+  <rect id="kept" x="0" y="0" width="60" height="20" fill="blue" clip-path="url(#c)"/>
+  <rect id="tile" x="5" y="60" width="20" height="20" fill="green"/>
+</svg>`
+
+test('a piece keeps its number in the file when a clip path takes other shapes away', () => {
+  const numbersOf = (markup: string) => parseSvgShapes(markup).pieces.map((piece) => numbersBeforeClips(markup)[piece.index - 1])
+  assert.deepEqual(numbersOf(CLIP_DRAWN_AS_A_SHAPE), ['bar fill', 'disc fill', 'disc stroke', 'tile fill'])
+  assert.deepEqual(numbersOf(SHAPE_REMOVED_BY_ITS_CLIP), ['kept fill', 'tile fill'])
+})
+
+test('artwork read as it was before clip paths has every piece, whole, and says it is not trimmed', () => {
+  for (const markup of [CLIP_DRAWN_AS_A_SHAPE, SHAPE_REMOVED_BY_ITS_CLIP]) {
+    const parsed = parseSvgShapes(markup, { ignoreClips: true })
+    assert.deepEqual(parsed.pieces.map((piece) => piece.index), numbersBeforeClips(markup).map((_, at) => at + 1))
+    assert.equal(parsed.clipsApplied, false)
+    assert.ok(parsed.clipsLeftWhole > 0)
+  }
+  const whole = parseSvgShapes(CLIP_DRAWN_AS_A_SHAPE, { ignoreClips: true })
+  // The clip's rectangle and the disc's outline set the bounds: 0..91 by 0..100.
+  assert.ok(Math.abs(whole.width - 91) < 0.1 && Math.abs(whole.height - 100) < 0.1, `${whole.width} x ${whole.height}`)
+})
+
+const USE_PREFIX = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100">'
+
+test('each drawn copy of a clipped group is trimmed by its own copy of the clip', () => {
+  const parsed = parseSvgShapes(`${USE_PREFIX}<defs>
+    <clipPath id="c"><rect width="30" height="30"/></clipPath>
+    <g id="r" clip-path="url(#c)"><rect width="60" height="60" fill="red"/></g></defs>
+    <use xlink:href="#r"/><use xlink:href="#r" x="20" y="0"/></svg>`)
+  assert.deepEqual(parsed.pieces.map((piece) => Math.round(piece.width)), [30, 30])
+  assert.ok(Math.abs(parsed.width - 50) < 1e-6)
+  assert.equal(parsed.clipsLeftWhole, 0)
+})
+
+test('a clip reached through <use> or a style rule is applied, wherever it is named', () => {
+  const clip = '<clipPath id="c"><rect width="30" height="100"/></clipPath>'
+  const cases = {
+    'on a shape in <defs>': `<defs>${clip}<rect id="r" width="60" height="60" clip-path="url(#c)"/></defs><use xlink:href="#r"/>`,
+    'on the <use> itself': `<defs>${clip}<rect id="r" width="60" height="60"/></defs><use xlink:href="#r" clip-path="url(#c)"/>`,
+    'by an id rule': `<style>#r{clip-path:url(#c)}</style><defs>${clip}</defs><rect id="r" width="60" height="60"/>`,
+    'by a rule for several': `<style>.a, .b {clip-path:url(#c)}</style><defs>${clip}</defs><rect class="a" width="60" height="60"/>`
+  }
+  for (const [name, body] of Object.entries(cases)) {
+    const parsed = parseSvgShapes(`${USE_PREFIX}${body}</svg>`)
+    assert.ok(Math.abs(parsed.width - 30) < 1e-6, `${name}: ${parsed.width} wide`)
+    assert.equal(parsed.clipsLeftWhole, 0, name)
+  }
+})
+
+test('a clip with nothing in it leaves the shape whole and says so', () => {
+  const parsed = parseSvgShapes(`${USE_PREFIX}<defs><clipPath id="c"/></defs><rect width="60" height="60" clip-path="url(#c)"/></svg>`)
+  assert.ok(Math.abs(parsed.width - 60) < 1e-6)
+  assert.equal(parsed.clipsLeftWhole, 1)
 })

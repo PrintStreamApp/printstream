@@ -113,10 +113,10 @@ test('FIXED (was the min-of-union seed): a 0.6-nozzle project opens on 0.6', () 
 test("the project's own plate seeds the selection", () => {
   const { result } = renderTarget(baseParams({
     machineProfiles: [H2D_04],
-    bakedIndex: index({ compatiblePrinterModels: ['H2D'], plates: [plate({ plateType: 'cool_plate' })] }) as ThreeMfIndex,
+    bakedIndex: index({ compatiblePrinterModels: ['H2D'], plates: [plate({ plateType: 'engineering_plate' })] }) as ThreeMfIndex,
     ...SETTLED
   }))
-  assert.equal(result.current.plateType, 'cool_plate')
+  assert.equal(result.current.plateType, 'engineering_plate')
 })
 
 // ---- user picks vs reconciliation -------------------------------------------------------------
@@ -174,10 +174,10 @@ test("selecting a printer switches the plate to that printer's configured plate 
   const { result } = renderTarget(baseParams({
     machineProfiles: [H2D_04],
     printers: [farm],
-    bakedIndex: index({ compatiblePrinterModels: ['H2D'], plates: [plate({ plateType: 'cool_plate' })] }) as ThreeMfIndex,
+    bakedIndex: index({ compatiblePrinterModels: ['H2D'], plates: [plate({ plateType: 'engineering_plate' })] }) as ThreeMfIndex,
     ...SETTLED
   }))
-  assert.equal(result.current.plateType, 'cool_plate', "no printer picked yet: the project's plate")
+  assert.equal(result.current.plateType, 'engineering_plate', "no printer picked yet: the project's plate")
   act(() => { result.current.selectPrinter(farm) })
   assert.equal(result.current.plateType, 'high_temp_plate', "the printer's plate takes over")
   assert.equal(result.current.origins.plateType, 'printer')
@@ -263,4 +263,25 @@ test('a model with no 0.4 falls back to the smallest it does offer', () => {
   })
   const { result } = renderTarget(params)
   assert.equal(result.current.nozzleDiameter, '0.2')
+})
+
+test('a nozzle flow belongs to the printer model it was picked for, and an undo takes back that pick alone', () => {
+  const { result } = renderTarget(baseParams({
+    machineProfiles: [H2D_04, A1_04], bakedIndex: index({ compatiblePrinterModels: ['A1'] }), ...SETTLED
+  }))
+  act(() => { result.current.setNozzleFlow(0, 'high') })
+  act(() => { result.current.selectPrinterModel('H2D') })
+  assert.deepEqual(result.current.nozzleFlows, {}, 'the A1 pick does not reach the H2D')
+
+  const beforePick = result.current.machineSnapshot
+  act(() => { result.current.setNozzleFlow(1, 'tpu-high') })
+  assert.deepEqual(result.current.nozzleFlows, { 1: 'tpu-high' })
+  const afterPick = result.current.machineSnapshot
+  act(() => { result.current.restoreMachineSnapshot(beforePick) })
+  assert.deepEqual(result.current.nozzleFlows, {})
+  act(() => { result.current.restoreMachineSnapshot(afterPick) })
+  assert.deepEqual(result.current.nozzleFlows, { 1: 'tpu-high' })
+
+  act(() => { result.current.selectPrinterModel('A1') })
+  assert.deepEqual(result.current.nozzleFlows, { 0: 'high' }, 'switching back restores it')
 })

@@ -43,3 +43,19 @@ test('a mismatched identity field or another spool disqualifies a saved value', 
   // A fresh roll with no spool id still matches on identity alone.
   assert.equal(resolveTargetedCalibrationValue([base, otherSpool], { ...filament, spoolId: null }, target), base)
 })
+
+test('a value saved for one flow type is offered only for it, and one for any flow type stays valid', () => {
+  const target = { printerModel: 'P1S', nozzleDiameter: '0.4' }
+  const any = { ...base, id: 'any', nozzleFlow: null }
+  const high = { ...base, id: 'high', nozzleFlow: 'high' as const }
+
+  assert.equal(calibrationMatchesPrinter(high, { ...target, nozzleFlow: 'high' }), true)
+  assert.equal(calibrationMatchesPrinter(high, { ...target, nozzleFlow: 'standard' }), false)
+  // Not knowing which nozzle prints is not a reason to offer a value made for one.
+  assert.equal(calibrationMatchesPrinter(high, target), false)
+  assert.equal(calibrationMatchesPrinter(any, { ...target, nozzleFlow: 'standard' }), true)
+  assert.equal(calibrationMatchesPrinter(any, target), true)
+
+  assert.equal(resolveTargetedCalibrationValue([any, high], filament, { ...target, nozzleFlow: 'high' }), high)
+  assert.equal(resolveTargetedCalibrationValue([any, high], filament, { ...target, nozzleFlow: 'standard' }), any)
+})

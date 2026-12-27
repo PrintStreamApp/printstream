@@ -16,6 +16,7 @@ import {
   type EditorState
 } from './editorModel'
 import { createThreeMfPartObject } from './threeMfScene'
+import { createMeasuredPartObject } from './measuredPartObject'
 import type { LayerBandUniforms } from '../editorGeometry'
 import { applyEditorMeshLiveState } from './editorMeshLiveState'
 
@@ -31,6 +32,10 @@ interface ImportedInstanceMeshOptions {
   getLayerBandUniforms: () => LayerBandUniforms
   fetchImportGeometry: (importId: string, partIndex?: number) => Promise<THREE.BufferGeometry>
   seedPaintOverlays: (mesh: THREE.Mesh, paintKey: string, instanceKey: string) => void
+  /** Only the printed shape is wanted: no outlines, materials or paint. */
+  measureOnly?: boolean
+  /** See `createThreeMfPartObject`. */
+  outlineTriangleLimit?: number
 }
 
 /** Add visible imported meshes and paint tags, preserving original solid-index identity. */
@@ -45,11 +50,14 @@ export async function buildImportedInstanceMeshes({
   getFilamentColors,
   getLayerBandUniforms,
   fetchImportGeometry,
-  seedPaintOverlays
+  seedPaintOverlays,
+  measureOnly = false,
+  outlineTriangleLimit
 }: ImportedInstanceMeshOptions): Promise<void> {
   if (instance.source.kind !== 'import') {
     throw new Error('Imported instance mesh builder requires a staged import.')
   }
+  const createPartObject = measureOnly ? createMeasuredPartObject : createThreeMfPartObject
   const importId = instance.source.importId
   const importHostId = addedPartHostId(instance)
   // The original solid count controls the branch: a removed solid must not reappear via the
@@ -74,7 +82,8 @@ export async function buildImportedInstanceMeshes({
     for (const { part, geometry } of partGeometries) {
       const partFilamentId = resolveColorFilamentId(effectivePartFilamentId(part, instance.filamentId))
       const partColor = (partFilamentId != null && getFilamentColors()?.[partFilamentId]) || part.color || meshColor
-      const partGroup = createThreeMfPartObject(geometry, {
+      const partGroup = createPartObject(geometry, {
+        outlineTriangleLimit,
         color: partColor,
         clearanceTransform: placement,
         subtype: part.subtype
@@ -82,7 +91,7 @@ export async function buildImportedInstanceMeshes({
       // Import solids use their staged index for paint/export, never a baked partRef. The latter
       // addresses a real 3MF object and would write an unsaved import under the wrong identity.
       partGroup.userData.importPartRef = { componentObjectId: part.componentObjectId, partIndex: part.partIndex }
-      if (!isNonRenderableThreeMfPartSubtype(part.subtype)) {
+      if (!measureOnly && !isNonRenderableThreeMfPartSubtype(part.subtype)) {
         const partMesh = partGroup.children.find((child): child is THREE.Mesh => (child as THREE.Mesh).isMesh === true)
         if (partMesh) {
           const paintHostId = addedPartHostId(instance)
@@ -113,13 +122,14 @@ export async function buildImportedInstanceMeshes({
   const geometry = await fetchImportGeometry(importId)
   // The body's type lives in partTypeChanges before a save promotes it into part zero.
   const bodySubtype = bodyPartSubtype(getState(), instance)
-  const importGroup = createThreeMfPartObject(geometry, {
+  const importGroup = createPartObject(geometry, {
+    outlineTriangleLimit,
     color: meshColor,
     clearanceTransform: placement,
     subtype: bodySubtype === 'normal_part' ? null : bodySubtype
   })
   const importMesh = importGroup.children.find((child): child is THREE.Mesh => (child as THREE.Mesh).isMesh === true)
-  if (importMesh) {
+  if (importMesh && !measureOnly) {
     // A single-solid import has no part rows; its body is paint solid zero.
     const paintHostId = bodyPaintHostId(getState(), instance)
     applyEditorMeshLiveState({

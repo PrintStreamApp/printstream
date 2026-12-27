@@ -8,10 +8,10 @@
  * component only reads the controller and the filament list. Visibility (which channel shows when) is
  * gated by the caller.
  */
-import { Button, ButtonGroup, Checkbox, Chip, Option, Select, Sheet, Slider, Stack, Typography } from '@mui/joy'
+import { Button, ButtonGroup, Checkbox, Chip, Option, Select, Slider, Stack, Typography } from '@mui/joy'
 import { PAINT_TOOL_LABELS, PAINT_TOOLS_BY_CHANNEL } from './editorGeometry'
-import { TOOL_PANEL_ANCHOR } from './editorPanels'
-import { TOOL_PANEL_Z_INDEX } from './editorLayers'
+import { EditorToolPanelFrame } from './EditorToolPanelFrame'
+import { BRUSH_STEP_MM, MAX_BRUSH_RADIUS_MM, MAX_HEIGHT_BAND_MM, MIN_HEIGHT_BAND_MM, minBrushRadius } from './lib/paintBrushLimits'
 import { FilamentOptionContent, type FilamentOption } from '../../components/library/PlateGcodeSections'
 import type { EditorPaint } from './useEditorPaint'
 import { useTr } from '../../localization/i18n'
@@ -37,24 +37,17 @@ export function PaintToolPanel({ paint, paintTargetIsObject, filamentOptions, on
   } = paint
   if (activePaintChannel === null) return null
   return (
-    <Sheet
-      variant="soft"
-      sx={{
-        position: 'absolute', ...TOOL_PANEL_ANCHOR, zIndex: TOOL_PANEL_Z_INDEX,
-        p: 1.25, borderRadius: 'sm', boxShadow: 'sm',
-        width: 'min(280px, calc(100% - 16px))',
-        display: 'flex', flexDirection: 'column', gap: 0.75
-      }}
+    <EditorToolPanelFrame
+      title={activePaintChannel === 'seam'
+        ? tr('editor.tools.paint-seam')
+        : activePaintChannel === 'color'
+          ? tr('editor.tools.paint-color')
+          : activePaintChannel === 'fuzzy'
+            ? tr('editor.tools.paint-fuzzy')
+            : tr('editor.tools.paint-supports')}
+      width={280}
+      gap={0.75}
     >
-      <Typography level="title-sm">
-        {activePaintChannel === 'seam'
-          ? tr('editor.tools.paint-seam')
-          : activePaintChannel === 'color'
-            ? tr('editor.tools.paint-color')
-            : activePaintChannel === 'fuzzy'
-              ? tr('editor.tools.paint-fuzzy')
-              : tr('editor.tools.paint-supports')}
-      </Typography>
       {!paintTargetIsObject ? (
         <Typography level="body-xs" textColor="text.tertiary">
           {tr('editor.paint.select-model')}
@@ -134,9 +127,9 @@ export function PaintToolPanel({ paint, paintTargetIsObject, filamentOptions, on
               <Typography level="body-xs" textColor="text.tertiary" sx={{ whiteSpace: 'nowrap' }}>{tr('editor.paint.brush')}</Typography>
               <Slider
                 size="sm"
-                min={0.5}
-                max={10}
-                step={0.5}
+                min={minBrushRadius(activePaintChannel)}
+                max={MAX_BRUSH_RADIUS_MM}
+                step={BRUSH_STEP_MM}
                 value={paintBrushRadius}
                 onChange={(_event, value) => setPaintBrushRadius(value as number)}
                 aria-label={tr('editor.paint.brush-size')}
@@ -166,9 +159,9 @@ export function PaintToolPanel({ paint, paintTargetIsObject, filamentOptions, on
               <Typography level="body-xs" textColor="text.tertiary" sx={{ whiteSpace: 'nowrap' }}>{tr('editor.paint.height')}</Typography>
               <Slider
                 size="sm"
-                min={0.2}
-                max={10}
-                step={0.2}
+                min={MIN_HEIGHT_BAND_MM}
+                max={MAX_HEIGHT_BAND_MM}
+                step={BRUSH_STEP_MM}
                 value={paintHeightRange}
                 onChange={(_event, value) => setPaintHeightRange(value as number)}
                 aria-label={tr('editor.paint.height-range')}
@@ -234,6 +227,6 @@ export function PaintToolPanel({ paint, paintTargetIsObject, filamentOptions, on
           </Stack>
         </>
       )}
-    </Sheet>
+    </EditorToolPanelFrame>
   )
 }

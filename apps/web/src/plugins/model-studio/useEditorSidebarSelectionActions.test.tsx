@@ -57,6 +57,9 @@ function sidebarFixture() {
       setGizmoPart
     })
     const contextMenu = useEditorContextMenuSession({
+      selectedKeyRef: selection.selectedKeyRef,
+      partSelectionRef: selection.partSelectionRef,
+      gizmoPartRef,
       allSelectedKeysRef: selection.allSelectedKeysRef,
       selectExclusiveRef: selection.selectExclusiveRef
     })

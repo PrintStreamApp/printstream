@@ -12,6 +12,7 @@
  * position in mm plate-local (from plate centre), rotation in radians XYZ, and
  * per-axis scale. We never bake the plate origin here.
  */
+import { keepTowerOnBed, type TowerSize } from './primeTowerPlacement'
 import { listGapToIndex } from '../../../lib/listReorder'
 import * as THREE from 'three'
 import type {
@@ -29,10 +30,10 @@ import type {
   ThreeMfIndex
 } from '@printstream/shared'
 import { isSvgArchiveEntry, svgArchiveEntryPath } from '@printstream/shared/three-mf'
-import type { BambuStudioShape, SvgPartRecord, TextInfo } from '@printstream/shared/three-mf'
+import type { BambuStudioShape, MeshSource, SvgPartRecord, TextInfo } from '@printstream/shared/three-mf'
 import { canonicalThreeMfPartSubtype, isNonRenderableThreeMfPartSubtype, threeMfPartSubtypeCarriesFilament } from '@printstream/shared'
 import type { RepairedFilamentPreset } from './filamentConfigAuthoring'
-import { randomUUID } from '../../../lib/randomId'
+import { randomUUID } from '@printstream/shared'
 import { createThreeMfMatrix } from './threeMfScene'
 import { importMeshUrl } from './editorImports'
 import { remapColorPaintCode, remapColorPaintMap } from './trianglePaintTree'
@@ -93,20 +94,29 @@ export interface EditorInstance {
   /**
    * Set when this object IS text, created by the Text tool with nothing selected.
    *
-   * The same record an added text part carries, so the tool can reopen it. Session-scoped for now:
-   * a part's `textInfo` rides `SceneEdit.addedParts` to the bake, and an OBJECT has no equivalent
-   * channel, so standalone text is re-editable until saved and plain geometry afterwards.
+   * The same record an added text part carries, so the tool can reopen it. It rides
+   * `SceneEdit.importTextInfos` to the file and comes back on the object's only part, so ask
+   * `standaloneTextInfo` (`standaloneText.ts`), which knows both.
    */
   textInfo?: TextInfo
   /**
-   * Set when this object IS extruded SVG artwork, created by the SVG tool with nothing selected.
+   * Set when this object's body is a shape of an SVG artwork, split off into an object of its own.
    *
-   * Session-scoped for the same reason {@link EditorInstance.textInfo} is: a part's record rides
-   * `SceneEdit.addedParts` and an OBJECT has no equivalent channel, so a merged standalone import
-   * is re-editable until saved and plain geometry afterwards. The non-body pieces of a SPLIT
-   * standalone import are ordinary added parts and do persist.
+   * Session-scoped, unlike {@link EditorInstance.textInfo}: it lets the body become a part again with
+   * its record. The SVG tool's own objects do not use it: they are all parts, whose records are saved
+   * (`standaloneArtwork.ts` tells which objects are an artwork).
    */
   svgPart?: SvgPartRecord
+  /**
+   * Where the middle of the whole artwork is in this object's own space, for a body cut from it. A
+   * part made of the body takes that as its origin, which is where the SVG tool builds new shapes.
+   */
+  svgOrigin?: { x: number; y: number; z: number }
+  /**
+   * Which file this object's body was loaded from, while it is an unsaved import of one solid
+   * (`importedMeshSource.ts`). Everywhere else the parts carry it.
+   */
+  meshSource?: MeshSource
   /**
    * The cut group this object belongs to, from `cut_information.xml`. Two instances sharing a value
    * are the halves of one cut. Absent for anything that was never cut.
@@ -119,12 +129,15 @@ export interface EditorInstance {
   /** Per-axis scale. */
   scale: THREE.Vector3
   /**
-   * Exact plate-local 12-element transform, kept ONLY when the source matrix can't be reproduced
-   * by the editor's T·S·R (translate·scale·rotate) decomposition: i.e. a foreign object that is
-   * both rotated and non-uniformly scaled (its linear part shears relative to T·S·R). While set,
+   * Exact plate-local 12-element transform, kept ONLY when the matrix can't be reproduced by the
+   * editor's T·S·R (translate·scale·rotate) decomposition: i.e. an object that is both rotated and
+   * non-uniformly scaled (its linear part shears relative to T·S·R), from an opened file or because
+   * it was turned as it was in the editor (`editorObjectPose.ts`). While set,
    * the object renders and re-emits this matrix verbatim (no shear), so an unedited round-trip is
-   * exact; the first transform edit bakes it down to the editor's T·S·R and clears this. Absent
-   * for everything else (the common case), which behaves exactly as before.
+   * exact, and every transform edit changes this matrix: moving, turning and scaling keep it, and
+   * only resetting the scale, or a turn after which T·S·R fits again, ends it. `position` mirrors its
+   * translation; `rotation` and `scale` are the numbers the object is shown with. Absent for
+   * everything else (the common case).
    */
   exactMatrix?: number[]
   /**
@@ -233,6 +246,10 @@ export interface EditorInstancePart {
    */
   textInfo?: TextInfo
   svgPart?: SvgPartRecord
+  /** BambuStudio's own record of the same artwork, kept for when the part is written anew. */
+  bambuShape?: BambuStudioShape
+  /** Which file the mesh was loaded from (`importedMeshSource.ts`). */
+  meshSource?: MeshSource
   /**
    * True when `cut_information.xml` names this volume a cut connector.
    *
@@ -549,6 +566,12 @@ export interface EditorState {
    */
   partTypeChanges?: Record<string, SceneEditPartSubtype>
   /**
+   * New names of baked parts and of a multi-solid import's solids, keyed like the types. The part
+   * entries carry the name as well; a session-added part has its name on itself alone. Emitted as
+   * `SceneEdit.partNames` / `SceneEdit.importPartNames`.
+   */
+  partNames?: Record<string, string>
+  /**
    * Part-placement changes made this session (moving/rotating/scaling a part inside its
    * object with the gizmo), keyed by {@link partSlotKey} (`objectId:partIndex`).
    * Each value is the part's new OBJECT-LOCAL 3MF matrix (12 numbers, column-major 3x3 +
@@ -607,10 +630,12 @@ export interface EditorAddedPart {
   svgPart?: SvgPartRecord
   /**
    * BambuStudio's interop view of the same SVG part, present only when the import produced ONE
-   * part. Never set on a member of a split import: the element describes a whole artwork, so N of
+   * part, or when the part was one of a file BambuStudio saved. Never set on a member of a split import: the element describes a whole artwork, so N of
    * them would each tell Studio they are the entire drawing (see `three-mf/svg-shape.ts`).
    */
   bambuShape?: BambuStudioShape
+  /** Which file the mesh was loaded from. It goes with `soup`: a new shape has none. */
+  meshSource?: MeshSource
 }
 
 /**
@@ -956,7 +981,7 @@ export function decomposeInstanceTransform(transform: number[]): {
 }
 
 /** The editor's render/emit composition: world = T · S · R (matches {@link instanceTransformMatrix}). */
-function composeTSRMatrix(position: THREE.Vector3, rotation: THREE.Euler, scale: THREE.Vector3): THREE.Matrix4 {
+export function composeTSRMatrix(position: THREE.Vector3, rotation: THREE.Euler, scale: THREE.Vector3): THREE.Matrix4 {
   return new THREE.Matrix4()
     .makeTranslation(position.x, position.y, position.z)
     .multiply(new THREE.Matrix4().makeScale(scale.x, scale.y, scale.z))
@@ -976,6 +1001,17 @@ export function exactTransformIfShearing(transform: number[]): number[] | undefi
     if (Math.abs((source[i] ?? 0) - (recomposed[i] ?? 0)) > 1e-6) return [...transform]
   }
   return undefined
+}
+
+/** Stand an instance where `transform` says, keeping a shape that position, scale and rotation cannot describe. */
+export function placeInstanceByTransform(instance: EditorInstance, transform: number[]): void {
+  const { position, rotation, scale } = decomposeInstanceTransform(transform)
+  const exactMatrix = exactTransformIfShearing(transform)
+  instance.position.copy(position)
+  instance.rotation.copy(rotation)
+  instance.scale.copy(scale)
+  if (exactMatrix) instance.exactMatrix = exactMatrix
+  else delete instance.exactMatrix
 }
 
 /** Per-part filament/name/color keyed by `entryPath::componentObjectId`, derived from the
@@ -1033,6 +1069,8 @@ function instanceFromScene(instance: LibraryThreeMfSceneInstance, partInfo: Part
         subtype,
         ...(part.textInfo ? { textInfo: part.textInfo } : {}),
         ...(part.svgPart ? { svgPart: part.svgPart } : {}),
+        ...(part.bambuShape ? { bambuShape: part.bambuShape } : {}),
+        ...(part.meshSource ? { meshSource: part.meshSource } : {}),
         // Carried from `cut_information.xml`, which is what lets a SAVED cut's connectors keep
         // behaving like connectors instead of reading as ordinary volumes on reopen.
         ...(part.cutConnector ? { cutConnector: true as const } : {})
@@ -1261,6 +1299,14 @@ export function stagedFootprint(staged: StagedImport): {
 /** Identity 12-element (column-major 3x3 + translation) part transform. */
 const IDENTITY_PART_TRANSFORM = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
 
+/** Where an object that is being replaced stands: the middle of its printed footprint on the plate. */
+export interface ReplacedFootprint {
+  x: number
+  y: number
+  /** The height of its lowest point when it is sunk into the bed. Absent or 0 stands it on the bed. */
+  sunkenTo?: number
+}
+
 /**
  * Seat a replacement so its RENDERED centre lands on the old object's footprint centre, resting on
  * the bed: BambuStudio's `center_around_origin()` + `ensure_on_bed()` outcome for a replace.
@@ -1278,19 +1324,21 @@ const IDENTITY_PART_TRANSFORM = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]
  *
  * Z is solved from the same transformed box rather than inherited: after an inherited rotation the
  * mesh's floor is no longer at z = 0, so keeping the source's z would sink or float the model until
- * the user happened to drag it (`restObjectOnBed` runs on drag end, not on replace).
+ * the user happened to drag it (`restObjectOnBed` runs on drag end, not on replace). An object sunk
+ * into the bed on purpose stays as deep as it was, as in Studio.
  *
- * Mutates `instance.position`. Its rotation and scale must already be set.
+ * Mutates `instance.position`, and the exact matrix with it where there is one. Rotation and scale,
+ * or the exact matrix, must already be set.
  */
 function placeReplacementOnOldFootprint(
   instance: EditorInstance,
   staged: StagedImport,
-  centerOn: { x: number; y: number }
+  centerOn: ReplacedFootprint
 ): void {
   const { min, max } = staged.bounds
-  const basis = new THREE.Matrix4()
-    .makeRotationFromEuler(instance.rotation)
-    .scale(instance.scale)
+  const basis = instance.exactMatrix
+    ? createThreeMfMatrix(instance.exactMatrix).setPosition(0, 0, 0)
+    : composeTSRMatrix(new THREE.Vector3(), instance.rotation, instance.scale)
   const rotated = new THREE.Box3()
   // Every corner, not just min/max: rotating an AABB's two extreme corners does not bound the
   // rotated box (the other six can stick out further), which is the same trap `printableMeshBox`
@@ -1305,8 +1353,9 @@ function placeReplacementOnOldFootprint(
   const centre = rotated.getCenter(new THREE.Vector3())
   // `-0` when the box already sits on the bed: harmless arithmetically, but it reaches the saved
   // transform and the readout panel, so normalise it away.
-  const restOnBed = rotated.min.z === 0 ? 0 : -rotated.min.z
+  const restOnBed = (centerOn.sunkenTo ?? 0) - rotated.min.z || 0
   instance.position.set(centerOn.x - centre.x, centerOn.y - centre.y, restOnBed)
+  if (instance.exactMatrix) instance.exactMatrix.splice(9, 3, ...instance.position.toArray())
 }
 
 /**
@@ -1342,7 +1391,7 @@ export function replaceInstanceGeometry(
    * difference. Null (an instance with no live group, e.g. on a non-active plate) keeps the
    * source's own placement, which is the best available answer rather than a guessed one.
    */
-  centerOn?: { x: number; y: number } | null,
+  centerOn?: ReplacedFootprint | null,
   /**
    * Volume types to re-apply to the replacement's solids by index ({@link carriedPartSubtypes}).
    * Opt-in rather than derived here, because the other callers of this function (Cut/Split, the
@@ -1368,6 +1417,7 @@ export function replaceInstanceGeometry(
   next.position.copy(source.position)
   next.rotation.copy(source.rotation)
   next.scale.copy(source.scale)
+  if (source.exactMatrix) next.exactMatrix = [...source.exactMatrix]
   if (centerOn) placeReplacementOnOldFootprint(next, staged, centerOn)
   // The replacement's own solids all start unassigned, so this object-level value is the ONLY thing
   // carrying the material forward, and `source.filamentId` alone is not enough to do it: it is a
@@ -1524,9 +1574,13 @@ export function withRemovedParts(
 
   const plates = state.plates.map((plate) => ({
     ...plate,
-    instances: plate.instances.map((instance) => (addedPartHostId(instance) === hostId
-      ? { ...instance, parts: instance.parts.filter((part) => !partIndexes.has(part.partIndex)) }
-      : instance))
+    instances: plate.instances.map((instance) => {
+      if (addedPartHostId(instance) !== hostId) return instance
+      const parts = instance.parts.filter((part) => !partIndexes.has(part.partIndex))
+      // An empty part list otherwise means "one mesh, not listed as a part". Here it means the added
+      // parts are all there is.
+      return { ...instance, parts, ...(parts.length === 0 ? { bodyRemoved: true } : {}) }
+    })
   }))
   const existing = state.removedParts?.[hostId] ?? []
   // Drop the removed ordinals from any recorded ORDER too, so the two records describe the same
@@ -1563,11 +1617,9 @@ export function withRemovedParts(
  * moves nothing and leaves the two disagreeing about where the object is. Shift the matrix's
  * translation by the same delta and both stay true.
  *
- * For placing geometry that is NEW to the plate: a duplicate, a paste, a fill-bed copy, the
- * single-object export's re-centre. A user MOVE of an existing shearing object is deliberately the
- * opposite rule -- the gizmo (`bakeExactMatrix`) and auto-arrange DROP the matrix and bake the
- * object down to T-S-R, because an edit to the transform is exactly when the editor takes ownership
- * of it. Nothing here is an edit, so nothing here may deform the shape it is placing.
+ * For placing an INSTANCE: a duplicate, a paste, a fill-bed copy, both arrange commands, the
+ * single-object export's re-centre. A move in the viewport goes through the live group instead
+ * (`editorObjectPose.ts`) and keeps the matrix as well: no move may deform what it moves.
  */
 export function placeInstanceAt(instance: EditorInstance, x: number, y: number): void {
   const dx = x - instance.position.x
@@ -1580,6 +1632,23 @@ export function placeInstanceAt(instance: EditorInstance, x: number, y: number):
   instance.exactMatrix[10] = (instance.exactMatrix[10] ?? 0) + dy
 }
 
+/** Raise an instance by some mm, or lower it, in its exact matrix as well. */
+export function raiseInstance(instance: EditorInstance, distance: number): void {
+  instance.position.z += distance
+  if (instance.exactMatrix) instance.exactMatrix[11] = (instance.exactMatrix[11] ?? 0) + distance
+}
+
+/** A copy of the instance standing at another spot, for an update that must not change the original. */
+export function instancePlacedAt(instance: EditorInstance, x: number, y: number): EditorInstance {
+  const placed: EditorInstance = {
+    ...instance,
+    position: instance.position.clone(),
+    ...(instance.exactMatrix ? { exactMatrix: [...instance.exactMatrix] } : {})
+  }
+  placeInstanceAt(placed, x, y)
+  return placed
+}
+
 /**
  * Replace a plate's bed while preserving every item's offset from the physical bed centre.
  *
@@ -1587,33 +1656,32 @@ export function placeInstanceAt(instance: EditorInstance, x: number, y: number):
  * copied before placement because {@link placeInstanceAt} also updates an exact shear matrix in
  * place. The prime tower shares the plate-local coordinate frame and follows the same translation.
  * Applying the inverse bed change restores the original coordinates, which keeps target-model
- * changes compatible with the editor's undo/redo history.
+ * changes compatible with the editor's undo/redo history. The one exception is a tower that would
+ * end up off the new bed or on a blocked area: it moves to the nearest usable spot, when its size is
+ * known. A guess would move a tower that fits, or leave part of a large one off the bed.
  */
 export function movePlateContentsToBed(
   plate: EditorPlate,
-  bed: EditorPlate['bed']
+  bed: EditorPlate['bed'],
+  towerSize: TowerSize | null = null
 ): EditorPlate {
   const dx = (bed.minX + bed.maxX - plate.bed.minX - plate.bed.maxX) / 2
   const dy = (bed.minY + bed.maxY - plate.bed.minY - plate.bed.maxY) / 2
-  if (dx === 0 && dy === 0) return { ...plate, bed }
+  const tower = plate.primeTower
+  const corner = tower ? { x: tower.x + dx, y: tower.y + dy } : null
+  const primeTower = tower && corner
+    ? { ...tower, ...(towerSize ? keepTowerOnBed(corner, towerSize, bed) : corner) }
+    : null
+  if (dx === 0 && dy === 0) return { ...plate, bed, primeTower }
 
-  const instances = plate.instances.map((instance) => {
-    const moved = {
-      ...instance,
-      position: instance.position.clone(),
-      ...(instance.exactMatrix ? { exactMatrix: [...instance.exactMatrix] } : {})
-    }
-    placeInstanceAt(moved, moved.position.x + dx, moved.position.y + dy)
-    return moved
-  })
+  const instances = plate.instances.map((instance) =>
+    instancePlacedAt(instance, instance.position.x + dx, instance.position.y + dy))
 
   return {
     ...plate,
     bed,
     instances,
-    primeTower: plate.primeTower
-      ? { ...plate.primeTower, x: plate.primeTower.x + dx, y: plate.primeTower.y + dy }
-      : null
+    primeTower
   }
 }
 
@@ -1792,6 +1860,29 @@ export function findFreePlatePosition(
 /** Re-number plates to a contiguous 1-based sequence, preserving order. */
 export function reindexPlates(plates: EditorPlate[]): EditorPlate[] {
   return plates.map((plate, position) => (plate.index === position + 1 ? plate : { ...plate, index: position + 1 }))
+}
+
+/**
+ * Add an empty plate after the last one, for the same printer. Shared by the strip's Add plate and
+ * by Arrange all plates, which opens plates for models that fit on none of the existing ones.
+ *
+ * @param plateId minted by the caller BEFORE any state updater runs, so a replayed update cannot
+ *   mint a second identity for the same plate
+ */
+export function appendEmptyPlate(plates: EditorPlate[], plateId: number): EditorPlate[] {
+  const template = plates[plates.length - 1]
+  const bed = template ? { ...template.bed } : { minX: -128, maxX: 128, minY: -128, maxY: 128, maxZ: null, excludeAreas: [] }
+  // Tower enablement is project-wide. A null tower here still inherits a position in the
+  // bake, but hides that obstacle from the viewport, dragging, and placement warnings.
+  // Borrow a known tower if the last plate's scene has not loaded yet; author its corner
+  // explicitly so the renderer and slicer agree, and keep each plate's drag state separate.
+  const sourceTower = template?.primeTower ?? plates.find((plate) => plate.primeTower)?.primeTower
+  const primeTower = sourceTower ? { ...sourceTower, sizing: { ...sourceTower.sizing } } : null
+  // The bed follows the project printer; per-plate overrides do not spread to the next plate.
+  return reindexPlates([
+    ...plates,
+    { index: plates.length + 1, plateId, sourcePlateIndex: null, name: null, ...INHERITED_PLATE_SETTINGS, bed, instances: [], primeTower }
+  ])
 }
 
 /**
@@ -2026,6 +2117,11 @@ export function movePartBefore(
   return { ...state, plates, partOrder: { ...state.partOrder, [hostId]: reordered } }
 }
 
+/** Where an instance stands, as the twelve numbers that place it: its exact form when it has one. */
+export function instancePlacementTransform(instance: EditorInstance): number[] {
+  return instance.exactMatrix ? [...instance.exactMatrix] : instanceTransformMatrix(instance)
+}
+
 /** Flatten the editable state into the locked `SceneEdit` contract. */
 /**
  * Whether an instance needs its full matrix emitted. World-space scale only diverges
@@ -2111,10 +2207,13 @@ export function buildSceneEdit(state: EditorState): SceneEdit {
     partFilaments: collectPartFilaments(state),
     partProcessOverrides: collectPartProcessOverrides(state),
     partTypeChanges: collectPartTypeChanges(state),
+    ...collectPartNames(state),
     partTransforms: collectPartTransforms(state),
     ...collectPartMeshReplacements(state),
     importPartFilaments: collectImportPartFilaments(state),
     importPartProcessOverrides: collectImportPartProcessOverrides(state),
+    importTextInfos: collectImportTextInfos(state),
+    importMeshSources: collectImportMeshSources(state),
     importPartTypes: collectImportPartTypes(state),
     importPartTransforms: collectImportPartTransforms(state),
     supportPaint: collectPartPaint(state, state.supportPaint),
@@ -2323,7 +2422,9 @@ function collectRepairedImportIds(state: EditorState): SceneEdit['repairedImport
   const importByObjectId = importIdByReplacedObjectId(state)
   const ids = state.repairedObjectIds.flatMap((id) => {
     const importId = importByObjectId.get(id)
-    return importId ? [importId] : []
+    // The parts added to the object this session are meshes of their own, saved with it.
+    const added = (state.addedParts?.[id] ?? []).flatMap((part) => part.importId ? [part.importId] : [])
+    return importId ? [importId, ...added] : added
   })
   return ids.length > 0 ? [...new Set(ids)] : undefined
 }
@@ -2584,6 +2685,8 @@ function collectRemovedObjectBodies(state: EditorState): SceneEdit['removedObjec
       const hostId = addedPartHostId(instance)
       if (hostId == null || seen.has(hostId)) continue
       seen.add(hostId)
+      // An object made of parts has no mesh of its own, and its removed parts already say so.
+      if (state.removedParts?.[hostId]?.length) continue
       out.push(instance.source.kind === 'object'
         ? { objectId: instance.objectId }
         : { importId: instance.source.importId })
@@ -2690,7 +2793,8 @@ function collectAddedParts(state: EditorState): SceneEdit['addedParts'] {
         ...(part.settings && Object.keys(part.settings).length > 0 ? { settings: { ...part.settings } } : {}),
         ...(part.textInfo ? { textInfo: part.textInfo } : {}),
         ...(part.svgPart ? { svgPart: part.svgPart } : {}),
-        ...(part.bambuShape ? { bambuShape: part.bambuShape } : {})
+        ...(part.bambuShape ? { bambuShape: part.bambuShape } : {}),
+        ...(part.meshSource ? { meshSource: part.meshSource } : {})
       })
     }
   }
@@ -2698,7 +2802,11 @@ function collectAddedParts(state: EditorState): SceneEdit['addedParts'] {
 }
 
 /** One volume of an extruded artwork, in whichever of the two address spaces it lives. */
-export type SvgArtworkPart =
+export type SvgArtworkPart = {
+  /** What the piece was made from. A width of 0 is BambuStudio's record, which does not say it. */
+  record: SvgPartRecord
+  operation: SceneEditPartSubtype
+} & (
   | {
     kind: 'baked'
     partIndex: number
@@ -2712,6 +2820,7 @@ export type SvgArtworkPart =
     filamentId: number | null
   }
   | { kind: 'added'; key: string; pieceIndex: number }
+)
 
 /**
  * Every volume of ONE artwork on ONE object, baked and session-added alike.
@@ -2748,6 +2857,8 @@ export function svgArtworkParts(
         seen.add(part.partIndex)
         out.push({
           kind: 'baked',
+          record: part.svgPart,
+          operation: canonicalThreeMfPartSubtype(part.subtype),
           partIndex: part.partIndex,
           pieceIndex: part.svgPart.pieceIndex,
           transform: [...part.transform],
@@ -2759,7 +2870,9 @@ export function svgArtworkParts(
   }
   for (const part of state?.addedParts?.[hostId] ?? []) {
     if (part.svgPart?.entryPath !== entryPath) continue
-    out.push({ kind: 'added', key: part.key, pieceIndex: part.svgPart.pieceIndex })
+    out.push({
+      kind: 'added', key: part.key, record: part.svgPart, operation: part.subtype, pieceIndex: part.svgPart.pieceIndex
+    })
   }
   return out
 }
@@ -3059,6 +3172,25 @@ function collectPartTypeChanges(state: EditorState): SceneEdit['partTypeChanges'
   return out.length > 0 ? out : undefined
 }
 
+/** New part names, split between objects the file knows and imports that have not been saved yet. */
+function collectPartNames(state: EditorState): Pick<SceneEdit, 'partNames' | 'importPartNames'> {
+  const placed = placedObjectIds(state)
+  const importByObjectId = importIdByReplacedObjectId(state)
+  const partNames: NonNullable<SceneEdit['partNames']> = []
+  const importPartNames: NonNullable<SceneEdit['importPartNames']> = []
+  for (const [key, name] of Object.entries(state.partNames ?? {})) {
+    const slot = parsePartSlotKey(key)
+    if (!slot) continue
+    const importId = importByObjectId.get(slot.objectId)
+    if (importId) importPartNames.push({ importId, partIndex: slot.partIndex, name })
+    else if (placed.has(slot.objectId)) partNames.push({ ...slot, name })
+  }
+  return {
+    partNames: partNames.length > 0 ? partNames : undefined,
+    importPartNames: importPartNames.length > 0 ? importPartNames : undefined
+  }
+}
+
 /** Part-placement changes for parts whose in-project object is still placed (keyed objectId:partIndex). */
 function collectPartTransforms(state: EditorState): SceneEdit['partTransforms'] {
   if (!state.partTransforms) return undefined
@@ -3208,6 +3340,30 @@ function collectImportPartProcessOverrides(state: EditorState): SceneEdit['impor
     out.push({ importId, partIndex, overrides })
   }
   return out.length > 0 ? out : undefined
+}
+
+/** What the new objects that are texts were typed from. Copies share one import, so one record. */
+function collectImportTextInfos(state: EditorState): SceneEdit['importTextInfos'] {
+  const byImport = new Map<string, TextInfo>()
+  for (const instance of state.plates.flatMap((plate) => plate.instances)) {
+    if (instance.source.kind === 'import' && instance.textInfo) byImport.set(instance.source.importId, instance.textInfo)
+  }
+  return byImport.size > 0 ? [...byImport].map(([importId, textInfo]) => ({ importId, textInfo })) : undefined
+}
+
+/** Which file the solids of the new objects came from. Copies share one import, so one record each. */
+function collectImportMeshSources(state: EditorState): SceneEdit['importMeshSources'] {
+  const bySolid = new Map<string, NonNullable<SceneEdit['importMeshSources']>[number]>()
+  for (const { source, meshSource, parts } of state.plates.flatMap((plate) => plate.instances)) {
+    if (source.kind !== 'import') continue
+    const solids = parts.length > 0 ? parts : [{ partIndex: 0, meshSource }]
+    for (const solid of solids) {
+      if (!solid.meshSource) continue
+      const { partIndex } = solid
+      bySolid.set(`${source.importId}:${partIndex}`, { importId: source.importId, partIndex, meshSource: solid.meshSource })
+    }
+  }
+  return bySolid.size > 0 ? [...bySolid.values()] : undefined
 }
 
 function collectImportPartFilaments(state: EditorState): SceneEdit['importPartFilaments'] {
@@ -3360,6 +3516,7 @@ function copySessionEditsOntoClone(state: EditorState, objectId: number, cloneOb
   rekeyParts(state.fuzzyPaint, supportPaintKey)
   rekeyParts(state.partProcessOverrides, partSlotKey)
   rekeyParts(state.partTypeChanges, partSlotKey)
+  rekeyParts(state.partNames, partSlotKey)
   rekeyParts(state.partTransforms, partSlotKey)
   rekeyParts(state.partMeshReplacements, partSlotKey)
   if (state.removedParts?.[objectId]) {
@@ -3384,8 +3541,13 @@ function copySessionEditsOntoClone(state: EditorState, objectId: number, cloneOb
   if (state.layerHeightProfiles?.[objectId]) {
     state.layerHeightProfiles[cloneObjectId] = [...state.layerHeightProfiles[objectId]!]
   }
-  if (state.brimEars?.[objectId]) {
-    state.brimEars[cloneObjectId] = state.brimEars[objectId]!.map((ear) => ({ ...ear }))
+  // Ears that came with the file have to be named for the copy too: the saved file lists ears by object,
+  // and says nothing about one it has never seen.
+  const seeded = state.plates.flatMap((plate) => plate.instances)
+    .find((instance) => instance.source.kind === 'object' && instance.objectId === objectId)?.brimEars
+  const ears = state.brimEars?.[objectId] ?? seeded
+  if (ears && ears.length > 0) {
+    state.brimEars = { ...state.brimEars, [cloneObjectId]: ears.map((ear) => ({ ...ear })) }
   }
   if (state.addedParts?.[objectId]) {
     // Fresh keys: the copy's volumes are its own, so removing one must not remove the source's.
@@ -3439,9 +3601,10 @@ export function instanceLinkageKey(instance: EditorInstance): string | null {
  * object identity (per-object settings, the sidebar's linked badge) AND their mesh, and asking for
  * an independent copy of one silently returned the linked pair it was meant to break.
  *
- * The identity split is all that happens HERE, because it is all that can happen synchronously (the
- * caller runs inside a plate updater). Giving the copy its own mesh means re-staging its import,
- * which is async and belongs to `editorIndependentCopyImports.ts`, as added volumes do.
+ * The identity split is all that happens HERE. The copy's meshes are the import store's, so
+ * `editorIndependentCopyImports.ts` gives it its own: its added volumes at once, which the caller must
+ * ask for in the same step because they share their painting until then, and an imported model by
+ * staging it again.
  */
 export function makeInstanceIndependent(state: EditorState, instance: EditorInstance): void {
   if (instance.source.kind === 'object') {
@@ -3583,6 +3746,7 @@ export function cloneEditorState(state: EditorState): EditorState {
       }
       : {}),
     ...(state.partTypeChanges ? { partTypeChanges: { ...state.partTypeChanges } } : {}),
+    ...(state.partNames ? { partNames: { ...state.partNames } } : {}),
     ...(state.partTransforms
       ? {
         partTransforms: Object.fromEntries(

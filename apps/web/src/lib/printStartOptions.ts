@@ -139,6 +139,21 @@ export function resolvePrintStartDefaults(
 }
 
 /**
+ * Replace an Auto choice the target cannot run with On; every other choice is returned as it is.
+ *
+ * Meant for a state updater (`setMode((mode) => clampPrintStartMode(mode, option))`), so it judges
+ * the choice as it stands. A dialog restores a re-print's recorded choices in the same commit as
+ * this clamp runs: judging the value captured by that render instead saw the initial Auto, and
+ * turned a recorded Off back On on every printer without an Auto mode.
+ */
+export function clampPrintStartMode(
+  mode: PrintOnOffAutoMode,
+  option: { supported: boolean; autoSupported: boolean } | null | undefined
+): PrintOnOffAutoMode {
+  return mode === 'auto' && option?.supported && !option.autoSupported ? 'on' : mode
+}
+
+/**
  * Whether every visible tri-state selection exists in the target's option list.
  * Unsupported fields are omitted and normalized by dispatch, so only a visible Auto choice on
  * an On/Off-only target is invalid. Dialogs use this during capability transitions to prevent a

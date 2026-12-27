@@ -26,6 +26,8 @@ const GCODE_FEATURE_LABELS: Record<GcodeFeatureRole, () => string> = {
   brim: () => tr('editor.preview.feature.brim'),
   support: () => tr('editor.preview.feature.support'),
   supportInterface: () => tr('editor.preview.feature.support-interface'),
+  supportTransition: () => tr('editor.preview.feature.support-transition'),
+  supportIroning: () => tr('editor.preview.feature.support-ironing'),
   primeTower: () => tr('editor.preview.feature.prime-tower'),
   custom: () => tr('editor.preview.feature.custom'),
   flush: () => tr('editor.preview.feature.flush')

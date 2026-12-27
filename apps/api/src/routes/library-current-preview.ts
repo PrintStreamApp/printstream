@@ -172,7 +172,8 @@ export function registerLibraryCurrentPreviewRoutes(router: Router, dependencies
         // real projects have per-plate previews and never render through this route.
         const index = await readPlateIndex(onDisk, signal)
         if (!index.geometryOnly) throw notFound(text('error.library.no-mesh'))
-        stl = Buffer.from(meshToBinaryStl(await extractThreeMfImportMesh(onDisk)))
+        // A preview is the shape alone, so the file's colours are not read at all.
+        stl = Buffer.from(meshToBinaryStl(await extractThreeMfImportMesh(onDisk, { sourceColors: false })))
       } else if (isMeshLibraryFileKind(row.kind)) {
         const buffer = await readFile(onDisk)
         if (signal.aborted) return

@@ -20,7 +20,7 @@
 import { tr } from '../../../localization/i18n'
 import type { ProcessConfigResolver } from '../../../components/ProcessSettingsDialog'
 import type { ExportArrangedThreeMf, LibraryFile, ProfileRecord, SaveArrangedThreeMf, SceneEdit, SlicingPresetSummary, SlicingTarget } from '@printstream/shared'
-import { readProcessVariantLayoutFromJson } from '@printstream/shared'
+import { readProcessVariantLayoutFromJson, sceneEditImportIds } from '@printstream/shared'
 import { THREE_MF_PROJECT_SETTINGS_ENTRY } from '@printstream/shared/three-mf'
 import { apiFetch } from '../../../lib/apiClient'
 import {
@@ -30,7 +30,7 @@ import {
 import { bakeClientThreeMf, bakeCompleteProjectThreeMf } from './clientThreeMfBake'
 import { WORKSPACE_RETARGET_RESOLVERS } from './browserMachineRetarget'
 import { bakeOptionsFor, bakePassesFor } from './editorBakePasses'
-import { importIdsReferencedBy, type EditorImportStore } from './editorImportStore'
+import type { EditorImportStore } from './editorImportStore'
 import type { ThreeMfArchive } from './threeMfArchive'
 
 /** What a completed save reports back. */
@@ -203,7 +203,7 @@ export function createApiSaveTarget(options: ApiSaveTargetOptions): EditorSaveTa
     const bakeArgs = [
       archive,
       payload.sceneEdit,
-      await options.importStore.importsForBake(signal, importIdsReferencedBy(payload.sceneEdit)),
+      await options.importStore.importsForBake(signal, sceneEditImportIds(payload.sceneEdit)),
       bakeOptionsFor(payload),
       // The WORKSPACE resolvers, which reach this workspace's own presets as well as the built-ins.
       // That is the whole difference from the public host.
@@ -266,7 +266,7 @@ export function createApiSaveTarget(options: ApiSaveTargetOptions): EditorSaveTa
       const { bytes } = await bakeCompleteProjectThreeMf(
         archive,
         input.sceneEdit,
-        await options.importStore.importsForBake(signal, importIdsReferencedBy(input.sceneEdit)),
+        await options.importStore.importsForBake(signal, sceneEditImportIds(input.sceneEdit)),
         input.objectProcessOverrides ? { objectProcessOverrides: input.objectProcessOverrides } : {},
         {
           sliceTarget: {

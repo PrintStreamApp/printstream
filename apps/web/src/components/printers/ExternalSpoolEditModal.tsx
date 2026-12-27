@@ -25,6 +25,8 @@ import {
   getExternalSpoolLoadAvailability,
   getExternalSpoolUnloadAvailability,
   type ExternalSpool,
+  printerExternalSpoolLabelText,
+  supportsFilamentWeightEdit,
   slotMaterialAllowsPreset,
   slotMaterialCompatibilityError,
   type SlotMaterialIdentity,
@@ -33,7 +35,9 @@ import {
 import { ScrollableModalDialog, ScrollableDialogBody } from '../ScrollableDialog'
 import { PrinterMaterialSettings } from '../PrinterMaterialSettings'
 import { SlotMaterialFields } from '../SlotMaterialFields'
-import { slotMaterialDraft, automaticSlotMaterial, inventorySlotMaterial } from '../../lib/slotMaterialDraft'
+import { externalSpoolChangeCommand } from '../../lib/amsSlotCommands'
+import { slotMaterialDraft, automaticSlotMaterial, inventorySlotMaterial, slotMaterialFormChanged } from '../../lib/slotMaterialDraft'
+import { useDiscardChangesPrompt } from '../../hooks/useDiscardChangesPrompt'
 import { apiFetch } from '../../lib/apiClient'
 import { toast } from '../../lib/toast'
 import { DialogSection } from '../DialogSection'
@@ -42,15 +46,18 @@ import { PluginSlot } from '../../plugin/PluginSlot'
 import { BackAwareModal as Modal } from '../BackAwareModal'
 import { ColorSwatchPicker } from '../ColorSwatchPicker'
 import { FilamentChangeProgressPanel } from './FilamentChangeProgressPanel'
+import { useFilamentChangeControls } from './useFilamentChangeControls'
+import { SpoolWeightSection } from './SpoolWeightSection'
 import { bambuMaterialFromPresetName, bambuMaterialFromType } from '../../data/bambuColors'
 import { BAMBU_FILAMENT_PRESETS, BAMBU_FILAMENT_PRESET_GROUPS, filamentTypeDefaults } from '../../data/filamentSetupCatalog'
-import { COMMON_FILAMENT_COLOR_SWATCHES, filamentColorSwatchesForDisplay, resolveFilamentColorSwatches } from '../../lib/filamentColor'
+import { COMMON_FILAMENT_COLOR_SWATCHES, filamentColorSwatchesForDisplay, resolveFilamentColorSwatches, trayColorToSend } from '../../lib/filamentColor'
 import { externalSpoolLabel, normalizeHex } from '../../lib/printersViewHelpers'
 import { usePendingFilamentActionLabel, withDisabledActionReason } from './printerActionHelpers'
 import { trText, useTr } from '../../localization/i18n'
 
 export function ExternalSpoolEditModal({
   printerId,
+  printerModel,
   status,
   spool,
   spoolCount,
@@ -58,6 +65,8 @@ export function ExternalSpoolEditModal({
   onClose
 }: {
   printerId: string
+  /** Stored model string; decides whether the printer keeps a spool weight to edit. */
+  printerModel?: string
   status: PrinterStatus | undefined
   spool: ExternalSpool
   spoolCount: number
@@ -65,7 +74,8 @@ export function ExternalSpoolEditModal({
   onClose: () => void
 }) {
   const { tr } = useTr()
-  const label = externalSpoolLabel(spool.amsId, spoolCount)
+  // A rack names its holders by hotend however many it reports; the count decides everywhere else.
+  const label = status ? trText(printerExternalSpoolLabelText(status, spool.amsId)) : externalSpoolLabel(spool.amsId, spoolCount)
   const lookupIdentity = useSlotFilamentIdentityLookup()
   const trackedIdentity = lookupIdentity(printerId, spool.amsId, null)
   const initialBambuPreset = BAMBU_FILAMENT_PRESETS.find((entry) => entry.id === spool.trayInfoIdx)
@@ -83,8 +93,12 @@ export function ExternalSpoolEditModal({
   const [trayInfoIdx, setTrayInfoIdx] = useState<string>(spool.trayInfoIdx ?? '')
   const compatibilityProblem = slotMaterialCompatibilityError(materialIdentity.filamentType, type, trayInfoIdx)
   const compatibilityError = compatibilityProblem ? trText(compatibilityProblem) : null
+  const [original] = useState({ type, trayInfoIdx, color })
+  const [weightUnsent, setWeightUnsent] = useState(false)
+  const confirmDiscard = useDiscardChangesPrompt()
   const [error, setError] = useState<string | null>(null)
   const [pendingFilamentActionLabel, setPendingFilamentActionLabel] = usePendingFilamentActionLabel(status)
+  const filamentChangeControls = useFilamentChangeControls(printerId)
 
   const tempsForCurrentType = () => {
     const fromBambu = BAMBU_FILAMENT_PRESETS.find((entry) => entry.id === trayInfoIdx)
@@ -98,7 +112,7 @@ export function ExternalSpoolEditModal({
   const send = useMutation({
     mutationFn: () => {
       if (compatibilityError) throw new Error(compatibilityError)
-      const trayColor = color.replace('#', '').padEnd(8, 'F').slice(0, 8).toUpperCase()
+      const trayColor = trayColorToSend(color, spool)
       const { tempMin, tempMax } = tempsForCurrentType()
       return apiFetch(`/api/printers/${printerId}/command`, {
         method: 'POST',
@@ -135,12 +149,7 @@ export function ExternalSpoolEditModal({
     mutationFn: () =>
       apiFetch(`/api/printers/${printerId}/command`, {
         method: 'POST',
-        body: {
-          type: 'loadExternalSpool',
-          amsId: spool.amsId,
-          extruderId: spool.nozzleId ?? undefined,
-          nozzleTemp: defaultNozzleTemp
-        }
+        body: externalSpoolChangeCommand('load', spool, status)
       }),
     onSuccess: () => {
       setError(null)
@@ -154,12 +163,7 @@ export function ExternalSpoolEditModal({
     mutationFn: () =>
       apiFetch(`/api/printers/${printerId}/command`, {
         method: 'POST',
-        body: {
-          type: 'unloadExternalSpool',
-          amsId: spool.amsId,
-          extruderId: spool.nozzleId ?? undefined,
-          nozzleTemp: defaultNozzleTemp
-        }
+        body: externalSpoolChangeCommand('unload', spool, status)
       }),
     onSuccess: () => {
       setError(null)
@@ -169,6 +173,31 @@ export function ExternalSpoolEditModal({
     onError: (err: Error) => setError(err.message)
   })
 
+  // A picked library spool counts even when it looks the same: saving is what files it with the slot.
+  const materialChanged = manualIdentity === false || slotMaterialFormChanged(
+    { ...original, identity: slotMaterialDraft({ ...spool, spool: trackedIdentity }) },
+    { type, trayInfoIdx, color, identity: materialIdentity }
+  )
+
+  /** True when nothing would be lost, or the user agrees to lose it. */
+  const mayDiscard = async () => {
+    if (materialChanged) return confirmDiscard()
+    return !weightUnsent || confirmDiscard(tr('ams.slot.weight.unsent'))
+  }
+
+  /** Every way out of the dialog. It stays open while a save is on its way to the printer. */
+  const requestClose = async () => {
+    if (!send.isPending && await mayDiscard()) onClose()
+  }
+
+  /** Saving closes the dialog, and does not include the weight, which has its own button. */
+  const requestSave = async () => {
+    if (!weightUnsent || await confirmDiscard(tr('ams.slot.weight.unsent'))) send.mutate()
+  }
+
+  const requestReset = async () => {
+    if (await mayDiscard()) resetSpool.mutate()
+  }
 
   const applyBambuPreset = (next: string) => {
     setTrayInfoIdx(next)
@@ -223,9 +252,9 @@ export function ExternalSpoolEditModal({
   const normalizedColor = normalizeHex(color).toUpperCase()
 
   return (
-    <Modal open onClose={onClose}>
+    <Modal open onClose={() => void requestClose()}>
       <ScrollableModalDialog sx={{ maxWidth: 420, width: '100%', gap: 0 }}>
-        <ModalClose />
+        <ModalClose disabled={send.isPending} />
         <Typography level="h4">{label}</Typography>
         <ScrollableDialogBody>
         <Typography level="body-sm" textColor="text.tertiary">
@@ -311,6 +340,19 @@ export function ExternalSpoolEditModal({
             </Stack>
           </DialogSection>
 
+          {printerModel && spool.filamentType && supportsFilamentWeightEdit(printerModel) && (
+            <SpoolWeightSection
+              printerId={printerId}
+              printerModel={printerModel}
+              status={status}
+              amsId={spool.amsId}
+              slotId={0}
+              remainPercent={spool.remainPercent}
+              totalWeightGrams={spool.totalWeightGrams}
+              onUnsentChange={setWeightUnsent}
+            />
+          )}
+
           <DialogSection
             title={tr('filament.section.actions')}
             description={tr('filament.external-spool.heater-target', { temperature: defaultNozzleTemp })}
@@ -351,7 +393,7 @@ export function ExternalSpoolEditModal({
                   { fill: true }
                 )}
               </ButtonGroup>
-              <FilamentChangeProgressPanel status={status} pendingActionLabel={pendingFilamentActionLabel} />
+              <FilamentChangeProgressPanel status={status} printerModel={printerModel} pendingActionLabel={pendingFilamentActionLabel} {...filamentChangeControls} />
             </Stack>
           </DialogSection>
 
@@ -362,13 +404,14 @@ export function ExternalSpoolEditModal({
               color="danger"
               startDecorator={<RestartAltRoundedIcon />}
               loading={resetSpool.isPending}
-              onClick={() => resetSpool.mutate()}
+              disabled={send.isPending}
+              onClick={() => void requestReset()}
             >
               {tr('filament.action.reset-slot')}
             </Button>
             <Stack direction="row" spacing={1}>
-              <Button variant="plain" onClick={onClose}>{tr('common.cancel')}</Button>
-              <Button disabled={Boolean(compatibilityError)} loading={send.isPending} startDecorator={<SaveRoundedIcon />} onClick={() => send.mutate()}>{tr('common.save')}</Button>
+              <Button variant="plain" disabled={send.isPending} onClick={() => void requestClose()}>{tr('common.cancel')}</Button>
+              <Button disabled={Boolean(compatibilityError)} loading={send.isPending} startDecorator={<SaveRoundedIcon />} onClick={() => void requestSave()}>{tr('common.save')}</Button>
             </Stack>
           </Stack>
         </Stack>

@@ -7,14 +7,13 @@ import * as THREE from 'three'
 import type { TransformControls } from 'three-stdlib'
 import {
   isTransformGizmoMode,
-  partGroupRef,
-  printableMeshBox,
-  rotorOf,
   type GizmoMode,
   type SelectedTransform
 } from '../editorGeometry'
 import type { PartRef } from './selectionModel'
-import { selectionPivot } from './multiSelectionTransform'
+import type { ScaleCoordinates } from './editorObjectPose'
+import { findPartNode } from './partNodes'
+import { seatSelectionPivot } from './selectionPivot'
 
 interface GizmoAttachmentOptions {
   transform: TransformControls | null
@@ -22,6 +21,8 @@ interface GizmoAttachmentOptions {
   groups: Map<string, THREE.Group>
   part: PartRef | null
   mode: GizmoMode
+  /** Along which axes the Scale tool stretches one object. The bed's when left out. */
+  scaleCoordinates?: ScaleCoordinates
   pivotProxy: THREE.Object3D | null
   allSelectedKeys: () => Iterable<string>
   setSelectionHighlight: (group: THREE.Group | null) => void
@@ -42,17 +43,15 @@ export function attachEditorGizmo(options: GizmoAttachmentOptions): void {
   }
 
   let panelTarget: THREE.Object3D = group
-  const attachToSelectionPivot = (boxes: THREE.Box3[]): void => {
-    const pivot = selectionPivot(boxes, isTransformGizmoMode(options.mode) ? options.mode : 'translate')
-    if (options.pivotProxy && pivot) {
-      options.pivotProxy.position.copy(pivot)
-      options.pivotProxy.quaternion.identity()
-      options.pivotProxy.scale.set(1, 1, 1)
-      transform.attach(options.pivotProxy)
-    } else {
-      // During mount or for an empty box, use the object's origin instead of guessing a centre.
-      transform.attach(options.mode === 'rotate' ? rotorOf(group) : group)
+  const attachToSelectionPivot = (groups: readonly THREE.Group[]): void => {
+    // Never the object itself: the gizmo would turn its rotor inside its scale and reshape it.
+    if (!options.pivotProxy) {
+      transform.detach()
+      return
     }
+    const mode = isTransformGizmoMode(options.mode) ? options.mode : 'translate'
+    seatSelectionPivot(options.pivotProxy, groups, mode, options.scaleCoordinates)
+    transform.attach(options.pivotProxy)
   }
 
   // Text, painting, Cut, and other non-transform tools have no transform gizmo.
@@ -62,39 +61,25 @@ export function attachEditorGizmo(options: GizmoAttachmentOptions): void {
     const member = options.part.member
     if (member.kind === 'body') {
       // The body has no separate placement: selecting its row still moves the whole object.
-      attachToSelectionPivot([printableMeshBox(group, false)])
+      attachToSelectionPivot([group])
       transform.setMode(options.mode)
       const seededBody = options.computeSelectedTransform(group)
       if (seededBody) options.setSelectedTransform(seededBody)
       return
     }
 
-    let partNode: THREE.Object3D | null = null
-    group.traverse((node) => {
-      if (partNode) return
-      if (member.kind === 'added') {
-        if (node.userData.addedPartKey === member.key) partNode = node
-        return
-      }
-      const ref = partGroupRef(node)
-      if (ref && ref.partIndex === member.partIndex) partNode = node
-    })
+    const partNode = findPartNode(group, member)
     if (partNode) {
       transform.attach(partNode)
       transform.setMode(options.mode)
       panelTarget = partNode
     } else {
-      transform.attach(options.mode === 'rotate' ? rotorOf(group) : group)
+      attachToSelectionPivot([group])
       transform.setMode(options.mode)
     }
   } else {
     // Both one object and a multi-selection pivot at geometry centre, never an exporter origin.
-    const boxes: THREE.Box3[] = []
-    for (const key of options.allSelectedKeys()) {
-      const memberGroup = options.groups.get(key)
-      if (memberGroup) boxes.push(printableMeshBox(memberGroup, false))
-    }
-    attachToSelectionPivot(boxes)
+    attachToSelectionPivot([...options.allSelectedKeys()].flatMap((key) => options.groups.get(key) ?? []))
     transform.setMode(options.mode)
   }
 

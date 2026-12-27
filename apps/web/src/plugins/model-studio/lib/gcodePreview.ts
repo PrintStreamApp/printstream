@@ -21,7 +21,10 @@ import { GCODE_FEATURE_NAMES, GCODE_FEATURE_ROLES } from './gcodeFeatureRoles'
 import { parseGcodeDuration } from '@printstream/shared'
 import {
   emptyValueRange,
+  layerTimeValueRange,
   gcodeViewModeMetric,
+  gcodeObjectColor,
+  GCODE_RANGE_OUT_OF_RANGE_COLOR,
   rangeColorAt,
   roundToBin,
   updateValueRange,
@@ -34,6 +37,25 @@ import {
   type GcodeViewMode
 } from './gcodeViewModes'
 import { buildGcodeMarkerGeometry } from './gcodeMarkers'
+import {
+  GCODE_NO_NOZZLE,
+  GCODE_NOZZLE_HEADER_KEYS,
+  gcodeNozzleExtruder,
+  gcodeNozzleLayout,
+  resolveGcodeMoveNozzle,
+  type GcodeNozzleHeaderKey,
+  type GcodeNozzleLayout
+} from './gcodeNozzles'
+import { packSegmentEnds, readSegmentEnd } from './gcodeMovePoints'
+import { packSegmentState, unpackSegmentStates } from './gcodeSegmentState'
+import {
+  addChangeWork,
+  changeWorkSeconds,
+  createGcodeChangeTracker,
+  gcodeChangeTimes,
+  noChangeWork,
+  type GcodeChangeWork
+} from './gcodeFilamentChanges'
 
 /**
  * Feature-type palette mirroring BambuStudio's `Extrusion_Role_Colors`
@@ -49,16 +71,18 @@ export const GCODE_FEATURE_COLORS: ReadonlyArray<number> = [
   0x9654cc, // 5 Internal solid infill
   0xf04040, // 6 Top surface
   0x665cc7, // 7 Bottom surface
-  0xff8c69, // 8 Ironing / Support ironing
+  0xff8c69, // 8 Ironing
   0x4d80ba, // 9 Bridge
-  0xd9d9d9, // 10 Gap infill
+  0xffffff, // 10 Gap infill
   0x00876e, // 11 Skirt
   0x003b6e, // 12 Brim
-  0x00c000, // 13 Support
+  0x00ff00, // 13 Support
   0x008000, // 14 Support interface
-  0xb3e3ab, // 15 Prime tower
-  0x5ed194, // 16 Custom
-  0xd9a6f2  // 17 Flush
+  0x004000, // 15 Support transition
+  0x99ff99, // 16 Support ironing
+  0xb3e3ab, // 17 Prime tower
+  0x5ed194, // 18 Custom
+  0xd9a6f2  // 19 Flush
 ]
 
 /**
@@ -73,6 +97,9 @@ function featureRoleIndex(name: string): number {
 }
 
 const FEATURE_ROLE_BY_NAME = new Map(GCODE_FEATURE_NAMES.map((label, index) => [label.toLowerCase(), index]))
+// The one label the engine writes that has no row of its own: BambuStudio books a floating vertical
+// shell as internal solid infill (`GCodeProcessor::set_extrusion_role`). In "Other" it was hidden.
+FEATURE_ROLE_BY_NAME.set('floating vertical shell', GCODE_FEATURE_ROLES.internalSolidInfill)
 
 
 /**
@@ -82,10 +109,37 @@ const FEATURE_ROLE_BY_NAME = new Map(GCODE_FEATURE_NAMES.map((label, index) => [
  * total (gcode header / slice_info prediction) when one is available.
  */
 export interface GcodeStats {
-  /** Estimated seconds per feature role (index into {@link GCODE_FEATURE_NAMES}). */
+  /**
+   * Estimated seconds per feature role (index into {@link GCODE_FEATURE_NAMES}). Like every time
+   * here except {@link prepareSeconds}, it counts only what runs once the first layer has begun.
+   */
   featureSeconds: number[]
   /** Estimated seconds spent on non-extruding travel moves (excluding wipes). */
   travelSeconds: number
+  /**
+   * Estimated seconds of everything before the first layer: the printer's own start routine. It
+   * belongs to no layer and no line type, as in BambuStudio (`GCodeProcessor.cpp:2857-2860`).
+   */
+  prepareSeconds: number
+  /**
+   * Estimated seconds of pushing filament out in place during a filament change, including the
+   * virtual flushes (`;VG1`) newer printers write as comments and the waits that go with them (`SYNC`).
+   */
+  purgeSeconds: number
+  /** Estimated seconds of retracting and feeding back in place, outside filament changes. */
+  retractSeconds: number
+  /** The slicer's print time without the prepare time (`; model printing time:`), when the header has it. */
+  headerModelSeconds: number | null
+  /**
+   * Seconds the printer spends by itself at the filament changes of each preview layer (length =
+   * layerCount): unloading, loading and switching nozzles, by the header's own times. The load before
+   * the first layer is part of {@link prepareSeconds}. All zero when the header has no such times.
+   */
+  layerChangeSeconds: number[]
+  /** The slicer's own length in mm per 0-based project filament, from the header; empty when absent. */
+  headerFilamentMm: number[]
+  /** The slicer's own weight in grams per 0-based project filament, from the header; empty when absent. */
+  headerFilamentGrams: number[]
   /**
    * Estimated seconds spent wiping (the `;WIPE_START`/`;WIPE_END` regions).
    *
@@ -93,13 +147,46 @@ export interface GcodeStats {
    * legend row must describe the geometry its swatch draws.
    */
   wipeSeconds: number
-  /** Sum of all estimated move seconds (features + travel + wipe). */
+  /**
+   * Estimated seconds of movement per filament, indexed by 0-based project filament, including
+   * purging in place. Time before the first tool change counts for the filament it loads, as in
+   * BambuStudio's `get_filaments_time`. Shares of the total, not times to show: see
+   * `filamentPrintTime.ts`.
+   */
+  filamentSeconds: number[]
+  /** Sum of the estimated move seconds once the first layer has begun (features + travel + wipe). */
   totalSeconds: number
   /** Slicer's own total estimate parsed from the gcode header, when present. */
   headerTotalSeconds: number | null
+  /** Every printed object's label id, ascending. The file's object list carries the same ids. */
+  objectLabelIds: number[]
+  /**
+   * Estimated seconds of motion per preview layer (length = layerCount), travel and purging
+   * included, the prepare time and the printer's own load and unload not. The same feedrate
+   * estimate as {@link featureSeconds}: `gcodeLayerSeconds` turns it into the times to show.
+   */
+  layerSeconds: number[]
+  /**
+   * Filament extruded into the print, in mm of filament, by 0-based project filament and then by
+   * feature role. A filament the file never loads has no row.
+   */
+  filamentFeatureMm: number[][]
+  /**
+   * Filament pushed out without printing a line, in mm by 0-based project filament: purging and
+   * priming, net of the retractions that are fed back. Never negative.
+   */
+  filamentPurgedMm: number[]
+  /** How many times the print swaps one filament for another. */
+  filamentChanges: number
+  /** Density in g/cm3 by 0-based project filament, from the header; empty when it has none. */
+  filamentDensities: number[]
+  /** Cross-section of the filament in mm2, for turning a length into a volume. */
+  filamentAreaMm2: number
+  /** The printer's nozzles as the header lists them, for naming the one a move prints with. */
+  nozzleLayout: GcodeNozzleLayout
   /** Total extruded filament length (mm of filament E). */
   filamentMm: number
-  /** Highest extrusion Z (mm): the printed height. */
+  /** Highest layer (mm): the printed height. Not the highest extrusion, which can be a start routine purging above the bed. */
   maxZ: number
 }
 
@@ -131,8 +218,12 @@ export interface GcodeValueRanges {
   volumetric: GcodeValueRange
   /** Part-cooling fan duty as a percentage. */
   fanSpeed: GcodeValueRange
+  /** Auxiliary (side) fan duty as a percentage. */
+  auxFanSpeed: GcodeValueRange
   /** Nozzle temperature in Celsius. */
   temperature: GcodeValueRange
+  /** Estimated seconds per layer, ramped logarithmically. Unscaled, like `GcodeStats.layerSeconds`. */
+  layerTime: GcodeValueRange
 }
 
 export interface ParsedGcodeLayers {
@@ -165,12 +256,18 @@ export interface ParsedGcodeLayers {
   extrusionVolumetric: Float32Array
   /** Per-segment part-cooling fan duty, 0-100 (length = segment count). */
   extrusionFanSpeeds: Uint8Array
+  /** Per-segment auxiliary fan duty, 0-100 (length = segment count). */
+  extrusionAuxFanSpeeds: Uint8Array
+  /** Per-segment 0-based project filament (length = segment count). */
+  extrusionFilaments: Uint8Array
+  /** Per-segment nozzle number, or `GCODE_NO_NOZZLE` when the file does not say (length = segment count). */
+  extrusionNozzles: Uint8Array
   /** Per-segment nozzle temperature in Celsius (length = segment count). */
   extrusionTemperatures: Uint16Array
   /**
    * Per-segment printed-object label id, or -1 outside any object (length = segment count).
    *
-   * From `; start printing object, unique label id: N` / `M625`. Bambu-flavour G-code carries only
+   * From `; start printing object, unique label id: N` / `; stop printing object`. Bambu-flavour G-code carries only
    * the NUMBER, never the object's name, so nothing downstream can name an object from the file
    * alone. Used by the toolpath-conflict check to tell one object's paths from another's.
    */
@@ -228,6 +325,21 @@ const ARC_CHORD_TOLERANCE = 0.08
  */
 const ARC_MAX_CHORD = 1.0
 const MAX_ARC_SEGMENTS = 720
+/** The highest `T<n>` that names a project filament; BambuStudio reserves 255 and up. */
+const MAX_FILAMENT_INDEX = 254
+
+/** Stands for "no filament loaded yet" while parsing; above every real filament index. */
+const NO_FILAMENT_YET = 255
+
+/** Header lines with the slicer's own totals, one entry per used filament, and the list of those filaments. */
+const FILAMENT_TOTALS_LINE = /^\s*(filament|total filament length \[mm\]|total filament weight \[g\])\s*:\s*([\d.,\s]+)$/i
+
+/** Header lines that say how long the printer takes to change filament: see `gcodeChangeTimes`. */
+const CHANGE_TIME_LINE = /^\s*(machine_(?:un)?load_filament_time|machine_switch_extruder_time|ams_filament_(?:un)?load_time_\w+|default_ams_type|handle_hotend_as_extruder)\s*=\s*(-?[\d.]+)\s*$/i
+
+/** A header line listing nozzles: `; extruder_nozzle_slot = 0,1,2`. */
+const NOZZLE_HEADER_LINE = new RegExp(`^\\s*(${GCODE_NOZZLE_HEADER_KEYS.join('|')})\\s*=\\s*([\\d,\\s]+)$`, 'i')
+
 /** Filament diameter (mm) assumed until the header's `; filament_diameter:` line is read. */
 const DEFAULT_FILAMENT_DIAMETER = 1.75
 /**
@@ -284,6 +396,23 @@ function readWords(tokens: string[]): Record<string, number> {
 }
 
 /**
+ * Spread a header list that has an entry per USED filament over all the project's filaments.
+ *
+ * `; total filament length [mm] : 39.34,49.28` covers the filaments of `; filament: 1,11`, in that
+ * order. Without that line the entries are taken in filament order. Two lists that do not match in
+ * length cannot be paired, so neither is used.
+ *
+ * @param usedIds 1-based project filament ids, or empty when the header does not list them.
+ */
+function headerTotalsByFilament(totals: readonly number[], usedIds: readonly number[]): number[] {
+  if (usedIds.length === 0) return [...totals]
+  if (usedIds.length !== totals.length) return []
+  const byFilament: number[] = []
+  usedIds.forEach((id, index) => { if (id >= 1) byFilament[id - 1] = totals[index]! })
+  return Array.from(byFilament, (value) => value ?? 0)
+}
+
+/**
  * Parse G-code into per-layer extrusion/travel segments with per-segment width, layer height and
  * feature role. When the slicer emits explicit CHANGE_LAYER markers, those markers own the layer
  * boundaries and pre-marker custom extrusion is folded into Layer 1; otherwise a new layer starts
@@ -319,12 +448,52 @@ export function parseGcodeLayers(text: string): ParsedGcodeLayers {
   const featureSeconds = new Array<number>(GCODE_FEATURE_COLORS.length).fill(0)
   let travelSeconds = 0
   let wipeSeconds = 0
+  const filamentSeconds: number[] = []
+  let currentFilament: number | null = null
+  let secondsBeforeFirstFilament = 0
+  const layerSeconds: number[] = []
+  // What the printer does by itself at filament changes: per layer, and before the first one.
+  const changeTracker = createGcodeChangeTracker()
+  const layerChangeWork: Array<GcodeChangeWork | undefined> = []
+  const prepareChangeWork = noChangeWork()
+  const changeTimeHeader: Record<string, number> = {}
+  let hotendsActAsExtruders = false
+  let prepareSeconds = 0
+  let purgeSeconds = 0
+  let retractSeconds = 0
+  let headerModelSeconds: number | null = null
+  let usedFilamentIds: number[] = []
+  let headerFilamentMm: number[] = []
+  let headerFilamentGrams: number[] = []
+  // Between `M620 S<n>A` and `M621` the printer is changing filament: what it pushes out in place
+  // there is purge, anywhere else a retraction being fed back.
+  let changingFilament = false
+  // Inside `; VFLUSH_START` / `; VFLUSH_END` the purge is written as `;VG1` comments.
+  let virtualFlush = false
+  // A nozzle announced by `; NOZZLE_CHANGE_START`, waiting for the tool change that puts it to use.
+  let announcedNozzle = -1
+  // Filament used per filament and feature. Indexed by filament, with `NO_FILAMENT_YET` holding
+  // what is extruded before the first tool change until the end says whose it was. The current
+  // filament's row is cached because this is touched on every extruding move.
+  const featureMmByFilament: Array<Float64Array | undefined> = []
+  const otherMmByFilament = new Float64Array(NO_FILAMENT_YET + 1)
+  const usageRowFor = (filament: number): Float64Array =>
+    (featureMmByFilament[filament] ??= new Float64Array(GCODE_FEATURE_COLORS.length))
+  let filamentKey = NO_FILAMENT_YET
+  let usageRow = usageRowFor(filamentKey)
+  let filamentChanges = 0
+  let filamentDensities: number[] = []
+  // Which nozzle prints, on a printer with several. See `gcodeNozzles.ts`.
+  const nozzleHeader: Partial<Record<GcodeNozzleHeaderKey, number[]>> = {}
+  let nozzleLayout = gcodeNozzleLayout(nozzleHeader)
+  let namedNozzle = -1
+  let currentNozzle = GCODE_NO_NOZZLE
   let filamentMm = 0
-  let maxZ = 0
   let headerTotalSeconds: number | null = null
   // Machine state the range views colour by. Modal like the feedrate: an M106/M104 holds until
   // the next one, so every segment emitted between them carries the same value.
   let fanPercent = 0
+  let auxFanPercent = 0
   let nozzleTemperature = 0
   let filamentArea = Math.PI * (DEFAULT_FILAMENT_DIAMETER / 2) ** 2
   // Per-MOVE derivatives, set before the emit loop so an arc's sub-segments all inherit them
@@ -338,7 +507,9 @@ export function parseGcodeLayers(text: string): ParsedGcodeLayers {
     lineWidth: emptyValueRange(),
     volumetric: emptyValueRange(),
     fanSpeed: emptyValueRange(),
-    temperature: emptyValueRange()
+    auxFanSpeed: emptyValueRange(),
+    temperature: emptyValueRange(),
+    layerTime: layerTimeValueRange([])
   }
 
   const extrusionLayers: number[][] = []
@@ -352,7 +523,8 @@ export function parseGcodeLayers(text: string): ParsedGcodeLayers {
   const extrusionMoveIdLayers: number[][] = []
   const feedrateLayers: number[][] = []
   const volumetricLayers: number[][] = []
-  const fanLayers: number[][] = []
+  /** Both fans, the filament and the nozzle, packed: see `gcodeSegmentState.ts`. */
+  const stateLayers: number[][] = []
   const temperatureLayers: number[][] = []
   const travelLayers: number[][] = []
   const travelFeedrateLayers: number[][] = []
@@ -378,10 +550,77 @@ export function parseGcodeLayers(text: string): ParsedGcodeLayers {
   // to the currently visible kinds, preserving the order in which the printer executes them.
   let nextMoveId = 0
 
+  /** Charge time to the loaded filament, holding it until one is loaded. */
+  const addFilamentSeconds = (seconds: number) => {
+    if (currentFilament === null) {
+      secondsBeforeFirstFilament += seconds
+      return
+    }
+    filamentSeconds[currentFilament] = (filamentSeconds[currentFilament] ?? 0) + seconds + secondsBeforeFirstFilament
+    secondsBeforeFirstFilament = 0
+  }
+
+  /**
+   * Whether the print proper has not begun: before the first layer marker, or without markers before
+   * the first printed line. Time spent here is the printer's start routine and belongs to no layer.
+   */
+  const preparing = () => (hasExplicitLayerMarkers ? !explicitLayerMarkerSeen : layer < 0)
+
+  /** Charge time to the layer being printed. Callers keep the prepare time out. */
+  const addLayerSeconds = (seconds: number) => {
+    const index = layer < 0 ? 0 : layer
+    layerSeconds[index] = (layerSeconds[index] ?? 0) + seconds
+  }
+
+  /** Charge time spent without moving, as purging or as retraction. */
+  const addInPlaceSeconds = (seconds: number, isPurge: boolean) => {
+    addFilamentSeconds(seconds)
+    if (preparing()) { prepareSeconds += seconds; return }
+    if (isPurge) purgeSeconds += seconds
+    else retractSeconds += seconds
+    addLayerSeconds(seconds)
+  }
+
+  /** Time filament pushed or pulled in place, real or virtual: purge during a filament change, retraction otherwise. */
+  const addInPlaceExtrusion = (deltaE: number, feedrateMmMin: number) => {
+    if (feedrateMmMin > 0) addInPlaceSeconds(Math.abs(deltaE) / (feedrateMmMin / 60), changingFilament)
+  }
+
+  /** Note what the printer does by itself to print with a filament on the nozzle just resolved. */
+  const recordChangeWork = (filament: number) => {
+    // A header that does not list the nozzle still says which extruder the filament is on.
+    const extruder = gcodeNozzleExtruder(nozzleLayout, currentNozzle) ?? filamentExtruders[filament] ?? 0
+    const work = changeTracker.change(filament, currentNozzle, extruder, hotendsActAsExtruders)
+    const index = layer < 0 ? 0 : layer
+    addChangeWork(preparing() ? prepareChangeWork : layerChangeWork[index] ??= noChangeWork(), work)
+  }
+
+  /**
+   * Load a filament, as `T<n>` and `M1020 S<n>` do. Mirrors BambuStudio's `process_filament_change`
+   * (`GCodeProcessor.cpp:6130-6159`): the same filament again without a nozzle changes nothing, and
+   * a change that names no nozzle forgets the one named before, so the header's map decides.
+   *
+   * @param nozzle The `H` word: the nozzle to print with, or undefined / negative for none named.
+   */
+  const loadFilament = (filament: number, nozzle: number | undefined) => {
+    const namesNozzle = nozzle !== undefined && nozzle >= 0
+    if (filament === currentFilament && !namesNozzle) return
+    if (currentFilament !== null && filament !== currentFilament) filamentChanges += 1
+    currentFilament = filament
+    filamentKey = filament
+    usageRow = usageRowFor(filament)
+    // The nozzle the change itself names wins, then the one announced for it, then the header's map.
+    namedNozzle = namesNozzle ? Math.trunc(nozzle) : announcedNozzle
+    announcedNozzle = -1
+    currentNozzle = resolveGcodeMoveNozzle(nozzleLayout, namedNozzle, currentFilament)
+    recordChangeWork(filament)
+    nozzleTemperature = filamentTemperatures.get(filament) ?? nozzleTemperature
+  }
+
   const ensureLayer = (index: number) => {
     while (extrusionLayers.length <= index) {
       extrusionLayers.push([]); widthLayers.push([]); heightLayers.push([]); roleLayers.push([])
-      feedrateLayers.push([]); volumetricLayers.push([]); fanLayers.push([]); temperatureLayers.push([])
+      feedrateLayers.push([]); volumetricLayers.push([]); stateLayers.push([]); temperatureLayers.push([])
       extrusionMoveIdLayers.push([])
       objectIdLayers.push([])
     }
@@ -434,7 +673,7 @@ export function parseGcodeLayers(text: string): ParsedGcodeLayers {
     const volumetric = curFeedrateMmS * curMm3PerMm
     feedrateLayers[layer]!.push(curFeedrateMmS)
     volumetricLayers[layer]!.push(volumetric)
-    fanLayers[layer]!.push(fanPercent)
+    stateLayers[layer]!.push(packSegmentState(fanPercent, auxFanPercent, currentFilament ?? NO_FILAMENT_YET, currentNozzle))
     temperatureLayers[layer]!.push(nozzleTemperature)
 
     // Ranges are accumulated HERE rather than per G-code move so an arc contributes the same
@@ -449,10 +688,37 @@ export function parseGcodeLayers(text: string): ParsedGcodeLayers {
       updateValueRange(ranges.feedrateWithTravel, curFeedrateMmS)
     }
     updateValueRange(ranges.fanSpeed, fanPercent)
+    updateValueRange(ranges.auxFanSpeed, auxFanPercent)
     if (nozzleTemperature > 0) updateValueRange(ranges.temperature, nozzleTemperature)
     if (volumetric > 0 && Math.hypot(bx - ax, by - ay, bz - az) >= VOLUMETRIC_RATE_MIN_SEGMENT_LEN) {
       updateValueRange(ranges.volumetric, roundToBin(volumetric))
     }
+  }
+
+  /** Temperature last asked for per filament, because a printer heats the next nozzle while another prints. */
+  const filamentTemperatures = new Map<number, number>()
+  /** The extruder each filament prints on, and each extruder's number in temperature commands. */
+  let filamentExtruders: number[] = []
+  let physicalExtruders: number[] = []
+
+  /**
+   * Apply a temperature command. One aimed at another filament (`I`) or another extruder (`T`) only
+   * pre-heats or cools that nozzle, so the moves being printed keep the temperature they have.
+   */
+  const setNozzleTemperature = (value: number, target: { filament?: number; physicalExtruder?: number }) => {
+    if (target.filament !== undefined) {
+      filamentTemperatures.set(target.filament, value)
+    } else if (target.physicalExtruder !== undefined && filamentExtruders.length > 0) {
+      const extruder = physicalExtruders.indexOf(target.physicalExtruder)
+      filamentExtruders.forEach((entry, filament) => {
+        if (entry === extruder) filamentTemperatures.set(filament, value)
+      })
+    } else {
+      nozzleTemperature = value
+      if (currentFilament != null) filamentTemperatures.set(currentFilament, value)
+      return
+    }
+    if (currentFilament != null) nozzleTemperature = filamentTemperatures.get(currentFilament) ?? nozzleTemperature
   }
 
   const emitTravel = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, kind: number) => {
@@ -499,18 +765,51 @@ export function parseGcodeLayers(text: string): ParsedGcodeLayers {
       // values on every file whether or not the plate contains a custom layer event.
       if (reservedTag === 'PAUSE_PRINTING' || reservedTag === 'PAUSE_PRINT') pendingLayerEvents.push('pause')
       else if (reservedTag === 'COLOR_CHANGE') pendingLayerEvents.push('filamentChange')
+      // `; NOZZLE_CHANGE_START OF0 NF1 ON1 NN0` announces that filament NF will print on nozzle NN.
+      // BambuStudio switches the nozzle at this comment (`GCodeProcessor.cpp:3515-3528`), which
+      // names the NEW nozzle for the prime-tower lines the OLD filament still prints before the
+      // tool change. Here the nozzle changes when the filament does, so a move is always named
+      // after the nozzle that physically prints it. Only when the comment keeps the loaded filament
+      // (a hotend swap with no tool change) does it take effect at once.
+      // The config block never starts a comment with this tag.
+      if (reservedTag.startsWith('NOZZLE_CHANGE_')) {
+        const announced = /^NOZZLE_CHANGE_(?:START|END)\b.*?NF(\d+).*?NN(\d+)/.exec(reservedTag)
+        if (announced) {
+          const nozzle = Number.parseInt(announced[2]!, 10)
+          if (Number.parseInt(announced[1]!, 10) === currentFilament) {
+            namedNozzle = nozzle
+            currentNozzle = resolveGcodeMoveNozzle(nozzleLayout, namedNozzle, currentFilament)
+          } else {
+            announcedNozzle = nozzle
+          }
+        }
+      }
+      // What newer printers push out by themselves is written as comments: `;VG1 E41.5 F300`.
+      // BambuStudio counts the time of every one, but as filament used only those between
+      // `; VFLUSH_START` and `; VFLUSH_END` (`GCodeProcessor.cpp:4591-4740`); the rest pull back and
+      // feed again. The tags are matched whole and `VG1` at the start, so the copy of the
+      // filament-change G-code quoted in the config block counts for nothing.
+      if (reservedTag === 'VFLUSH_START') virtualFlush = true
+      else if (reservedTag === 'VFLUSH_END') virtualFlush = false
+      else if (reservedTag.startsWith('VG1 ')) {
+        const words = readWords(reservedTag.split(/\s+/))
+        const pushed = words.E ?? 0
+        if (virtualFlush && pushed > 0) otherMmByFilament[filamentKey] = otherMmByFilament[filamentKey]! + pushed
+        addInPlaceExtrusion(pushed, words.F ?? feedrate)
+      }
       const feature = /^\s*FEATURE:\s*(.+?)\s*$/i.exec(comment)
       if (feature) curRole = featureRoleIndex(feature[1]!)
       // Bambu emits these unspaced (`;WIPE_START`), but the reserved tag it matches carries a
       // leading space, so accept either rather than depending on the writer's spacing.
       if (/^\s*WIPE_START\b/i.test(comment)) wiping = true
       else if (/^\s*WIPE_END\b/i.test(comment)) wiping = false
-      // Which printed object the following moves belong to. Bambu writes the id in a comment and
-      // then repeats it base64-encoded on `M624`; the comment is the readable one. `M625` closes
-      // the block (handled with the commands below), and the bare `; stop printing object` line
-      // it also writes carries no id, so it cannot be relied on to close the right one.
+      // Which printed object the following moves belong to: the start and stop comments, as
+      // BambuStudio's processor reads them. NOT `M624`/`M625`: a timelapse photo taken in the
+      // middle of an object is wrapped in a pair of its own ("object ids of layer N"), and its
+      // `M625` would end an object that goes on printing.
       const objectStart = /^\s*start printing object, unique label id:\s*(-?\d+)/i.exec(comment)
       if (objectStart) currentObjectId = Number.parseInt(objectStart[1]!, 10)
+      else if (/^\s*stop printing object\b/i.test(comment)) currentObjectId = -1
       const width = /^\s*LINE_WIDTH:\s*([0-9.]+)/i.exec(comment)
       if (width) { curWidth = Number.parseFloat(width[1]!); sawWidth = true }
       const height = /^\s*LAYER_HEIGHT:\s*([0-9.]+)/i.exec(comment)
@@ -521,15 +820,47 @@ export function parseGcodeLayers(text: string): ParsedGcodeLayers {
       if (headerTotalSeconds === null) {
         const total = /(?:total estimated time|estimated printing time(?:\s*\([^)]*\))?)\s*[:=]\s*([0-9dhms\s]+)/i.exec(comment)
         if (total) headerTotalSeconds = parseGcodeDuration(total[1]!)
+        // The same line starts with the time without the printer's start routine.
+        const model = /^\s*model printing time\s*:\s*([0-9dhms\s]+)/i.exec(comment)
+        if (model) headerModelSeconds = parseGcodeDuration(model[1]!)
+      }
+      const changeTime = CHANGE_TIME_LINE.exec(comment)
+      if (changeTime) {
+        const key = changeTime[1]!.toLowerCase()
+        const value = Number.parseFloat(changeTime[2]!) || 0
+        if (key === 'handle_hotend_as_extruder') hotendsActAsExtruders = value === 1
+        else changeTimeHeader[key] = value
+      }
+      const filamentTotals = FILAMENT_TOTALS_LINE.exec(comment)
+      if (filamentTotals) {
+        const key = filamentTotals[1]!.toLowerCase()
+        const values = filamentTotals[2]!.split(',').map((value) => Number.parseFloat(value) || 0)
+        if (key === 'filament') usedFilamentIds = values
+        else if (key.startsWith('total filament length')) headerFilamentMm = values
+        else headerFilamentGrams = values
       }
       // Volumetric flow is reverse-computed as filamentArea * dE/dL, so it needs the filament's
       // cross-section. Bambu writes `; filament_diameter: 1.75,1.75` in the HEADER (one entry per
       // slot), ahead of every move, so a streaming parse can still use it; the slots are in
       // practice always equal, and a per-slot area would need the tool assignment we do not track.
+      const extruderMap = /^\s*(filament_map|physical_extruder_map)\s*=\s*([\d,\s]+)$/i.exec(comment)
+      if (extruderMap) {
+        const values = extruderMap[2]!.split(',').map(Number)
+        if (extruderMap[1]!.toLowerCase() === 'filament_map') filamentExtruders = values.map((value) => value - 1)
+        else physicalExtruders = values
+      }
       const diameter = /^\s*filament_diameter\s*[:=]\s*([0-9.]+)/i.exec(comment)
       if (diameter) {
         const value = Number.parseFloat(diameter[1]!)
         if (value > 0) filamentArea = Math.PI * (value / 2) ** 2
+      }
+      const density = /^\s*filament_density\s*[:=]\s*([\d.,\s]+)$/i.exec(comment)
+      if (density) filamentDensities = density[1]!.split(',').map((value) => Number.parseFloat(value) || 0)
+      const nozzleKey = NOZZLE_HEADER_LINE.exec(comment)
+      if (nozzleKey) {
+        nozzleHeader[nozzleKey[1]!.toLowerCase() as GcodeNozzleHeaderKey] = nozzleKey[2]!.split(',').map(Number)
+        nozzleLayout = gcodeNozzleLayout(nozzleHeader)
+        currentNozzle = resolveGcodeMoveNozzle(nozzleLayout, namedNozzle, currentFilament)
       }
     }
     const line = (semi >= 0 ? rawLine.slice(0, semi) : rawLine).trim()
@@ -541,27 +872,51 @@ export function parseGcodeLayers(text: string): ParsedGcodeLayers {
     if (command === 'G91') { absolutePositions = false; continue }
     if (command === 'M82') { absoluteExtrusion = true; continue }
     if (command === 'M83') { absoluteExtrusion = false; continue }
-    if (command === 'M625') { currentObjectId = -1; continue }
+    // `M620 S<n>A` opens a filament change and `M621 S<n>A` closes it. Other M620 forms configure it.
+    if (command === 'M620') { if (/^S\d/i.test(tokens[1] ?? '')) changingFilament = true; continue }
+    if (command === 'M621') { changingFilament = false; continue }
+    // `SYNC T<seconds>` waits while the printer flushes, unless its `R` word says otherwise
+    // (`GCodeProcessor::process_SYNC`).
+    if (command === 'SYNC') {
+      const words = readWords(tokens)
+      if (words.R === undefined || words.R === 1) addInPlaceSeconds(Math.max(0, words.T ?? 0), true)
+      continue
+    }
+    // `T<n>` loads project filament n. Higher numbers (T255, T1000) are machine commands, not filaments.
+    // An `H<n>` word names the nozzle to print it with; Bambu writes `H-1` for "not named".
+    const tool = /^T(\d+)$/.exec(command)
+    if (tool) {
+      const filament = Number.parseInt(tool[1]!, 10)
+      if (filament <= MAX_FILAMENT_INDEX) loadFilament(filament, tokens.length > 1 ? readWords(tokens).H : undefined)
+      continue
+    }
+    // `M1020 S<n>` is the same change written as a machine command (`GCodeProcessor.cpp:5991`).
+    if (command === 'M1020') {
+      const words = readWords(tokens)
+      if (words.S !== undefined && words.S >= 0 && words.S <= MAX_FILAMENT_INDEX) loadFilament(Math.trunc(words.S), words.H)
+      continue
+    }
     // Fan and temperature are modal machine state, tracked so the Fan speed and Temperature
     // views have something per segment to colour by. Only the PART-COOLING fan counts: Bambu
-    // addresses it as `M106` or `M106 P1`, while P2 is the auxiliary/side fan and P3 the chamber
-    // fan, which is BambuStudio's own split (`MoveVertex::fan_speed` vs `additional_fan_speed`).
+    // addresses it as `M106` or `M106 P1`, while P2 and P10 are the auxiliary/side fans and P3 the
+    // chamber fan, which is BambuStudio's own split (`MoveVertex::fan_speed` vs
+    // `additional_fan_speed`, where the last of the two side fans written wins).
     // Reading every M106 into one number made a chamber fan look like part cooling.
     if (command === 'M106' || command === 'M107') {
       const words = readWords(tokens)
       const port = words.P
-      if (port === undefined || port === 1) {
-        // Duty is 0-255 on the wire and a percentage everywhere a user sees it.
-        fanPercent = command === 'M107' ? 0 : Math.round(Math.min(255, Math.max(0, words.S ?? 0)) / 2.55)
-      }
+      // Duty is 0-255 on the wire and a percentage everywhere a user sees it. Without one the fan
+      // runs at full speed.
+      const percent = command === 'M107' ? 0 : Math.round(Math.min(255, Math.max(0, words.S ?? 255)) / 2.55)
+      if (port === undefined || port === 1) fanPercent = percent
+      else if (port === 2 || port === 10) auxFanPercent = percent
       continue
     }
     if (command === 'M104' || command === 'M109') {
-      // Bambu writes bare `M104 S140`, and also `M104 S140 A` / `M104 S220 T1` for the second
-      // toolhead. We track one nozzle: the tool a segment belongs to is not something this parser
-      // follows, and a per-tool temperature would be attributed to the wrong moves.
       const words = readWords(tokens)
-      if (words.S !== undefined && words.S > 0) nozzleTemperature = Math.round(words.S)
+      if (words.S !== undefined && words.S > 0) {
+        setNozzleTemperature(Math.round(words.S), { filament: words.I, physicalExtruder: words.T })
+      }
       continue
     }
     if (command === 'G92') {
@@ -601,6 +956,10 @@ export function parseGcodeLayers(text: string): ParsedGcodeLayers {
       }
     }
     const extruding = deltaE > 1e-6 && movesXY && !wiping
+    // Filament use. What prints a line counts for its feature; everything else (purging, priming,
+    // retracting and feeding back) is summed with its sign, so only what really left the nozzle stays.
+    if (extruding) usageRow[curRole] = usageRow[curRole]! + deltaE
+    else if (deltaE !== 0) otherMmByFilament[filamentKey] = otherMmByFilament[filamentKey]! + deltaE
 
     // BambuStudio's move classifier (`GCodeProcessor.cpp:4047-4064`), which decides both what is
     // DRAWN and what earns a point marker. Wipe wins over everything, then the sign of E:
@@ -633,6 +992,8 @@ export function parseGcodeLayers(text: string): ParsedGcodeLayers {
       seamFirstVertex = { x: prevX, y: prevY, z: prevZ }
     }
 
+    // Purging and retracting happen without motion, so the move times below never see them.
+    if (!movesXY && !movesZ && deltaE !== 0) addInPlaceExtrusion(deltaE, feedrate)
     if (isRetract) { emitMarker(x, y, z, 0); continue }
     if (isUnretract) { emitMarker(x, y, z, 1); continue }
     if (!movesXY && !movesZ) continue
@@ -650,17 +1011,26 @@ export function parseGcodeLayers(text: string): ParsedGcodeLayers {
           distance = Math.abs(sweep) * radius
         }
       }
+      // Open the move's layer BEFORE timing it. Without layer markers a layer begins with its first
+      // printed line, and timing that line first charged it to the layer below, which left a
+      // one-line top layer with no time at all.
+      if (extruding) advanceLayerForZ(z)
       if (feedrate > 0 && distance > 0) {
         const seconds = distance / (feedrate / 60)
-        // Wipe time is tallied apart from travel, because the legend's Travel row has to describe
-        // the travel the legend's Travel swatch actually draws, and wipes are now their own bucket.
-        if (extruding) featureSeconds[curRole] = (featureSeconds[curRole] ?? 0) + seconds
-        else if (wiping) wipeSeconds += seconds
-        else travelSeconds += seconds
+        addFilamentSeconds(seconds)
+        if (preparing()) {
+          prepareSeconds += seconds
+        } else {
+          // Wipe time is tallied apart from travel, because the legend's Travel row has to describe
+          // the travel the legend's Travel swatch actually draws, and wipes are now their own bucket.
+          if (extruding) featureSeconds[curRole] = (featureSeconds[curRole] ?? 0) + seconds
+          else if (wiping) wipeSeconds += seconds
+          else travelSeconds += seconds
+          addLayerSeconds(seconds)
+        }
       }
       if (extruding) {
         filamentMm += deltaE
-        if (z > maxZ) maxZ = z
       }
     }
     // Per-move derivatives the emitters stamp onto every segment they produce. Flow mirrors
@@ -712,6 +1082,8 @@ export function parseGcodeLayers(text: string): ParsedGcodeLayers {
   }
 
   const layerCount = extrusionLayers.length
+  // Both helpers empty the lists they have copied: on a large file the per-layer lists are most of
+  // the memory in use, and holding all of them until the last copy is made is what sets the peak.
   const flattenPositions = (layers: number[][]): { positions: Float32Array; layerEnd: number[] } => {
     const layerEnd: number[] = []
     let total = 0
@@ -719,6 +1091,7 @@ export function parseGcodeLayers(text: string): ParsedGcodeLayers {
     const positions = new Float32Array(total * 3)
     let offset = 0
     for (const layerPositions of layers) { positions.set(layerPositions, offset); offset += layerPositions.length }
+    layers.length = 0
     return { positions, layerEnd }
   }
   const flattenScalar = <T extends Float32Array | Uint8Array | Uint16Array | Uint32Array | Int32Array>(
@@ -730,6 +1103,7 @@ export function parseGcodeLayers(text: string): ParsedGcodeLayers {
     const out = new TypedArray(total)
     let offset = 0
     for (const l of layers) { out.set(l, offset); offset += l.length }
+    layers.length = 0
     return out
   }
 
@@ -762,6 +1136,47 @@ export function parseGcodeLayers(text: string): ParsedGcodeLayers {
   // holes from the previous layer so the readout never shows undefined.
   for (let i = 0; i < layerCount; i++) if (layerZ[i] === undefined) layerZ[i] = layerZ[i - 1] ?? 0
 
+  const extrusionObjectIds = flattenScalar(objectIdLayers, Int32Array)
+  const states = unpackSegmentStates(stateLayers)
+  stateLayers.length = 0
+  const extrusionFilaments = states.filaments
+  // Anything printed before the first tool change belongs to the filament that change loads, like the
+  // time in `filamentSeconds`.
+  const firstFilament = extrusionFilaments.find((filament) => filament !== NO_FILAMENT_YET) ?? 0
+  const extrusionNozzles = states.nozzles
+  const firstNozzle = resolveGcodeMoveNozzle(nozzleLayout, -1, firstFilament)
+  for (let i = 0; i < extrusionFilaments.length && extrusionFilaments[i] === NO_FILAMENT_YET; i++) {
+    extrusionFilaments[i] = firstFilament
+    if (extrusionNozzles[i] === GCODE_NO_NOZZLE) extrusionNozzles[i] = firstNozzle
+  }
+
+  // Filament used before the first tool change joins the filament that change loads, like the time.
+  const usageBeforeFirstFilament = featureMmByFilament[NO_FILAMENT_YET]
+  if (usageBeforeFirstFilament) {
+    const row = usageRowFor(firstFilament)
+    for (let role = 0; role < row.length; role++) row[role] = row[role]! + usageBeforeFirstFilament[role]!
+    otherMmByFilament[firstFilament] = otherMmByFilament[firstFilament]! + otherMmByFilament[NO_FILAMENT_YET]!
+  }
+  const filamentFeatureMm: number[][] = []
+  const filamentPurgedMm: number[] = []
+  for (let filament = 0; filament < NO_FILAMENT_YET; filament++) {
+    const row = featureMmByFilament[filament]
+    if (!row) continue
+    filamentFeatureMm[filament] = Array.from(row)
+    filamentPurgedMm[filament] = Math.max(0, otherMmByFilament[filament]!)
+  }
+
+  for (let i = 0; i < layerCount; i++) layerSeconds[i] = layerSeconds[i] ?? 0
+  layerSeconds.length = layerCount
+  ranges.layerTime = layerTimeValueRange(layerSeconds)
+  const changeTimes = gcodeChangeTimes(changeTimeHeader)
+  const layerChangeSeconds = new Array<number>(layerCount).fill(0)
+  layerChangeWork.forEach((work, index) => {
+    // A change counted past the last printed layer belongs to that layer.
+    const target = Math.min(index, layerCount - 1)
+    if (work && target >= 0) layerChangeSeconds[target] = layerChangeSeconds[target]! + changeWorkSeconds(work, changeTimes)
+  })
+
   return {
     layerCount,
     layerZ: layerZ.slice(0, layerCount),
@@ -775,9 +1190,12 @@ export function parseGcodeLayers(text: string): ParsedGcodeLayers {
     extrusionMoveIds: flattenScalar(extrusionMoveIdLayers, Uint32Array),
     extrusionFeedrates: flattenScalar(feedrateLayers, Float32Array),
     extrusionVolumetric: flattenScalar(volumetricLayers, Float32Array),
-    extrusionFanSpeeds: flattenScalar(fanLayers, Uint8Array),
+    extrusionFanSpeeds: states.fanSpeeds,
+    extrusionAuxFanSpeeds: states.auxFanSpeeds,
+    extrusionFilaments,
+    extrusionNozzles,
     extrusionTemperatures: flattenScalar(temperatureLayers, Uint16Array),
-    extrusionObjectIds: flattenScalar(objectIdLayers, Int32Array),
+    extrusionObjectIds,
     travelPositions: travel.positions,
     travelLayerEnd: travel.layerEnd,
     travelFeedrates: flattenScalar(travelFeedrateLayers, Float32Array),
@@ -796,10 +1214,30 @@ export function parseGcodeLayers(text: string): ParsedGcodeLayers {
       featureSeconds,
       travelSeconds,
       wipeSeconds,
+      // Array.from fills the holes; a file that never changes tool prints entirely with the first filament.
+      filamentSeconds: currentFilament === null
+        ? [secondsBeforeFirstFilament]
+        : Array.from(filamentSeconds, (seconds) => seconds ?? 0),
       totalSeconds: featureSeconds.reduce((sum, value) => sum + value, 0) + travelSeconds + wipeSeconds,
       headerTotalSeconds,
+      objectLabelIds: [...new Set(extrusionObjectIds)].filter((id) => id >= 0).sort((left, right) => left - right),
+      layerSeconds,
+      layerChangeSeconds,
+      prepareSeconds: prepareSeconds + changeWorkSeconds(prepareChangeWork, changeTimes),
+      purgeSeconds,
+      retractSeconds,
+      headerModelSeconds,
+      headerFilamentMm: headerTotalsByFilament(headerFilamentMm, usedFilamentIds),
+      headerFilamentGrams: headerTotalsByFilament(headerFilamentGrams, usedFilamentIds),
+      // Array.from fills the holes left by filaments the file never loads.
+      filamentFeatureMm: Array.from(filamentFeatureMm, (row) => row ?? []),
+      filamentPurgedMm: Array.from(filamentPurgedMm, (mm) => mm ?? 0),
+      filamentChanges,
+      filamentDensities,
+      filamentAreaMm2: filamentArea,
+      nozzleLayout,
       filamentMm,
-      maxZ
+      maxZ: layerZ.slice(0, layerCount).reduce((highest, z) => Math.max(highest, z), 0)
     }
   }
 }
@@ -830,19 +1268,23 @@ export function representativeLayerHeight(heights: Float32Array): number {
  * repeats at two pitches: vertically every layer (~0.2 mm) on walls, and in-plane every bead
  * width (~0.4 mm) on flat surfaces (top/bottom skins, infill). Once a screen pixel spans about
  * one repeat, the bright-top/dark-side alternation under-samples into interference bands. Each
- * vertex carries `aMacroUp` (0 = wall-ish role, 1 = flat-ish role) selecting which repetition
+ * vertex carries `aBeadFlags` (0 = wall-ish role, 1 = flat-ish role) selecting which repetition
  * drives the fade and which macro normal to converge on: walls flatten toward their horizontal
  * component, flat surfaces toward vertical (sign-matched so undersides shade correctly). Close
  * ups keep full bead detail in both cases. Assumes a Z-up world, which is how the preview
  * mounts the G-code group (no rotation).
+ *
+ * The same attribute hides beads: {@link BEAD_HIDDEN} added to it moves every vertex of the bead
+ * outside the clip volume, so a line type switched off in the legend costs no fragments and writes
+ * no depth, without touching the index buffers (which are freed once uploaded).
  */
 function applyMoireFade(material: THREE.MeshStandardMaterial, layerPitch: number, beadWidth: number): void {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uLayerPitch = { value: Math.max(layerPitch, 1e-3) }
     shader.uniforms.uBeadWidth = { value: Math.max(beadWidth, 1e-3) }
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aMacroUp;\nvarying float vMacroUp;\nvarying vec3 vBeadWorld;')
-      .replace('#include <project_vertex>', 'vBeadWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvMacroUp = aMacroUp;\n#include <project_vertex>')
+      .replace('#include <common>', '#include <common>\nattribute float aBeadFlags;\nvarying float vMacroUp;\nvarying vec3 vBeadWorld;')
+      .replace('#include <project_vertex>', 'vBeadWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvMacroUp = mod(aBeadFlags, 2.0);\n#include <project_vertex>\nif (aBeadFlags > 1.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);')
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vMacroUp;\nvarying vec3 vBeadWorld;\nuniform float uLayerPitch;\nuniform float uBeadWidth;')
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
@@ -888,19 +1330,58 @@ export interface GcodeMarkerVisibility {
   wipe?: boolean
 }
 
+/** sRGB colour by 0-based project filament; one without a colour draws grey. */
+export type GcodeFilamentColors = Readonly<Record<number, number>>
+
+/** Printed lines switched off in the legend. A line is hidden when either set names it. */
+export interface GcodeHiddenLines {
+  /** Feature roles (`gcodeFeatureRoles.ts`). */
+  features?: ReadonlySet<number>
+  /** 0-based project filaments. */
+  filaments?: ReadonlySet<number>
+}
+
+/** One drawn move, as the readout under the move slider shows it. Lengths in mm, speed in mm/s. */
+export interface GcodeMoveInfo {
+  kind: 'extrusion' | 'travel' | 'wipe'
+  /** Where the move ends, to about 0.005 mm (see `gcodeMovePoints.ts`). */
+  x: number
+  y: number
+  z: number
+  /** Null for a wipe, whose speed is not kept. */
+  speed: number | null
+  /** The rest describe a printed line, and are null for travel and wipes. */
+  role: number | null
+  layerHeight: number | null
+  width: number | null
+  /** Volumetric flow in mm3/s. */
+  flow: number | null
+  /** 0-based project filament. */
+  filament: number | null
+  /** The nozzle number (see `gcodeNozzles.ts`), or null when the file does not say. */
+  nozzle: number | null
+}
+
 export interface LayeredGcodePreview {
   /** Group holding the extrusion mesh + travel line segments (raw G-code mm, Z-up). */
   object: THREE.Group
   layerCount: number
   /**
-   * Show the print up to `topLayer` (0-based, inclusive). With `single`, show only that
-   * layer. `moveEnd` truncates the topmost visible layer after its first N visible path segments
+   * Show the print up to `topLayer` (0-based, inclusive), from `bottomLayer` when given (the same
+   * layer for just one). `moveEnd` truncates the topmost visible layer after its first N visible path segments
    * (1-based; omitted/clamped = the whole layer) for Bambu-style chronological scrubbing.
    * O(1) after the visible move list has been cached: only adjusts geometry draw ranges.
    */
   setVisibleLayers: (
     topLayer: number,
-    options?: { single?: boolean; showTravel?: boolean; moveEnd?: number; markers?: GcodeMarkerVisibility }
+    options?: {
+      bottomLayer?: number
+      showTravel?: boolean
+      moveEnd?: number
+      markers?: GcodeMarkerVisibility
+      /** Draw the toolhead pointer on the move the slider rests on. */
+      toolhead?: boolean
+    }
   ) => void
   /**
    * Recolour every bead (and every travel line) for a colour scheme.
@@ -910,9 +1391,30 @@ export interface LayeredGcodePreview {
    * selects which Speed range applies (see `GcodeValueRanges.feedrateWithTravel`), so callers
    * must pass the same value they pass to {@link setVisibleLayers}.
    */
-  setViewMode: (mode: GcodeViewMode, options?: { showTravel?: boolean }) => void
+  setViewMode: (mode: GcodeViewMode, options?: { showTravel?: boolean; filamentColors?: GcodeFilamentColors }) => void
+  /**
+   * Replace the layer times the Layer time view paints with the ones to show (`gcodeLayerSeconds`),
+   * so its colours and the legend's labels come from the same numbers. Until called, the view uses
+   * the parser's own estimate. Repaint with {@link setViewMode} afterwards.
+   */
+  setLayerTimes: (layerSeconds: readonly number[]) => void
+  /**
+   * Take line types or filaments off the screen, replacing whatever was hidden before. Hidden lines
+   * leave the move slider too, as in BambuStudio. Follow it with {@link setVisibleLayers}, whose
+   * draw ranges are worked out from the moves that remain.
+   */
+  setHidden: (hidden: GcodeHiddenLines) => void
   /** Number of chronological path segments currently represented by the move slider. */
   moveCount: (layer: number, options?: { showTravel?: boolean; markers?: GcodeMarkerVisibility }) => number
+  /**
+   * What the move slider rests on: the last move drawn on `layer` for the same options
+   * {@link setVisibleLayers} takes. Null when the layer shows no move. Two binary searches over the
+   * cached move list, so it is safe to call on every slider step.
+   */
+  moveAt: (
+    layer: number,
+    options?: { showTravel?: boolean; moveEnd?: number; markers?: GcodeMarkerVisibility }
+  ) => GcodeMoveInfo | null
   /** The layer's print Z in mm (its top): what a layer pause or filament change keys on. */
   layerZ: (layer: number) => number
   dispose: () => void
@@ -926,6 +1428,14 @@ export interface LayeredGcodePreview {
  * as wall since walls dominate the silhouette.
  */
 const WALL_ROLES = new Set([0, 1, 2, 3, 11, 15])
+
+/** Added to a bead's `aBeadFlags` to keep it off the screen. */
+const BEAD_HIDDEN = 2
+
+/** The flat-or-wall half of a bead's `aBeadFlags`, from its feature role. */
+function beadMacroUp(role: number): number {
+  return WALL_ROLES.has(role) ? 0 : 1
+}
 
 /**
  * Bead cross-section swept along each move: a closed rounded profile (flat bottom on the
@@ -994,19 +1504,50 @@ export interface GcodeMetricSource {
   extrusionFeedrates: Float32Array
   extrusionVolumetric: Float32Array
   extrusionFanSpeeds: Uint8Array
+  extrusionAuxFanSpeeds: Uint8Array
+  extrusionFilaments: Uint8Array
+  extrusionObjectIds: Int32Array
+  objectLabelIds: readonly number[]
   extrusionTemperatures: Uint16Array
   travelFeedrates: Float32Array
   travelKinds: Uint8Array
+  /** Cumulative extrusion vertex count at the end of each layer, to find a segment's layer. */
+  extrusionLayerEnd: readonly number[]
+  /** Seconds per layer: the parser's estimate until `setLayerTimes` supplies the times to show. */
+  layerSeconds: readonly number[]
+  /** Each segment's layer time, built the first time the Layer time view is painted. */
+  layerSecondsBySegment?: Float32Array
   ranges: GcodeValueRanges
+}
+
+/**
+ * Each segment's layer time, spread from the per-layer list.
+ *
+ * Built on first use and kept (4 bytes a segment), so a file whose Layer time view is never opened
+ * pays nothing, and the repaint loop reads it like any other per-segment metric.
+ */
+function layerSecondsBySegment(source: GcodeMetricSource): Float32Array {
+  if (source.layerSecondsBySegment) return source.layerSecondsBySegment
+  const values = new Float32Array(source.extrusionRoles.length)
+  let start = 0
+  for (let layer = 0; layer < source.extrusionLayerEnd.length; layer++) {
+    const end = source.extrusionLayerEnd[layer]! / 2
+    values.fill(source.layerSeconds[layer] ?? 0, start, end)
+    start = end
+  }
+  source.layerSecondsBySegment = values
+  return values
 }
 
 function metricValues(parsed: GcodeMetricSource, metric: GcodeViewMetric): ArrayLike<number> {
   switch (metric) {
+    case 'layerTime': return layerSecondsBySegment(parsed)
     case 'feedrate': return parsed.extrusionFeedrates
     case 'layerHeight': return parsed.extrusionHeights
     case 'lineWidth': return parsed.extrusionWidths
     case 'volumetric': return parsed.extrusionVolumetric
     case 'fanSpeed': return parsed.extrusionFanSpeeds
+    case 'auxFanSpeed': return parsed.extrusionAuxFanSpeeds
     case 'temperature': return parsed.extrusionTemperatures
   }
 }
@@ -1029,8 +1570,58 @@ export function gcodeMetricRange(
     case 'lineWidth': return ranges.lineWidth
     case 'volumetric': return ranges.volumetric
     case 'fanSpeed': return ranges.fanSpeed
+    case 'auxFanSpeed': return ranges.auxFanSpeed
+    case 'layerTime': return ranges.layerTime
     case 'temperature': return ranges.temperature
   }
+}
+
+type LinearRGB = readonly [number, number, number]
+
+/** What a categorical view reads per segment, and the colour of each value; a value without one draws grey. */
+function categoryColors(
+  source: GcodeMetricSource,
+  mode: GcodeViewMode,
+  filamentColors: GcodeFilamentColors
+): { values: ArrayLike<number>; colors: ReadonlyMap<number, LinearRGB> } {
+  if (mode === 'filament') {
+    return {
+      values: source.extrusionFilaments,
+      colors: new Map(Object.entries(filamentColors).map(([filament, hex]) => [Number(filament), linearRGB(hex)]))
+    }
+  }
+  if (mode === 'object') {
+    const ids = source.objectLabelIds
+    return { values: source.extrusionObjectIds, colors: new Map(ids.map((id, index) => [id, linearRGB(gcodeObjectColor(index, ids.length))])) }
+  }
+  return { values: source.extrusionRoles, colors: new Map(buildRoleRGB().map((rgb, role) => [role, rgb])) }
+}
+
+/** Height and radius of the toolhead pointer, in mm: small beside a part, findable on a full plate. */
+const TOOLHEAD_POINTER_HEIGHT = 6
+const TOOLHEAD_POINTER_RADIUS = 1.6
+
+/**
+ * The pointer that marks the move under the slider: a cone whose tip rests on the move's end.
+ *
+ * Drawn over the print (no depth test) because the move it marks is usually inside the part, where a
+ * depth-tested pointer would be buried by the layers around it. Hidden until the readout asks for it.
+ */
+function buildToolheadPointer(): THREE.Mesh {
+  const geometry = new THREE.ConeGeometry(TOOLHEAD_POINTER_RADIUS, TOOLHEAD_POINTER_HEIGHT, 16)
+  // A cone points along +Y; the print's up is +Z. Turn the tip down and lift it onto the origin.
+  geometry.rotateX(-Math.PI / 2)
+  geometry.translate(0, 0, TOOLHEAD_POINTER_HEIGHT / 2)
+  // An EMPTY bounding box on purpose: the caller frames the camera on this group's bounds, and a
+  // pointer waiting at the origin must not stretch them toward the plate's corner.
+  geometry.boundingBox = new THREE.Box3()
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), TOOLHEAD_POINTER_HEIGHT)
+  const material = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthTest: false })
+  const pointer = new THREE.Mesh(geometry, material)
+  pointer.renderOrder = 10
+  pointer.frustumCulled = false
+  pointer.visible = false
+  return pointer
 }
 
 const WELD_EPSILON = 1e-3 // mm; endpoints of one path come from the same parsed values
@@ -1086,6 +1677,7 @@ function buildExtrusionGeometry(parsed: ParsedGcodeLayers): ExtrusionGeometryBui
   const widths = parsed.extrusionWidths
   const heights = parsed.extrusionHeights
   const roles = parsed.extrusionRoles
+  const filaments = parsed.extrusionFilaments
   const segCount = pos.length / 6 // 2 vertices (6 floats) per segment
   const P = PROFILE.length
 
@@ -1110,13 +1702,16 @@ function buildExtrusionGeometry(parsed: ParsedGcodeLayers): ExtrusionGeometryBui
       if (len < DEGENERATE_SEGMENT_LENGTH) { weldedFromPrev = false; continue }
       const nx = -segDy / len, ny = segDx / len // perpendicular unit (in the bed plane)
 
-      // Does the NEXT segment continue this path? (Shared endpoint, same feature/height, a near
+      // Does the NEXT segment continue this path? (Shared endpoint, same feature/filament/height, a near
       // width, and a joint shallow enough to miter.) If so, the shared ring is emitted once with
       // the mitered perp and reused: the tube stays continuous instead of leaving a wedge gap
       // at the bend; a small width change tapers smoothly through the averaged joint ring.
       if (seg + 1 < endSeg) {
         const n = (seg + 1) * 6
+        // The filament counts too: a legend row can hide one filament, and a ring shared with the
+        // next one would stretch between a drawn bead and a hidden one.
         const sameAttrs = roles[seg + 1] === roles[seg] &&
+          filaments[seg + 1] === filaments[seg] &&
           Math.abs(widths[seg + 1]! - widths[seg]!) < WELD_WIDTH_TOLERANCE &&
           Math.abs(heights[seg + 1]! - heights[seg]!) < 1e-6
         const sharedPoint = Math.abs(pos[n]! - bx) < WELD_EPSILON &&
@@ -1245,7 +1840,7 @@ function buildExtrusionGeometry(parsed: ParsedGcodeLayers): ExtrusionGeometryBui
       const bot = az - layerHeight
       const rgb = roleRGB[roles[seg]!] ?? roleRGB[0]!
       cr = rgb[0]; cg = rgb[1]; cb = rgb[2]
-      macroUp = WALL_ROLES.has(roles[seg]!) ? 0 : 1
+      macroUp = beadMacroUp(roles[seg]!)
 
       // Joint decision from pass 1 (identical by construction).
       const weldNext = jointWeld[seg] === 1
@@ -1279,7 +1874,7 @@ function buildExtrusionGeometry(parsed: ParsedGcodeLayers): ExtrusionGeometryBui
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
   geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3, true))
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3, true))
-  geometry.setAttribute('aMacroUp', new THREE.BufferAttribute(macroUps, 1))
+  geometry.setAttribute('aBeadFlags', new THREE.BufferAttribute(macroUps, 1))
   geometry.setIndex(new THREE.BufferAttribute(indices, 1))
   segmentVertexStart[segCount] = vCount
   return {
@@ -1457,9 +2052,12 @@ export function buildLayeredGcodePreview(parsed: ParsedGcodeLayers): LayeredGcod
     return { kind, mesh, material, layerIndexEnd: built.layerIndexEnd, markerCount: built.markerCount }
   })
 
+  const toolhead = buildToolheadPointer()
   for (const mesh of layerMeshes) group.add(mesh)
   group.add(travel)
   group.add(wipe)
+  // The pointer joins the group the first time it is asked for (`setVisibleLayers`), so a preview
+  // that never opens the move readout draws and frames exactly what it did before.
   for (const marker of markerMeshes) if (marker.markerCount > 0) group.add(marker.mesh)
 
   // Copy the small per-layer tables out of `parsed`: the closures below must not reference
@@ -1487,11 +2085,24 @@ export function buildLayeredGcodePreview(parsed: ParsedGcodeLayers): LayeredGcod
     extrusionFeedrates: parsed.extrusionFeedrates,
     extrusionVolumetric: parsed.extrusionVolumetric,
     extrusionFanSpeeds: parsed.extrusionFanSpeeds,
+    extrusionAuxFanSpeeds: parsed.extrusionAuxFanSpeeds,
+    extrusionFilaments: parsed.extrusionFilaments,
+    extrusionObjectIds: parsed.extrusionObjectIds,
+    objectLabelIds: parsed.stats.objectLabelIds,
     extrusionTemperatures: parsed.extrusionTemperatures,
     travelFeedrates: parsed.travelFeedrates,
     travelKinds: parsed.travelKinds,
+    extrusionLayerEnd: parsed.extrusionLayerEnd,
+    layerSeconds: parsed.stats.layerSeconds,
     ranges: parsed.ranges
   }
+  // What the move readout reads beyond the metrics above: the nozzle per segment, and where each
+  // drawn move ENDS. The end points are a packed copy made here, while `parsed` still holds the
+  // positions, because those are freed on upload: 6 bytes a segment instead of pinning 24.
+  const extrusionNozzles = parsed.extrusionNozzles
+  const extrusionEnds = packSegmentEnds(parsed.extrusionPositions)
+  const travelEnds = packSegmentEnds(parsed.travelPositions)
+  const wipeEnds = packSegmentEnds(parsed.wipePositions)
   const { segmentVertexStart } = build
   const extrusionColorAttribute = extrusionGeometry.getAttribute('color') as THREE.BufferAttribute
   const extrusionColors = extrusionColorAttribute.array as Uint8Array
@@ -1500,11 +2111,15 @@ export function buildLayeredGcodePreview(parsed: ParsedGcodeLayers): LayeredGcod
   /**
    * Repaint both colour buffers for a scheme. O(segments), no allocation per segment.
    *
-   * Feature type is categorical (a role indexes the palette); every other mode reads its metric
-   * and interpolates the range ramp. Travel takes the same ramp ONLY in the Speed view, which is
+   * Feature, filament and object are categorical (a value looks up its colour); every other mode
+   * reads its metric and interpolates the range ramp. Travel takes the same ramp ONLY in the Speed view, which is
    * BambuStudio's rule (`LegacyRenderer.cpp:2009-2010`) and the reason travel needs its own colours.
    */
-  const paintViewMode = (mode: GcodeViewMode, showTravel: boolean, options?: { extrusion?: boolean }): void => {
+  const paintViewMode = (
+    mode: GcodeViewMode,
+    showTravel: boolean,
+    options?: { extrusion?: boolean; filamentColors?: GcodeFilamentColors }
+  ): void => {
     // `extrusion: false` skips the extrusion half. Only the initial build passes it, because
     // `buildExtrusionGeometry` has just written those colours from the same role palette; repainting
     // them is a full pass over every segment (~25ms on a 460k-segment plate) plus a needless
@@ -1520,20 +2135,30 @@ export function buildLayeredGcodePreview(parsed: ParsedGcodeLayers): LayeredGcod
     // and removing it took a repaint from ~140ms to ~25ms on a 460k-segment plate; the tuple was
     // worth about 5ms of that.)
     if (paintExtrusion) {
-      const roleRGB = buildRoleRGB()
+      const category = values && range ? null : categoryColors(metricSource, mode, options?.filamentColors ?? {})
+      const unknownRGB = linearRGB(GCODE_RANGE_OUT_OF_RANGE_COLOR)
+      // Neighbouring segments usually share a value (a whole layer has one layer time, a whole
+      // feature one fan speed), so the ramp is asked only when the value changes. Measured on 2.94 M
+      // segments: Layer time, whose ramp takes two logarithms, repaints in under half the time.
+      let lastValue = Number.NaN
+      let lastHex = 0
       for (let seg = 0; seg < segmentCount; seg++) {
         const start = segmentVertexStart[seg]!
         const end = segmentVertexStart[seg + 1]!
         if (end <= start) continue
         let r: number, g: number, b: number
-        if (!values || !range) {
-          const rgb = roleRGB[metricSource.extrusionRoles[seg]!] ?? roleRGB[0]!
+        if (category || !values || !range) {
+          const rgb = category?.colors.get(category.values[seg]!) ?? unknownRGB
           r = rgb[0]; g = rgb[1]; b = rgb[2]
         } else {
-          const hex = rangeColorAt(range, values[seg]!)
-          r = SRGB_TO_LINEAR_BYTE[(hex >> 16) & 0xff]!
-          g = SRGB_TO_LINEAR_BYTE[(hex >> 8) & 0xff]!
-          b = SRGB_TO_LINEAR_BYTE[hex & 0xff]!
+          const value = values[seg]!
+          if (value !== lastValue) {
+            lastValue = value
+            lastHex = rangeColorAt(range, value)
+          }
+          r = SRGB_TO_LINEAR_BYTE[(lastHex >> 16) & 0xff]!
+          g = SRGB_TO_LINEAR_BYTE[(lastHex >> 8) & 0xff]!
+          b = SRGB_TO_LINEAR_BYTE[lastHex & 0xff]!
         }
         for (let v = start; v < end; v++) {
           const o = v * 3
@@ -1625,6 +2250,11 @@ export function buildLayeredGcodePreview(parsed: ParsedGcodeLayers): LayeredGcod
     return low
   }
 
+  let hiddenLines: GcodeHiddenLines = {}
+  const isSegmentHidden = (segment: number): boolean =>
+    (hiddenLines.features?.has(metricSource.extrusionRoles[segment]!) ?? false)
+    || (hiddenLines.filaments?.has(metricSource.extrusionFilaments[segment]!) ?? false)
+
   // BambuStudio's slider is a filtered chronological segment list. Keep one cached list per
   // layer/visibility combination so dragging only performs binary searches and draw-range edits.
   const visibleMoveIds = new Map<string, number[]>()
@@ -1645,7 +2275,7 @@ export function buildLayeredGcodePreview(parsed: ParsedGcodeLayers): LayeredGcod
     let previousIndexEnd = clamped > 0 ? layerIndexEnd[clamped - 1]! : 0
     for (let segment = extrusionStart; segment < extrusionEnd; segment++) {
       const indexEnd = segmentIndexEnd[segment]!
-      if (indexEnd > previousIndexEnd) moves.push(extrusionMoveIds[segment]!)
+      if (indexEnd > previousIndexEnd && !isSegmentHidden(segment)) moves.push(extrusionMoveIds[segment]!)
       previousIndexEnd = indexEnd
     }
     if (includeTravel) {
@@ -1663,15 +2293,78 @@ export function buildLayeredGcodePreview(parsed: ParsedGcodeLayers): LayeredGcod
     return moves
   }
 
+  const setHidden: LayeredGcodePreview['setHidden'] = (hidden) => {
+    hiddenLines = hidden
+    visibleMoveIds.clear()
+    const attribute = extrusionGeometry.getAttribute('aBeadFlags') as THREE.BufferAttribute
+    // Freed on upload like the other static buffers, and quick to work out again from the roles, so
+    // a preview nobody hides anything in does not keep a byte per vertex for it.
+    const flags = (attribute.array as Uint8Array | null) ?? new Uint8Array(attribute.count)
+    for (let segment = 0; segment < segmentCount; segment++) {
+      const macroUp = beadMacroUp(metricSource.extrusionRoles[segment]!)
+      flags.fill(isSegmentHidden(segment) ? macroUp + BEAD_HIDDEN : macroUp, segmentVertexStart[segment]!, segmentVertexStart[segment + 1]!)
+    }
+    attribute.array = flags
+    attribute.needsUpdate = true
+  }
+
   const layerMoveCount: LayeredGcodePreview['moveCount'] = (layer, options) => layerMoves(layer, options).length
+
+  /** How many of a layer's moves the slider shows: all of them unless `moveEnd` cuts the layer short. */
+  const shownMoveCount = (moves: readonly number[], moveEnd: number | undefined): number =>
+    moveEnd === undefined ? moves.length : Math.max(0, Math.min(moves.length, Math.floor(moveEnd)))
+
+  /** The segment of a layer's sorted id range that carries `moveId`, or -1. */
+  const segmentWithMoveId = (ids: Uint32Array, layerEnd: readonly number[], layer: number, moveId: number): number => {
+    const start = (layer > 0 ? layerEnd[layer - 1]! : 0) / 2
+    const end = (layerEnd[layer] ?? 0) / 2
+    const segment = upperBoundMoveId(ids, start, end, moveId) - 1
+    return segment >= start && ids[segment] === moveId ? segment : -1
+  }
+
+  const movePoint = { x: 0, y: 0, z: 0 }
+  const moveAt: LayeredGcodePreview['moveAt'] = (layer, options) => {
+    const clamped = Math.max(0, Math.min(layer, layerCount - 1))
+    const moves = layerMoves(clamped, options)
+    const moveId = moves[shownMoveCount(moves, options?.moveEnd) - 1]
+    if (moveId === undefined) return null
+
+    const extrusion = segmentWithMoveId(extrusionMoveIds, extrusionLayerEnd, clamped, moveId)
+    if (extrusion >= 0) {
+      readSegmentEnd(extrusionEnds, extrusion, movePoint)
+      const nozzle = extrusionNozzles[extrusion]!
+      return {
+        kind: 'extrusion', x: movePoint.x, y: movePoint.y, z: movePoint.z,
+        speed: metricSource.extrusionFeedrates[extrusion]!,
+        role: metricSource.extrusionRoles[extrusion]!,
+        layerHeight: metricSource.extrusionHeights[extrusion]!,
+        width: metricSource.extrusionWidths[extrusion]!,
+        flow: metricSource.extrusionVolumetric[extrusion]!,
+        filament: metricSource.extrusionFilaments[extrusion]!,
+        nozzle: nozzle === GCODE_NO_NOZZLE ? null : nozzle
+      }
+    }
+    const notPrinted = { role: null, layerHeight: null, width: null, flow: null, filament: null, nozzle: null }
+    const travelSegment = segmentWithMoveId(travelMoveIds, travelLayerEnd, clamped, moveId)
+    if (travelSegment >= 0) {
+      readSegmentEnd(travelEnds, travelSegment, movePoint)
+      return { kind: 'travel', x: movePoint.x, y: movePoint.y, z: movePoint.z, speed: metricSource.travelFeedrates[travelSegment]!, ...notPrinted }
+    }
+    const wipeSegment = segmentWithMoveId(wipeMoveIds, wipeLayerEnd, clamped, moveId)
+    if (wipeSegment < 0) return null
+    readSegmentEnd(wipeEnds, wipeSegment, movePoint)
+    return { kind: 'wipe', x: movePoint.x, y: movePoint.y, z: movePoint.z, speed: null, ...notPrinted }
+  }
 
   const setVisibleLayers: LayeredGcodePreview['setVisibleLayers'] = (topLayer, options) => {
     const clamped = Math.max(0, Math.min(topLayer, layerCount - 1))
-    const single = options?.single ?? false
+    const bottom = Math.max(0, Math.min(options?.bottomLayer ?? 0, clamped))
     const moves = layerMoves(clamped, options)
-    const requestedMoveEnd = options?.moveEnd === undefined
-      ? moves.length
-      : Math.max(0, Math.min(moves.length, Math.floor(options.moveEnd)))
+    const requestedMoveEnd = shownMoveCount(moves, options?.moveEnd)
+    const toolheadMove = options?.toolhead ? moveAt(clamped, options) : null
+    if (toolheadMove && !toolhead.parent) group.add(toolhead)
+    toolhead.visible = toolheadMove !== null
+    if (toolheadMove) toolhead.position.set(toolheadMove.x, toolheadMove.y, toolheadMove.z)
     const moveCutoff = requestedMoveEnd >= moves.length ? Number.POSITIVE_INFINITY : moves[requestedMoveEnd - 1] ?? -1
     // Where the TOP layer should stop, in the global index space (the within-layer scrub).
     const topLayerStart = clamped > 0 ? layerIndexEnd[clamped - 1]! : 0
@@ -1683,12 +2376,12 @@ export function buildLayeredGcodePreview(parsed: ParsedGcodeLayers): LayeredGcod
     const topEnd = visibleExtrusionEnd > extrusionSegmentStart
       ? segmentIndexEnd[visibleExtrusionEnd - 1]!
       : topLayerStart
-    // Visibility per layer instead of one draw range: below the top they are whole, the top one is
-    // truncated, and `single` shows only the top. A hidden mesh is not submitted OR sorted, so this
+    // Visibility per layer instead of one draw range: from the bottom layer up they are
+    // whole, and the top one is truncated. A hidden mesh is not submitted OR sorted, so this
     // is also what keeps the front-to-back ordering meaningful while scrubbing.
     for (const mesh of layerMeshes) {
       const layer = mesh.userData.layer as number
-      if (layer > clamped || (single && layer !== clamped)) {
+      if (layer > clamped || layer < bottom) {
         mesh.visible = false
         continue
       }
@@ -1707,10 +2400,7 @@ export function buildLayeredGcodePreview(parsed: ParsedGcodeLayers): LayeredGcod
       // not against the top layer). Showing only the top layer's travel, as this did while the
       // flag had no caller, hid the thing travel is looked at for: where the head goes between
       // the parts of a print, which is a question about the print and not about one layer.
-      // `single` still isolates one layer, because that is what the mode means.
-      const travelStart = single
-        ? (clamped > 0 ? travelLayerEnd[clamped - 1]! : 0)
-        : 0
+      const travelStart = bottom > 0 ? travelLayerEnd[bottom - 1]! : 0
       const fullTravelEnd = travelLayerEnd[clamped] ?? 0
       const topTravelSegmentStart = (clamped > 0 ? travelLayerEnd[clamped - 1]! : 0) / 2
       const topTravelSegmentEnd = fullTravelEnd / 2
@@ -1728,7 +2418,7 @@ export function buildLayeredGcodePreview(parsed: ParsedGcodeLayers): LayeredGcod
     // the kind exists on screen, the slider decides which layers of it are drawn.
     const markers = options?.markers
     if (markers?.wipe) {
-      const wipeStart = single ? (clamped > 0 ? wipeLayerEnd[clamped - 1]! : 0) : 0
+      const wipeStart = bottom > 0 ? wipeLayerEnd[bottom - 1]! : 0
       const fullWipeEnd = wipeLayerEnd[clamped] ?? 0
       const topWipeSegmentStart = (clamped > 0 ? wipeLayerEnd[clamped - 1]! : 0) / 2
       const topWipeSegmentEnd = fullWipeEnd / 2
@@ -1747,7 +2437,7 @@ export function buildLayeredGcodePreview(parsed: ParsedGcodeLayers): LayeredGcod
         marker.mesh.visible = false
         continue
       }
-      const markerStart = single ? (clamped > 0 ? marker.layerIndexEnd[clamped - 1]! : 0) : 0
+      const markerStart = bottom > 0 ? marker.layerIndexEnd[bottom - 1]! : 0
       const markerEnd = marker.layerIndexEnd[clamped] ?? 0
       marker.mesh.visible = markerEnd > markerStart
       marker.mesh.geometry.setDrawRange(markerStart, Math.max(0, markerEnd - markerStart))
@@ -1760,8 +2450,16 @@ export function buildLayeredGcodePreview(parsed: ParsedGcodeLayers): LayeredGcod
     object: group,
     layerCount,
     setVisibleLayers,
-    setViewMode: (mode, options) => paintViewMode(mode, options?.showTravel ?? false),
+    setViewMode: (mode, options) => paintViewMode(mode, options?.showTravel ?? false, { filamentColors: options?.filamentColors }),
+    setLayerTimes: (layerSeconds) => {
+      metricSource.layerSeconds = layerSeconds
+      // A copy: `parsed.ranges` is also what the caller keeps for its legend.
+      metricSource.ranges = { ...metricSource.ranges, layerTime: layerTimeValueRange(layerSeconds) }
+      metricSource.layerSecondsBySegment = undefined
+    },
+    setHidden,
     moveCount: layerMoveCount,
+    moveAt,
     layerZ: (layer: number) => layerZ[Math.max(0, Math.min(layer, layerCount - 1))] ?? 0,
     dispose: () => {
       // The layer geometries share the source's attributes, so disposing the source releases the
@@ -1770,6 +2468,8 @@ export function buildLayeredGcodePreview(parsed: ParsedGcodeLayers): LayeredGcod
       extrusionGeometry.dispose()
       travelGeometry.dispose()
       wipeGeometry.dispose()
+      toolhead.geometry.dispose()
+      ;(toolhead.material as THREE.Material).dispose()
       material.dispose()
       ;(travel.material as THREE.Material).dispose()
       ;(wipe.material as THREE.Material).dispose()

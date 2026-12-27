@@ -4,10 +4,11 @@
  * Import parsers retain RGBA in triangle-corner order. This module turns those pixels/vertex
  * colours into a small deterministic palette, then authors the same `paint_color` codes the editor
  * brush uses. Undefined/transparent corners inherit the object's base filament. Clustering works
- * on an 8-bit weighted histogram rather than every corner independently, keeping a million-face
- * model from multiplying the k-means workload by repeated colours.
+ * on the distinct 8-bit colours rather than every corner independently, keeping a million-face
+ * model from multiplying the workload by repeated colours.
  */
 import type { ImportedMesh } from './imported-mesh.js'
+import { clusterColors, MAX_SOURCE_COLORS } from './source-color-cluster.js'
 import { encodePaintTree, type PaintTreeNode } from './triangle-paint-codec.js'
 
 export interface SourceColorCluster {
@@ -33,7 +34,7 @@ export interface QuantizedSourceColors {
  * sub-triangle boundaries, while moving model vertices during colour import would change the part.
  */
 export function smoothQuantizedTextureColors(
-  mesh: Pick<ImportedMesh, 'indices'>,
+  mesh: { indices: ArrayLike<number> },
   quantized: QuantizedSourceColors,
   level: number
 ): QuantizedSourceColors {
@@ -83,7 +84,8 @@ interface HistogramColor {
   corners: number[]
 }
 
-function labelsPerWholeFace(labels: readonly number[]): number[] | null {
+/** One label per face, or null when any face carries more than one (per-corner colours). */
+export function labelsPerWholeFace(labels: readonly number[]): number[] | null {
   const faces: number[] = []
   for (let offset = 0; offset < labels.length; offset += 3) {
     const first = labels[offset]!
@@ -93,7 +95,7 @@ function labelsPerWholeFace(labels: readonly number[]): number[] | null {
   return faces
 }
 
-function adjacentFaces(indices: readonly number[]): Array<Set<number>> {
+function adjacentFaces(indices: ArrayLike<number>): Array<Set<number>> {
   const neighbours = Array.from({ length: indices.length / 3 }, () => new Set<number>())
   const edgeOwners = new Map<string, number[]>()
   for (let offset = 0; offset < indices.length; offset += 3) {
@@ -115,30 +117,16 @@ function adjacentFaces(indices: readonly number[]): Array<Set<number>> {
   return neighbours
 }
 
-/**
- * Cluster a triangle-corner RGBA sidecar into 1..32 deterministic source colours.
- *
- * Alpha values at or below BambuStudio's 10/255 threshold remain undefined. Gamma correction is
- * optional and defaults off, matching `gamma_correct_in_import_obj`.
- */
-export function quantizeTriangleCornerColors(
-  rgba: ArrayLike<number>,
-  requestedColors: number,
-  options: { gammaCorrect?: boolean } = {}
-): QuantizedSourceColors {
-  if (rgba.length % 4 !== 0) throw new Error('Triangle-corner colours must contain RGBA values')
-  if (!Number.isInteger(requestedColors) || requestedColors < 1 || requestedColors > 32) {
-    throw new Error('Source colour count must be between 1 and 32')
-  }
-
-  const labels = new Array<number>(rgba.length / 4).fill(-1)
-  const histogram = new Map<string, HistogramColor>()
-  for (let corner = 0; corner < labels.length; corner += 1) {
+/** The distinct opaque colours of a corner sidecar, each with the corners that carry it. */
+function sourceColorHistogram(rgba: ArrayLike<number>, gammaCorrect: boolean | undefined): HistogramColor[] {
+  const histogram = new Map<number, HistogramColor>()
+  for (let corner = 0; corner * 4 < rgba.length; corner += 1) {
     const offset = corner * 4
+    // BambuStudio treats alpha at or below 10/255 as "no colour here".
     if (clamp01(rgba[offset + 3] ?? 0) <= 10 / 255) continue
     const rgb = [rgba[offset] ?? 0, rgba[offset + 1] ?? 0, rgba[offset + 2] ?? 0]
-      .map((value) => toByte(options.gammaCorrect ? Math.pow(clamp01(value), 1 / 2.2) : value)) as [number, number, number]
-    const key = rgb.join(',')
+      .map((value) => toByte(gammaCorrect ? Math.pow(clamp01(value), 1 / 2.2) : value)) as [number, number, number]
+    const key = (rgb[0] << 16) | (rgb[1] << 8) | rgb[2]
     const entry = histogram.get(key)
     if (entry) {
       entry.count += 1
@@ -147,30 +135,57 @@ export function quantizeTriangleCornerColors(
       histogram.set(key, { rgb, count: 1, corners: [corner] })
     }
   }
-  const colors = [...histogram.values()]
+  return [...histogram.values()]
+}
+
+/**
+ * How many distinct opaque colours a corner sidecar holds, which is the most a palette can keep.
+ *
+ * @param limit Stop counting here; callers only need to know whether the model has at least this many.
+ */
+export function countSourceColors(rgba: ArrayLike<number>, limit = MAX_SOURCE_COLORS): number {
+  const seen = new Set<number>()
+  for (let offset = 0; offset + 3 < rgba.length && seen.size < limit; offset += 4) {
+    if (clamp01(rgba[offset + 3] ?? 0) <= 10 / 255) continue
+    seen.add((toByte(rgba[offset] ?? 0) << 16) | (toByte(rgba[offset + 1] ?? 0) << 8) | toByte(rgba[offset + 2] ?? 0))
+  }
+  return seen.size
+}
+
+/**
+ * Cluster a triangle-corner RGBA sidecar into a deterministic palette of 1 to 96 source colours.
+ *
+ * Alpha values at or below BambuStudio's 10/255 threshold remain undefined. Gamma correction is
+ * optional and defaults off, matching `gamma_correct_in_import_obj`. The palette is ordered by how
+ * much of the model each colour covers, largest first. Grouping lives in `source-color-cluster.ts`.
+ *
+ * @param requestedColors A count, or `'auto'` for the fewest colours that stay close to the source.
+ */
+export function quantizeTriangleCornerColors(
+  rgba: ArrayLike<number>,
+  requestedColors: number | 'auto',
+  options: { gammaCorrect?: boolean } = {}
+): QuantizedSourceColors {
+  if (rgba.length % 4 !== 0) throw new Error('Triangle-corner colours must contain RGBA values')
+  const isValidCount = requestedColors === 'auto'
+    || (Number.isInteger(requestedColors) && requestedColors >= 1 && requestedColors <= MAX_SOURCE_COLORS)
+  if (!isValidCount) throw new Error(`Source colour count must be between 1 and ${MAX_SOURCE_COLORS}`)
+
+  const labels = new Array<number>(rgba.length / 4).fill(-1)
+  const colors = sourceColorHistogram(rgba, options.gammaCorrect)
   if (colors.length === 0) return { clusters: [], labels }
 
-  const count = Math.min(requestedColors, colors.length)
-  let centers = initialCenters(colors, count)
-  let assignments = new Array<number>(colors.length).fill(0)
-  for (let iteration = 0; iteration < 100; iteration += 1) {
-    assignments = colors.map((color) => nearestCenter(color.rgb, centers))
-    const next = recomputeCenters(colors, assignments, centers)
-    const movement = next.reduce((total, center, index) => total + colorDistance(center, centers[index]!), 0)
-    centers = next
-    if (movement < 0.25) break
-  }
+  const palette = clusterColors(colors.map((color) => color.rgb), requestedColors)
+  const counts = new Array<number>(palette.centers.length).fill(0)
+  palette.assignments.forEach((cluster, index) => { counts[cluster]! += colors[index]!.count })
 
-  const counts = new Array<number>(centers.length).fill(0)
-  assignments.forEach((cluster, index) => { counts[cluster] = (counts[cluster] ?? 0) + colors[index]!.count })
-  const order = centers.map((center, index) => ({ center, count: counts[index] ?? 0, index }))
-    .sort((left, right) => right.count - left.count
-      || left.center[0] - right.center[0]
-      || left.center[1] - right.center[1]
-      || left.center[2] - right.center[2])
+  // A centre nothing ended up nearest to is not a colour of this model.
+  const order = palette.centers.map((center, index) => ({ center, count: counts[index]!, index }))
+    .filter((entry) => entry.count > 0)
+    .sort((left, right) => right.count - left.count || compareRgb(left.center, right.center))
   const remap = new Map(order.map((entry, index) => [entry.index, index]))
   colors.forEach((color, index) => {
-    const cluster = remap.get(assignments[index]!)!
+    const cluster = remap.get(palette.assignments[index]!)!
     for (const corner of color.corners) labels[corner] = cluster
   })
   return {
@@ -206,51 +221,6 @@ export function buildImportedColorPaint(
     triangles[offset / 3] = encodePaintTree(paintTreeForTriangle(mesh, offset, states))
   }
   return triangles
-}
-
-function initialCenters(colors: readonly HistogramColor[], count: number): Array<[number, number, number]> {
-  const ranked = [...colors].sort((left, right) => right.count - left.count || compareRgb(left.rgb, right.rgb))
-  const centers: Array<[number, number, number]> = [[...ranked[0]!.rgb]]
-  while (centers.length < count) {
-    const next = ranked.reduce((best, color) => {
-      const score = Math.min(...centers.map((center) => colorDistance(color.rgb, center))) * color.count
-      return score > best.score ? { color, score } : best
-    }, { color: ranked[0]!, score: -1 })
-    centers.push([...next.color.rgb])
-  }
-  return centers
-}
-
-function recomputeCenters(
-  colors: readonly HistogramColor[],
-  assignments: readonly number[],
-  previous: readonly [number, number, number][]
-): Array<[number, number, number]> {
-  return previous.map((fallback, cluster) => {
-    const sum = [0, 0, 0]
-    let weight = 0
-    colors.forEach((color, index) => {
-      if (assignments[index] !== cluster) return
-      weight += color.count
-      for (let channel = 0; channel < 3; channel += 1) {
-        sum[channel] = (sum[channel] ?? 0) + color.rgb[channel]! * color.count
-      }
-    })
-    return weight === 0 ? [...fallback] : sum.map((channel) => Math.round(channel / weight)) as [number, number, number]
-  })
-}
-
-function nearestCenter(rgb: readonly number[], centers: readonly [number, number, number][]): number {
-  let best = 0
-  let bestDistance = Number.POSITIVE_INFINITY
-  centers.forEach((center, index) => {
-    const distance = colorDistance(rgb, center)
-    if (distance < bestDistance) {
-      best = index
-      bestDistance = distance
-    }
-  })
-  return best
 }
 
 function paintTreeForTriangle(
@@ -297,7 +267,6 @@ function largestTriangleAngleVertex(mesh: Pick<ImportedMesh, 'positions' | 'indi
 const leaf = (state: number): PaintTreeNode => ({ kind: 'leaf', state })
 const subtract = (a: readonly number[], b: readonly number[]): number[] => a.map((value, index) => value - (b[index] ?? 0))
 const dot = (a: readonly number[], b: readonly number[]): number => a.reduce((sum, value, index) => sum + value * (b[index] ?? 0), 0)
-const colorDistance = (a: readonly number[], b: readonly number[]): number => a.reduce((sum, value, index) => sum + (value - (b[index] ?? 0)) ** 2, 0)
 const compareRgb = (a: readonly number[], b: readonly number[]): number => a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!
 const clamp01 = (value: number): number => Math.max(0, Math.min(1, value))
 const toByte = (value: number): number => Math.round(clamp01(value) * 255)

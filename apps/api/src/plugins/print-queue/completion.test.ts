@@ -201,3 +201,19 @@ test('a dispatcher retry of a failed queue dispatch is still matched to its item
   await handlers().onStarted({ jobId: 'd-failed', printer, jobName: 'plate.gcode.3mf' })
   assert.ok(lookups[0]?.status.in.includes('failed'))
 })
+
+test('a dispatch refused only because the printer was busy goes back to waiting, and a retry takes it again', async () => {
+  const moves: Array<{ where: Record<string, unknown>; data: Record<string, unknown> }> = []
+  stub(printerManager, 'getWorkspaceId', () => 'workspace-1')
+  stub(rootPrisma.queueItem, 'updateMany', async (args: { where: Record<string, unknown>; data: Record<string, unknown> }) => { moves.push(args); return { count: 1 } })
+  const event = { jobId: 'd-busy', printerId: 'printer-1' }
+
+  await handlers().onRefusedBusy(event)
+  // A listing in between may have marked it failed, which a busy printer must not cost it.
+  assert.deepEqual(moves[0]?.where, { workspaceId: 'workspace-1', lastDispatchJobId: 'd-busy', status: { in: ['dispatching', 'failed'] } })
+  assert.deepEqual(moves[0]?.data, { status: 'queued', lastResult: null, lastFinishedAt: null })
+
+  await handlers().onRetried(event)
+  assert.deepEqual(moves[1]?.where.status, { in: ['queued'] })
+  assert.equal(moves[1]?.data.status, 'dispatching')
+})

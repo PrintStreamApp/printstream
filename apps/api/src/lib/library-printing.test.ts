@@ -5,11 +5,11 @@ import { afterEach, beforeEach, mock, test } from 'node:test'
 import { randomUUID } from 'node:crypto'
 import { rm } from 'node:fs/promises'
 import path from 'node:path'
-import { printFromLibrarySchema } from '@printstream/shared'
+import { partialWithoutDefaults, printFromLibrarySchema } from '@printstream/shared'
 import { THREE_MF_INDEX_PARSER_VERSION } from '@printstream/shared/three-mf'
 import type { PrintDispatchJob, PrintFromLibrary, Printer } from '@printstream/shared'
 import { bridgeSessionManager } from './bridge-session-manager.js'
-import { enqueueLibraryPrint, validateLibraryPrint } from './library-printing.js'
+import { enqueueLibraryPrint, resolveLibraryPrintSource, validateLibraryPrint } from './library-printing.js'
 import { printDispatcher } from './print-dispatcher.js'
 import { printerManager } from './printer-manager.js'
 import { prisma, rootPrisma } from './prisma.js'
@@ -81,11 +81,14 @@ for (const selection of [
         skipObjects: input.skipObjects,
         skipInstances: input.skipInstances
       })
+      // The snapshot being printed names no project, so these can only come from the history job.
+      assert.equal(input.sourceProjectFileId, 'project-snapshot')
+      assert.equal(input.sliceSettingsJson, '{"slicerName":"Bambu Studio"}')
       return makeJob()
     }
 
     // Match the route's partial request schema before invoking its real orchestration.
-    const overrides = printFromLibrarySchema.omit({ fileId: true, printerId: true }).partial().parse({
+    const overrides = partialWithoutDefaults(printFromLibrarySchema.omit({ fileId: true, printerId: true })).parse({
       plate: 3,
       ...selection
     })
@@ -99,7 +102,9 @@ for (const selection of [
         useAms: true,
         bedLevel: true,
         plate: 3,
-        amsMapping: null
+        amsMapping: null,
+        sourceProjectFileId: 'project-snapshot',
+        sliceSettingsJson: '{"slicerName":"Bambu Studio"}'
       },
       overrides,
       workspaceId: 'workspace-1',
@@ -212,6 +217,28 @@ test('validateLibraryPrint runs the pre-flight checks but never dispatches', asy
 
   await validateLibraryPrint(makePrintInput(), 'workspace-1') // resolves, all checks pass
   assert.equal(dispatched, false) // ...and it never starts a real print
+})
+
+test('a print pinned to replaced bytes prints the archived version holding them, or nothing', async () => {
+  // The print queue pins what it was given: another slice under the same name must not change it.
+  stub(prisma.libraryFile, 'findFirst', async () => makeLibraryFile({ id: 'file-1', storedPath: 'second-slice', snapshotKey: null }))
+  const version = {
+    id: 'version-1', workspaceId: 'workspace-1', libraryFileId: 'file-1', ownerBridgeId: 'bridge-1', name: 'part.gcode',
+    storedPath: 'first-slice', sizeBytes: 45, kind: 'gcode', sourceTagSnapshotJson: null
+  }
+  stub(prisma.libraryFileVersion, 'findFirst', (async (query: { where: { storedPath: string } }) => (
+    query.where.storedPath === version.storedPath ? version : null
+  )) as never)
+  bridgeSessionManager.isConnected = (() => true) as typeof bridgeSessionManager.isConnected
+  const printed = async (storedPath?: string | null) => {
+    const source = await resolveLibraryPrintSource('file-1', 'workspace-1', storedPath)
+    return [source.fileId, source.id, source.storedPath]
+  }
+
+  assert.deepEqual(await printed('first-slice'), ['file-1', 'version-1', 'first-slice'])
+  assert.deepEqual(await printed('second-slice'), ['file-1', 'file-1', 'second-slice'])
+  assert.deepEqual(await printed(null), ['file-1', 'file-1', 'second-slice'], 'an item queued before this was recorded')
+  await assert.rejects(printed('deleted-slice'), /Version not found/, 'never the file that took its place')
 })
 
 test('validateLibraryPrint surfaces a missing file', async () => {
@@ -444,7 +471,9 @@ test('dispatch preserves live source identity across snapshot deduplication and 
     await withWorkspaceRequestContext({ id: 'workspace-1', slug: 'test', name: 'Test' } as Parameters<typeof withWorkspaceRequestContext>[0], async () => {
       await enqueueLibraryPrint(makePrintInput(), 'workspace-1')
       prisma.libraryFile.findFirst = (async () => snapshot) as typeof prisma.libraryFile.findFirst
-      await enqueueLibraryPrint(makePrintInput(), 'workspace-1', 'original-file')
+      await enqueueLibraryPrint(makePrintInput(), 'workspace-1', {
+        sourceLibraryFileId: 'original-file', sourceProjectFileId: null, sliceSettingsJson: null
+      })
       await enqueueLibraryPrint(makePrintInput(), 'workspace-1')
     })
     assert.deepEqual(dispatched, [

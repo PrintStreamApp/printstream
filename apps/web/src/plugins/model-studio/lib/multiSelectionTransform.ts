@@ -10,7 +10,7 @@
  * rotation pivots on the selection's minimum enclosing sphere centre (`m_cache.rotation_pivot`,
  * a Bambu divergence from PrusaSlicer's AABB centre: Selection.cpp:2683) while translate/scale
  * pivot on the selection AABB centre (`m_cache.dragging_center`). Studio also renders each gizmo
- * at its own pivot, which is why {@link selectionPivot} is mode-keyed.
+ * at its own pivot, and so do we (`selectionPivot.ts`).
  *
  * Deliberate divergences from Studio, both documented at the call site in `useEditorScene`:
  * no Alt "independent" mode (spin/scale each member about its own origin), and unselected
@@ -19,8 +19,8 @@
  */
 import * as THREE from 'three'
 
-/** A member's decomposed editor transform (outer-group position/scale + rotor rotation). */
-export interface SelectionMemberPose {
+/** The pose of the gizmo's proxy, a plain node. */
+export interface SelectionProxyPose {
   position: THREE.Vector3
   quaternion: THREE.Quaternion
   scale: THREE.Vector3
@@ -41,7 +41,7 @@ export type MultiTransformMode = 'translate' | 'rotate' | 'scale'
  * attach, so `start` is normally identity: computed generally anyway so a stale proxy state can
  * never read as a phantom transform.
  */
-export function selectionDeltaFromProxy(current: SelectionMemberPose, start: SelectionMemberPose): SelectionDelta {
+export function selectionDeltaFromProxy(current: SelectionProxyPose, start: SelectionProxyPose): SelectionDelta {
   const safe = (value: number): number => (Math.abs(value) < 1e-9 ? 1 : value)
   return {
     translation: current.position.clone().sub(start.position),
@@ -54,72 +54,38 @@ export function selectionDeltaFromProxy(current: SelectionMemberPose, start: Sel
   }
 }
 
-/**
- * A member's new pose under the selection delta, rigid-body about `pivot`:
- * - translate: same world displacement for every member (Studio `Selection::translate`);
- * - rotate: offset orbits the pivot AND the member's orientation composes with the rotation
- *   (`transform_instance_relative`, `T(pivot)·R·T(-pivot)` premultiplied), all axes, not just Z;
- * - scale: offsets push away from / pull toward the pivot while each member scales
- *   (`scale_and_translate`). Factors compose onto the outer-group scale, which our T·S·R group
- *   structure applies along WORLD axes: matching Studio's world-coordinates scale, where
- *   non-uniform factors on a multi-selection are explicitly allowed (a Bambu divergence).
- *
- * Composing a world rotation into the rotor quaternion is exact for uniformly-scaled members;
- * a non-uniformly scaled member gets the same approximation the single-object rotate gizmo
- * already makes (the decomposed form cannot represent the shear Studio's full matrices keep).
- */
-export function applySelectionDelta(
-  mode: MultiTransformMode,
-  start: SelectionMemberPose,
-  delta: SelectionDelta,
-  pivot: THREE.Vector3
-): SelectionMemberPose {
-  if (mode === 'translate') {
-    return {
-      position: start.position.clone().add(delta.translation),
-      quaternion: start.quaternion.clone(),
-      scale: start.scale.clone()
-    }
-  }
-  const offset = start.position.clone().sub(pivot)
-  if (mode === 'rotate') {
-    return {
-      position: pivot.clone().add(offset.applyQuaternion(delta.rotation)),
-      quaternion: delta.rotation.clone().multiply(start.quaternion),
-      scale: start.scale.clone()
-    }
-  }
-  return {
-    position: pivot.clone().add(offset.multiply(delta.scale)),
-    quaternion: start.quaternion.clone(),
-    scale: start.scale.clone().multiply(delta.scale)
-  }
+/** Whether the drag has not changed anything yet: a press, or a move back to where it began. */
+export function isUnchangedDelta(delta: SelectionDelta): boolean {
+  return delta.translation.lengthSq() === 0
+    && Math.abs(delta.rotation.w) > 1 - 1e-15
+    && delta.scale.x === 1 && delta.scale.y === 1 && delta.scale.z === 1
+}
+
+/** The same change with another point left in place (Studio's `T(pivot) * M * T(-pivot)`). */
+export function aboutPoint(change: THREE.Matrix4, point: THREE.Vector3): THREE.Matrix4 {
+  return new THREE.Matrix4().setPosition(point)
+    .multiply(change)
+    .multiply(new THREE.Matrix4().setPosition(point.clone().negate()))
 }
 
 /**
- * Where the multi-selection gizmo sits and what the transform pivots on, from the members'
- * world boxes: the minimum-enclosing-sphere centre for rotate, the union-box centre otherwise
- * (see the module header for the Studio counterparts). Null with no non-empty box.
+ * The selection delta as one change of the whole bed, rigid-body about `pivot`, to be put in front
+ * of each member's start pose (Studio's `transform_instance_relative`: `T(pivot) * M * T(-pivot)`):
+ * - translate: the same world displacement for every member (Studio `Selection::translate`);
+ * - rotate: offsets orbit the pivot AND each member turns with them, all axes, not just Z;
+ * - scale: offsets push away from / pull toward the pivot while each member scales along the BED's
+ *   axes, matching Studio's world-coordinates scale, where non-uniform factors on a multi-selection
+ *   are explicitly allowed (a Bambu divergence). One object scales along the bed's axes as well by
+ *   default, as in Studio; its optional `Object coordinates` is `scaleChange` in `editorObjectPose.ts`.
+ *
+ * In front of the member's scale, a turn keeps its shape however unevenly it is scaled.
  */
-export function selectionPivot(boxes: ReadonlyArray<THREE.Box3>, mode: MultiTransformMode): THREE.Vector3 | null {
-  const nonEmpty = boxes.filter((box) => !box.isEmpty())
-  if (nonEmpty.length === 0) return null
-  if (mode === 'rotate') {
-    const corners: THREE.Vector3[] = []
-    const corner = (box: THREE.Box3, x: 'min' | 'max', y: 'min' | 'max', z: 'min' | 'max') =>
-      new THREE.Vector3(box[x].x, box[y].y, box[z].z)
-    for (const box of nonEmpty) {
-      for (const x of ['min', 'max'] as const) {
-        for (const y of ['min', 'max'] as const) {
-          for (const z of ['min', 'max'] as const) corners.push(corner(box, x, y, z))
-        }
-      }
-    }
-    return minEnclosingSphereCenter(corners)
-  }
-  const union = new THREE.Box3()
-  for (const box of nonEmpty) union.union(box)
-  return union.getCenter(new THREE.Vector3())
+export function selectionDeltaMatrix(mode: MultiTransformMode, delta: SelectionDelta, pivot: THREE.Vector3): THREE.Matrix4 {
+  if (mode === 'translate') return new THREE.Matrix4().setPosition(delta.translation)
+  const change = mode === 'rotate'
+    ? new THREE.Matrix4().makeRotationFromQuaternion(delta.rotation)
+    : new THREE.Matrix4().makeScale(delta.scale.x, delta.scale.y, delta.scale.z)
+  return aboutPoint(change, pivot)
 }
 
 interface Sphere {
@@ -129,8 +95,8 @@ interface Sphere {
 
 /**
  * Centre of the minimum enclosing sphere of a point set (Welzl's algorithm). Studio computes
- * this over the selection's convex-hull vertices with CGAL; we feed member AABB corners, whose
- * sphere encloses the same geometry with the centre in practically the same place. Deterministic
+ * this over the selection's convex-hull vertices with CGAL; we feed the corners of the members'
+ * own boxes (`turnPivot`), whose sphere encloses the same geometry with the centre in practically the same place. Deterministic
  * (no shuffle: the inputs are a few dozen box corners, so the worst case is irrelevant).
  */
 export function minEnclosingSphereCenter(points: ReadonlyArray<THREE.Vector3>): THREE.Vector3 | null {

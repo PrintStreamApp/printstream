@@ -9,9 +9,8 @@
 import {
   amsSlotLabelText,
   amsTrayIndex,
-  externalSpoolLabelText,
+  printerExternalSpoolLabelText,
   blacklistProhibitions,
-  buildRequiredNozzleDiametersByExtruder,
   checkPrinterFilamentBlacklist,
   effectiveAmsNozzleId,
   filamentBlacklistRefusalMessage,
@@ -20,14 +19,11 @@ import {
   filamentTrackSwitchMismatch,
   filamentTrackSwitchMismatchMessage,
   findLowFilamentSlots,
-  findNozzleDiameterCompatibilityIssues,
-  formatNozzleDiameterLabel,
   formatNozzleLabel,
   loadedSlotsFromStatus,
   trayIndexToAmsSlot,
   lowFilamentIssueSentence,
   queueRequiredFilamentFromPlate,
-  resolvePrinterNozzleDiameters,
   isPlateTypeCompatible,
   isPrinterModelCompatible,
   printsOnRightNozzleOnly,
@@ -45,6 +41,7 @@ import {
   chainTexts
 } from '@printstream/shared'
 import { conflict, HttpError } from './http-error.js'
+import { printNozzleRefusal, printStartNeeds, printTrayRefusal, type PrintStartNeeds } from './print-start-checks.js'
 import { slotFilamentResolvers } from './slot-filament-registry.js'
 import type { ThreeMfIndex } from './three-mf.js'
 
@@ -112,6 +109,7 @@ export async function assertLibraryPrintCompatibilityForIndex(
   input: LibraryPrintCompatibilityIndexInput
 ): Promise<void> {
   assertCompatiblePrinterModel(index.compatiblePrinterModels, input.printerModel, input.allowPrinterModelMismatch)
+  assertPrintTraysUsable(index, { ...input, isProject: true })
   assertSingleNozzleFileUsesRightNozzle(index, input)
   assertPrinterHardwareCompatibility(index, input)
   // Before the `allowIncompatibleFilament` early return, for the same reason the Track Switch
@@ -136,6 +134,8 @@ export async function assertAutomaticPrintCompatibility(
     input.printerModel,
     input.allowPrinterModelMismatch
   )
+  // Every caller prints a project: a .3mf on the printer's storage, or the X1's own calibration.
+  assertPrintTraysUsable(input.index, { ...input, isProject: true })
   // Printing a .3mf already sitting on the printer's storage still has to agree with the machine
   // about the switch: BambuStudio checks its SD-card path the same way (`slicing_with_fila_switch`
   // reads the plate data under `FROM_SDCARD_VIEW`). Skipped when there is no index to read it from.
@@ -203,27 +203,35 @@ function assertPrinterHardwareCompatibility(
     }
   }
 
-  const requiredNozzleDiameters = buildRequiredNozzleDiametersByExtruder(plate.filaments, plate.nozzleSizes)
-  if (requiredNozzleDiameters.size === 0) return
-  const effectiveNozzleDiameters = resolvePrinterNozzleDiameters(input.printerStatus, input.currentNozzleDiameters)
+  const nozzleRefusal = printNozzleRefusal(libraryStartNeeds(index, input), input.printerStatus)
+  if (nozzleRefusal) throw conflict(nozzleRefusal)
+}
 
-  // An undetected/unset diameter is "unknown", not "incompatible": the status
-  // parser can fail to populate an extruder's diameter (seen on H2D), and
-  // refusing a valid print because *we* could not detect the nozzle is the
-  // wrong default. Only a positively conflicting diameter blocks dispatch;
-  // the web dialog still warns on unknowns so the user can fix the setting.
-  const issues = findNozzleDiameterCompatibilityIssues(requiredNozzleDiameters, effectiveNozzleDiameters)
-    .filter((issue) => issue.selectedDiameter !== null)
-  if (issues.length === 0) return
+/** What this library print needs of the printer, in the shape the start checks share. */
+function libraryStartNeeds(index: ThreeMfIndex, input: LibraryPrintCompatibilityIndexInput): PrintStartNeeds {
+  return printStartNeeds({
+    printerModel: input.printerModel,
+    index,
+    plate: input.plate,
+    amsMapping: input.amsMapping,
+    isProject: true,
+    savedNozzleDiameters: input.currentNozzleDiameters
+  })
+}
 
-  const details = issues.map((issue) => text('error.print.nozzle-size-issue', {
-    nozzle: formatNozzleLabel(issue.extruderId, 'long') ?? text('error.print.required-nozzle'),
-    required: formatNozzleDiameterLabel(issue.requiredDiameter) ?? issue.requiredDiameter,
-    selected: formatNozzleDiameterLabel(issue.selectedDiameter) ?? issue.selectedDiameter ?? ''
-  }))
-  throw conflict(text('error.print.installed-nozzle-size-does-not', {
-    details: chainTexts('common.join.bar', details as [LocalizedText, ...LocalizedText[]])
-  }))
+/**
+ * Refuses a print whose chosen slots the printer does not have, or on a nozzle rack a used filament
+ * with no slot or a slot with no hotend. NOT OVERRIDABLE, and the only check a plain G-code file gets:
+ * it names no filaments, but the slots sent with it must still exist.
+ *
+ * @param index The parsed project, or null when the file is not one or could not be read.
+ */
+export function assertPrintTraysUsable(
+  index: ThreeMfIndex | null,
+  input: Pick<LibraryPrintCompatibilityIndexInput, 'plate' | 'printerModel' | 'printerStatus' | 'amsMapping'> & { isProject: boolean }
+): void {
+  const refusal = printTrayRefusal(printStartNeeds({ ...input, index, gradeNozzles: false }), input.printerStatus)
+  if (refusal) throw conflict(refusal)
 }
 
 /**
@@ -464,7 +472,7 @@ function buildTrayLookup(status: PrinterStatus): Map<number, LookupTray> {
   for (const spool of status.externalSpools) {
     trays.set(spool.amsId, {
       filamentType: spool.filamentType,
-      label: externalSpoolLabelText(spool.amsId, status.externalSpools.length),
+      label: printerExternalSpoolLabelText(status, spool.amsId),
       nozzleId: spool.nozzleId,
       external: true
     })

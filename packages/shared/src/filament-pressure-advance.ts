@@ -6,7 +6,7 @@
  */
 import { canonicalBambuModelKey } from './bambu-model-keys.js'
 import type { ProcessConfig } from './process-settings.js'
-import { MAX_PA_K_VALUE } from './calibration.js'
+import { MAX_PA_K_VALUE } from './pressure-advance-limits.js'
 import { pressureAdvanceModeSchema } from './calibration.js'
 import { bambuPressureAdvanceGcode, PRESSURE_ADVANCE_MODE_SETTING } from './pressure-advance-gcode.js'
 

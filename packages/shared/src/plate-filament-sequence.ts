@@ -5,6 +5,7 @@
  * order is a flat list split into equal chunks by `other_layers_print_sequence_nums`; each chunk
  * is `[start layer, end layer, ...filament ids]`. The engine's open-ended range uses INT_MAX-1.
  */
+import { MAX_PROJECT_FILAMENTS } from './mixed-filament.js'
 import { z } from 'zod'
 import { validationMessage } from './messages/validation.js'
 
@@ -12,7 +13,7 @@ export const plateLayerFilamentSequenceSchema = z.object({
   startLayer: z.number().int().min(2),
   /** Null is Bambu's "End" sentinel. */
   endLayer: z.number().int().min(2).nullable(),
-  filamentIds: z.array(z.number().int().positive()).min(1).max(64)
+  filamentIds: z.array(z.number().int().positive()).min(1).max(MAX_PROJECT_FILAMENTS)
 }).refine((range) => range.endLayer == null || range.endLayer >= range.startLayer, {
   message: validationMessage('validation.slicing.layer-range')
 })

@@ -67,6 +67,9 @@ export function HorizontalOverflowScroller({
         ref={scrollerRef}
         sx={{
           minWidth: 0,
+          // Keeps the content's own stacking inside the strip. Joy raises the enabled buttons of a
+          // group, which drew them over the fades.
+          isolation: 'isolate',
           overflowX: 'auto',
           overflowY: 'hidden',
           scrollbarWidth: hideScrollbar ? 'none' : 'auto',

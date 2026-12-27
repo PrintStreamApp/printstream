@@ -36,7 +36,7 @@ test('an unknown key shows the key, and inherited object names are not keys', ()
 
 test('inserted user text is never read again as a template or a key', () => {
   const label = text('ams.drying.risk-label', { slot: 'A1', filamentType: '{{maxTemperature}} error.ams.drying-unsupported', maxTemperature: 45 })
-  assert.equal(renderText('en-US', label), 'A1 {{maxTemperature}} error.ams.drying-unsupported: safe up to 45 °C')
+  assert.equal(renderText('en-US', label), 'Slot A1, {{maxTemperature}} error.ams.drying-unsupported: safe up to 45 °C')
 })
 
 test('nested messages and lists render in the same locale', () => {
@@ -45,7 +45,7 @@ test('nested messages and lists render in the same locale', () => {
     text('ams.drying.risk-label', { slot: 'B2', filamentType: 'PLA', maxTemperature: 50 })
   ]
   const rendered = message('en-US', 'error.ams.drying-deforms-filament', { temperature: 65, risks })
-  assert.match(rendered, /\(A1 Unidentified filament: safe up to 45 °C and B2 PLA: safe up to 50 °C\)/)
+  assert.match(rendered, /\(Slot A1, Unidentified filament: safe up to 45 °C and Slot B2, PLA: safe up to 50 °C\)/)
 })
 
 test('a missing placeholder value stays visible', () => {

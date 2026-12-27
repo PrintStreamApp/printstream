@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { arrangePlateItems, decodeFootprintCellKey, FOOTPRINT_CELL_MM, footprintCellKey, planFillBedCopies, shiftFootprintCells } from './arrange'
+import { arrangePlateItems, createPlatePacker, decodeFootprintCellKey, FOOTPRINT_CELL_MM, footprintCellKey, planFillBedCopies, shiftFootprintCells, type ArrangeMove } from './arrange'
 
 /** Rasterize an axis-aligned rect (mm) into footprint cell keys. */
 function rectCells(minX: number, minY: number, maxX: number, maxY: number): number[] {
@@ -207,4 +207,30 @@ test('fill bed honours the copy cap', () => {
     bed: BED, spacingMm: 2, templateFootprint: template, occupiedFootprints: [], maxCopies: 3
   })
   assert.equal(offsets.length, 3)
+})
+
+test('a plate packed a model at a time, learning from its misses, matches Auto-arrange on an overfull plate', () => {
+  // The step-by-step packer refuses a footprint outright when an earlier miss proves it cannot
+  // fit. That shortcut must never change a result, so the same models are packed both ways: far
+  // more than the plate holds, in mixed shapes, all starting off the bed so nothing stands on it.
+  const bed = { minX: 0, maxX: 120, minY: 0, maxY: 120 }
+  const shapes: Array<[number, number]> = [[50, 50], [70, 20], [20, 70], [30, 30], [44, 12], [12, 44], [20, 20], [10, 10], [36, 8], [8, 36]]
+  const items = Array.from({ length: 40 }, (_unused, index) => {
+    const [width, depth] = shapes[index % shapes.length]!
+    const cells = rectCells(-400, -400, -400 + width, -400 + depth)
+    // Every third model may be turned a quarter, which swaps its sides.
+    const turnedCells = rectCells(-400, -400, -400 + depth, -400 + width)
+    return { key: `model-${index}`, cells, ...(index % 3 === 0 ? { turned: () => [{ angle: Math.PI / 2, cells: turnedCells }] } : {}) }
+  })
+
+  const together = arrangePlateItems(items, { bed, spacingMm: 6 })
+  assert.ok(together.unplaced.length > 10 && together.moves.size > 5, 'the plate overflows, and takes some')
+
+  const packer = createPlatePacker({ bed, spacingMm: 6 })!
+  const oneByOne = new Map<string, ArrangeMove>()
+  for (const item of [...items].sort((a, b) => b.cells.length - a.cells.length)) {
+    const move = packer.place(item.cells, item.turned)
+    if (move) oneByOne.set(item.key, move)
+  }
+  assert.deepEqual(oneByOne, together.moves)
 })

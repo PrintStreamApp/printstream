@@ -146,10 +146,16 @@ export async function installEngine(options: InstallEngineOptions): Promise<void
   }
 }
 
-/** Unix permissions are the container's engine/service boundary; Windows uses its native host policy. */
-async function makeEngineTreeReadOnlyToRunner(target: string): Promise<void> {
+/**
+ * Let the jobs' restricted identities read and run the engine, and nothing but the service write to
+ * it. Reading has to be granted, not assumed: Bambu Studio 2.9.2.65 ships its folders open to their
+ * owner alone, and every slice then stopped at "AppRun: Permission denied".
+ *
+ * Unix permissions are the container's engine/service boundary; Windows uses its native host policy.
+ */
+export async function makeEngineTreeReadOnlyToRunner(target: string): Promise<void> {
   if (process.platform === 'win32') return
-  await run('chmod', ['-R', 'go-w', target])
+  await run('chmod', ['-R', 'a+rX,go-w', target])
 }
 
 /** Create the profile links while the trusted installer still owns the writable engine tree. */

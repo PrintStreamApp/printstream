@@ -226,9 +226,11 @@ export function resolveFilamentIdentity(
  * dialogs. Never claims a brand or preset the identity did not establish.
  */
 export function filamentIdentityLabel(identity: ResolvedFilamentIdentity): string | null {
+  // A printer can name a spool by its product alone ("PLA Basic"), which is no colour to repeat.
+  const colorName = identity.colorName === identity.subtype ? null : identity.colorName
   const material = identity.presetName
     ?? [identity.brand, identity.subtype ?? identity.type].filter(Boolean).join(' ')
-  const parts = [material || null, identity.colorName].filter(Boolean)
+  const parts = [material || null, colorName].filter(Boolean)
   return parts.length > 0 ? parts.join(' · ') : null
 }
 

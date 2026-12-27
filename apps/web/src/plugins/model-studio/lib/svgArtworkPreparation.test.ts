@@ -95,3 +95,13 @@ test('an illustration above the part cap merges only surviving shapes', () => {
   assert.ok(withoutBackdrop.soups[0]!.soup.length < withBackdrop.soups[0]!.soup.length)
   assert.ok(withBackdrop.bambuShapeFor())
 })
+
+test('the Studio record undoes the size a file states for itself, so both tools show one size', () => {
+  const path = '<path d="M 0 0 H 10 V 10 H 0 Z" fill="black"/>'
+  // 10 units at 96 to the inch are 2.65 mm, and the artwork is asked for at 100 mm.
+  const bare = prepare(`<svg xmlns="http://www.w3.org/2000/svg">${path}</svg>`)
+  assert.ok(Math.abs(bare!.bambuShapeFor()!.scale / 1e-5 - 100 / (10 * 25.4 / 96)) < 1e-9)
+  // This page says its 10 units are 50 mm, so Studio reads 50 mm and has to double it.
+  const stated = prepare(`<svg xmlns="http://www.w3.org/2000/svg" width="50mm" height="50mm" viewBox="0 0 10 10">${path}</svg>`)
+  assert.ok(Math.abs(stated!.bambuShapeFor()!.scale / 1e-5 - 2) < 1e-9)
+})

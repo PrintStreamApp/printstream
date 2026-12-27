@@ -43,6 +43,7 @@ import { NumberField } from './NumberField'
 import { CalibrationPrinterTargetFields } from './CalibrationPrinterTargetFields'
 import { FlowPatchPicker } from './FlowPatchPicker'
 import { calibrationKeys, saveCalibrationRun, saveManualCalibration, submitCalibrationMeasurement } from './api'
+import { calibrationResultNozzleLabel, describeCalibrationNozzle } from './calibrationNozzleOptions'
 import { calibrationKindLabel, calibrationValueLabel } from './runPresentation'
 import { PluginSlot } from '../../plugin/PluginSlot'
 import { usePluginSlots } from '../../plugin/usePluginSlots'
@@ -127,6 +128,11 @@ export const CalibrationResultDialog = memo(function CalibrationResultDialog({ r
     priorResult?.pressureAdvanceMode ?? (run?.parameters.kind === 'pressureAdvance' ? run.parameters.pressureAdvanceMode : undefined) ?? 'native'
   )
   const hasSpoolPicker = usePluginSlots('calibration.spoolPicker').length > 0
+  // What the value is for: the nozzle it was measured on, or the flow type a saved value keeps.
+  const measuredNozzle = run?.parameters.nozzle
+  const savedFlowLabel = priorResult?.nozzleFlow ? calibrationResultNozzleLabel(priorResult) : null
+  const sizeSummary = run ? tr('calibration.result.nozzle-summary', { diameter: run.nozzleDiameter }) : null
+  const nozzleSummary = measuredNozzle ? describeCalibrationNozzle(measuredNozzle) : savedFlowLabel ?? sizeSummary
   const editing = !run || run.status === 'saved'
   const [savedValue, setSavedValue] = useState<number | null>(priorResult?.value ?? run?.resultValue ?? null)
   const savedValueValid = calibrationSavedValueSchema.safeParse({ kind, value: savedValue }).success
@@ -321,7 +327,7 @@ export const CalibrationResultDialog = memo(function CalibrationResultDialog({ r
             ) : null}
             {priorResult?.runId ? <Typography level="body-sm">{tr('calibration.result.linked-run', { runId: priorResult.runId })}</Typography> : null}
             <DialogSection title={tr('calibration.result.section-printer-applicability')}>
-              {run ? <Typography level="body-sm">{tr('calibration.result.nozzle-summary', { diameter: run.nozzleDiameter })}</Typography> : null}
+              {nozzleSummary ? <Typography level="body-sm">{nozzleSummary}</Typography> : null}
               <CalibrationPrinterTargetFields value={printerTarget} onChange={setPrinterTarget} printers={printers}
                 defaultModel={printerModel} defaultPrinterId={run?.printerId} />
             </DialogSection>

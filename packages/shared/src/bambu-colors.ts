@@ -331,7 +331,48 @@ export const BAMBU_COLOR_SWATCHES: BambuColorSwatch[] = [
   { name: 'Neon Green', hex: '#90FF1A', material: 'TPU for AMS' },
   { name: 'Red', hex: '#ED0000', material: 'TPU for AMS' },
   { name: 'White', hex: '#FFFFFF', material: 'TPU for AMS' },
-  { name: 'Yellow', hex: '#F9EF41', material: 'TPU for AMS' }
+  { name: 'Yellow', hex: '#F9EF41', material: 'TPU for AMS' },
+  { name: 'Pure White', hex: '#FFFFFF', material: 'PLA Pure' },
+  { name: 'Absolute Black', hex: '#000000', material: 'PLA Pure' },
+  { name: 'Milky Pink', hex: '#F7CED7', material: 'PLA Pure' },
+  { name: 'Baby Blue', hex: '#A4DBE8', material: 'PLA Pure' },
+  { name: 'Apricot', hex: '#FFB673', material: 'PLA Pure' },
+  { name: 'Black', hex: '#000000', material: 'TPU 75A (2.85mm)' },
+  { name: 'Purple', hex: '#8A75D1', material: 'PETG Basic' },
+  { name: 'Sunflower Yellow', hex: '#FFB81C', material: 'PETG Basic' },
+  { name: 'Bright Green', hex: '#97D700', material: 'PETG Basic' },
+  { name: 'Hot Pink', hex: '#F277C6', material: 'PETG Basic' },
+  { name: 'White', hex: '#FFFFFF', material: 'PETG Matte' },
+  { name: 'Black', hex: '#000000', material: 'PETG Matte' },
+  { name: 'Lime', hex: '#C0DF16', material: 'PETG Matte' },
+  { name: 'Gray', hex: '#7F7E83', material: 'PETG Matte' },
+  { name: 'Pink', hex: '#FABBCB', material: 'PETG Matte' },
+  { name: 'Baby Blue', hex: '#B9D9EB', material: 'PETG Matte' },
+  { name: 'Rose Beige', hex: '#F0BDA5', material: 'PETG Matte' },
+  { name: 'Violet', hex: '#A7A4E0', material: 'PETG Matte' },
+  { name: 'Avocado Green', hex: '#BCE194', material: 'PETG Matte' },
+  { name: 'Yellow', hex: '#FFD100', material: 'PETG Matte' },
+  { name: 'Dark Blue', hex: '#003087', material: 'PETG Matte' },
+  { name: 'Cyan', hex: '#00A9E0', material: 'PETG Matte' },
+  { name: 'Red', hex: '#D6001C', material: 'PETG Matte' },
+  { name: 'Orange', hex: '#FF671F', material: 'PETG Matte' },
+  { name: 'Turquoise', hex: '#00C7B1', material: 'PETG Matte' },
+  { name: 'Hot Pink', hex: '#EF4A81', material: 'PETG Matte' },
+  { name: 'Caramel', hex: '#BF9474', material: 'PETG Matte' },
+  { name: 'Lemon Yellow', hex: '#FBDB65', material: 'TPU 75A (2.85mm)' },
+  { name: 'Dark Ivory', hex: '#F1E6B2', material: 'TPU 75A (2.85mm)' },
+  { name: 'Dark Green', hex: '#617354', material: 'TPU 75A (2.85mm)' },
+  { name: 'Grass Green', hex: '#7CCC6C', material: 'TPU 75A (2.85mm)' },
+  { name: 'Mandarin Orange', hex: '#FFA06A', material: 'TPU 75A (2.85mm)' },
+  { name: 'Purple', hex: '#AD96DC', material: 'TPU 75A (2.85mm)' },
+  { name: 'Pink', hex: '#FABBCB', material: 'TPU 75A (2.85mm)' },
+  { name: 'Red', hex: '#E4002B', material: 'TPU 75A (2.85mm)' },
+  { name: 'Cyan', hex: '#00A3E1', material: 'TPU 75A (2.85mm)' },
+  { name: 'Cyan', hex: '#0090DA', material: 'PLA Palette' },
+  { name: 'Magenta', hex: '#E24585', material: 'PLA Palette' },
+  { name: 'Yellow', hex: '#FCE300', material: 'PLA Palette' },
+  { name: 'White', hex: '#FFFFFF', material: 'PLA Palette' },
+  { name: 'Key', hex: '#000000', material: 'PLA Palette' }
 ]
 
 /**
@@ -361,10 +402,13 @@ export function bambuMaterialFromPresetName(name: string): string | null {
   if (upper.includes('PETG TRANSLUCENT')) return 'PETG Translucent'
   if (upper.includes('PETG BASIC')) return 'PETG Basic'
   if (upper.includes('PETG HF')) return 'PETG HF'
+  if (upper.includes('PETG MATTE')) return 'PETG Matte'
   if (upper.includes('PLA TRANSLUCENT')) return 'PLA Translucent'
   if (upper.includes('PLA SILK+')) return 'PLA Silk+'
   if (upper.includes('PLA TOUGH+')) return 'PLA Tough+'
   if (upper.includes('PLA MATTE')) return 'PLA Matte'
+  if (upper.includes('PLA PALETTE')) return 'PLA Palette'
+  if (upper.includes('PLA PURE')) return 'PLA Pure'
   if (upper.includes('PLA METAL')) return 'PLA Metal'
   if (upper.includes('PLA SILK')) return 'PLA Silk'
   if (upper.includes('PLA SPARKLE')) return 'PLA Sparkle'
@@ -381,6 +425,7 @@ export function bambuMaterialFromPresetName(name: string): string | null {
   if (upper.includes('TPU 95') && upper.includes('HF')) return 'TPU 95A HF'
   if (upper.includes('TPU 90')) return 'TPU 90A'
   if (upper.includes('TPU 85')) return 'TPU 85A'
+  if (upper.includes('TPU 75')) return 'TPU 75A (2.85mm)'
   if (upper.includes('TPU')) return 'TPU 95A'
   if (upper.includes('PETG')) return 'PETG HF'
   if (upper.includes('ABS')) return 'ABS'

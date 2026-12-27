@@ -7,6 +7,7 @@ import { prepareCutCommit } from './editorCutCommit'
 import { addedPartHostId, instanceFromStagedImport, seedEmptyEditorState, type EditorState } from './editorModel'
 import type { EditorImportStore } from './editorImportStore'
 import { GROOVE_CUT_DEFAULTS } from './meshCut'
+import { MeshToolProjectChangedError } from './meshToolErrors'
 
 function staged(importId: string): StagedImport {
   const bounds = { min: { x: -1, y: -1, z: 0 }, max: { x: 1, y: 1, z: 2 } }
@@ -71,7 +72,6 @@ test('a complete two-half cut stages before one history checkpoint and selects t
   let checkpoints = 0
   let selected: string | null = null
   let closed = 0
-  const busy: boolean[] = []
   const store: Pick<EditorImportStore, 'stageFile' | 'meshUrl'> = {
     stageFile: async (file: File) => {
       stageCount += 1
@@ -102,7 +102,7 @@ test('a complete two-half cut stages before one history checkpoint and selects t
       rebuildScene: () => {},
       selectReplacement: (key) => { selected = key },
       closeCutTool: () => { closed += 1 },
-      setCutting: (value) => { busy.push(value) }
+      run: { signal: new AbortController().signal, onProgress: () => {}, assertCurrent: () => { assert.equal(stageCount, 2) } }
     })
   } finally {
     geometry.dispose()
@@ -114,5 +114,42 @@ test('a complete two-half cut stages before one history checkpoint and selects t
   assert.equal(state?.cutGroups?.length, 1)
   assert.equal(selected, state?.plates[0]?.instances[0]?.key)
   assert.equal(closed, 1)
-  assert.deepEqual(busy, [true, false])
+})
+
+test('a cut whose project changed while it ran changes nothing', async () => {
+  const state = seedEmptyEditorState()
+  const plate = state.plates[0]!
+  const original = instanceFromStagedImport(staged('original'))
+  plate.instances.push(original)
+  const geometry = new THREE.BoxGeometry(20, 20, 20).toNonIndexed().translate(0, 0, 10)
+  const group = new THREE.Group()
+  group.add(new THREE.Mesh(geometry))
+  const changes: string[] = []
+  const changed = (what: string) => () => { changes.push(what) }
+
+  await assert.rejects(commitEditorCut({
+    selectedKey: original.key,
+    activePlateIndex: plate.index,
+    stateRef: { current: state },
+    groupByKey: new Map([[original.key, group]]),
+    preparation: {
+      mode: 'plane', axis: 'z', offset: 8, groove: { depth: 4, width: 8, ...GROOVE_CUT_DEFAULTS },
+      keepLower: true, keepUpper: true, orientLower: 'keep', orientUpper: 'keep', connectorProblem: null
+    },
+    connectors: [],
+    importStore: { stageFile: async () => staged('half'), meshUrl: (id: string) => id },
+    collectHelperVolumes: () => [],
+    recordHistory: changed('history'),
+    setState: changed('state'),
+    invalidateAddedParts: changed('parts'),
+    rebuildScene: changed('scene'),
+    selectReplacement: changed('selection'),
+    closeCutTool: changed('tool'),
+    run: {
+      signal: new AbortController().signal,
+      onProgress: () => {},
+      assertCurrent: () => { throw new MeshToolProjectChangedError() }
+    }
+  }), MeshToolProjectChangedError)
+  assert.deepEqual(changes, [])
 })

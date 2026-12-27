@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import type { Request, Response } from 'express'
 import {
+  GCODE_PREVIEW_MAX_MEGABYTES,
   printerModelSchema,
   isMeshLibraryFileKind,
   type LibraryThreeMfScene as LibraryThreeMfSceneDto,
@@ -25,7 +26,8 @@ import {
 } from '../lib/bridge-library-files.js'
 import { parseDerivedChips } from '../lib/library-derived-chips.js'
 import { readMeshThumbnailCache } from '../lib/mesh-thumbnail-cache.js'
-import { badRequest, notFound } from '../lib/http-error.js'
+import { badRequest, HttpError, notFound } from '../lib/http-error.js'
+import { isEntryTooLargeError } from '../lib/three-mf-internal.js'
 import { readEntry, readPlateIndex, readSceneManifest, type ThreeMfIndex as ParsedThreeMfIndex } from '../lib/three-mf.js'
 import { parsePlateIndexQuery, requestAbortSignal, sendModelBuffer } from '../lib/request-helpers.js'
 
@@ -393,13 +395,16 @@ export async function sendLibraryFilePlateGcode(
   }
 
   try {
-    const buffer = await readEntry(onDisk, entryPath, signal, 256 * 1024 * 1024)
+    const buffer = await readEntry(onDisk, entryPath, signal, GCODE_PREVIEW_MAX_MEGABYTES * 1024 * 1024)
     // Route through sendModelBuffer (gzip + chunk-stream) like the other large
     // library payloads: gcode compresses ~5-10x and the chunked send avoids the
     // Vite-dev-proxy tail-truncation a bare response.send() of a big body hits.
     await sendModelBuffer(request, response, buffer, 'text/plain; charset=utf-8')
   } catch (error) {
     if ((error as Error).name === 'AbortError') return
+    if (isEntryTooLargeError(error)) {
+      throw new HttpError(413, text('error.library.plate-gcode-too-large', { megabytes: GCODE_PREVIEW_MAX_MEGABYTES }))
+    }
     throw notFound(text('error.library.plate-gcode-missing'))
   }
 }

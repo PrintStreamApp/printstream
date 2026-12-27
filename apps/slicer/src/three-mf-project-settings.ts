@@ -5,18 +5,13 @@
  * so callers can distinguish an absent project config from corrupt input.
  */
 import { parseProjectSettings } from './output-metadata.js'
-import { readZipEntryText } from './zip-io.js'
+import { readOptionalZipEntryText } from './zip-io.js'
 
 const PROJECT_SETTINGS_ENTRY = 'Metadata/project_settings.config'
 
 /** Return embedded settings, null for a missing entry, or reject invalid content. */
 export async function readThreeMfProjectSettings(inputPath: string): Promise<Record<string, unknown> | null> {
-  let text: string
-  try {
-    text = await readZipEntryText(inputPath, PROJECT_SETTINGS_ENTRY)
-  } catch (error) {
-    if ((error as Error).message === `Entry not found: ${PROJECT_SETTINGS_ENTRY}`) return null
-    throw error
-  }
+  const text = await readOptionalZipEntryText(inputPath, PROJECT_SETTINGS_ENTRY)
+  if (text === null) return null
   return parseProjectSettings(Buffer.from(text, 'utf8'))
 }

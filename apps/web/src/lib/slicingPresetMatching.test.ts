@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { LibraryFile, SlicingPresetSummary, ThreeMfFilament, ThreeMfIndex, ThreeMfProjectFilament } from '@printstream/shared'
-import { resolveInitialManualPrinterModel, isProcessProfileCompatible, buildFilamentMappings, buildBakedFilamentProfileSelection, buildProcessFilamentChoices, buildProjectSlicingPresets, buildSliceDialogProjectFilaments, plateModelFilamentIds, buildProfileMaterialOptionId, buildRedundantProjectPresetCandidates, buildSliceMaterialOptions, buildInventoryMaterialOptions, filterSliceMaterialOptions, isFilamentProfileCompatible, repointMaterialOptionToCompatibleAlias, resolvableMaterialProfileId, narrowMaterialOptions, resolveProfileMaterialType, slicingPresetsResponseIsUsable, declaredCompatiblePrintersAccept, formatSlicingPresetMetadata, isSourceOnlyPresetMetadata, slicingPresetSourceGroupLabel, type SliceMaterialOption } from './slicingPresetMatching'
+import type { LibraryFile, PrinterStatus, SlicingPresetSummary, ThreeMfFilament, ThreeMfIndex, ThreeMfProjectFilament } from '@printstream/shared'
+import { decideSupportInterfaceChange } from '@printstream/shared'
+import { resolveCompatiblePlateTypes, matchPlateTypeByLabel, plateTypeRejectedWarning, plateTypeDisplayLabel, resolveInitialManualPrinterModel, isProcessProfileCompatible, buildFilamentMappings, buildBakedFilamentProfileSelection, buildProcessFilamentChoices, buildProjectSlicingPresets, buildSliceDialogProjectFilaments, plateModelFilamentIds, buildProfileMaterialOptionId, buildRedundantProjectPresetCandidates, buildSliceMaterialOptions, buildInventoryMaterialOptions, buildLoadedPrinterMaterialOptions, filterSliceMaterialOptions, isFilamentProfileCompatible, repointMaterialOptionToCompatibleAlias, resolvableMaterialProfileId, narrowMaterialOptions, resolveProfileMaterialType, slicingPresetsResponseIsUsable, declaredCompatiblePrintersAccept, formatSlicingPresetMetadata, isSourceOnlyPresetMetadata, slicingPresetSourceGroupLabel, buildSliceDialogToolheads, materialNozzleFlow, type SliceMaterialOption } from './slicingPresetMatching'
 import { formatSlicingPresetBrandedName, formatSlicingPresetDisplayName } from './slicingPresetSelection'
 
 function materialOption(overrides: Partial<SliceMaterialOption> & { id: string }): SliceMaterialOption {
@@ -208,7 +209,6 @@ test('falls back to project filament chips when no 3MF index is available', () =
 // Loaded-material option identity: the row must be named by the FILAMENT's own
 // identity (tracked spool > tray), never by a machine-matched profile's vendor.
 test('buildLoadedPrinterMaterialOptions labels a tracked custom spool as itself', async () => {
-  const { buildLoadedPrinterMaterialOptions } = await import('./slicingPresetMatching')
   const source = {
     ams: [{
       unitId: 0,
@@ -259,7 +259,6 @@ test('buildLoadedPrinterMaterialOptions labels a tracked custom spool as itself'
 })
 
 test('buildLoadedPrinterMaterialOptions with no tracked spool labels a custom tray by its own identity', async () => {
-  const { buildLoadedPrinterMaterialOptions } = await import('./slicingPresetMatching')
   const source = {
     ams: [{
       unitId: 0,
@@ -295,7 +294,6 @@ test('buildLoadedPrinterMaterialOptions with no tracked spool labels a custom tr
 })
 
 test('a spool pinned to a slicing preset uses it (matched by display name) over the auto-match', async () => {
-  const { buildLoadedPrinterMaterialOptions } = await import('./slicingPresetMatching')
   const profiles: SlicingPresetSummary[] = [
     { id: 'builtin:filament:generic-pla-h2d', source: 'builtin', kind: 'filament', name: 'Generic PLA @BBL H2D', filamentType: 'PLA', compatiblePrinters: ['Bambu Lab H2D 0.4 nozzle'] },
     { id: 'custom:filament:pla-basic-custom', source: 'custom', kind: 'filament', name: 'PLA Basic - Custom', filamentType: 'PLA', compatiblePrinters: ['Bambu Lab H2D 0.4 nozzle'] }
@@ -342,6 +340,25 @@ test('a spool pinned to a slicing preset uses it (matched by display name) over 
   assert.equal(options[0]!.presetLabel, 'PLA Basic - Custom')
 })
 
+
+test('a loaded slot has the type its printer reports, never the text typed on its tracked spool', () => {
+  const typeOf = (tray: object, filamentType: string, profiles: SlicingPresetSummary[] = []) => {
+    const details = { trayName: null, color: '#FFFFFF', colors: ['#FFFFFF'], remainPercent: null, trayInfoIdx: null, trayUuid: null, ...tray }
+    const source = {
+      ams: [{ unitId: 0, nozzleId: null, type: 0, slots: [{ ...details, slot: 1, occupied: true }] }],
+      externalSpools: [{ ...details, amsId: 255, nozzleId: 0 }], nozzleCount: 1
+    } as never
+    return buildLoadedPrinterMaterialOptions(source, profiles, null, 'A1mini', {
+      printerId: 'printer-1',
+      resolveSpool: () => ({ spoolId: 's', brand: 'Bambu Lab', filamentType, materialSubtype: null, colorName: null, colorHex: '#FFFFFF', slicingPresetName: profiles[0]?.name ?? null })
+    }).map((option) => option.materialType)
+  }
+  assert.deepEqual(typeOf({ filamentType: 'PLA' }, 'PLA Basic'), ['PLA', 'PLA'])
+  assert.deepEqual(typeOf({ filamentType: 'PLA-S' }, 'Support for PLA'), ['PLA-S', 'PLA-S'])
+  // The tray says nothing: the preset's type, then what can be read from the spool's text.
+  assert.deepEqual(typeOf({ filamentType: null }, 'PLA Basic', [FILAMENT_A1M]), ['PLA', 'PLA'])
+  assert.deepEqual(typeOf({ filamentType: null }, 'PETG Basic'), ['PETG', 'PETG'])
+})
 
 test('matchPlateTypeByLabel matches a code form against a profile label form (and vice versa)', async () => {
   const { matchPlateTypeByLabel } = await import('./slicingPresetMatching')
@@ -509,6 +526,19 @@ test('filament-library spools become colour and quantity aware editor material c
   assert.equal(options[0]?.remainingGrams, 1000)
 })
 
+test('a library spool carries the type of its preset, not the text typed on the spool', () => {
+  const spool = {
+    id: 'spool-1', archivedAt: null, deletedAt: null, brand: 'Bambu Lab', filamentType: 'PLA Basic', materialSubtype: 'PLA Basic',
+    trayInfoIdx: null, slicingPresetName: FILAMENT_A1M.name, colorHex: '#FFFFFF', colors: [], colorName: null, remainingGrams: 1000, remainPercent: 100
+  }
+  const [resolved] = buildInventoryMaterialOptions([spool], [FILAMENT_A1M], A1_MINI_MACHINE, 'A1mini')
+  assert.equal(resolved?.materialType, 'PLA', 'this is what a save writes as filament_type')
+  const [unresolved] = buildInventoryMaterialOptions([{ ...spool, slicingPresetName: null }], [], null, '')
+  assert.equal(unresolved?.materialType, 'PLA')
+  const [support] = buildInventoryMaterialOptions([{ ...spool, slicingPresetName: null, filamentType: 'PLA-S' }], [], null, '')
+  assert.equal(support?.materialType, 'PLA-S')
+})
+
 // A 3MF's own support filament carries `filament_is_support` per slot, so the project
 // preset it synthesizes must be typed PLA-S too, otherwise the project's own material
 // disappears from its own picker.
@@ -621,6 +651,20 @@ test('the picker judges a parent by the ENGINE\'s rule, so a save can never quie
   const silent = { ...parent, id: 'builtin:process:silent', name: 'Silent Base', compatiblePrinters: undefined }
   const fromSilent = { ...projectProcess('Mine'), derivedFromPresetName: silent.name }
   assert.equal(isProcessProfileCompatible(fromSilent, machineProfile('Bambu Lab X2D 0.4 nozzle'), 'X2D', [0.4], '', [silent]), true)
+})
+
+test('a system preset a project uses unchanged is judged by the system preset of that name', () => {
+  // It names no parent, and its name says nothing about a nozzle: an H3C project switched to 0.8 mm
+  // kept its 0.4 mm process, and only the engine refused it (exit 239).
+  const installed: SlicingPresetSummary = {
+    ...projectProcess('0.20mm Standard @BBL H3C'), id: 'builtin:process:h3c', source: 'builtin', compatiblePrinters: ['Bambu Lab H3C 0.4 nozzle']
+  }
+  const preset = projectProcess('0.20mm Standard @BBL H3C')
+  const machine = (name: string) => ({ ...installed, id: `builtin:machine:${name}`, kind: 'machine', name, compatiblePrinters: undefined }) as SlicingPresetSummary
+  assert.equal(isProcessProfileCompatible(preset, machine('Bambu Lab H3C 0.4 nozzle'), 'H3C', [0.4], '', [installed]), true)
+  assert.equal(isProcessProfileCompatible(preset, machine('Bambu Lab H3C 0.8 nozzle'), 'H3C', [0.8], '', [installed]), false)
+  assert.equal(isProcessProfileCompatible(projectProcess('My own process'), machine('Bambu Lab H3C 0.8 nozzle'), 'H3C', [0.8], '', [installed]), true, 'a preset nobody knows is not refused')
+  assert.equal(isProcessProfileCompatible(preset, machine('Bambu Lab H3C 0.8 nozzle'), 'H3C', [0.8], '', [{ ...installed, source: 'custom' }]), true, 'a custom preset of the same name is another preset')
 })
 
 test('with no machine preset resolved yet, a parent is never used to refuse', () => {
@@ -1161,6 +1205,29 @@ test('a session-added slot classifies from its selected option and is never a mo
   assert.equal(added.usedByPlateModels, false, "the file's objects cannot print with a session-added slot")
 })
 
+test('a slot is judged by the material picked for it, not the one the file was saved with', () => {
+  const bakedIndex = {
+    projectFilaments: [
+      { id: 1, filamentType: 'PLA-S', filamentName: 'Support', filamentPresetName: 'Bambu Support For PLA @BBL X1C', isSupport: true, isSoluble: false }
+    ],
+    supportFilamentIds: [],
+    plates: []
+  } as unknown as ThreeMfIndex
+  const choose = (material: string, materialType: string) => buildProcessFilamentChoices({
+    projectFilaments: [{ projectFilamentId: 1, label: 'Support', color: '#FFFFFF' }],
+    materialOptions: [materialOption({ id: 'picked', material, materialType })],
+    filamentMaterialOptionIds: { 1: 'picked' },
+    filamentColors: {},
+    bakedIndex,
+    selectedPlate: 0
+  })[0]!
+
+  const swapped = choose('Bambu PLA Basic @BBL X1C', 'PLA')
+  assert.deepEqual([swapped.filamentType, swapped.isSupport], ['PLA', null])
+  const kept = choose('Bambu Support For PLA @BBL X1C', 'PLA')
+  assert.deepEqual([kept.filamentType, kept.isSupport], ['PLA-S', true])
+})
+
 test('with no baked index every plate-model flag is null so the table lookup is skipped', () => {
   const choices = buildProcessFilamentChoices({
     projectFilaments: [{ projectFilamentId: 1, label: 'PLA', color: '#101010' }],
@@ -1175,7 +1242,6 @@ test('with no baked index every plate-model flag is null so the table lookup is 
 })
 
 test('a material in an AMS behind a Filament Track Switch is not pinned to one toolhead', async () => {
-  const { buildLoadedPrinterMaterialOptions } = await import('./slicingPresetMatching')
   const unit = (unitId: number, over: Record<string, unknown>) => ({
     unitId,
     nozzleId: 0,
@@ -1263,8 +1329,22 @@ test('filament mappings preserve valid dual-nozzle choices and fallbacks', () =>
   ).mappings[0]
   assert.equal(mapping({ 1: 'nozzle-0' }, 'nozzle-1')?.toolheadId, 'nozzle-0')
   assert.equal(mapping({}, 'nozzle-0')?.toolheadId, 'nozzle-0')
-  assert.equal(mapping({}, null)?.toolheadId, 'nozzle-1')
   assert.equal(mapping({ 1: 'nozzle-2' }, 'nozzle-0')?.toolheadId, 'nozzle-0')
+})
+
+test('a nozzle the file records is only its last result until some material is grouped by hand', () => {
+  const filaments = [
+    { projectFilamentId: 1, label: 'PETG', color: '#FFFFFF', nozzleId: 1 },
+    { projectFilamentId: 2, label: 'PLA', color: '#000000', nozzleId: 0 }
+  ]
+  const offered = new Set(['nozzle-0', 'nozzle-1'])
+  const toolheads = (picks: Record<number, string>) => buildFilamentMappings(
+    filaments, { 1: 'petg', 2: 'petg' }, {}, picks, [materialOption({ id: 'petg' })], {}, offered
+  ).mappings.map((mapping) => mapping.toolheadId)
+
+  assert.deepEqual(toolheads({}), [undefined, undefined], 'the slicer groups the materials itself')
+  assert.deepEqual(toolheads({ 2: 'nozzle-1' }), ['nozzle-1', 'nozzle-1'], 'one pick makes the grouping the user\'s, and the rest keep the file\'s nozzle')
+  assert.deepEqual(toolheads({ 2: 'nozzle-7' }), [undefined, undefined], 'a pick this printer does not offer is no pick')
 })
 
 test('declaredCompatiblePrintersAccept: custom machine accepts its direct parent, a system machine never does', () => {
@@ -1340,3 +1420,172 @@ test('source-only preset metadata is recognized in the shown language, and other
   assert.equal(slicingPresetSourceGroupLabel('system'), 'System presets')
 })
 
+
+// --- Plates a printer does not take (BambuStudio's not_support_bed_type) ---
+
+const PLATE_FILE = { plateTypeChips: [] } as unknown as LibraryFile
+
+test('plates the target printer does not take are left out of the picker', () => {
+  const all = ['cool_plate', 'engineering_plate', 'high_temp_plate', 'textured_pei_plate', 'supertack_plate']
+  assert.deepEqual(resolveCompatiblePlateTypes(PLATE_FILE, null, null, [], 'P1S'), all)
+  assert.deepEqual(resolveCompatiblePlateTypes(PLATE_FILE, null, null, [], null), all, 'no known printer: nothing is ruled out')
+  assert.deepEqual(resolveCompatiblePlateTypes(PLATE_FILE, null, null, [], 'Voron 2.4'), all)
+
+  for (const model of ['H3C', 'P3C', 'H2C']) {
+    assert.deepEqual(
+      resolveCompatiblePlateTypes(PLATE_FILE, null, null, [], model),
+      ['engineering_plate', 'textured_pei_plate', 'supertack_plate'],
+      model
+    )
+  }
+  assert.deepEqual(resolveCompatiblePlateTypes(PLATE_FILE, null, null, [], 'H2D'), ['engineering_plate', 'high_temp_plate', 'textured_pei_plate', 'supertack_plate'])
+  assert.deepEqual(resolveCompatiblePlateTypes(PLATE_FILE, null, null, [], 'A1mini'), ['high_temp_plate', 'textured_pei_plate', 'supertack_plate'])
+})
+
+test('a profile cannot bring back a plate the printer does not take', () => {
+  const profile = { ...machineProfile('Bambu Lab H3C 0.4 nozzle'), plateTypes: ['Cool Plate', 'Textured PEI Plate'] }
+  const options = resolveCompatiblePlateTypes(PLATE_FILE, null, profile, [], 'H3C')
+  assert.equal(matchPlateTypeByLabel(options, 'cool_plate'), null)
+  assert.notEqual(matchPlateTypeByLabel(options, 'textured_pei_plate'), null)
+})
+
+test('a plate the project already names stays selectable and is flagged, never swapped', () => {
+  const index = bakedIndex({ plates: [{ ...plate(1, [1]), plateType: 'Cool Plate' }] })
+  const options = resolveCompatiblePlateTypes(PLATE_FILE, index, null, [], 'H3C')
+  assert.equal(matchPlateTypeByLabel(options, 'Cool Plate'), 'Cool Plate')
+  assert.equal(matchPlateTypeByLabel(options, 'high_temp_plate'), null, 'the other rejected plate is still not offered')
+
+  assert.equal(plateTypeRejectedWarning('Cool Plate', 'H3C'), 'Cool Plate does not suit the H3C.')
+  assert.equal(plateTypeRejectedWarning('cool_plate', 'Bambu Lab H2D Pro 0.4 nozzle'), 'Cool Plate does not suit the H2D Pro.')
+  assert.equal(plateTypeRejectedWarning('textured_pei_plate', 'H3C'), null)
+  assert.equal(plateTypeRejectedWarning('Cool Plate', 'P1S'), null)
+  assert.equal(plateTypeRejectedWarning('', 'H3C'), null)
+})
+
+test('a file carrying the 3D Effect Plate is shown by name, flagged, and sorted last', () => {
+  const index = bakedIndex({ plates: [{ ...plate(1, [1]), plateType: '3D Effect Plate' }] })
+  const options = resolveCompatiblePlateTypes(PLATE_FILE, index, null, [], 'X1C')
+  assert.equal(options.at(-1), '3D Effect Plate')
+  assert.equal(plateTypeDisplayLabel('3d_effect_plate'), '3D Effect Plate')
+  assert.equal(plateTypeRejectedWarning('3D Effect Plate', 'X1C'), '3D Effect Plate does not suit the X1C.')
+  // Never offered to a project that does not carry it.
+  assert.equal(matchPlateTypeByLabel(resolveCompatiblePlateTypes(PLATE_FILE, null, null, [], null), '3D Effect Plate'), null)
+})
+
+test('with no single plate targeted, PLA picked to support a TPU project still gets its suggestion', () => {
+  // The editor and an all-plates slice pass plate 0, where every project material is a model
+  // candidate, the PLA about to become the support interface included.
+  const index = bakedIndex({
+    plates: [unslicedPlate(1, [1, 2])],
+    projectFilaments: [projectFilament(1, { filamentType: 'TPU' }), projectFilament(2, { filamentType: 'PLA' })]
+  })
+  const choices = buildProcessFilamentChoices({
+    projectFilaments: [
+      { projectFilamentId: 1, label: 'TPU', color: '#101010' },
+      { projectFilamentId: 2, label: 'PLA', color: '#FFFFFF' }
+    ],
+    materialOptions: [],
+    filamentMaterialOptionIds: {},
+    filamentColors: {},
+    bakedIndex: index,
+    selectedPlate: 0
+  })
+  assert.deepEqual(choices.map((choice) => choice.usedByPlateModels), [true, true])
+
+  const config = { support_top_z_distance: '0.2', support_object_xy_distance: '0.35', support_interface_filament: '2' }
+  const decision = decideSupportInterfaceChange({
+    filaments: choices.map((choice) => ({
+      id: choice.id,
+      filamentType: choice.filamentType ?? null,
+      filamentName: choice.materialName ?? choice.label,
+      isSupport: choice.isSupport ?? null,
+      isSoluble: choice.isSoluble ?? null
+    })),
+    modelFilamentIds: choices.filter((choice) => choice.usedByPlateModels).map((choice) => choice.id),
+    previousConfig: { ...config, support_interface_filament: '0' },
+    config,
+    defaults: config
+  })
+  assert.equal(decision?.kind, 'recommend')
+  assert.equal(decision?.kind === 'recommend' ? decision.recommendation.changes.support_object_xy_distance : null, '0')
+})
+
+test('a rack names its two reported external holders by hotend, not as left and right', async () => {
+  const holder = (amsId: number) => ({
+    amsId, nozzleId: null, trayName: null, filamentType: 'PLA', color: '#FFFFFF', colors: ['#FFFFFF'], remainPercent: null,
+    active: false, trayInfoIdx: null, caliIdx: null, trayUuid: null, k: null
+  })
+  const source = { ams: [], externalSpools: [holder(255), holder(247)], nozzleCount: 1 }
+  const slotLabels = (nozzleRack: { layout: 'ab' | 'direct' } | null) =>
+    buildLoadedPrinterMaterialOptions({ ...source, nozzleRack } as never, [], null, 'H3C').map((option) => option.slotLabel)
+
+  assert.deepEqual(slotLabels({ layout: 'direct' }), ['Ext-1', 'Ext-9'])
+  const groups = buildLoadedPrinterMaterialOptions({ ...source, nozzleRack: { layout: 'direct' } } as never, [], null, 'H3C').map((option) => option.group)
+  assert.notEqual(groups[0], groups[1], 'the two holders are not both "external right"')
+  // Two holders on a printer without such a rack are still its left and right.
+  assert.deepEqual(slotLabels(null), ['Ext-R', 'Ext-L'])
+})
+
+test('a slice starts from the flow the printer reports, then the pick, then what the project is set to', () => {
+  const flows = (...args: Parameters<typeof buildSliceDialogToolheads>) => buildSliceDialogToolheads(...args).map((toolhead) => toolhead.nozzleFlow)
+  const project = [{ extruderId: 0, flow: 'high' as const }, { extruderId: 1, flow: 'standard' as const }]
+  assert.deepEqual(flows('0.4', {}, undefined, 'H2D', project), ['standard', 'high'], 'left one first')
+  assert.deepEqual(flows('0.4', { 1: 'high' }, undefined, 'H2D', project), ['high', 'high'], 'the right one keeps the project flow')
+  assert.deepEqual(flows('0.4', { 1: 'high', 0: 'standard' }, undefined, 'H2D', project), ['high', 'standard'])
+  assert.deepEqual(flows('0.4', { 1: 'high' }, undefined, 'H2D'), ['high', 'standard'])
+  assert.deepEqual(flows('0.4', {}, undefined, 'H2D'), ['standard', 'standard'])
+  const reported = { nozzles: [{ extruderId: 0, diameter: '0.4', flow: 'standard' }, { extruderId: 1, diameter: '0.4', flow: null }] } as unknown as PrinterStatus
+  assert.deepEqual(flows('0.4', { 0: 'high', 1: 'high' }, reported, 'H2D', project), ['high', 'standard'])
+  assert.deepEqual(flows('0.4', {}, undefined, 'X1C', project), ['high'])
+})
+
+test('the flow a material prints with is known only when every nozzle it could use agrees', () => {
+  const h2d = { nozzles: [{ extruderId: 0, diameter: '0.4', flow: 'standard' }, { extruderId: 1, diameter: '0.4', flow: 'high' }], nozzleRack: null } as unknown as PrinterStatus
+  const toolheads = buildSliceDialogToolheads('0.4', {}, h2d, 'H2D')
+  assert.equal(materialNozzleFlow(toolheads, 'nozzle-1', '0.4', h2d), 'high')
+  assert.equal(materialNozzleFlow(toolheads, 'nozzle-0', '0.4', h2d), 'standard')
+  // The slicer will pick the nozzle, and the two differ.
+  assert.equal(materialNozzleFlow(toolheads, null, '0.4', h2d), null)
+  // No printer chosen: the dialog's own flow type is what the slice is for.
+  assert.equal(materialNozzleFlow(buildSliceDialogToolheads('0.4', { 0: 'high', 1: 'high' }, undefined, 'H2D'), null, '0.4', null), 'high')
+  // Two flows picked: known for a material sent to one side, open while the slicer decides.
+  const mixed = buildSliceDialogToolheads('0.4', { 1: 'high' }, undefined, 'H2D')
+  assert.deepEqual(['nozzle-1', 'nozzle-0', null].map((side) => materialNozzleFlow(mixed, side, '0.4', null)), ['high', 'standard', null])
+  assert.equal(materialNozzleFlow(mixed, null, '0.4', null, (flow) => flow === 'standard'), 'standard', 'a material made for one of them only')
+
+  // A rack prints with a hotend picked later, so the mounted one says nothing about the others.
+  const rack = (flow: string) => ({
+    nozzles: [{ extruderId: 0, diameter: '0.4', flow: 'standard' }],
+    nozzleRack: { layout: 'direct', nozzles: [
+      { nozzleId: 0, onRack: false, present: true, diameter: '0.4', flow: 'standard' },
+      { nozzleId: 1, onRack: true, present: true, diameter: '0.4', flow },
+      { nozzleId: 2, onRack: true, present: true, diameter: '0.6', flow: 'high' }
+    ] }
+  }) as unknown as PrinterStatus
+  const onRack = (flow: string, size: string) => materialNozzleFlow(buildSliceDialogToolheads(size, {}, rack(flow), 'H3C'), null, size, rack(flow))
+  assert.equal(onRack('standard', '0.4'), 'standard')
+  assert.equal(onRack('high', '0.4'), null)
+  assert.equal(onRack('standard', '0.6'), 'high')
+
+  // A hotend the material cannot print with does not make the answer uncertain; one of unknown type does.
+  const printsNoTpu = (flow: string) => flow !== 'tpu-285'
+  const onRackFor = (flow: string | null) => materialNozzleFlow(buildSliceDialogToolheads('0.4', {}, rack(flow as string), 'H3C'), null, '0.4', rack(flow as string), printsNoTpu)
+  assert.equal(onRack('tpu-285', '0.4'), null)
+  assert.equal(onRackFor('tpu-285'), 'standard')
+  assert.equal(onRackFor('high'), null)
+  assert.equal(onRackFor(null), null)
+})
+
+test('a material of its own size is matched to the nozzle of that size', () => {
+  const mixed = { nozzles: [{ extruderId: 0, diameter: '0.4', flow: 'standard' }, { extruderId: 1, diameter: '0.6', flow: 'high' }], nozzleRack: null } as unknown as PrinterStatus
+  const toolheads = buildSliceDialogToolheads('0.4', {}, mixed, 'H2D')
+  assert.equal(materialNozzleFlow(toolheads, null, '0.6', mixed), 'high')
+  assert.equal(materialNozzleFlow(toolheads, null, '0.4', mixed), 'standard')
+
+  // On an H2C the rack may hold the size too, so the left nozzle alone does not settle it.
+  const h2c = { ...mixed, nozzleRack: { layout: 'ab', nozzles: [
+    { nozzleId: 0, onRack: false, present: true, diameter: '0.4', flow: 'standard' },
+    { nozzleId: 3, onRack: true, present: true, diameter: '0.6', flow: 'standard' }
+  ] } } as unknown as PrinterStatus
+  assert.equal(materialNozzleFlow(buildSliceDialogToolheads('0.4', {}, h2c, 'H2C'), null, '0.6', h2c), null)
+})

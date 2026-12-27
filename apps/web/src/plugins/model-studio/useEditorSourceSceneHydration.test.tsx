@@ -58,6 +58,7 @@ function hydrationFixture() {
     stateRef.current = state
     const [activePlateIndex, setActivePlateIndex] = useState(1)
     const [rebuildToken, setRebuildToken] = useState(0)
+    const projectChanges = useRef(0)
     const [scenesByPlate, setScenesByPlate] = useState(() => new Map([[1, scene(1)]]))
     const pendingScenePlatesRef = useEditorSourceSceneHydration({
       hasNoBaseFile: false,
@@ -65,12 +66,14 @@ function hydrationFixture() {
       initialSceneSettled: true,
       scenesByPlate,
       preferredSourceIndex: 1,
+      materialCount: null,
       stateRef,
       setState,
       setActivePlateIndex,
-      setRebuildToken
+      setRebuildToken,
+      noteProjectChange: () => { projectChanges.current += 1 }
     })
-    return { state, setState, activePlateIndex, rebuildToken, setScenesByPlate, pendingScenePlatesRef }
+    return { state, setState, activePlateIndex, rebuildToken, setScenesByPlate, pendingScenePlatesRef, projectChanges }
   })
 }
 
@@ -85,6 +88,7 @@ test('late scene fills a pending plate without replacing the first plate', () =>
   assert.equal(view.result.current.state?.plates[1]?.instances[0]?.name, 'Plate 2 cube')
   assert.equal(view.result.current.pendingScenePlatesRef.current.size, 0)
   assert.equal(view.result.current.rebuildToken, 1)
+  assert.equal(view.result.current.projectChanges.current, 1, 'background work is told that the plates changed')
 })
 
 test('late scene does not replace a pending plate the user already edited', () => {

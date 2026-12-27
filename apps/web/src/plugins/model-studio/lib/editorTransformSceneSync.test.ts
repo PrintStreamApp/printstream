@@ -23,25 +23,29 @@ test('transform sync updates mounted position, scale, and the inner rotor', () =
   group.userData.rotor = rotor
   group.add(rotor)
 
-  assert.equal(syncEditorTransformScene(state, new Map([[instance.key, group]])), true)
+  syncEditorTransformScene(state, new Map([[instance.key, group]]))
   assert.deepEqual(group.position.toArray(), [12, 23, 34])
   assert.deepEqual(group.scale.toArray(), [2, 3, 4])
   assert.deepEqual(rotor.rotation.toArray().slice(0, 3), [0.1, 0.2, 0.3])
 })
 
-test('an exact-matrix group requests rebuild before any mounted group changes', () => {
+test('an object with an exact matrix is posed in place, and stays exact', () => {
   const state = seedEmptyEditorState()
-  const first = instanceFromStagedImport(staged)
-  const exact = instanceFromStagedImport(staged)
-  first.position.x = 12
-  state.plates[0]!.instances.push(first, exact)
-  const firstGroup = new THREE.Group()
-  const exactGroup = new THREE.Group()
-  exactGroup.matrixAutoUpdate = false
+  const instance = instanceFromStagedImport(staged)
+  instance.exactMatrix = [1, 0, 0, 0.5, 1, 0, 0, 0, 1, 12, 23, 34]
+  state.plates[0]!.instances.push(instance)
+  const group = new THREE.Group()
+  const rotor = new THREE.Group()
+  group.userData.rotor = rotor
+  group.add(rotor)
 
-  assert.equal(syncEditorTransformScene(state, new Map([
-    [first.key, firstGroup],
-    [exact.key, exactGroup]
-  ])), false)
-  assert.equal(firstGroup.position.x, 0)
+  syncEditorTransformScene(state, new Map([[instance.key, group]]))
+  assert.deepEqual(group.position.toArray(), [12, 23, 34])
+  group.updateMatrixWorld(true)
+  assert.deepEqual(new THREE.Vector3(0, 2, 0).applyMatrix4(rotor.matrixWorld).toArray(), [13, 25, 34], 'the shear is drawn')
+
+  instance.exactMatrix = undefined
+  syncEditorTransformScene(state, new Map([[instance.key, group]]))
+  group.updateMatrixWorld(true)
+  assert.deepEqual(new THREE.Vector3(0, 2, 0).applyMatrix4(rotor.matrixWorld).x, instance.position.x)
 })

@@ -6,9 +6,11 @@ import {
   amsUnitSlotSpan,
   derivePrinterStateBucket,
   filamentPresetLabel,
+  formatDualNozzleHardware,
   formatHistoryResultsSummary,
   groupPrintersForOverview,
   historyResultLabel,
+  installedPlateTypeChoices,
   matchesPrinterStateFilter,
   shouldPreferTrackedActiveJobName,
   printerStateSortRank,
@@ -144,4 +146,25 @@ test('a tracked job name wins only over a live name with a generic plate suffix'
   assert.equal(shouldPreferTrackedActiveJobName('Model - plate_4', 'Model - Front Nine'), true)
   assert.equal(shouldPreferTrackedActiveJobName('Model - Plate 4', 'Model - Front Nine'), true)
   assert.equal(shouldPreferTrackedActiveJobName('Model - Back Nine', 'Model - Front Nine'), false)
+})
+
+test('the printer form offers only the plates the model takes, and keeps the one already set', () => {
+  assert.deepEqual(installedPlateTypeChoices('P1S', null), ['Cool Plate', 'Engineering Plate', 'High Temp Plate', 'Smooth PEI Plate', 'Supertack Plate', 'Textured PEI Plate'])
+  // The H3C has neither a Cool Plate nor a smooth PEI one, under either of its names.
+  assert.deepEqual(installedPlateTypeChoices('H3C', null), ['Engineering Plate', 'Supertack Plate', 'Textured PEI Plate'])
+  assert.deepEqual(installedPlateTypeChoices('H2D', null), ['Engineering Plate', 'High Temp Plate', 'Smooth PEI Plate', 'Supertack Plate', 'Textured PEI Plate'])
+  assert.deepEqual(installedPlateTypeChoices('H3C', 'Cool Plate'), ['Cool Plate', 'Engineering Plate', 'Supertack Plate', 'Textured PEI Plate'])
+  assert.deepEqual(installedPlateTypeChoices('H3C', 'Textured PEI Plate'), ['Engineering Plate', 'Supertack Plate', 'Textured PEI Plate'])
+})
+
+test('a two-nozzle printer names each nozzle only when they differ', () => {
+  const nozzle = (extruderId: number, flow: 'standard' | 'high') => ({
+    extruderId, diameter: '0.4', typeCode: null, material: 'hardened-steel', flow, currentTemp: 23, targetTemp: 0
+  }) as PrinterStatus['nozzles'][number]
+  assert.deepEqual(formatDualNozzleHardware([nozzle(0, 'standard'), nozzle(1, 'standard')]), ['0.4 mm · Hardened steel · Standard flow'])
+  assert.deepEqual(formatDualNozzleHardware([nozzle(0, 'high'), nozzle(1, 'standard')]), [
+    'Left nozzle · 0.4 mm · Hardened steel · Standard flow',
+    'Right nozzle · 0.4 mm · Hardened steel · High Flow'
+  ])
+  assert.deepEqual(formatDualNozzleHardware([]), [])
 })

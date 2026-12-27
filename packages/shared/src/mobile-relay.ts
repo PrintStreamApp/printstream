@@ -9,8 +9,8 @@ export const MOBILE_NOTIFICATION_PRIVACY_NOTICE = 'Notifications use Google Fire
 
 export const mobileRelayEnrollSchema = z.object({
   token: z.string().min(20).max(4096),
-  bindingId: z.string().uuid(),
-  challenge: z.string().uuid()
+  bindingId: z.guid(),
+  challenge: z.guid()
 }).strict()
 
 export const mobileRelayGrantSchema = z.string().regex(/^psr1\.[a-f0-9]{32}\.[a-f0-9]{64}$/)
@@ -19,7 +19,7 @@ export const mobileRelayGrantSchema = z.string().regex(/^psr1\.[a-f0-9]{32}\.[a-
 const mobileRelayNotificationDataSchema = z.object({
   kind: z.literal('notification'),
   id: z.string().min(1).max(180),
-  bindingId: z.string().uuid(),
+  bindingId: z.guid(),
   origin: mobileCanonicalOriginSchema,
   scope: z.string().max(200),
   title: z.string().max(160),
@@ -34,7 +34,7 @@ const mobileRelayNotificationDataSchema = z.object({
 const mobileRelayDismissDataSchema = z.object({
   kind: z.literal('dismiss'),
   id: z.string().max(200),
-  bindingId: z.string().uuid(),
+  bindingId: z.guid(),
   origin: mobileCanonicalOriginSchema,
   tag: z.string().max(180)
 }).strict()
@@ -49,7 +49,7 @@ export const mobileRelayDataSchema = z.discriminatedUnion('kind', [
 export const mobileRelayEncryptedDataSchema = z.object({
   kind: z.literal('relay-message'),
   version: z.literal('1'),
-  bindingId: z.string().uuid(),
+  bindingId: z.guid(),
   encryptedKey: z.string().regex(/^[A-Za-z0-9_-]+$/).max(700),
   iv: z.string().regex(/^[A-Za-z0-9_-]+$/).max(40),
   ciphertext: z.string().regex(/^[A-Za-z0-9_-]+$/).max(4000),

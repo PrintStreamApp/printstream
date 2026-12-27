@@ -10,6 +10,7 @@
  * don't carry those fields (e.g. the API's `ProfileMetadata` pick) simply drop
  * them downstream: the extra keys are tolerated, never required.
  */
+import { machineNozzleFlows } from './three-mf/nozzle-flows.js'
 
 /** Split a `;`/`,`-delimited string or array into a de-duplicated list of trimmed non-empty strings. */
 export function stringList(value: unknown): string[] {
@@ -67,7 +68,7 @@ export function booleanValue(value: unknown): boolean | undefined {
  * not absence, and dropping them would let an inherited `true` leak past an
  * explicit override during the `??` merge.
  */
-export function omitEmptyMetadata<T extends Record<string, string | string[] | number | number[] | boolean | undefined>>(metadata: T): Partial<T> {
+export function omitEmptyMetadata<T extends Record<string, string | number | boolean | readonly unknown[] | undefined>>(metadata: T): Partial<T> {
   return Object.fromEntries(Object.entries(metadata).filter(([, value]) => {
     if (Array.isArray(value)) return value.length > 0
     return value != null && value !== ''
@@ -111,6 +112,8 @@ export function extractProfileMetadata(record: Record<string, unknown>) {
     compatiblePrinters: stringList(record.compatible_printers),
     compatiblePrints: stringList(record.compatible_prints),
     nozzleDiameters: numberList(record.nozzle_diameter),
+    // Machine-only: the flow types each nozzle is made in, so a dialog offers no other.
+    nozzleFlows: machineNozzleFlows(record),
     plateTypes: stringList(record.curr_bed_type),
     compatiblePrintersCondition: stringValue(record.compatible_printers_condition),
     compatiblePrintsCondition: stringValue(record.compatible_prints_condition),

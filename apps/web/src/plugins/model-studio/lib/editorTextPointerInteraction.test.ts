@@ -75,7 +75,7 @@ test('text drag starts on text and surface, records once, and keeps off-model po
 
   fixture.setPick(fixture.hit)
   assert.equal(fixture.textPointer.begin(event), true)
-  assert.equal(fixture.history, 1)
+  assert.equal(fixture.history, 0, 'a press that moves nothing left an undo step')
   assert.deepEqual(fixture.active, [true])
   assert.deepEqual(fixture.orbit, [false])
   assert.equal(fixture.captured.has(event.pointerId), true)
@@ -88,10 +88,12 @@ test('text drag starts on text and surface, records once, and keeps off-model po
   fixture.setPick(null)
   assert.equal(fixture.textPointer.move(event, true), true)
   assert.equal(fixture.placements.length, 1)
+  assert.equal(fixture.history, 0)
   fixture.setPick(fixture.hit)
   fixture.setPlace((point, normal, phase) => { fixture.placements.push({ point, normal, phase }) })
   assert.equal(fixture.textPointer.move(event, true), true)
-  assert.deepEqual(fixture.placements.map(({ phase }) => phase), ['start', 'move'])
+  assert.equal(fixture.textPointer.move(event, true), true)
+  assert.deepEqual(fixture.placements.map(({ phase }) => phase), ['start', 'move', 'move'])
   assert.equal(fixture.history, 1)
 })
 

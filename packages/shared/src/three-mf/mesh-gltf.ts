@@ -13,9 +13,14 @@
  *
  * NODES ARE FLATTENED, MESHES BECOME PARTS. A glTF scene is a transform hierarchy; a 3MF import is
  * one object. So each node's world matrix is composed down the tree and baked into its vertices, and
- * every mesh PRIMITIVE becomes one {@link ImportedMesh.parts} entry -- the same treatment a
+ * every mesh a node places becomes one {@link ImportedMesh.parts} entry -- the same treatment a
  * multi-solid STEP assembly gets, so an imported scene arrives as one object the user can move as a
  * unit with its pieces still individually selectable.
+ *
+ * A mesh's PRIMITIVES are joined, never parts of their own. An exporter starts a new primitive for
+ * every material, so a ball in three colours is three open shells that only close up together; as
+ * separate parts none of them has an inside and the slicer finds nothing to print. (BambuStudio
+ * joins the whole file into one mesh.)
  *
  * UNITS. glTF is defined in METRES (spec 3.4: "The units for all linear distances are meters"), so
  * every coordinate is scaled by 1000 on the way in. Getting this wrong is invisible in the file and
@@ -37,14 +42,17 @@
 import { assertImportTriangleBudget, computeMeshBounds, MAX_IMPORT_TRIANGLES, mergeImportedMeshes, weldImportedMeshVertices } from './mesh-stl.js'
 import { ModelImportError } from './imported-mesh.js'
 import { text } from '../messages/localized-text.js'
+import { turnYUpMeshUpright } from './mesh-upright.js'
 import type { ImportedMesh, ImportedMeshPart } from './imported-mesh.js'
+import { sourceColorBytes } from './source-color-bytes.js'
 import { sampleTexturedTriangles, type DecodedTextureImage } from './mesh-texture.js'
 import {
-  countTexturedGltfPrimitiveInstances,
+  countTexturedGltfNodes,
   decodeGltfDataUri,
   decodeReferencedGltfTextureImages,
   gltfPrimitiveAppearance,
-  texturedTrianglesFromGltfPrimitive
+  texturedTrianglesFromGltfPrimitive,
+  type GltfPrimitiveAppearance
 } from './mesh-gltf-texture.js'
 
 /** glTF works in metres; every other format here and the 3MF writer work in millimetres. */
@@ -62,7 +70,7 @@ const COMPONENT_BYTES: Readonly<Record<number, number>> = { 5120: 1, 5121: 1, 51
 const MODE_TRIANGLES = 4
 
 /**
- * Parse a `.glb` or `.gltf` file into a mesh, with one part per primitive.
+ * Parse a `.glb` or `.gltf` file into a mesh, with one part per placed mesh.
  *
  * Accepts bytes rather than text so the GLB and JSON containers can be told apart by magic number
  * exactly as a binary and ASCII STL are, rather than by trusting the extension the user typed.
@@ -75,15 +83,16 @@ export function parseGltfMesh(
   const buffers = resolveBuffers(json, binary)
   const parts: ImportedMeshPart[] = []
   const flatNodes = flattenNodes(json)
-  const texturedPrimitiveCount = countTexturedGltfPrimitiveInstances(json, flatNodes, options.decodedImages)
-  const textureTarget = texturedPrimitiveCount > 0 ? Math.ceil(10_000 / texturedPrimitiveCount) : 0
+  const texturedNodeCount = countTexturedGltfNodes(json, flatNodes, options.decodedImages)
+  const textureTarget = texturedNodeCount > 0 ? Math.ceil(10_000 / texturedNodeCount) : 0
   let triangleCount = 0
   let outputTriangleCount = 0
 
   for (const node of flatNodes) {
     const mesh = (json.meshes ?? [])[node.mesh]
     if (mesh == null) continue
-    for (const [index, primitive] of (mesh.primitives ?? []).entries()) {
+    const pieces: GltfMeshPiece[] = []
+    for (const primitive of mesh.primitives ?? []) {
       if (primitive.extensions?.KHR_draco_mesh_compression != null) {
         throw new ModelImportError(text('editor.import.gltf-draco'))
       }
@@ -124,8 +133,6 @@ export function parseGltfMesh(
       // normal and let the slicer recompute from winding, so nothing downstream can recover it.
       // Mirrored instances are routine (a symmetric assembly authored once, instanced with -1).
       if (matrixMirrors(node.matrix)) reverseTriangleWinding(indices)
-      const name = (mesh.name ?? node.name ?? `Mesh ${parts.length + 1}`) +
-        ((mesh.primitives ?? []).length > 1 ? ` (${index + 1})` : '')
       const appearance = gltfPrimitiveAppearance(
         json,
         buffers,
@@ -134,42 +141,65 @@ export function parseGltfMesh(
         options.decodedImages,
         readTextureCoordinates
       )
-      let imported: ImportedMesh
-      if (appearance?.texture && appearance.uvs) {
-        const triangles = texturedTrianglesFromGltfPrimitive(
-          positions,
-          indices,
-          appearance.uvs,
-          appearance.texture,
-          appearance.factor,
-          { wrapU: appearance.wrapU, wrapV: appearance.wrapV }
-        )
-        imported = sampleTexturedTriangles(triangles, {
-          targetTriangles: textureTarget,
-          maxTriangles: Math.max(triangles.length, MAX_IMPORT_TRIANGLES - outputTriangleCount)
-        })
-      } else {
-        const triangleCornerColors = appearance?.hasExplicitFactor
-          ? Array.from({ length: indices.length }, () => appearance.factor).flat()
-          : undefined
-        imported = weldImportedMeshVertices({
-          positions,
-          indices,
-          bounds: computeMeshBounds(positions),
-          ...(triangleCornerColors
-            ? { triangleCornerColors, sourceColorMode: 'material' as const }
-            : {})
-        })
-      }
-      outputTriangleCount += imported.indices.length / 3
-      assertImportTriangleBudget(outputTriangleCount)
-      parts.push({ name, mesh: imported })
+      pieces.push({ positions, indices, appearance })
     }
+    if (pieces.length === 0) continue
+
+    const joined = joinMeshPieces(pieces, {
+      targetTriangles: textureTarget,
+      remainingTriangles: MAX_IMPORT_TRIANGLES - outputTriangleCount
+    })
+    outputTriangleCount += joined.indices.length / 3
+    assertImportTriangleBudget(outputTriangleCount)
+    parts.push({ name: mesh.name ?? node.name ?? `Mesh ${parts.length + 1}`, mesh: joined })
   }
 
   if (parts.length === 0) throw new ModelImportError(text('editor.import.gltf-no-triangles'))
   const merged = mergeImportedMeshes(parts.map((part) => part.mesh))
-  return parts.length > 1 ? { ...merged, parts } : merged
+  // glTF is Y-up by specification; the bed is the XY plane.
+  return turnYUpMeshUpright(parts.length > 1 ? { ...merged, parts } : merged)
+}
+
+/** One primitive of a mesh, already moved to where its node puts it. */
+interface GltfMeshPiece {
+  positions: number[]
+  indices: number[]
+  appearance: GltfPrimitiveAppearance | null
+}
+
+/**
+ * Join a mesh's primitives into one solid, each triangle keeping its own primitive's colour.
+ *
+ * Once any of them is textured they all go through the sampler TOGETHER: it splits every triangle
+ * the same number of times, so the corners along a shared edge still meet. Split separately, a
+ * small primitive would be divided more often than its neighbour and leave cracks between them.
+ */
+function joinMeshPieces(
+  pieces: readonly GltfMeshPiece[],
+  budget: { targetTriangles: number; remainingTriangles: number }
+): ImportedMesh {
+  if (!pieces.some((piece) => piece.appearance?.texture && piece.appearance.uvs)) {
+    return weldImportedMeshVertices(mergeImportedMeshes(pieces.map(flatColourMesh)))
+  }
+
+  const triangles = pieces.flatMap((piece) => texturedTrianglesFromGltfPrimitive(
+    piece.positions,
+    piece.indices,
+    piece.appearance
+  ))
+  return sampleTexturedTriangles(triangles, {
+    targetTriangles: budget.targetTriangles,
+    maxTriangles: Math.max(triangles.length, budget.remainingTriangles)
+  })
+}
+
+/** A primitive without a texture as a mesh, coloured only where its material names a colour. */
+function flatColourMesh({ positions, indices, appearance }: GltfMeshPiece): ImportedMesh {
+  const mesh = { positions, indices, bounds: computeMeshBounds(positions) }
+  if (!appearance?.hasExplicitFactor) return mesh
+
+  const cornerColors = Array.from({ length: indices.length }, () => appearance.factor).flat()
+  return { ...mesh, triangleCornerColors: sourceColorBytes(cornerColors), sourceColorMode: 'material' }
 }
 
 /**

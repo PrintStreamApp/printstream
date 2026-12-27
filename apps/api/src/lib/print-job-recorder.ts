@@ -57,7 +57,7 @@ import {
   reassignDispatchedPrintSourceTask
 } from './dispatched-print-source-cache.js'
 import { clearPendingPrintJobSource, peekPendingPrintJobSource, registerPendingPrintJobSource } from './pending-print-job-source.js'
-import { visibleLibraryFilesWhere } from './library-visibility.js'
+import { findObservedLibraryFile, type ObservedLibraryFileMatch } from './observed-library-file.js'
 
 let printJobSnapshotEnsurer: typeof ensurePrintJobSnapshot = ensurePrintJobSnapshot
 
@@ -101,14 +101,6 @@ interface UnfinishedPrintJobRow {
   fileId: string | null
   thumbnailPath: string | null
   startedAt: Date
-}
-
-interface ObservedLibraryFileMatch {
-  id: string
-  name: string
-  storedPath: string
-  sizeBytes: number
-  kind: string
 }
 
 function emitRecordedJobStarted(event: { jobId: string; printerId: string; jobName: string }): void {
@@ -239,7 +231,9 @@ export async function reserveTrackedPrintJobStart(input: {
  * Reserve a tracked row, then run `publish()` (the actual start-command send).
  * On success returns the jobId; if `publish()` returns false the reserved row
  * is immediately failed and `null` is returned, so a start that never left the
- * building leaves a `failed` row rather than a phantom `unknown` one.
+ * building leaves a `failed` row rather than a phantom `unknown` one. `'refused'` means the last look at
+ * the printer decided against sending: no print failed and no filament was used, so that row closes as
+ * `unknown` (see {@link failTrackedPrintJobStart}).
  */
 export async function startTrackedPrintJob(input: {
   jobId?: string
@@ -247,14 +241,16 @@ export async function startTrackedPrintJob(input: {
   jobName: string
   fileName: string
   metadata: PendingPrintJobSource
-  publish: () => boolean
+  publish: () => boolean | 'refused'
 }): Promise<string | null> {
   const jobId = await reserveTrackedPrintJobStart(input)
-  if (input.publish()) return jobId
+  const published = input.publish()
+  if (published === true) return jobId
 
   await failTrackedPrintJobStart({
     printerId: input.printerId,
-    jobId
+    jobId,
+    result: published === 'refused' ? 'unknown' : 'failed'
   })
   return null
 }
@@ -1434,7 +1430,7 @@ async function activateExternalPrintJob(input: {
     })
     const nextObservedJobName = resolvedIdentity.jobName ?? input.observedJobName
     const nextPrinterFilePath = normalizeExactPrinterFilePath(resolvedIdentity.printerFilePath)
-    const matchedLibraryFile = await resolveObservedLibraryFile({
+    const findMatchedLibraryFile = () => resolveObservedLibraryFile({
       printerId: input.printerId,
       observedJobName: nextObservedJobName,
       observedPrinterFilePath: nextPrinterFilePath
@@ -1446,17 +1442,25 @@ async function activateExternalPrintJob(input: {
         taskId: input.taskId
       },
       orderBy: { startedAt: 'desc' },
-      select: { id: true, jobName: true, printerFilePath: true, plate: true, fileId: true, thumbnailPath: true }
+      select: { id: true, jobName: true, printerFilePath: true, plate: true, sourceType: true, fileId: true, thumbnailPath: true }
     })
 
     if (existing) {
       const currentPrinterFilePath = normalizeExactPrinterFilePath(existing.printerFilePath)
       assignObservedActiveJob(input.printerId, input.taskId, existing.id, currentPrinterFilePath)
-      if (
+      const identityChanged = Boolean(
         (nextObservedJobName && nextObservedJobName !== existing.jobName)
         || (nextPrinterFilePath && nextPrinterFilePath !== currentPrinterFilePath)
         || (inferredPlate != null && inferredPlate !== existing.plate)
-      ) {
+      )
+      // Only a print nobody has identified yet may be matched by name. A row PrintStream started
+      // holds the exact copy that was sent, and after a restart it comes through here again: a
+      // same-named file (often the same project sliced for another printer) must not replace it.
+      // That stays true when its copy was since reclaimed, so `fileId` alone cannot decide.
+      const canMatchLibraryFile = existing.sourceType === 'external' && !existing.fileId
+      const matchedLibraryFile = identityChanged && canMatchLibraryFile ? await findMatchedLibraryFile() : null
+
+      if (identityChanged) {
         await rootPrisma.printJob.update({
           where: { id: existing.id },
           data: {
@@ -1465,7 +1469,7 @@ async function activateExternalPrintJob(input: {
               ? { printerFilePath: nextPrinterFilePath }
               : {}),
             ...(inferredPlate != null && inferredPlate !== existing.plate ? { plate: inferredPlate } : {}),
-            ...(matchedLibraryFile && matchedLibraryFile.id !== existing.fileId
+            ...(matchedLibraryFile
               ? {
                   fileId: matchedLibraryFile.id,
                   fileName: matchedLibraryFile.name,
@@ -1479,19 +1483,20 @@ async function activateExternalPrintJob(input: {
           activeJobPrinterFilePaths.set(input.printerId, nextPrinterFilePath)
         }
       }
-      if (matchedLibraryFile && matchedLibraryFile.id !== existing.fileId) {
+      if (matchedLibraryFile) {
         // An external print (started off PrintStream) was just attributed to a library
         // file for the first time: count it toward that file's print history.
         await bumpLibraryFilePrintStats(matchedLibraryFile.id, new Date())
       }
-      if (matchedLibraryFile && (!existing.thumbnailPath || matchedLibraryFile.id !== existing.fileId)) {
+      const printedFileId = matchedLibraryFile?.id ?? existing.fileId
+      if (printedFileId && (matchedLibraryFile || !existing.thumbnailPath)) {
         scheduleDelayedThumbnailPersist({
           jobId: existing.id,
           printerId: input.printerId,
           jobName: nextObservedJobName || input.taskId,
           gcodeFile: nextPrinterFilePath,
-          fileId: matchedLibraryFile.id,
-          plate: inferredPlate
+          fileId: printedFileId,
+          plate: inferredPlate ?? existing.plate
         })
       }
       await closeDuplicateUnfinishedPrintJobs({
@@ -1514,6 +1519,7 @@ async function activateExternalPrintJob(input: {
     })
     if (adopted) return adopted
 
+    const matchedLibraryFile = await findMatchedLibraryFile()
     const created = await createPrintJobStartRecord({
       startedAt: firstObservedAt,
       printerId: input.printerId,
@@ -1732,46 +1738,18 @@ async function resolveObservedLibraryFile(input: {
   })
   if (!workspaceId) return null
 
-  const files = await rootPrisma.libraryFile.findMany({
-    where: visibleLibraryFilesWhere({ workspaceId }),
-    select: { id: true, name: true, storedPath: true, sizeBytes: true, kind: true }
+  return await findObservedLibraryFile({
+    workspaceId,
+    printerModel: printerManager.getPrinter(input.printerId)?.model ?? null,
+    references: [
+      input.observedJobName,
+      deriveObservedJobName(input.observedPrinterFilePath, null),
+      input.observedPrinterFilePath
+    ]
   }).catch((error) => {
     console.warn(`[print-job-recorder] library file lookup failed for printer ${input.printerId}`, (error as Error).message)
-    return []
+    return null
   })
-  if (files.length === 0) return null
-
-  const candidates = new Set<string>()
-  for (const value of [
-    input.observedJobName,
-    deriveObservedJobName(input.observedPrinterFilePath, null),
-    input.observedPrinterFilePath ? path.basename(input.observedPrinterFilePath) : null
-  ]) {
-    const normalized = normalizeObservedLibraryReference(value)
-    if (normalized) candidates.add(normalized)
-  }
-  if (candidates.size === 0) return null
-
-  return files.find((file) => {
-    const fileCandidates = [
-      normalizeObservedLibraryReference(file.name),
-      normalizeObservedLibraryReference(file.storedPath),
-      normalizeObservedLibraryReference(path.basename(file.storedPath))
-    ]
-    return fileCandidates.some((candidate) => candidate != null && candidates.has(candidate))
-  }) ?? null
-}
-
-function normalizeObservedLibraryReference(value: string | null | undefined): string | null {
-  const normalizedValue = value?.trim()
-  if (!normalizedValue) return null
-
-  return path.basename(normalizedValue)
-    .replace(/\.(gcode(?:\.3mf)?|3mf)$/i, '')
-    .replace(/[_-]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase() || null
 }
 
 function toPendingSourceKind(value: string | null | undefined): '3mf' | 'gcode' | null {

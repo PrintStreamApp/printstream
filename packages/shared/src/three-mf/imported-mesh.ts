@@ -6,8 +6,10 @@
  * parses STL and tessellates STEP through occt WASM; the browser will parse its own). What has to
  * be shared is the SHAPE, because the bake consumes it and the bake runs on both sides.
  *
- * Coordinates are millimetres in the source file's own space; the writer re-centres and places.
+ * Coordinates are millimetres in the source file's own space until staging moves a whole object to
+ * the editor's pivot, which `sourceOffset` then records.
  */
+import type { MeshPoint } from './mesh-source.js'
 import { LocalizedError } from '../messages/localized-text.js'
 
 /**
@@ -45,13 +47,18 @@ export interface ImportedMesh {
   indices: number[]
   bounds: ImportedMeshBounds
   /**
-   * Optional source RGBA values in TRIANGLE-CORNER order: four numbers for each entry in
-   * `indices`. Alpha zero marks a corner whose source vertex had no colour. This deliberately does
+   * Coordinates in the file of this mesh's own origin (`mesh-source.ts`). Absent while the mesh still
+   * has the file's coordinates, and null when the file does not say where the mesh was drawn.
+   */
+  sourceOffset?: MeshPoint | null
+  /**
+   * Optional source RGBA bytes in TRIANGLE-CORNER order: four bytes (0 to 255) for each entry in
+   * `indices` (see `source-color-bytes.ts`). Alpha zero marks a corner whose source vertex had no colour. This deliberately does
    * not key by the welded vertex index, because two faces may share one geometric vertex while
    * assigning different colours at that corner. The colour-to-filament importer consumes this
    * sidecar to author `paint_color`; the 3MF geometry writer ignores it.
    */
-  triangleCornerColors?: number[]
+  triangleCornerColors?: Uint8Array
   /** Which source appearance supplied {@link triangleCornerColors}; used to describe the mapping UI. */
   sourceColorMode?: 'vertex' | 'material' | 'texture'
   /**

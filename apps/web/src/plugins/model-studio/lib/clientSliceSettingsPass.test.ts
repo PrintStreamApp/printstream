@@ -193,6 +193,57 @@ test('clears an inherited manual map when retargeting to a single-nozzle machine
   assert.doesNotMatch(decoder.decode(output[THREE_MF_MODEL_SETTINGS_ENTRY]), /filament_map/)
 })
 
+// A BambuStudio project with Custom grouping on a rack printer says "Nozzle Manual", which the
+// engine refuses unless five maps come with it. The slice pass must not hand that through.
+test('a Nozzle Manual grouping never reaches the engine from the browser-prepared route', async () => {
+  const resolversFor = (physicalExtruderMap: string[]): RetargetResolvers => ({
+    canResolve: () => true,
+    machine: async () => ({
+      name: 'Rack Machine',
+      config: { printer_model: 'Rack Printer', printer_settings_id: 'Rack Machine', physical_extruder_map: physicalExtruderMap }
+    }),
+    process: async () => ({ config: {}, baseConfig: {}, overriddenKeys: [] }),
+    filament: async () => { throw new Error('not used') }
+  })
+  const plate = '<config><plate><metadata key="filament_map_mode" value="Nozzle Manual"/><metadata key="filament_maps" value="1 1"/></plate></config>'
+  const prepare = async (physicalExtruderMap: string[], filamentMap: string[], toolheadIds: Array<string | undefined>) => {
+    const output = {
+      [THREE_MF_PROJECT_SETTINGS_ENTRY]: encoder.encode(JSON.stringify({
+        filament_settings_id: ['PLA', 'PLA'], filament_type: ['PLA', 'PLA'], filament_colour: ['#FFFFFF', '#000000'],
+        physical_extruder_map: physicalExtruderMap, filament_map_mode: 'Nozzle Manual', filament_map: filamentMap
+      })),
+      [THREE_MF_MODEL_SETTINGS_ENTRY]: encoder.encode(plate)
+    }
+    const target: SlicingTarget = {
+      mode: 'manualProfile', printerProfileId: 'machine:rack', printerModel: 'Rack Printer',
+      filamentMappings: toolheadIds.map((toolheadId, index) => ({ projectFilamentId: index + 1, source: 'manual' as const, toolheadId }))
+    }
+    await applyClientSliceSettings(output, { plates: [], filaments: [{ color: '#FFFFFF', type: 'PLA' }, { color: '#000000', type: 'PLA' }] } as unknown as SceneEdit, {
+      target, slicerTargetId: null, resolvers: resolversFor(physicalExtruderMap)
+    })
+    return {
+      settings: JSON.parse(decoder.decode(output[THREE_MF_PROJECT_SETTINGS_ENTRY])) as Record<string, unknown>,
+      plates: decoder.decode(output[THREE_MF_MODEL_SETTINGS_ENTRY])
+    }
+  }
+
+  // One extruder (H3C, P3C): nothing we can express, so the engine groups.
+  const oneExtruder = await prepare(['0'], ['1', '1'], [undefined, undefined])
+  assert.equal('filament_map_mode' in oneExtruder.settings, false)
+  assert.doesNotMatch(oneExtruder.plates, /filament_map/)
+
+  // Two extruders (H2C), nozzles named: an extruder-level Manual grouping replaces it.
+  const kept = await prepare(['1', '0'], ['2', '1'], ['nozzle-0', 'nozzle-1'])
+  assert.equal(kept.settings.filament_map_mode, 'Manual')
+  assert.match(kept.plates, /key="filament_map_mode" value="Manual"/)
+  assert.doesNotMatch(kept.plates, /Nozzle Manual/)
+
+  // Two extruders, grouping handed back to the slicer: no mode survives on project or plates.
+  const handedBack = await prepare(['1', '0'], ['2', '1'], [undefined, undefined])
+  assert.equal('filament_map_mode' in handedBack.settings, false)
+  assert.doesNotMatch(handedBack.plates, /filament_map/)
+})
+
 for (const sessionIds of [[2, 3], [3, 2]]) {
   test(`prepares surviving session materials ${sessionIds.join(',')} in saved-slot order`, async () => {
     const { slicingTargetWithSavedMaterials } = await import('../../../lib/slicingTargetMaterials')
@@ -296,6 +347,24 @@ test('a P1P project sliced for an X2D gets the X2D start G-code', async () => {
   })
   const settings = JSON.parse(decoder.decode(output[THREE_MF_PROJECT_SETTINGS_ENTRY])) as Record<string, unknown>
   assert.match(String(settings.machine_start_gcode), /machine: X2D/)
+})
+
+test('the nozzle flows picked for the new printer are written into the prepared project', async () => {
+  const config = {
+    ...X2D_CONFIG,
+    extruder_variant_list: ['Direct Drive Standard,Direct Drive High Flow', 'Bowden Standard,Bowden High Flow'],
+    printer_extruder_id: ['1', '1', '2', '2'],
+    printer_extruder_variant: ['Direct Drive Standard', 'Direct Drive High Flow', 'Bowden Standard', 'Bowden High Flow']
+  }
+  const flows = async (toolheads: SlicingTarget['toolheads']) => {
+    const output = p1pProject({ nozzle_volume_type: ['High Flow'] })
+    await applyClientSliceSettings(output, { plates: [] } as unknown as SceneEdit, {
+      target: { ...X2D_TARGET, toolheads }, slicerTargetId: null, resolvers: dualMachineResolvers(config)
+    })
+    return (JSON.parse(decoder.decode(output[THREE_MF_PROJECT_SETTINGS_ENTRY])) as Record<string, unknown>).nozzle_volume_type
+  }
+  assert.deepEqual(await flows([{ id: 'nozzle-1', label: 'Left', nozzleFlow: 'standard' }, { id: 'nozzle-0', label: 'Right', nozzleFlow: 'high' }]), ['Standard', 'High Flow'])
+  assert.deepEqual(await flows(undefined), ['Standard', 'Standard'], 'the P1P nozzle does not come along')
 })
 
 // The purge grid is edited for the SELECTED printer (two blocks on an X2D) while the scene bake

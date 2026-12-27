@@ -140,4 +140,40 @@ export const ENGINE_ASSETS = {
       bytes: 472832292
     },
   },
+  'bambustudio-2-9-1-70': {
+    'linux-x64': {
+      url: 'https://github.com/bambulab/BambuStudio/releases/download/v02.09.01.70/BambuStudio_ubu24-v02.09.01.70-20261103183404.AppImage',
+      sha256: '668dabb1be53c758189ed6bc89935285dea5e0af46216546b1bafd6882e9aff0',
+      bytes: 255822328
+    },
+    'win32-x64': {
+      url: 'https://github.com/bambulab/BambuStudio/releases/download/v02.09.01.70/Bambu_Studio_win-v02.09.01.70-20261103183404.zip',
+      sha256: 'a4c0d5f94109cb2c2c07fb02ca1f740e96b586fbf3ae557a1647eeb5503a15b8',
+      bytes: 496653167
+    },
+  },
+  'bambustudio-2-9-2-62': {
+    'linux-x64': {
+      url: 'https://github.com/bambulab/BambuStudio/releases/download/v02.09.02.62/BambuStudio_ubu24-v02.09.02.62-20261124164959.AppImage',
+      sha256: '01a9d25179df6495ecb3d402628232b31a10cff1f8991f052988383adf680eea',
+      bytes: 188738040
+    },
+    'win32-x64': {
+      url: 'https://github.com/bambulab/BambuStudio/releases/download/v02.09.02.62/Bambu_Studio_win-v02.09.02.62-20261124164959.zip',
+      sha256: 'e99a704660a25beadfe4fb6a0ca18f9e4ecabcf044e9a8da002ed9365921d343',
+      bytes: 434154787
+    },
+  },
+  'bambustudio-2-9-2-65': {
+    'linux-x64': {
+      url: 'https://github.com/bambulab/BambuStudio/releases/download/v02.09.02.65/BambuStudio_ubuntu24.04-v02.09.02.65-20261208142859.AppImage',
+      sha256: '7a94fed5e851157dd6ec18877a7657dd6d6407284c592736d3144555ed5bc04c',
+      bytes: 188738040
+    },
+    'win32-x64': {
+      url: 'https://github.com/bambulab/BambuStudio/releases/download/v02.09.02.65/Bambu_Studio_v02.09.02.65-20261207204539.zip',
+      sha256: 'bd011efb3be7dcd3038e78b24469db97e57c21fe08599ad658668261b3f0cd9b',
+      bytes: 460406830
+    },
+  },
 }

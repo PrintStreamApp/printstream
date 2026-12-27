@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import type { SlicingPresetFile } from '@printstream/shared'
 import { prepareProfileArgs } from './cli-profile-materialization.js'
 import { writeZip } from './zip-io.js'
 
@@ -101,4 +102,27 @@ test('a per-nozzle process override takes the value the API authored for this pr
     includeFilamentProfiles: false
   })
   assert.deepEqual(JSON.parse(await readFile(fallback[1]?.split(';')[0] as string, 'utf8')).outer_wall_speed, ['250', '320', '200', '300'])
+})
+
+test('a saved process that names no printer is loaded as fitting the chosen one', async (t) => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'printstream-profile-args-'))
+  t.after(async () => { await rm(directory, { recursive: true, force: true }) })
+  const inputPath = path.join(directory, 'input.3mf')
+  await writeZip(inputPath, [{
+    name: 'Metadata/project_settings.config',
+    buffer: Buffer.from(JSON.stringify({ printer_settings_id: 'My X1C', inherits_group: ['', '', 'Bambu Lab X1 Carbon 0.4 nozzle'] }))
+  }])
+  const compatiblePrinters = async (process: object, machine?: SlicingPresetFile) => {
+    const args = await prepareProfileArgs({
+      profileFiles: [...(machine ? [machine] : []), { id: 'custom:mine', source: 'custom', kind: 'process', name: 'Mine', content: JSON.stringify(process) }],
+      workDir: directory, profileDir: directory, inputPath, filamentSlots: [], includeFilamentProfiles: false
+    })
+    const files = args[1]?.split(';') ?? []
+    return JSON.parse(await readFile(files.at(-1) as string, 'utf8')).compatible_printers
+  }
+  const custom: SlicingPresetFile = { id: 'custom:p1s', source: 'custom', kind: 'machine', name: 'My P1S', content: '{"inherits":"Bambu Lab P1S 0.4 nozzle"}' }
+
+  assert.deepEqual(await compatiblePrinters({ wall_loops: '3' }, custom), ['My P1S', 'Bambu Lab P1S 0.4 nozzle'])
+  assert.deepEqual(await compatiblePrinters({ wall_loops: '3' }), ['My X1C', 'Bambu Lab X1 Carbon 0.4 nozzle'])
+  assert.deepEqual(await compatiblePrinters({ compatible_printers: ['Other'] }, custom), ['Other'], 'a process made for another printer is still refused')
 })

@@ -15,7 +15,7 @@
  * `slotFilamentResolvers` seam (filled by whichever filament plugin is present),
  * with the printer's live AMS status filling any gaps.
  */
-import { amsTrayIndex, calibrationFilamentIdentityFromTray } from '@printstream/shared'
+import { amsTrayIndex, calibrationFilamentIdentityFromTray, isExternalTrayIndex, type PrinterNozzleDiameterSelection } from '@printstream/shared'
 import type { ApiPlugin } from '../../plugin/types.js'
 import { rootPrisma } from '../../lib/prisma.js'
 import { slotFilamentResolvers } from '../../lib/slot-filament-registry.js'
@@ -24,15 +24,21 @@ import { registerCalibrationRoutes } from './routes.js'
 import { handlePrintFinished, type CalibrationRunManagerDeps } from './run-manager.js'
 import { AutomaticPaRuns } from './automatic-pa.js'
 import { printGuards } from '../../lib/print-guards.js'
+import { readLibraryThreeMfIndex } from '../../lib/library-three-mf.js'
 
-function firstNozzleDiameter(raw: string | null): string {
-  if (!raw) return '0.4'
+/** The nozzle sizes saved on a printer, per extruder; none when the stored value cannot be read. */
+function savedNozzleDiameters(raw: string | null): PrinterNozzleDiameterSelection[] {
+  if (!raw) return []
   try {
-    const parsed = JSON.parse(raw) as Array<{ extruderId: number; diameter: string | null }>
-    return parsed.find((entry) => entry.extruderId === 0)?.diameter ?? parsed[0]?.diameter ?? '0.4'
+    const parsed = JSON.parse(raw) as unknown
+    return Array.isArray(parsed) ? parsed as PrinterNozzleDiameterSelection[] : []
   } catch {
-    return '0.4'
+    return []
   }
+}
+
+function firstNozzleDiameter(saved: readonly PrinterNozzleDiameterSelection[]): string {
+  return saved.find((entry) => entry.extruderId === 0)?.diameter ?? saved[0]?.diameter ?? '0.4'
 }
 
 const deps: CalibrationRunManagerDeps = {
@@ -42,13 +48,25 @@ const deps: CalibrationRunManagerDeps = {
       select: { id: true, model: true, bridgeId: true, currentNozzleDiameters: true, currentPlateType: true }
     })
     if (!printer) throw Object.assign(new Error('Target printer not found'), { statusCode: 404 })
-    return { id: printer.id, model: printer.model, bridgeId: printer.bridgeId, nozzleDiameter: firstNozzleDiameter(printer.currentNozzleDiameters), currentPlateType: printer.currentPlateType }
+    const nozzleDiameters = savedNozzleDiameters(printer.currentNozzleDiameters)
+    return {
+      id: printer.id,
+      model: printer.model,
+      bridgeId: printer.bridgeId,
+      nozzleDiameter: firstNozzleDiameter(nozzleDiameters),
+      savedNozzleDiameters: nozzleDiameters,
+      currentPlateType: printer.currentPlateType
+    }
   },
   async resolveSlotFilament(_db, workspaceId, printerId, amsId, slotId) {
     const status = printerManager.getStatus(printerId)
-    const slot = status?.ams.find((unit) => unit.unitId === amsId)?.slots.find((entry) => entry.slot === slotId)
-    // Capture the same canonical identity used by the slice picker and calibration wizard.
-    const spool = await slotFilamentResolvers.resolve({ workspaceId, printerId, amsId, slotId })
+    const external = isExternalTrayIndex(amsId)
+    const slot = external
+      ? status?.externalSpools.find((spool) => spool.amsId === amsId)
+      : status?.ams.find((unit) => unit.unitId === amsId)?.slots.find((entry) => entry.slot === slotId)
+    // Capture the same canonical identity used by the slice picker and calibration wizard. An
+    // external spool is tracked by its id alone, without a slot.
+    const spool = await slotFilamentResolvers.resolve({ workspaceId, printerId, amsId, slotId: external ? null : slotId })
     return calibrationFilamentIdentityFromTray(slot, spool)
   },
   resolveTrayIndex(printerId, amsId, slotId) {
@@ -56,6 +74,24 @@ const deps: CalibrationRunManagerDeps = {
     const unit = status?.ams.find((entry) => entry.unitId === amsId)
     if (!unit) return null
     return amsTrayIndex(unit.type, amsId, slotId)
+  },
+  getPrinterStatus(printerId) {
+    return printerManager.getStatus(printerId)
+  },
+  async readSlicedNozzle(workspaceId, fileId) {
+    const file = await rootPrisma.libraryFile.findFirst({ where: { id: fileId, workspaceId } })
+    if (!file) return null
+    try {
+      const plate = (await readLibraryThreeMfIndex(file)).plates[0]
+      if (!plate) return null
+      // The test has one filament, project id 1.
+      const filament = plate.filaments.find((entry) => entry.id === 1) ?? plate.filaments[0]
+      return { extruderId: filament?.nozzleId ?? null, nozzleSizes: plate.nozzleSizes ?? [], flow: filament?.nozzleFlow ?? null }
+    } catch (error) {
+      // The caller then works without the sliced nozzle, so say why it is missing.
+      console.warn('[calibration] Could not read the nozzle of a sliced test', { fileId, error: error instanceof Error ? error.message : String(error) })
+      return null
+    }
   },
 }
 

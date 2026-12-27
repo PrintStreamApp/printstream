@@ -51,3 +51,30 @@ test('MemoryLruCache disabled mode behaves like a permanent cache miss', () => {
   assert.equal(cache.get('a'), undefined)
   assert.equal(cache.size, 0)
 })
+
+test('a weight limit evicts the oldest entries, but never the newest', () => {
+  const cache = new MemoryLruCache<string, number>({ maxEntries: 10, weight: { max: 10, of: (value) => value } })
+  cache.set('a', 4)
+  cache.set('b', 4)
+  cache.get('a')
+  cache.set('c', 4)
+  assert.deepEqual([cache.get('a'), cache.get('b'), cache.get('c')], [4, undefined, 4])
+
+  cache.set('a', 1)
+  cache.set('d', 5)
+  assert.equal(cache.size, 3, 'a replaced entry counts with its new weight only')
+  cache.set('huge', 50)
+  assert.deepEqual([cache.size, cache.get('huge')], [1, 50])
+})
+
+test('an entry lives on when it is read, where the cache asks for that', () => {
+  let now = 0
+  const cache = new MemoryLruCache<string, string>({ maxEntries: 2, ttlMs: 100, renewOnRead: true, now: () => now })
+  cache.set('a', 'alpha')
+  cache.set('b', 'beta')
+
+  now = 90
+  assert.equal(cache.get('a'), 'alpha')
+  now = 150
+  assert.deepEqual([cache.get('a'), cache.get('b')], ['alpha', undefined])
+})

@@ -7,12 +7,15 @@ import {
   getAmsLoadFilamentAvailability,
   getExternalSpoolLoadAvailability,
   isPausedFilamentRunout,
+  printerExternalSpoolLabelText,
   type AmsUnit,
   type ExternalSpool,
   type PrinterStatus
 } from '@printstream/shared'
+import { loadAmsSlotCommand, loadExternalSpoolCommand } from './amsSlotCommands'
 import { amsSlotTitle } from './printerTrayMapping'
-import { externalSpoolLabel, formatFilamentRecoverySourceDetail, resolveFilamentChangeTargetTemp } from './printersViewHelpers'
+import { formatFilamentRecoverySourceDetail } from './printersViewHelpers'
+import { trText } from '../localization/i18n'
 import type { PrinterRecoveryFilamentSource } from './printerViewTypes'
 
 export function computeFilamentRecoverySources(
@@ -33,13 +36,7 @@ export function computeFilamentRecoverySources(
         key: `ams-${unit.unitId}-${slot.slot}`,
         label: amsSlotTitle(unit.unitId, slot.slot),
         detail: formatFilamentRecoverySourceDetail(slot),
-        command: {
-          type: 'loadAmsFilament',
-          amsId: unit.unitId,
-          slotId: slot.slot,
-          extruderId: unit.nozzleId ?? undefined,
-          nozzleTemp: resolveFilamentChangeTargetTemp(slot) ?? 220
-        }
+        command: loadAmsSlotCommand(unit, slot, status)
       })
     })
   })
@@ -50,14 +47,9 @@ export function computeFilamentRecoverySources(
 
     sources.push({
       key: `external-${spool.amsId}`,
-      label: externalSpoolLabel(spool.amsId, externalSpools.length),
+      label: trText(printerExternalSpoolLabelText({ nozzleRack: status?.nozzleRack, externalSpools }, spool.amsId)),
       detail: formatFilamentRecoverySourceDetail(spool),
-      command: {
-        type: 'loadExternalSpool',
-        amsId: spool.amsId,
-        extruderId: spool.nozzleId ?? undefined,
-        nozzleTemp: resolveFilamentChangeTargetTemp(spool) ?? 220
-      }
+      command: loadExternalSpoolCommand(spool, status)
     })
   })
 

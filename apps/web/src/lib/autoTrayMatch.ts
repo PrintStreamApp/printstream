@@ -20,6 +20,7 @@ import {
   type QueueRequiredFilament,
   type ThreeMfProjectFilament
 } from '@printstream/shared'
+import type { SlicedNozzles } from './slicedNozzles'
 import type { SlotFilamentIdentityLookup } from './slotFilamentIdentity'
 
 /**
@@ -38,10 +39,17 @@ export function buildAutoMatchSlots(
   })
 }
 
-/** Shape the dialog's mapping filaments (+ the active plate's gram usage) into matcher requirements. */
+/**
+ * Shape the dialog's mapping filaments (+ the active plate's gram usage) into matcher requirements.
+ *
+ * @param slicedNozzles the nozzle each filament was sliced for (`slicedNozzlesByFilament`). It only
+ *   narrows the choice on a printer whose slots each feed their own hotend. Left out by callers that
+ *   grade slots already chosen.
+ */
 export function buildAutoMatchRequirements(
   filaments: readonly ThreeMfProjectFilament[],
-  usedGramsById: ReadonlyMap<number, number>
+  usedGramsById: ReadonlyMap<number, number>,
+  slicedNozzles?: SlicedNozzles
 ): QueueRequiredFilament[] {
   return filaments.map((filament) => ({
     id: filament.id,
@@ -49,6 +57,8 @@ export function buildAutoMatchRequirements(
     filamentName: filament.filamentName,
     color: filament.color,
     nozzleId: filament.nozzleId ?? null,
+    nozzleDiameter: slicedNozzles?.get(filament.id)?.nozzleDiameter ?? filament.nozzleDiameter ?? null,
+    nozzleFlow: slicedNozzles?.get(filament.id)?.nozzleFlow ?? null,
     usedGrams: usedGramsById.get(filament.id) ?? null
   }))
 }
@@ -63,11 +73,12 @@ export function computeAutoTrayMapping(
   status: PrinterStatus | undefined,
   filaments: readonly ThreeMfProjectFilament[],
   usedGramsById: ReadonlyMap<number, number>,
-  resolveSlotFilament: SlotFilamentIdentityLookup
+  resolveSlotFilament: SlotFilamentIdentityLookup,
+  slicedNozzles: SlicedNozzles
 ): number[] {
   if (!status) return []
   return evaluateQueueMatch(
-    buildAutoMatchRequirements(filaments, usedGramsById),
+    buildAutoMatchRequirements(filaments, usedGramsById, slicedNozzles),
     buildAutoMatchSlots(printerId, status, resolveSlotFilament),
     { allowTypeOnlyMatch: false, autoRefillEnabled: status.amsSettings.autoRefill === true }
   ).amsMapping

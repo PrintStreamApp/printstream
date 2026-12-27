@@ -8,6 +8,7 @@ import { devApiProxy } from './devApiProxy.ts'
 import { catalogSubset } from './catalogSubset.ts'
 import { devJsonImportAttributes } from './devJsonImportAttributes.ts'
 import { webBuildIdPlugin } from './webBuildIdPlugin.ts'
+import { zodWithoutEval } from './zodWithoutEval.ts'
 import { chunkFileName, workboxConfig } from './serviceWorkerConfig.ts'
 
 const pwaIconVersion = '20260519a'
@@ -65,6 +66,8 @@ export default defineConfig(({ command, mode }) => {
           }
         }
       : undefined,
+    // Workers run under the same policy as the page but do not inherit its plugins.
+    worker: { plugins: () => [zodWithoutEval()] },
     plugins: [
       devApiProxy(apiPort),
       // Dev only: the translated catalogs' dynamic JSON imports (see the plugin's header).
@@ -73,6 +76,7 @@ export default defineConfig(({ command, mode }) => {
       catalogSubset(sharedSourceRoot),
       react(),
       webBuildIdPlugin(),
+      zodWithoutEval(),
       VitePWA({
         registerType: 'autoUpdate',
         workbox: workboxConfig,

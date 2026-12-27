@@ -45,7 +45,7 @@ export type MobileDiscoveryResponse = z.infer<typeof mobileDiscoveryResponseSche
 /** A device proves its current local enrolment with a random binding, never a URL or user id. */
 export const mobilePushRegistrationSchema = z.object({
   token: z.string().min(20).max(4096),
-  bindingId: z.string().uuid(),
+  bindingId: z.guid(),
   transport: z.enum(['direct', 'relay']).default('direct'),
   /** DER SubjectPublicKeyInfo, used only by self-hosted servers to encrypt relay payloads. */
   encryptionPublicKey: z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/).max(1024).optional()

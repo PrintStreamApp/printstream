@@ -26,7 +26,7 @@
  * all of them, and brim in particular is emitted INSIDE the object's own label block, so a naive
  * "group by label id" flags every plate whose brims touch. See {@link CONFLICT_EXEMPT_ROLES}.
  */
-import { GCODE_FEATURE_ROLES } from './gcodeFeatureRoles'
+import { GCODE_FEATURE_ROLES, GCODE_SUPPORT_ROLES } from './gcodeFeatureRoles'
 
 /**
  * Cell size (mm) of the broad-phase hash grid, matching `RasteXDistance`/`RasteYDistance`
@@ -61,14 +61,6 @@ const CONFLICT_EXEMPT_ROLES = new Set<number>([
   GCODE_FEATURE_ROLES.custom,
   GCODE_FEATURE_ROLES.flush
 ])
-
-/**
- * Roles that are support. Two SUPPORT paths crossing is not reported, because Studio raises its
- * threshold to 100mm for that pair, which no real segment can exceed -- its own comment says this
- * "almost disables conflict check of supports" (`ConflictChecker.cpp:291`). Support against model
- * is still checked normally.
- */
-const SUPPORT_ROLES = new Set<number>([GCODE_FEATURE_ROLES.support, GCODE_FEATURE_ROLES.supportInterface])
 
 export interface GcodeToolpathConflict {
   /** 0-based layer index of the LOWEST conflict found. */
@@ -158,7 +150,10 @@ function distanceSquared(ax: number, ay: number, bx: number, by: number): number
  */
 function segmentsConflict(a: ConflictSegment, b: ConflictSegment): { x: number; y: number } | null {
   if (a.objectId === b.objectId) return null
-  const bothSupport = SUPPORT_ROLES.has(a.role) && SUPPORT_ROLES.has(b.role)
+  // Two SUPPORT paths crossing is not reported: Studio raises its threshold to 100mm for that pair,
+  // which no real segment can exceed, and says itself that this "almost disables conflict check of
+  // supports" (`ConflictChecker.cpp:291`). Support against model is still checked.
+  const bothSupport = GCODE_SUPPORT_ROLES.has(a.role) && GCODE_SUPPORT_ROLES.has(b.role)
   if (bothSupport) return null
 
   const r1x = a.bx - a.ax, r1y = a.by - a.ay

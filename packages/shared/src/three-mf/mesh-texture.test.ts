@@ -47,8 +47,6 @@ test('texture conversion keeps printable colour opaque', () => {
   }], { targetTriangles: 1 })
 
   const colors = mesh.triangleCornerColors!
-  assert.ok(Math.abs(colors[0]! - 25 / 255) < 1e-7)
-  assert.ok(Math.abs(colors[1]! - 50 / 255) < 1e-7)
-  assert.ok(Math.abs(colors[2]! - 75 / 255) < 1e-7)
-  assert.deepEqual([colors[3], colors[7], colors[11]], [1, 1, 1])
+  assert.deepEqual([colors[0], colors[1], colors[2]], [25, 50, 75])
+  assert.deepEqual([colors[3], colors[7], colors[11]], [255, 255, 255])
 })

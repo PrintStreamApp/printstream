@@ -59,10 +59,10 @@ export const chunkUploadCompleteSchema = z.object({
 }).superRefine((value, context) => {
   if (!value.preparedSlicing) return
   if (value.snapshot !== true) {
-    context.addIssue({ code: z.ZodIssueCode.custom, path: ['snapshot'], message: validationMessage('validation.library.prepared-slicing-snapshot-required') })
+    context.addIssue({ code: 'custom', path: ['snapshot'], message: validationMessage('validation.library.prepared-slicing-snapshot-required') })
   }
   if (!value.targetFileId) {
-    context.addIssue({ code: z.ZodIssueCode.custom, path: ['targetFileId'], message: validationMessage('validation.library.prepared-slicing-base-required') })
+    context.addIssue({ code: 'custom', path: ['targetFileId'], message: validationMessage('validation.library.prepared-slicing-base-required') })
   }
 })
 

@@ -7,6 +7,7 @@ import { PRINT_PRESET_OPTIONS } from './generated/preset-options.generated.js'
 import { processConfigValuesEqual, processSettingsCatalog, type ProcessConfig } from './process-settings.js'
 import { filamentSlotCount, withChangedFromSystemSlot, withParallelPresetSlot } from './three-mf-project-config.js'
 import { alignProcessConfigToLayout } from './process-variant-layout.js'
+import { FEATURE_MATERIAL_KEYS } from './three-mf/ignored-feature-materials.js'
 
 export interface ProcessPresetBinding {
   name: string
@@ -30,7 +31,10 @@ export function applyProcessPresetBinding(
     const original = baseline?.[key]
     // Missing parent: conservatively declare the effective settings rather than allowing native
     // normalization to erase a custom preset's values. Never substitute the leaf as its parent.
-    if (original === undefined || !processConfigValuesEqual(value, original, processSettingsCatalog.options[key])) changed.push(key)
+    // A preset without a parent equals its own baseline, yet a material it picks has to stay known as a
+    // choice: an unrecorded 1 in a project without a version reads as Studio's old, ignored default.
+    const picksMaterial = value === '1' && (FEATURE_MATERIAL_KEYS as readonly string[]).includes(key)
+    if (picksMaterial || original === undefined || !processConfigValuesEqual(value, original, processSettingsCatalog.options[key])) changed.push(key)
   }
   // The final project's filament identity arrays own the width, never either metadata array.
   const count = filamentSlotCount(record)

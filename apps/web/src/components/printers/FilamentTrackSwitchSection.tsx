@@ -6,7 +6,7 @@
  * nozzles of a dual-nozzle machine, so an AMS behind it can feed either nozzle.
  * Bambu exposes no command to drive it, routing is chosen by the printer during
  * a print and set up on the printer's own screen, so this surface is purely
- * informational, like `NozzleRackSection`.
+ * informational.
  *
  * Rendered only when `status.filamentTrackSwitch` is present; the tab is hidden
  * otherwise.

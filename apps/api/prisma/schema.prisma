@@ -1840,6 +1840,8 @@ model CalibrationResult {
   // Original model retained as provenance and the fallback for legacy rows.
   printerModel    String
   nozzleDiameter  String
+  /// Nozzle flow type the value is for (`printerNozzleFlowSchema`); null for any, as all older rows are.
+  nozzleFlow      String?
   /// 'spool' | 'identity'.
   scope           String
   spoolId         String?
@@ -1875,6 +1877,10 @@ model QueueItem {
   id                    String    @id @default(cuid())
   workspaceId           String
   libraryFileId         String?
+  // The bytes this item was queued with, as the library file's stored path then. The file may be
+  // replaced while the item waits, which archives these bytes as a version that is printed instead.
+  // Null on a row from an older build, which prints whatever the file holds.
+  libraryFileStoredPath String?
   fileName              String
   // Source kind for display: 'gcode' | '3mf'.
   kind                  String    @default("gcode")

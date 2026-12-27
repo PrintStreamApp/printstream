@@ -114,3 +114,37 @@ test('mapFrames rewrites both stacks without touching dirtiness or reachability'
   assert.equal(m.isDirty, true, 'and redoing away from it is dirty again')
   assert.deepEqual(seen, ['a!', 'a!'], 'both stacks were rewritten, and both still restore')
 })
+
+test('a save adopts what it read, so an edit made while it was writing stays unsaved', () => {
+  for (const edit of [
+    (model: EditorHistoryModel) => model.record(entry()),
+    (model: EditorHistoryModel) => model.markNonUndoableDirty(),
+    (model: EditorHistoryModel) => { model.undo(apply) }
+  ]) {
+    const model = new EditorHistoryModel()
+    model.record(entry())
+    model.markNonUndoableDirty()
+    const written = model.savePoint()
+    edit(model)
+    model.markSaved(written)
+    assert.equal(model.isDirty, true)
+    model.markSaved()
+    assert.equal(model.isDirty, false)
+  }
+})
+
+test('the revision moves with every change and never goes back; saving does not move it', () => {
+  const model = new EditorHistoryModel()
+  const seen = [model.revision]
+  for (const change of [
+    () => model.record(entry()), () => model.markNonUndoableDirty(), () => model.noteChange(),
+    () => { model.undo(apply) }, () => { model.redo(apply) }
+  ]) {
+    change()
+    seen.push(model.revision)
+  }
+  assert.deepEqual(seen, [0, 1, 2, 3, 4, 5])
+  model.markSaved()
+  model.redo(apply)
+  assert.equal(model.revision, 5, 'nothing to redo is no change')
+})

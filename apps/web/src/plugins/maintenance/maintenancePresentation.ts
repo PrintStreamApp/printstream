@@ -12,6 +12,7 @@
  * "90 days". The stored unit does not change, only the wording.
  */
 import type { MaintenanceStatus, MaintenanceTaskDto, MaintenanceTriggerDto } from '@printstream/shared'
+import { formatDateTime } from '../../lib/time'
 import { tr } from '../../localization/i18n'
 
 export type MaintenanceColor = 'danger' | 'warning' | 'success' | 'neutral'
@@ -113,11 +114,22 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000
  * When the task next comes due, in plain words. Falls back to the leading usage
  * trigger when there is no calendar interval, so an hours- or kilograms-driven
  * task still says something concrete rather than going blank.
+ *
+ * A done task with nothing to count towards shows when it was last done instead.
+ *
+ * @returns Null for a task without an interval that was never marked done: there is nothing to track yet,
+ *   and the interval line says why.
  */
-export function formatDueSummary(task: MaintenanceTaskDto, now: Date = new Date()): string {
+export function formatDueSummary(task: MaintenanceTaskDto, now: Date = new Date()): string | null {
   if (task.status === 'disabled') return tr('maintenance.due.switched-off')
-  if (task.printerRequested) return tr('maintenance.due.printer-asking')
-  if (task.status === 'not-logged') return tr('maintenance.due.not-logged')
+  if (task.printerRequested) {
+    // Marking the job done here does not clear the printer's own reminder, so show that it was logged.
+    return task.lastCompletedAt
+      ? tr('maintenance.due.printer-asking-logged', { date: formatDateTime(task.lastCompletedAt) })
+      : tr('maintenance.due.printer-asking')
+  }
+  const hasInterval = Object.values(task.intervals).some((interval) => interval != null)
+  if (task.status === 'not-logged') return hasInterval ? tr('maintenance.due.not-logged') : null
 
   if (task.dueAt) {
     const days = Math.round((new Date(task.dueAt).getTime() - now.getTime()) / MS_PER_DAY)
@@ -132,7 +144,7 @@ export function formatDueSummary(task: MaintenanceTaskDto, now: Date = new Date(
     if (leading.kind === 'printHours') return tr('maintenance.due.in-print-hours', { count: remaining, hours: formatNumber(remaining) })
     return tr('maintenance.due.in-kilograms', { count: remaining, kilograms: formatNumber(remaining) })
   }
-  return tr('maintenance.interval.none')
+  return task.lastCompletedAt ? tr('maintenance.due.last-done', { date: formatDateTime(task.lastCompletedAt) }) : null
 }
 
 function leadingUsageTrigger(task: MaintenanceTaskDto): MaintenanceTriggerDto | null {

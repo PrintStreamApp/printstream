@@ -125,6 +125,27 @@ test('extracts a Bambu 3MF plate as one part per printed object, placements pres
   })
 })
 
+test('says where each part was in the file it came from: its own for a CAD 3MF, the recorded one for a Bambu one', async () => {
+  // Object 3 stands 40 to the left, so the middle of the import is 40 further along in its own coordinates.
+  const vanilla = [['3D/3dmodel.model', BAMBU_ROOT_MODEL_XML]] as Array<[string, string]>
+  await withFixture(vanilla, async (filePath) => {
+    const { parts } = await extractThreeMfImportMesh(filePath)
+    assert.deepEqual(parts!.map((part) => part.mesh.sourceOffset), [
+      { x: 45, y: 35, z: 0 }, { x: -35, y: 35, z: 0 }, { x: 5, y: -25, z: 0 }
+    ])
+  })
+
+  const recorded = ['source_file" value="box.stl', 'source_offset_x" value="100', 'source_offset_y" value="0', 'source_offset_z" value="7']
+    .map((entry) => `<metadata key="${entry}"/>`).join('')
+  const settings = BAMBU_MODEL_SETTINGS_XML.replace('<part id="3" subtype="normal_part">', (open) => open + recorded)
+  await withFixture([...vanilla, ['Metadata/model_settings.config', settings]], async (filePath) => {
+    const mesh = await extractThreeMfImportMesh(filePath)
+    const offsets = new Map(mesh.parts!.map((part) => [part.name, part.mesh.sourceOffset]))
+    assert.equal(offsets.get('Box')!.z, 7)
+    assert.equal(offsets.get('Lid'), null, 'a part with no record has no known place')
+  })
+})
+
 test('extracts a single object (objectId) in object-local coordinates', async () => {
   await withFixture([
     ['3D/3dmodel.model', BAMBU_ROOT_MODEL_XML],

@@ -50,7 +50,7 @@ function controls(overrides: Partial<Props> = {}) {
     onChangeMode: (mode) => events.push(`mode:${mode}`),
     onDropToBed: () => events.push('drop'),
     onAutoOrient: () => events.push('orient'),
-    onArrangeAll: () => events.push('arrange'),
+    onArrangePlate: () => events.push('arrange'),
     ...overrides
   }
   render(<CssVarsProvider><EditorViewportControls {...props} /></CssVarsProvider>)
@@ -77,4 +77,14 @@ test('phone 3D-only controls keep history and tools but hide editor chrome actio
   assert.equal(screen.queryByRole('button', { name: 'Hide sidebar' }), null)
   assert.equal(screen.queryByRole('button', { name: 'Editor settings' }), null)
   assert.equal(screen.queryByRole('button', { name: 'Parameter table' }), null)
+})
+
+test('with several plates, Arrange asks for this plate or all of them', () => {
+  const events = controls({ onArrangeAllPlates: () => events.push('arrange-all'), arrangeDisabled: true })
+
+  fireEvent.click(screen.getByRole('button', { name: 'Arrange' }))
+  assert.deepEqual(events, [], 'opening the choice moves nothing')
+  assert.equal(screen.getByRole('menuitem', { name: 'Arrange this plate' }).getAttribute('aria-disabled'), 'true', 'an empty or locked plate')
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Arrange all plates' }))
+  assert.deepEqual(events, ['arrange-all'])
 })

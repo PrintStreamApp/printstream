@@ -29,6 +29,7 @@
  * fall through to the bare prefix, so an unmapped code is never worse than the old behaviour.
  */
 import { text, type LocalizedText } from '@printstream/shared'
+import { sanitizeEngineText } from './engine-warnings.js'
 
 /** BambuStudio `CLI_*` return code -> our explanation of it. */
 const CLI_RETURN_CODE_MESSAGES: Record<number, LocalizedText> = {
@@ -115,6 +116,11 @@ export function resolveCliReturnCode(output: string, exitCode: number | null): n
  */
 export function formatSliceCliExitError(output: string, exitCode: number | null): LocalizedText {
   const returnCode = resolveCliReturnCode(output, exitCode)
+  // A refusal the engine explained in its log gets that explanation in our words. It replaces both
+  // the code's generic sentence and the engine's raw line, which would only say it twice.
+  const namedRefusal = returnCode === null ? null : describeNamedRefusal(output, returnCode)
+  if (namedRefusal) return describeExit(exitCode, namedRefusal)
+
   const detail = returnCode === null ? null : CLI_RETURN_CODE_MESSAGES[returnCode] ?? null
   const engine = extractEngineErrorLine(output)
   const rejected = returnCode === CLI_INVALID_VALUES ? extractRejectedSettingKeys(output) : []
@@ -136,6 +142,41 @@ function describeExit(exitCode: number | null, detail: LocalizedText | null): Lo
 
 /** `CLI_INVALID_VALUES_IN_3MF`: the engine refused one or more setting VALUES before slicing. */
 const CLI_INVALID_VALUES = -18
+/** `CLI_DATA_FILE_ERROR`: the engine could not use the project file it was given. */
+const CLI_DATA_FILE_ERROR = -6
+/** `CLI_SLICING_ERROR`: a plate failed to slice or export. */
+const CLI_SLICING_ERROR = -100
+
+/**
+ * Refusals whose generic code text says the wrong thing, named from the engine's own log line.
+ *
+ * Each reuses a broader code, so the code alone misleads. The first two arrived with BambuStudio 2.9.2:
+ * - Slicing every plate of a project with an empty or non `#RRGGBB(AA)` material colour exits -18
+ *   ("a setting value the slicer rejects") after logging `invalid filament_colour in 3mf, index N`
+ *   (`src/BambuStudio.cpp`, `find_invalid_filament_colour`). N counts from 0.
+ * - A project whose `filament_extruder_variant` and `filament_self_index` lists differ in length
+ *   exits -6 ("the model file could not be read"), though the file reads fine, after printing
+ *   `can not find suitable filament_extruder_variant or filament_self_index` with the path of the
+ *   input in the slicer's work folder, which must not be shown.
+ *
+ * PrintStream writes neither fault itself, so these are uploaded or damaged projects.
+ * - A model with nothing on its first layer (a ball resting on a point) exits -100 after printing
+ *   only `Errors`. That is all the CLI shows of a `SlicingErrors`, which is thrown in one place
+ *   (`GCode::collect_layers_to_print`) and there only for this. The desktop app shows the reason.
+ */
+function describeNamedRefusal(output: string, returnCode: number): LocalizedText | null {
+  if (returnCode === CLI_INVALID_VALUES) {
+    const colourIndex = output.match(/invalid filament_colour in 3mf, index (\d+)/i)?.[1]
+    if (colourIndex) return text('slicer.cli-exit.invalid-filament-colour', { slot: Number(colourIndex) + 1 })
+  }
+  if (returnCode === CLI_DATA_FILE_ERROR && /can not find suitable filament_extruder_variant or filament_self_index/i.test(output)) {
+    return text('slicer.cli-exit.filament-lists-mismatch')
+  }
+  if (returnCode === CLI_SLICING_ERROR && /^Errors\s*$/mu.test(output)) {
+    return text('slicer.cli-exit.empty-first-layer')
+  }
+  return null
+}
 
 /**
  * Which settings the engine rejected, lifted from its own report.
@@ -198,8 +239,12 @@ function extractEngineErrorLine(output: string): string | null {
     if (/run found error/i.test(line)) continue
     if (/^Slicer CLI exited with code/i.test(line)) continue
     if (/\[error\]/i.test(line)) {
-      // Strip the boost log prefix (`[timestamp] [thread] [error]  `) so the sentence reads plainly.
-      const cleaned = line.replace(/^\[[^\]]*\]\s*\[[^\]]*\]\s*\[[^\]]*\]\s*/, '').trim()
+      // Strip the boost log prefix (`[timestamp] [thread] [error]  `) so the sentence reads plainly,
+      // and the source location BambuStudio 2.9.1 added after it (`[Print.cpp:2165 process] `).
+      const cleaned = line
+        .replace(/^\[[^\]]*\]\s*\[[^\]]*\]\s*\[[^\]]*\]\s*/, '')
+        .replace(ENGINE_SOURCE_LOCATION_PREFIX, '')
+        .trim()
       if (cleaned.length > 0 && cleaned.length <= 200) tagged = cleaned
       continue
     }
@@ -207,5 +252,14 @@ function extractEngineErrorLine(output: string): string | null {
     // consistently more specific than its tagged "something failed on plate N" counterpart.
     if (!line.startsWith('[') && line.length <= 200) bare = line
   }
-  return bare ?? tagged
+  // The engine quotes paths from the slicer's work folder (the input it was handed); the reader
+  // gets the file name only.
+  const chosen = bare ?? tagged
+  return chosen ? sanitizeEngineText(chosen) || null : null
 }
+
+/**
+ * The `[File.cpp:LINE function] ` group BambuStudio 2.9.1 and later write at the start of every log
+ * message (`LogStream` in `src/libslic3r/Log.cpp`). It names the engine's source, not the problem.
+ */
+export const ENGINE_SOURCE_LOCATION_PREFIX = /^\[[\w.+-]+\.(?:cpp|hpp|cc|c|h):\d+ [^\]]*\]\s*/

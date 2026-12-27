@@ -12,9 +12,9 @@
  */
 import { Button, Checkbox, Sheet, Stack, ToggleButtonGroup, Typography } from '@mui/joy'
 import JoinInnerRoundedIcon from '@mui/icons-material/JoinInnerRounded'
-import { TOOL_PANEL_ANCHOR } from './editorPanels'
-import { TOOL_PANEL_Z_INDEX } from './editorLayers'
-import type { MeshBooleanLists, MeshBooleanOperation, MeshBooleanTargetMode } from './lib/meshBoolean'
+import { EditorToolPanelFrame } from './EditorToolPanelFrame'
+import { ToolRunProgress } from './ToolRunProgress'
+import type { MeshBooleanLists, MeshBooleanOperation, MeshBooleanProgress, MeshBooleanTargetMode } from './lib/meshBoolean'
 import { tr, useTr } from '../../localization/i18n'
 
 /** Studio's three, in its own order (`MeshBooleanOperation`). */
@@ -48,6 +48,10 @@ export interface MeshBooleanPanelProps {
   /** Studio's own wording for why this cannot run yet, or null when it can. */
   warning: string | null
   busy: boolean
+  /** Where the running apply has got to, or null. A large mesh can take a while. */
+  progress: MeshBooleanProgress | null
+  /** Stop the running apply. While one runs, Cancel does this instead of closing the tool. */
+  onCancelRun: () => void
   onApply: () => void
   onClose: () => void
 }
@@ -55,7 +59,7 @@ export interface MeshBooleanPanelProps {
 export function MeshBooleanPanel({
   operation, onOperationChange, targetMode, lists, nameFor, onAssign,
   keepOriginals, onKeepOriginalsChange, helperVolumeCount, solidPartsOnly, onSolidPartsOnlyChange,
-  warning, busy, onApply, onClose
+  warning, busy, progress, onCancelRun, onApply, onClose
 }: MeshBooleanPanelProps) {
   const { tr } = useTr()
   const isDifference = operation === 'difference'
@@ -64,20 +68,14 @@ export function MeshBooleanPanel({
   // the volumes inside one.
   const isPartMode = targetMode === 'part'
 
+  // 280px, not 320, which covered a phone's whole viewport: judging how two shapes overlap needs
+  // them visible. The list heights below carry the rest of that.
   return (
-    <Stack
-      spacing={1}
-      sx={{
-        position: 'absolute', ...TOOL_PANEL_ANCHOR, zIndex: TOOL_PANEL_Z_INDEX,
-        p: 1.25, borderRadius: 'sm', boxShadow: 'sm', bgcolor: 'background.level1',
-        // 280px puts it with Brim ears and Variable layer height rather than out on its own: at
-        // 320 it covered a phone's whole viewport, and this panel is about judging how two shapes
-        // overlap, which needs them visible. The list heights below carry the rest of that.
-        width: 'min(280px, calc(100% - 16px))', maxHeight: 'calc(100% - 16px)', overflowY: 'auto'
-      }}
+    <EditorToolPanelFrame
+      title={tr('editor.tools.boolean')}
+      icon={<JoinInnerRoundedIcon />}
+      width={280}
     >
-      <Typography level="title-sm" startDecorator={<JoinInnerRoundedIcon />}>{tr('editor.tools.boolean')}</Typography>
-
       <ToggleButtonGroup
         size="sm"
         value={operation}
@@ -132,11 +130,16 @@ export function MeshBooleanPanel({
         onChange={(event) => onKeepOriginalsChange(event.target.checked)}
         slotProps={{ label: { sx: { fontSize: 'sm' } } }}
       />
-      {isDifference && keepOriginals && (
-        // Difference consumes A whatever this says, so the checkbox alone would read as a promise
-        // it does not keep. Studio has the same rule and says nothing about it.
+      {keepOriginals && (isPartMode || isDifference) && (
+        // The two cases where keeping the originals is not what it sounds like. In part mode the
+        // result leaves the object: kept beside its sources inside it, it would merge back into
+        // them when sliced. In a difference A used to become the result, and now stays as well.
         <Typography level="body-xs" textColor="text.tertiary">
-          {lists.a.length > 0 ? tr('editor.boolean.keep-originals-named', { name: nameFor(lists.a[0]!) }) : tr('editor.boolean.keep-originals-a')}
+          {isPartMode
+            ? tr('editor.boolean.keep-originals-new-object')
+            : lists.a.length > 0
+              ? tr('editor.boolean.keep-originals-named', { name: nameFor(lists.a[0]!) })
+              : tr('editor.boolean.keep-originals-a')}
         </Typography>
       )}
 
@@ -171,11 +174,13 @@ export function MeshBooleanPanel({
         <Typography level="body-xs" color="warning">{warning}</Typography>
       )}
 
+      {busy && progress && <ToolRunProgress progress={progress} />}
+
       <Stack direction="row" spacing={1} justifyContent="flex-end">
-        <Button size="sm" variant="plain" color="neutral" onClick={onClose}>{tr('common.cancel')}</Button>
+        <Button size="sm" variant="plain" color="neutral" onClick={busy ? onCancelRun : onClose}>{tr('common.cancel')}</Button>
         <Button size="sm" onClick={onApply} disabled={warning != null} loading={busy}>{tr('common.apply')}</Button>
       </Stack>
-    </Stack>
+    </EditorToolPanelFrame>
   )
 }
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { after, afterEach, test } from 'node:test'
 import type { SetStateAction } from 'react'
-import type { TextPromptDialogOptions } from '../../components/PromptDialogProvider'
+import type { ConfirmDialogOptions, TextPromptDialogOptions } from '../../components/PromptDialogProvider'
 import { installJsdomGlobals } from '../../test-utils/jsdom'
 import { buildSceneEdit, INHERITED_PLATE_SETTINGS, seedEmptyEditorState, type EditorPlate, type EditorState } from './lib/editorModel'
 import { shouldShowEditorPrimeTower } from './lib/editorPrimeTowerHeight'
@@ -21,6 +21,8 @@ function fixture() {
   let selectedKey: string | null = 'instance-1'
   let settingsId: number | null = 1
   let promptAnswer: string | null = null
+  let confirmAnswer = true
+  const questions: ConfirmDialogOptions[] = []
   let promptOptions: TextPromptDialogOptions | null = null
   const { result } = renderHook(() => useEditorPlateManagement({
     stateRef,
@@ -41,17 +43,23 @@ function fixture() {
     promptText: async (options) => {
       promptOptions = options
       return promptAnswer
+    },
+    confirm: async (options) => {
+      questions.push(options)
+      return confirmAnswer
     }
   }))
   return {
     stateRef,
     edits,
+    questions,
     result,
     get activeIndex() { return activeIndex },
     get selectedKey() { return selectedKey },
     get settingsId() { return settingsId },
     get promptOptions() { return promptOptions },
-    answer(value: string | null) { promptAnswer = value }
+    answer(value: string | null) { promptAnswer = value },
+    answerConfirm(value: boolean) { confirmAnswer = value }
   }
 }
 
@@ -98,7 +106,7 @@ test('adding a plate does not enable a disabled project tower', () => {
   assert.equal(editor.stateRef.current!.plates[1]!.primeTower, null)
 })
 
-test('new plates inherit the bed but not plate overrides; removal keeps focus on a remaining plate', () => {
+test('new plates inherit the bed but not plate overrides; removal keeps focus on a remaining plate', async () => {
   const editor = fixture()
   const first = editor.stateRef.current!.plates[0]!
   first.bed.maxX = 300
@@ -117,7 +125,7 @@ test('new plates inherit the bed but not plate overrides; removal keeps focus on
 
   editor.result.current.handleAddPlate()
   const thirdId = editor.stateRef.current!.plates[2]!.plateId
-  editor.result.current.handleRemovePlate(2)
+  await editor.result.current.handleRemovePlate(2)
   assert.deepEqual(editor.stateRef.current!.plates.map((plate: EditorPlate) => plate.plateId), [first.plateId, thirdId])
   assert.equal(editor.activeIndex, 2)
   assert.equal(editor.stateRef.current!.plates[1]!.index, 2)
@@ -154,4 +162,32 @@ test('rename and settings are inert; no-op reorder never records history', async
   assert.deepEqual(editor.stateRef.current!.plates.map((plate: EditorPlate) => plate.plateId), [secondId, firstId])
   assert.equal(editor.activeIndex, 2)
   assert.equal(editor.edits.length, 3)
+})
+
+test('deleting a plate with models asks first and names how many go with it', async () => {
+  const editor = fixture()
+  editor.result.current.handleAddPlate()
+  const instance = { key: 'a' } as EditorPlate['instances'][number]
+  editor.stateRef.current!.plates[1]!.instances = [instance, { ...instance, key: 'b' }]
+
+  editor.answerConfirm(false)
+  await editor.result.current.handleRemovePlate(2)
+  assert.equal(editor.stateRef.current!.plates.length, 2)
+  assert.match(String(editor.questions[0]!.title), /plate 2/)
+  assert.match(String(editor.questions[0]!.description), /2 models/)
+
+  editor.answerConfirm(true)
+  await editor.result.current.handleRemovePlate(2)
+  assert.equal(editor.stateRef.current!.plates.length, 1)
+
+  editor.result.current.handleAddPlate()
+  await editor.result.current.handleRemovePlate(2)
+  assert.equal(editor.questions.length, 2, 'an empty plate goes without a question')
+})
+
+test('a project stops at 36 plates', () => {
+  const editor = fixture()
+  for (let added = 0; added < 40; added += 1) editor.result.current.handleAddPlate()
+  assert.equal(editor.stateRef.current!.plates.length, 36)
+  assert.equal(editor.activeIndex, 36)
 })

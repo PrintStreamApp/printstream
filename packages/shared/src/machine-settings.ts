@@ -20,10 +20,30 @@
  */
 import { machineSettingsCatalog } from './generated/machine-settings.generated.js'
 import { text, type LocalizedText } from './messages/catalogs.js'
-import { diffProcessConfig, type ProcessConfig, type ProcessConfigValue } from './process-settings.js'
+import { createProcessConfigAccessor, diffProcessConfig, printerDetectsClumping, type ProcessConfig, type ProcessConfigValue } from './process-settings.js'
 import { PRINTER_OPTIONS_WITH_SILENT_VARIANT, PRINTER_OPTIONS_WITH_VARIANT } from './variant-options.js'
 
 export { machineSettingsCatalog }
+
+const AMS_TIME_KEYS = Object.keys(machineSettingsCatalog.options).filter((key) => /^ams_filament_(un)?load_time_/.test(key))
+
+/**
+ * Whether a printer setting applies to the printer being edited (BambuStudio's
+ * `TabPrinter::toggle_options`).
+ *
+ * A printer that times each AMS separately shows those times in place of the single pair. Which ones
+ * it has is read from the preset's own values: BambuStudio also has a per-model list, but it names
+ * the same units.
+ */
+export function isMachineSettingVisible(key: string, config: ProcessConfig): boolean {
+  if (key === 'wrapping_detection_gcode') return printerDetectsClumping(String(config.printer_model ?? ''))
+
+  const c = createProcessConfigAccessor(config)
+  const timesEachAms = AMS_TIME_KEYS.some((amsKey) => c.num(amsKey) > 0)
+  if (key === 'machine_load_filament_time' || key === 'machine_unload_filament_time') return !timesEachAms
+  if (key === 'default_ams_type' || AMS_TIME_KEYS.includes(key)) return timesEachAms
+  return true
+}
 
 /**
  * Values that differ from the preset baseline, compared through the CATALOG option so a value
@@ -38,7 +58,7 @@ export function diffMachineConfig(base: ProcessConfig, edited: ProcessConfig): P
  * The preset body to persist for an edited machine.
  *
  * Built over the RESOLVED config rather than the editor's own, because most edits come from the
- * catalog's 77 options and the rectangular printable area comes from one focused bespoke dialog.
+ * catalog's options and the rectangular printable area comes from one focused bespoke dialog.
  * BambuStudio carries more non-catalog values we do not edit, including exclusion zones, custom
  * bed asset paths and model/variant identity. A save assembled from editable keys alone would drop
  * them, so the resolved config remains the base and the user's actual diffs are laid over it.
@@ -134,7 +154,7 @@ export function machineSupportsSilentMode(config: ProcessConfig): boolean {
  *   to every `append_single_option_line`.
  * - Motion ability page: element 0 is Normal mode and element 1 is Silent mode, NOT extruders
  *   (`append_option_line` appends index 1 behind `m_use_silent_mode`).
- * - Everywhere else: element 0 only. `nozzle_type` is a vector but its Basic information line is
+ * - Everywhere else: element 0 only. `thumbnail_size` is a vector but its Basic information line is
  *   an `append_single_option_line` with no index, so BambuStudio shows the first element alone.
  *
  * A non-vector option always gets the single unlabelled column, whatever page it is on.

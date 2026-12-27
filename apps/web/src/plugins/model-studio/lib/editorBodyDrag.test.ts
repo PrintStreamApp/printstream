@@ -10,7 +10,6 @@ test('a click without movement creates no history entry', () => {
   const drag = createEditorBodyDrag({
     getSelectedKeys: () => ['one'],
     groupFor: () => group,
-    bakeExactMatrix: () => undefined,
     recordHistory: () => { history += 1 },
     writeBackGroupTransform: () => undefined,
     reseatPivot: () => undefined,
@@ -32,7 +31,6 @@ test('one press moves every selected object from its own offset and records hist
   first.position.set(10, 12, 0)
   second.position.set(20, 22, 0)
   const groups = new Map([['one', first], ['two', second]])
-  const baked: THREE.Group[] = []
   const written: THREE.Group[] = []
   let history = 0
   let reseated = 0
@@ -41,7 +39,6 @@ test('one press moves every selected object from its own offset and records hist
   const drag = createEditorBodyDrag({
     getSelectedKeys: () => ['one', 'two'],
     groupFor: (key) => groups.get(key) ?? null,
-    bakeExactMatrix: (group) => { baked.push(group) },
     recordHistory: () => { history += 1 },
     writeBackGroupTransform: (group) => { written.push(group) },
     reseatPivot: () => { reseated += 1 },
@@ -51,7 +48,6 @@ test('one press moves every selected object from its own offset and records hist
 
   drag.begin(first, new THREE.Vector3(5, 7, 0))
   drag.beginCoDrag('one', new THREE.Vector3(5, 7, 0))
-  assert.deepEqual(baked, [first, second])
   assert.equal(markedTranslation, 1)
   assert.equal(drag.move(new THREE.Vector3(7, 9, 0)), true)
   assert.equal(drag.move(new THREE.Vector3(8, 10, 0)), true)

@@ -178,6 +178,9 @@ export async function readPlateIndex(filePath: string, signal?: AbortSignal): Pr
   const filamentSequenceJson = await readEntry(filePath, FILAMENT_SEQUENCE_ENTRY, signal)
     .then((buffer) => buffer.toString('utf8'))
     .catch(() => null)
+  // Each read above takes any failure for "the project has none", a cancellation included. What a
+  // cancelled read came back with is not what the file holds, so it is neither cached nor returned.
+  throwIfAborted(signal)
   const index = buildThreeMfIndex(
     xml,
     projectSettingsJson,
@@ -276,6 +279,8 @@ export async function readSceneManifest(
       .then((buffer) => buffer.toString('utf8'))
       .catch(() => null)
   ])
+  // As in `readPlateIndex`: a cancelled read is missing entries the file has.
+  throwIfAborted(signal)
 
   const scene = buildSceneManifest(
     { rootModelXml, modelSettingsXml, projectSettingsJson, brimEarPointsText, layerConfigRangesXml, layerHeightsProfileText, customGcodeText, cutInformationXml },

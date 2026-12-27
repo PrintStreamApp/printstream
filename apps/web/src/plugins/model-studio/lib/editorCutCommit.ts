@@ -7,6 +7,7 @@ import * as THREE from 'three'
 import { threeMfPartSubtypeCarriesFilament, type SceneEditPartSubtype, type StagedImport } from '@printstream/shared'
 import type { CutConnector } from './cutConnectors'
 import type { CutHelperVolume, StagedCutHalf as StagedCutPiece } from './editorCutStaging'
+import type { PaintByKey } from './paintReproject'
 import {
   findFreePlatePosition,
   instanceFromStagedImport,
@@ -19,6 +20,7 @@ import {
 
 interface StagedCutHalf {
   import: { importId: string }
+  paint?: PaintByKey
   carried: ReadonlyArray<{ volume: Pick<CutHelperVolume, 'subtype' | 'name' | 'filamentId'>; importId: string; soup: Float32Array }>
   connectorParts: ReadonlyArray<{
     importId: string
@@ -132,6 +134,8 @@ export function prepareCutCommit({
 }: CutCommitInput): {
   cutGroup: EditorCutGroup | null
   carriedByHost: Map<number, EditorAddedPart[]>
+  /** Each painted half's painting, by the object it became. */
+  paintByHost: Map<number, PaintByKey>
   carriedCount: number
 } {
   const pieceImportIds = [...halves.map((half) => half.import.importId), ...pinImportIds]
@@ -155,8 +159,10 @@ export function prepareCutCommit({
   }
 
   const carriedByHost = new Map<number, EditorAddedPart[]>()
+  const paintByHost = new Map<number, PaintByKey>()
   halves.forEach((half, index) => {
     const hostId = hostIds[index]
+    if (hostId != null && half.paint && Object.keys(half.paint).length > 0) paintByHost.set(hostId, half.paint)
     if (hostId == null || (half.carried.length === 0 && half.connectorParts.length === 0)) return
 
     // Host IDs include loose pins after the halves; only halves can own carried volumes.
@@ -176,6 +182,7 @@ export function prepareCutCommit({
   return {
     cutGroup,
     carriedByHost,
+    paintByHost,
     carriedCount: halves.reduce((total, half) => total + half.carried.length, 0)
   }
 }

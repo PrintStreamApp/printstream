@@ -21,9 +21,11 @@ export interface PrinterAttentionDialogsProps {
   assistantOpen: boolean
   assistantCanOpenLiveView: boolean
   assistantCanLoadFilament: boolean
+  assistantCanResume: boolean
   onCloseAssistant: () => void
   /** Request the live camera view (the assistant's "open live view" handoff target). */
   onRequestLiveView: () => void
+  onResume: () => void
 }
 
 export function PrinterAttentionDialogs({
@@ -38,8 +40,10 @@ export function PrinterAttentionDialogs({
   assistantOpen,
   assistantCanOpenLiveView,
   assistantCanLoadFilament,
+  assistantCanResume,
   onCloseAssistant,
-  onRequestLiveView
+  onRequestLiveView,
+  onResume
 }: PrinterAttentionDialogsProps) {
   return (
     <>
@@ -63,6 +67,7 @@ export function PrinterAttentionDialogs({
           status={status}
           canOpenLiveView={assistantCanOpenLiveView}
           canLoadFilament={assistantCanLoadFilament}
+          canResume={assistantCanResume}
           onClose={onCloseAssistant}
           onOpenLiveView={() => {
             onCloseAssistant()
@@ -71,6 +76,10 @@ export function PrinterAttentionDialogs({
           onLoadFilament={() => {
             onCloseAssistant()
             onOpenFilamentRecovery()
+          }}
+          onResume={() => {
+            onCloseAssistant()
+            onResume()
           }}
         />
       )}

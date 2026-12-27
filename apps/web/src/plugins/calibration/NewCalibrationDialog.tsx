@@ -6,7 +6,7 @@
  * the filament preset is always an explicit user choice because it owns the values being tested.
  */
 import { memo, useEffect, useMemo, useState } from 'react'
-import { Alert, Button, FormControl, FormLabel, ModalClose, Option, Select, Stack, Typography } from '@mui/joy'
+import { Alert, Button, FormControl, FormHelperText, FormLabel, ModalClose, Option, Select, Stack, Typography } from '@mui/joy'
 import ScienceRoundedIcon from '@mui/icons-material/ScienceRounded'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { PrinterPickerDialog } from '../../components/PrinterPickerDialog'
@@ -19,9 +19,14 @@ import {
   supportsAutomaticPressureAdvance,
   FLOW_PASS_1_OFFSETS,
   FLOW_PASS_2_OFFSETS,
-  amsUnitLetter,
+  amsUnitCode,
+  calibrationChoosesNozzle,
   calibrationFilamentIdentityFromTray,
+  calibrationNozzlePrinterBusyReason,
+  resolveCalibrationNozzle,
   isAmsHtUnitId,
+  isExternalTrayIndex,
+  text,
   type CalibrationRun,
   type CreateCalibrationRun,
   type Printer,
@@ -38,6 +43,7 @@ import {
   BAMBU_STUDIO_PLATE_TYPES,
   formatPlateTypeLabel,
   plateTypeDisplayLabel,
+  plateTypesOfferedForPrinter,
   buildSliceMaterialOptions,
   isFilamentProfileCompatible,
   isMachineProfileCompatible,
@@ -54,11 +60,21 @@ import { MaterialPresetAutocomplete } from '../../components/library/MaterialPre
 import { SlicingPresetAutocomplete } from '../../components/library/SlicingPresetAutocomplete'
 import { resolveWorkspaceFilamentConfig } from '../../components/library/workspaceFilamentResolver'
 import { buildPrinterTrayGroups, resolvePrinterNozzleCount } from '../../lib/libraryViewHelpers'
+import { resolveCalibrationPlateType } from './calibrationPlate'
 import { pickSlicingPresetByDeclaredName, pickStandardProcessProfile } from '../../lib/slicingPresetSelection'
-import { tr, useTr } from '../../localization/i18n'
+import { tr, trText, useTr } from '../../localization/i18n'
 import { NumberField } from './NumberField'
 import { calibrationKeys, startCalibrationRun } from './api'
 import { CalibrationSlicePrintModal } from './CalibrationSlicePrintModal'
+import {
+  calibratableNozzles,
+  calibrationNozzleKey,
+  calibrationSlotKey,
+  calibrationSlotOfTray,
+  describeCalibrationNozzle,
+  isCalibrationTray,
+  resolveSlotNozzles
+} from './calibrationNozzleOptions'
 
 type TestKind = 'pressureAdvance' | 'flowPass1' | 'flowPass2' | 'temperature' | 'maxVolumetricSpeed' | 'vfa' | 'retraction'
 
@@ -128,6 +144,8 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
   const [processId, setProcessId] = useState<string>()
   const [filamentId, setFilamentId] = useState<string>()
   const [showProfiles, setShowProfiles] = useState(false)
+  // The nozzle to calibrate, on a printer with several. Empty shows every slot.
+  const [nozzleFilter, setNozzleFilter] = useState('')
 
   const clearFilamentPreset = () => {
     setFilamentId(undefined)
@@ -149,19 +167,24 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
     refetchOnReconnect: false,
     select: (statuses: Record<string, PrinterStatus>) => {
       const status = printerId ? statuses[printerId] : undefined
+      // An external spool is tracked by its id alone, without a slot.
+      const lookupTraySpool = (tray: MappingTrayOption) => tray.kind === 'external'
+        ? lookupLoadedSpool(printerId, tray.mappingValue, null)
+        : lookupLoadedSpool(printerId, tray.amsUnitId ?? null, tray.amsSlotId ?? null)
       const trayGroups = buildPrinterTrayGroups(status)
         .map((group) => ({
           ...group,
           trays: group.trays
-            .filter((tray) => tray.kind === 'ams')
+            .filter(isCalibrationTray)
             .map((tray): MappingTrayOption => {
-              const spool = lookupLoadedSpool(printerId, tray.amsUnitId ?? null, tray.amsSlotId ?? null)
+              const spool = lookupTraySpool(tray)
               return spool?.remainingGrams != null ? { ...tray, remainingGrams: spool.remainingGrams } : tray
             })
         }))
         .filter((group) => group.trays.length > 0)
       /** "AMS A · slot 1 (PLA)"; an AMS HT's single slot is named by the unit alone ("HT-A · PLA"). */
       const calibrationSlotOptionLabel = (tray: MappingTrayOption): string => {
+        if (tray.kind === 'external') return tray.label
         if (isAmsHtUnitId(tray.amsUnitId!)) return amsSlotMenuLabel(tray.amsUnitId!, tray.amsSlotId!, tray.filamentType)
         if (tray.filamentType) {
           return tr('calibration.new.slot-label-with-type', { group: tray.groupLabel ?? '', slot: tray.amsSlotId! + 1, type: tray.filamentType })
@@ -169,12 +192,13 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
         return tr('calibration.new.slot-label', { group: tray.groupLabel ?? '', slot: tray.amsSlotId! + 1 })
       }
       const slots = trayGroups.flatMap((group) => group.trays.map((tray) => {
-        const spool = lookupLoadedSpool(printerId, tray.amsUnitId, tray.amsSlotId)
-        const rawTray = status?.ams.find((unit) => unit.unitId === tray.amsUnitId)
-          ?.slots.find((slot) => slot.slot === tray.amsSlotId)
+        const spool = lookupTraySpool(tray)
+        const rawTray = tray.kind === 'external'
+          ? status?.externalSpools.find((entry) => entry.amsId === tray.mappingValue)
+          : status?.ams.find((unit) => unit.unitId === tray.amsUnitId)
+            ?.slots.find((slot) => slot.slot === tray.amsSlotId)
         return {
-          amsId: tray.amsUnitId!,
-          slotId: tray.amsSlotId!,
+          ...calibrationSlotOfTray(tray),
           // An AMS HT's single slot is named by the unit alone ("HT-A").
           label: calibrationSlotOptionLabel(tray),
           ...calibrationFilamentIdentityFromTray(rawTray, spool),
@@ -213,8 +237,47 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
   if (lockedTarget && isAmsHtUnitId(lockedTarget.amsId)) {
     lockedSlotLabel = amsSlotName(lockedTarget.amsId, lockedTarget.slotId)
   } else if (lockedTarget) {
-    lockedSlotLabel = tr('calibration.new.locked-slot-label', { unit: amsUnitLetter(lockedTarget.amsId), slot: lockedTarget.slotId + 1 })
+    lockedSlotLabel = tr('calibration.new.locked-slot-label', { unit: amsUnitCode(lockedTarget.amsId), slot: lockedTarget.slotId + 1 })
   }
+  // On a printer with several nozzles the slot decides which one prints the test. The same shared
+  // rules the server refuses with are applied here, so the reason shows before anything is sent.
+  const choosesNozzle = calibrationChoosesNozzle(selectedPrinter?.model ?? '')
+  const liveStatus = slotsQuery.data?.status
+  const slotNozzles = useMemo(
+    () => resolveSlotNozzles(selectedPrinter?.model ?? '', liveStatus, choosesNozzle ? slots : [], selectedPrinter?.currentNozzleDiameters),
+    [choosesNozzle, selectedPrinter?.model, selectedPrinter?.currentNozzleDiameters, liveStatus, slots]
+  )
+  const nozzleChoices = useMemo(() => calibratableNozzles(slotNozzles), [slotNozzles])
+  const chosenNozzle = nozzleChoices.find((nozzle) => calibrationNozzleKey(nozzle) === nozzleFilter) ?? null
+  const slotNozzle = choosesNozzle && selectedSlot
+    ? resolveCalibrationNozzle({
+        model: selectedPrinter?.model ?? '',
+        status: liveStatus,
+        amsId: selectedSlot.amsId,
+        slotId: selectedSlot.slotId,
+        choice: chosenNozzle,
+        savedNozzleDiameters: selectedPrinter?.currentNozzleDiameters
+      })
+    : null
+  const targetNozzle = slotNozzle?.ok ? slotNozzle.nozzle : null
+  const nozzleRefusal = slotNozzle && !slotNozzle.ok ? slotNozzle.reason : null
+  // Said before starting, without stopping it: what is not certain about this nozzle, and that a
+  // busy printer can have its test sliced now and printed later.
+  const nozzleNotices = targetNozzle && slotNozzle?.ok
+    ? [...(slotNozzle.notices ?? []), ...(calibrationNozzlePrinterBusyReason(liveStatus) ? [text('calibration.nozzle-notice.busy-now')] : [])]
+    : []
+  // The slots to offer: every one, or only those feeding the chosen nozzle.
+  const chosenNozzleKey = chosenNozzle ? nozzleFilter : ''
+  const offeredSlotKeys = useMemo(() => {
+    const keys = new Set<string>()
+    for (const slot of slots) {
+      const resolution = slotNozzles.get(calibrationSlotKey(slot))
+      const feedsChosen = resolution?.ok && resolution.nozzle && calibrationNozzleKey(resolution.nozzle) === chosenNozzleKey
+      if (!chosenNozzleKey || feedsChosen) keys.add(calibrationSlotKey(slot))
+    }
+    return keys
+  }, [slots, slotNozzles, chosenNozzleKey])
+
   const capabilitiesQuery = useQuery<SlicingCapabilities>({
     queryKey: ['slicing-capabilities'],
     queryFn: async ({ signal }) => apiFetch<SlicingCapabilities>('/api/slicing/capabilities', { signal }),
@@ -233,13 +296,16 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
   // thousands of <Option> nodes and every interaction re-renders them, freezing the dialog.
   // Each list is memoized so the Selects render a stable, small set of options.
   const model = selectedPrinter?.model ?? ''
+  const targetNozzleSize = targetNozzle ? Number(targetNozzle.diameter) : null
   const nozzleDiameters = useMemo(() => {
+    // The test is sliced for the nozzle the slot feeds, which need not be the one that is mounted.
+    if (targetNozzleSize != null) return [targetNozzleSize]
     const fromStatus = slotsQuery.data?.nozzleDiameters ?? []
     if (fromStatus.length > 0) return fromStatus
     return (selectedPrinter?.currentNozzleDiameters ?? [])
       .map((nozzle) => Number(nozzle.diameter))
       .filter((diameter) => Number.isFinite(diameter) && diameter > 0)
-  }, [slotsQuery.data, selectedPrinter])
+  }, [slotsQuery.data, selectedPrinter, targetNozzleSize])
   const machineProfiles = useMemo(
     () => profiles.filter((profile) => profile.kind === 'machine' && isMachineProfileCompatible(profile, model, nozzleDiameters)),
     [profiles, model, nozzleDiameters]
@@ -315,14 +381,19 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
 
   // Plate/bed type to slice for: defaults to the plate installed on the printer so bed temps match,
   // overridable below. Offer the standard Bambu plates plus the installed one if it is non-standard.
-  const currentPlate = selectedPrinter?.currentPlateType ?? null
+  // Plates this printer model does not take are neither offered nor used: a calibration has no
+  // project of its own to keep faith with, so a plate left over from another printer is dropped.
+  const plateModel = selectedPrinter?.model ?? null
+  const installedPlate = selectedPrinter?.currentPlateType ?? null
+  const currentPlate = plateTypesOfferedForPrinter(installedPlate ? [installedPlate] : [], plateModel)[0] ?? null
   const plateOptions = useMemo(() => {
-    const standard = BAMBU_STUDIO_PLATE_TYPES.map(formatPlateTypeLabel)
+    const standard = plateTypesOfferedForPrinter(BAMBU_STUDIO_PLATE_TYPES, plateModel).map(formatPlateTypeLabel)
     return currentPlate && !standard.some((plate) => plate.toLowerCase() === currentPlate.toLowerCase())
       ? [currentPlate, ...standard]
       : standard
-  }, [currentPlate])
-  const resolvedPlate = plateTypeOverride ?? currentPlate ?? plateOptions[0] ?? null
+  }, [currentPlate, plateModel])
+  const chosenPlate = plateTypesOfferedForPrinter(plateTypeOverride ? [plateTypeOverride] : [], plateModel)[0]
+  const resolvedPlate = resolveCalibrationPlateType(plateOptions, chosenPlate, currentPlate)
 
   // Memoize the <Option> element arrays so editing a number field (start K, flow ratio, …) does not
   // re-render hundreds of dropdown options: Joy renders every Select's options into the DOM, so
@@ -336,8 +407,9 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
     >
       {group.label}
     </Typography>,
-    ...group.trays.map((tray) => (
-      <Option key={tray.key} value={`${tray.amsUnitId}:${tray.amsSlotId}`}>
+    ...group.trays.filter((tray) => offeredSlotKeys.has(calibrationSlotKey(calibrationSlotOfTray(tray)))).map((tray) => (
+      // The label keeps the open list from jumping to its top with the next status, as in `PrinterMapping`.
+      <Option key={tray.key} value={calibrationSlotKey(calibrationSlotOfTray(tray))} label={tray.badgeLabel}>
         <SlotOptionLabel
           tray={tray}
           trays={slotTrays}
@@ -346,9 +418,12 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
         />
       </Option>
     ))
-  ]) ?? [], [printerId, slotNozzleCount, slotTrays, slotsQuery.data])
+  ]) ?? [], [printerId, slotNozzleCount, slotTrays, slotsQuery.data, offeredSlotKeys])
 
-  const automatic = test === 'pressureAdvance' && paMethod === 'automatic'
+  // The printer measures an AMS slot itself; the server refuses its routine for an external spool.
+  const offersAutomatic = supportsAutomaticPressureAdvance(selectedPrinter?.model ?? '')
+    && !(selectedSlot && isExternalTrayIndex(selectedSlot.amsId))
+  const automatic = test === 'pressureAdvance' && paMethod === 'automatic' && offersAutomatic
 
   const start = useMutation({
     mutationFn: () => {
@@ -373,6 +448,7 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
         processProfileId: resolvedProcess,
         filamentProfileId: resolvedFilament,
         ...(resolvedPlate ? { plateType: resolvedPlate } : {}),
+        ...(targetNozzle ? { nozzle: { extruderId: targetNozzle.extruderId, hotendAddress: targetNozzle.hotendAddress } } : {}),
         brand: selectedSlot.brand ?? selectedFilamentOption?.brand ?? null,
         filamentType: selectedSlot.filamentType ?? selectedFilamentOption?.materialType ?? null,
         materialSubtype: selectedSlot.materialSubtype ?? null,
@@ -434,6 +510,7 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
                         setPrinterId(printer?.id ?? '')
                         setPaMethod('tower')
                         setSlotKey('')
+                        setNozzleFilter('')
                         setMachineId(undefined)
                         setProcessId(undefined)
                         clearFilamentPreset()
@@ -441,14 +518,43 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
                       onClose={() => setPrinterPickerOpen(false)}
                     />
                   )}
+                  {choosesNozzle && nozzleChoices.length > 0 && (
+                    <FormControl>
+                      <FormLabel>{tr('printer.controls.nozzle')}</FormLabel>
+                      <Select
+                        value={chosenNozzle ? nozzleFilter : ''}
+                        onChange={(_event, value) => {
+                          // Another nozzle means other slots and another preset size.
+                          setNozzleFilter(value ?? '')
+                          setSlotKey('')
+                          setMachineId(undefined)
+                          setProcessId(undefined)
+                          clearFilamentPreset()
+                        }}
+                      >
+                        <Option value="">{tr('calibration.new.nozzle-all')}</Option>
+                        {nozzleChoices.map((nozzle) => (
+                          <Option key={calibrationNozzleKey(nozzle)} value={calibrationNozzleKey(nozzle)}>
+                            {describeCalibrationNozzle(nozzle)}
+                          </Option>
+                        ))}
+                      </Select>
+                      <FormHelperText>{tr('calibration.new.nozzle-help')}</FormHelperText>
+                    </FormControl>
+                  )}
                   <FormControl>
-                    <FormLabel>{tr('calibration.new.ams-slot')}</FormLabel>
+                    <FormLabel>{tr('calibration.new.filament-slot')}</FormLabel>
                     <Select
                       value={slotKey || null}
-                      placeholder={slots.length ? tr('calibration.new.select-slot') : slotsQuery.data?.status ? tr('calibration.new.no-ams-slots') : tr('calibration.new.waiting-for-status')}
+                      placeholder={slots.length ? tr('calibration.new.select-slot') : slotsQuery.data?.status ? tr('calibration.new.no-filament-slots') : tr('calibration.new.waiting-for-status')}
                       disabled={slots.length === 0}
                       onChange={(_event, value) => {
                         setSlotKey(value ?? '')
+                        // The slot's nozzle can be another size, which the printer presets follow.
+                        if (choosesNozzle) {
+                          setMachineId(undefined)
+                          setProcessId(undefined)
+                        }
                         clearFilamentPreset()
                       }}
                       renderValue={(option) => {
@@ -478,6 +584,14 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
                 </Stack>
               </DialogSection>
             )}
+
+            {targetNozzle && (
+              <Typography level="body-sm" textColor="text.secondary">
+                {tr('calibration.new.nozzle-prints-on', { nozzle: describeCalibrationNozzle(targetNozzle) })}
+              </Typography>
+            )}
+            {nozzleNotices.map((notice) => <Alert key={notice.key} color="neutral" size="sm">{trText(notice)}</Alert>)}
+            {nozzleRefusal && <Alert color="warning" size="sm">{trText(nozzleRefusal)}</Alert>}
 
             <DialogSection title={tr('calibration.new.section-filament-preset')} description={tr('calibration.new.section-filament-preset-description')}>
               {!profilesUsable ? (
@@ -510,7 +624,7 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
                     </Select>
                   </FormControl>
                 )}
-                {test === 'pressureAdvance' && supportsAutomaticPressureAdvance(selectedPrinter?.model ?? '') ? (
+                {test === 'pressureAdvance' && offersAutomatic ? (
                   <FormControl>
                     <FormLabel>{tr('calibration.new.method')}</FormLabel>
                     <Select value={paMethod} onChange={(_event, value) => value && setPaMethod(value)}>
@@ -519,7 +633,7 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
                     </Select>
                   </FormControl>
                 ) : null}
-                {test === 'pressureAdvance' && paMethod === 'automatic' ? (
+                {automatic ? (
                   <Alert color="neutral">{tr('calibration.new.automatic-explainer')}</Alert>
                 ) : test === 'pressureAdvance' ? (
                   <Stack direction="row" spacing={1}>
@@ -630,6 +744,7 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
             loading={start.isPending}
             disabled={
               !selectedSlot
+              || Boolean(nozzleRefusal)
               || !profilesUsable
               || (!automatic && (!resolvedMachine || !resolvedProcess))
               || !resolvedFilament

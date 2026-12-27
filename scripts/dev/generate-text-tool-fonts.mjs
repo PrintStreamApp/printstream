@@ -6,7 +6,8 @@
  * webfonts the UI uses (a font loaded through CSS exposes no outlines to script). Shipping the
  * upstream DejaVu faces whole would add ~2.9 MB to the repo and to the public snapshot, almost all
  * of it Unicode coverage nobody engraves on a print. This subsets them to {@link CHARSET} instead,
- * which is the difference between ~2.9 MB and roughly a tenth of that.
+ * which is the difference between ~2.9 MB and about half a megabyte over six files, each of which is
+ * fetched only when a text uses it.
  *
  * DejaVu is chosen because its licence permits redistribution and modification (including
  * subsetting) with no reciprocal obligation, and because it ships a matched sans/serif/mono trio.
@@ -16,7 +17,7 @@
  *   node scripts/dev/generate-text-tool-fonts.mjs
  *
  * The output is committed, so a normal build and the public export need neither this script nor the
- * system fonts it reads.
+ * system fonts it reads. Those come from the Debian or Ubuntu package `fonts-dejavu-core`.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -29,13 +30,21 @@ const SOURCE_DIR = '/usr/share/fonts/truetype/dejavu'
 const LICENSE_SOURCE = '/usr/share/doc/fonts-dejavu-core/copyright'
 
 /**
- * What a subsetted face can render. Printable ASCII plus the Latin-1 letters and the punctuation
- * and symbols people actually engrave (currency, degree, dashes, curly quotes). Anything outside
- * this falls back to "load your own font file", which is why the set can stay small.
+ * What a subsetted face can render: the Latin, Greek and Cyrillic letters of the European languages,
+ * plus the punctuation and symbols people actually engrave (currency, degree, dashes, curly quotes).
+ * Anything outside this is named in the panel, which points at loading a font file that has it.
  */
+const RANGES = [
+  [0x20, 0x7e], // printable ASCII
+  [0xa0, 0x17f], // Latin-1 and Latin Extended-A
+  [0x218, 0x21b], // Romanian S and T with comma
+  [0x386, 0x3ce], // Greek
+  [0x400, 0x45f], // Cyrillic: Russian, Serbian, Macedonian, Belarusian, Ukrainian
+  [0x490, 0x491] // Ukrainian G with upturn
+]
 const CHARSET = [
-  ...Array.from({ length: 0x7e - 0x20 + 1 }, (_unused, i) => String.fromCodePoint(0x20 + i)),
-  ...Array.from({ length: 0xff - 0xa0 + 1 }, (_unused, i) => String.fromCodePoint(0xa0 + i)),
+  ...RANGES.flatMap(([first, last]) =>
+    Array.from({ length: last - first + 1 }, (_unused, i) => String.fromCodePoint(first + i))),
   // These are GLYPHS to bake into the face, not prose, so the house style's ban on the em dash
   // does not reach them: dropping it here would stop the text tool engraving one at all.
   '–', '—', '‘', '’', '“', '”', '•', '…', // em-dash-ok

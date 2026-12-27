@@ -5,7 +5,10 @@
  * {@link PrinterCommand}s through a single `onCommand`. Grouped out of PrinterCard so its render
  * tree isn't interleaved with the AMS modal configs.
  */
+import { AmsBackupSpoolsDialog } from './AmsBackupSpoolsDialog'
+import { useState } from 'react'
 import {
+  getAmsUnloadFilamentAvailability,
   isPrinterActiveJobStage,
   printerModelSchema,
   supportsAmsSettingsReorder,
@@ -15,8 +18,10 @@ import {
   type PrinterModel,
   type PrinterStatus
 } from '@printstream/shared'
-import { AmsDryingModal, AmsSettingsModal } from './AmsModals'
+import { AmsDryingModal } from './AmsDryingModal'
+import { AmsSettingsModal } from './AmsSettingsModal'
 import { PrinterSlotEditDialog } from './PrinterSlotEditDialog'
+import { amsSlotQuickActionCommand } from '../../lib/amsSlotCommands'
 import { usePromptDialog } from '../PromptDialogProvider'
 import type { SlotEditTarget } from '../../lib/slotEditTarget'
 import { tr } from '../../localization/i18n'
@@ -25,6 +30,16 @@ import { tr } from '../../localization/i18n'
 function printerModelOrUnknown(model: string): PrinterModel {
   const parsed = printerModelSchema.safeParse(model)
   return parsed.success ? parsed.data : 'unknown'
+}
+
+/**
+ * What unloads the filament sitting in a unit's outlet, or null when the printer would not take it.
+ * Never for the drying module, whose slots are pulled out by hand, as in BambuStudio.
+ */
+function outletUnloadCommand(status: PrinterStatus | undefined, unit: AmsUnit): PrinterCommand | null {
+  if (unit.dryingModule) return null
+  const loaded = unit.slots.find((slot) => getAmsUnloadFilamentAvailability(status, unit.unitId, slot.slot).allowed)
+  return loaded ? amsSlotQuickActionCommand('unload', unit, loaded, status) : null
 }
 
 export interface PrinterAmsDialogsProps {
@@ -56,7 +71,9 @@ export function PrinterAmsDialogs({
   onCloseSlotEditor
 }: PrinterAmsDialogsProps) {
   const { confirm } = usePromptDialog()
+  const [choosingBackups, setChoosingBackups] = useState(false)
   if (!canManagePrinter) return null
+  const outletUnload = dryingUnit && outletUnloadCommand(status, dryingUnit)
 
   return (
     <>
@@ -69,6 +86,7 @@ export function PrinterAmsDialogs({
           onClose={onCloseAmsSettings}
           onUpdateUserSettings={(settingsCommand) => onCommand(settingsCommand)}
           onUpdateFilamentBackup={(enabled) => onCommand({ type: 'setAmsFilamentBackup', enabled })}
+          onChooseBackups={() => setChoosingBackups(true)}
           onResetAmsOrder={async () => {
             const confirmed = await confirm({
               title: tr('printer.ams.reset-order-title'),
@@ -80,6 +98,9 @@ export function PrinterAmsDialogs({
           }}
         />
       )}
+      {choosingBackups && status && (
+        <AmsBackupSpoolsDialog status={status} submitting={submitting} onClose={() => setChoosingBackups(false)} onCommand={onCommand} />
+      )}
       {dryingUnit && (
         <AmsDryingModal
           printerName={printer.name}
@@ -89,6 +110,7 @@ export function PrinterAmsDialogs({
           onClose={onCloseDrying}
           onStart={(command) => onCommand(command)}
           onStop={(amsId) => onCommand({ type: 'stopAmsDrying', amsId })}
+          onUnload={outletUnload ? () => onCommand(outletUnload) : undefined}
         />
       )}
       {slotEditTarget && (

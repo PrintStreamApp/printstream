@@ -27,26 +27,36 @@ interface PreparationPresentationOptions {
   slicePhase: SlicePreparationPhase
   finalizing: boolean
   transferProgress?: ChunkedLibraryUploadProgress | null
+  /** The host is creating the slicing job from the staged snapshot; upload progress is over. */
+  handingOff?: boolean
 }
 
 interface PreparationDialogStateOptions {
   slicePreparationError: string | null
   preparingSlice: boolean
-  slicing: boolean
   savePreparationError: string | null
   preparingSave: boolean
   recoveryMessage: string | null
   savePreparationReconciling: boolean
   slicePreparationPhase: SlicePreparationPhase
+  /** The host holds the staged snapshot and is creating its job. */
+  sliceHandingOff?: boolean
 }
 
-/** Choose which preparation operation owns the blocking dialog and its phase. */
+/**
+ * Choose which preparation operation owns the blocking dialog and its phase.
+ * A slice stays visible until the host's `onSlice` settles, including while the host creates its
+ * job, so the dialog hands straight over to the host's result dialog instead of uncovering the
+ * editor in between. The host's own busy flag (`slicing`) does not decide this: the public editor
+ * raises it before the bake has even started.
+ */
 export function editorPreparationDialogState(options: PreparationDialogStateOptions): {
   action: EditorPreparationAction | null
   slicePhase: SlicePreparationPhase
+  handingOff: boolean
 } {
   let action: EditorPreparationAction | null = null
-  if (options.slicePreparationError || (options.preparingSlice && !options.slicing)) {
+  if (options.slicePreparationError || options.preparingSlice) {
     action = 'slice'
   } else if (options.savePreparationError || options.preparingSave) {
     action = 'save'
@@ -58,17 +68,22 @@ export function editorPreparationDialogState(options: PreparationDialogStateOpti
   } else if (options.preparingSave && options.savePreparationReconciling) {
     slicePhase = 'reconciling'
   }
-  return { action, slicePhase }
+  const handingOff = action === 'slice' && !options.slicePreparationError && options.sliceHandingOff === true
+  return { action, slicePhase, handingOff }
 }
 
 /** Return visible status and cancellation policy for one preparation state. */
 export function editorPreparationPresentation(options: PreparationPresentationOptions) {
-  const { action, savePhase, slicePhase, finalizing, transferProgress } = options
+  const { action, savePhase, slicePhase, finalizing, transferProgress, handingOff = false } = options
   const reconciling = slicePhase === 'reconciling'
   const recoveryRequired = slicePhase === 'recovery-required'
   const committing = finalizing || slicePhase === 'finalizing'
-  // A hidden slice snapshot can be abandoned; a visible save may already have committed.
+  // A hidden slice snapshot can be abandoned, even while the host creates its job (the host then
+  // cancels that job, see `sliceJobSubmission`); a visible save may already have committed.
   const cancellationLocked = action === 'save' && (committing || reconciling || recoveryRequired)
+  // The upload's last progress report goes stale once the host takes over (it often still read
+  // "0 B of ... transferred"), so the hand-off step shows only its own title.
+  const startingSlice = action === 'slice' && handingOff && !reconciling && !recoveryRequired
   const browserUploadComplete = transferProgress?.phase === 'uploading-to-server' &&
     transferProgress.totalBytes > 0 && transferProgress.uploadedBytes >= transferProgress.totalBytes
   const waitingAfterUpload = browserUploadComplete && (committing || reconciling || recoveryRequired)
@@ -103,6 +118,8 @@ export function editorPreparationPresentation(options: PreparationPresentationOp
     title = action === 'save' ? tr('editor.preparation.save-not-confirmed') : SLICE_TITLES['recovery-required']()
   } else if (reconciling) {
     title = action === 'save' ? tr('editor.preparation.checking-save') : tr('editor.preparation.checking-ready')
+  } else if (startingSlice) {
+    title = tr('editor.preparation.slice-starting')
   } else if (transferTitle) {
     title = transferTitle
   } else if (action === 'slice') {
@@ -114,7 +131,7 @@ export function editorPreparationPresentation(options: PreparationPresentationOp
   }
 
   let transferPercent: number | null = null
-  if (!reconciling && !waitingWithCompleteUpload && transferProgress && transferProgress.totalBytes > 0) {
+  if (!startingSlice && !reconciling && !waitingWithCompleteUpload && transferProgress && transferProgress.totalBytes > 0) {
     const phase = transferProgress.phase
     if (phase === 'uploading-to-server' || phase === 'waiting-for-server' ||
       (phase === 'sending-to-bridge' && transferProgress.uploadedBytes > 0)) {
@@ -125,7 +142,7 @@ export function editorPreparationPresentation(options: PreparationPresentationOp
   }
 
   let transferDescription: string | null = null
-  if (!reconciling && !recoveryRequired) {
+  if (!startingSlice && !reconciling && !recoveryRequired) {
     if (waitingWithCompleteUpload) {
       transferDescription = action === 'save'
         ? tr('editor.preparation.upload-complete-waiting')
@@ -149,7 +166,7 @@ export function editorPreparationPresentation(options: PreparationPresentationOp
   }
 
   let localDescription: string | null = null
-  if (!transferDescription && !transferProgress) {
+  if (!startingSlice && !transferDescription && !transferProgress) {
     if (action === 'save') {
       localDescription = savePhase === 'checking'
         ? tr('editor.preparation.checking-elsewhere')

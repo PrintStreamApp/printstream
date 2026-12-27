@@ -52,6 +52,13 @@ test('a different finished task, cancellation and disconnect all refuse results'
   }
 })
 
+test('a print cancelled earlier does not end the calibration that follows it', async () => {
+  const run = observe([{ stage: 'failed' }, { stage: 'failed' }, { stage: 'printing', taskId: 'calibration' }, { stage: 'finished', taskId: 'calibration' }])
+  assert.deepEqual(await run.promise, { k: 0.025, n: 1.4 })
+  await assert.rejects(observe([{ stage: 'failed' }, { stage: 'preparing' }, { stage: 'failed' }]).promise, refusal('error.calibration.automatic-printer-cancelled'))
+  await assert.rejects(observe([{ stage: 'failed' }], [reply], 30_000).promise, refusal('error.calibration.automatic-not-started'))
+})
+
 test('active jobs and missing measurements have bounded deadlines', async () => {
   await assert.rejects(observe([{ stage: 'printing' }], [reply], 600_000).promise, refusal('error.calibration.automatic-timed-out'))
   await assert.rejects(observe([{ stage: 'printing' }, { stage: 'finished' }], [{ ...reply, filaments: [] }], 30_000).promise, refusal('error.calibration.automatic-no-matching-result'))

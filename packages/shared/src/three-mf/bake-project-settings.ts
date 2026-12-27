@@ -13,6 +13,8 @@ import {
 import type { SceneEdit, SceneEditFlushVolumes } from '../slicing.js'
 import { applyFilamentList, applyNozzleAssignmentToProjectSettings } from './bake-filament-settings.js'
 import { repairProjectSettingsDocument } from './bake-project-settings-finishing.js'
+import { applyFilamentGroupingOriginToProjectSettings } from './manual-filament-map.js'
+import { applyNozzleSizesToProjectSettingsJson } from './nozzle-sizes.js'
 
 /**
  * The ordered `project_settings.config` rewrites a SceneEdit calls for: the filament set
@@ -29,6 +31,8 @@ export function buildProjectSettingsTransforms(
     const filaments = edit.filaments
     transforms.push((json) => applyFilamentList(json, filaments))
     transforms.push((json) => applyNozzleAssignmentToProjectSettings(json, filaments))
+    transforms.push((json) => applyFilamentGroupingOriginToProjectSettings(json, filaments))
+    transforms.push((json) => applyNozzleSizesToProjectSettingsJson(json, filaments))
   }
   // The edit's own global. The fallback is ONLY for a client from before per-plate bed types, which
   // stamped the global onto every plate: there the plates ARE the global, and reading it back out
@@ -175,7 +179,13 @@ function applyPrimeTowerSettings(
     xs[index] = String(plate.primeTower.x)
     ys[index] = String(plate.primeTower.y)
   }
-  record.wipe_tower_x = xs
-  record.wipe_tower_y = ys
+  // An empty position is not "no position": the engine reads the first entry of it regardless.
+  if (xs.length > 0 && ys.length > 0) {
+    record.wipe_tower_x = xs
+    record.wipe_tower_y = ys
+  } else {
+    delete record.wipe_tower_x
+    delete record.wipe_tower_y
+  }
   return JSON.stringify(record)
 }

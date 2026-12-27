@@ -85,6 +85,6 @@ test('an editor-born project slices the library file it adopted on first save', 
   assert.match(editorViewSource, /save: editorSave/)
   assert.match(preparationSource, /sourceFile: savedFile\?\.libraryFile/)
   assert.match(sliceDialogSource, /const sourceFile = opts\.sourceFile \?\? file/)
-  assert.match(sliceDialogSource, /onSubmit\(input, 'slice', \{ keepDialogOpen: true, sourceFile \}\)/)
+  assert.match(sliceDialogSource, /onSubmit\(input, 'slice', \{ keepDialogOpen: true, sourceFile, signal: opts\.signal \}\)/)
   assert.match(libraryViewSource, /file: options\?\.sourceFile \?\? sliceTarget/)
 })

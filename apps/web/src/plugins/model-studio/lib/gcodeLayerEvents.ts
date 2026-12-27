@@ -19,7 +19,8 @@ export interface GcodeLayerEventMarker {
 export interface GcodeLayerEventsInput {
   pauses?: ReadonlyArray<{ z: number }>
   filamentChanges?: ReadonlyArray<{ z: number; filamentId: number }>
-  projectFilaments?: ReadonlyArray<{ id: number; color: string | null }>
+  /** `nozzleDiameter` is only set in a project that gives its materials different nozzle sizes. */
+  projectFilaments?: ReadonlyArray<{ id: number; color: string | null; nozzleDiameter?: string | null }>
 }
 
 export interface GcodeLayerEventOccurrences {
@@ -67,7 +68,10 @@ export function buildGcodeLayerEventMarkers(
     const marker = markerFor(pauses[index]?.z, pauseLayers[index])
     if (marker) marker.pauseCount += 1
   }
-  const changes = events.filamentChanges ?? []
+  // The slicer leaves filament changes out of a print with several nozzle sizes but keeps them in the
+  // project, so there only the G-code itself can say that one happened.
+  const mixesNozzleSizes = events.projectFilaments?.some((filament) => filament.nozzleDiameter != null)
+  const changes = mixesNozzleSizes ? [] : events.filamentChanges ?? []
   const changeLayers = occurrences.filamentChangeLayers ?? []
   for (let index = 0; index < Math.max(changes.length, changeLayers.length); index += 1) {
     const change = changes[index]

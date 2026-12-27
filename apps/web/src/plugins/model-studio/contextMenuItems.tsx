@@ -11,6 +11,8 @@ import { Box, ListDivider, ListItemDecorator, MenuItem } from '@mui/joy'
 import type { SceneEditPartSubtype } from '@printstream/shared'
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded'
 import CategoryRoundedIcon from '@mui/icons-material/CategoryRounded'
+import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded'
+import ContentPasteRoundedIcon from '@mui/icons-material/ContentPasteRounded'
 import FolderOpenRoundedIcon from '@mui/icons-material/FolderOpenRounded'
 import InventoryRoundedIcon from '@mui/icons-material/InventoryRounded'
 import type { FilamentOption } from './EditorView'
@@ -97,6 +99,31 @@ export function PartTypeMenuItems({ onPick }: { onPick: (subtype: SceneEditPartS
           {option.label}
         </MenuItem>
       ))}
+    </>
+  )
+}
+
+/** Copy and paste of an object's or part's own settings. Each row shows only when it can do something. */
+export function SettingsClipboardMenuItems({ onCopy, onPaste, onClose }: {
+  onCopy?: () => void
+  onPaste?: () => void
+  onClose: () => void
+}) {
+  const { tr } = useTr()
+  return (
+    <>
+      {onCopy && (
+        <MenuItem onClick={() => { onCopy(); onClose() }}>
+          <ListItemDecorator><ContentCopyRoundedIcon /></ListItemDecorator>
+          {tr('editor.menu.copy-settings')}
+        </MenuItem>
+      )}
+      {onPaste && (
+        <MenuItem onClick={() => { onPaste(); onClose() }}>
+          <ListItemDecorator><ContentPasteRoundedIcon /></ListItemDecorator>
+          {tr('editor.menu.paste-settings')}
+        </MenuItem>
+      )}
     </>
   )
 }

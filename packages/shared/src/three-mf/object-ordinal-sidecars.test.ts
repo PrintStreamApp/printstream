@@ -183,3 +183,18 @@ test('brim ears follow their object, like every other positional sidecar', () =>
   assert.match(remapped, /^object_id=2\|1 2 3 4$/m)
   assert.match(remapped, /^object_id=1\|5 6 7 8$/m)
 })
+
+test('a brim ear that names its part follows that part, and goes when the part does', () => {
+  const ears = 'brim_points_format_version=1\nobject_id=1|1 2 0 5 0 3 4 0 5 2 6 7 0 5 -1'
+  // Part 1 is deleted and the last part moves to the front.
+  const moved = remapObjectOrdinalSidecar(ears, [10], [10], 'profileText', new Map([[10, [2, 0]]]))
+  assert.equal(moved, 'brim_points_format_version=1\nobject_id=1|1 2 0 5 1 3 4 0 5 0 6 7 0 5 -1')
+
+  const gone = remapObjectOrdinalSidecar(ears, [10], [10], 'profileText', new Map([[10, [1]]]))
+  assert.equal(gone, 'brim_points_format_version=1\nobject_id=1|6 7 0 5 -1', 'an ear on the whole object stays')
+})
+
+test('brim ears from before parts were named keep their four values', () => {
+  const ears = 'brim_points_format_version=0\nobject_id=1|1 2 0 5 3 4 0 5'
+  assert.equal(remapObjectOrdinalSidecar(ears, [10], [10], 'profileText', new Map([[10, [1, 0]]])), ears)
+})

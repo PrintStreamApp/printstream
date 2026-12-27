@@ -90,6 +90,15 @@ test('the prime tower blocks its live footprint', () => {
   }
 })
 
+test('the brim of the prime tower is kept clear with it', () => {
+  const tower = { centerX: 1, centerY: 1, width: 40, depth: 20 }
+  const blocked = (brim?: number) => computePlateObstacles({
+    ...base, zones: [], nozzleDemands: [], primeTower: { ...tower, ...(brim === undefined ? {} : { brim }) }
+  }).blockedCells.size
+  assert.equal(blocked(8), (40 + 16) / 2 * ((20 + 16) / 2) + (40 + 16) / 2 + (20 + 16) / 2 + 1)
+  assert.ok(blocked(8) > blocked())
+})
+
 test('a zero-sized prime tower blocks nothing', () => {
   // A plate with the tower disabled reports no size; blocking a degenerate rect would still
   // stamp a cell at the origin and quietly cost the middle of the plate.

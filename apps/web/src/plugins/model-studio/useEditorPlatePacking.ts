@@ -1,40 +1,82 @@
 /**
- * Owns the editor's two automatic plate-packing gestures.
+ * Owns the editor's automatic plate-packing gestures on the viewed plate, and hands out the
+ * project-wide one (`useEditorAllPlatesArrange.ts`) beside them so the editor wires one hook.
  *
  * Reads live scene footprints and nozzle constraints at invocation time. `updatePlates` remains the
  * session's history and viewport-sync owner: arranging is a transform edit, while adding linked
  * copies is a structure edit. No scene objects or listeners are owned here.
  */
 import { useCallback, type MutableRefObject } from 'react'
-import * as THREE from 'three'
-import { arrangePlateItems, planFillBedCopies } from './lib/arrange'
-import { computePlateObstacles } from './lib/plateObstacles'
-import { duplicateInstance, placeInstanceAt, type EditorInstance, type EditorPlate, type EditorState } from './lib/editorModel'
-import { computeFootprintCells, rasterizePolygonCells, zoneRequiredNozzle } from './editorGeometry'
+import type * as THREE from 'three'
+import { arrangePlateItems, planFillBedCopies, type ArrangeItemInput, type ArrangeResult } from './lib/arrange'
+import { packBesideTower, placedFootprintCorners } from './lib/arrangeAllPlates'
+import { arrangedInstance } from './lib/arrangeAllPlatesApply'
+import { arrangeGap } from './lib/arrangeGap'
+import { platePackingRoom, renderedTowerFootprint } from './lib/platePackingRoom'
+import { towerBesideModels, type TowerCorner, type TowerSize } from './lib/primeTowerPlacement'
+import { duplicateInstance, placeInstanceAt, type EditorInstance, type EditorPlate } from './lib/editorModel'
+import { computeFootprintCells, printableMeshBox } from './editorGeometry'
+import { byObjectGap } from './lib/printHeadClearance'
+import { turnedFootprints } from './lib/turnedFootprints'
 import { toast } from '../../lib/toast'
 import { tr } from '../../localization/i18n'
+import { useEditorAllPlatesArrange, type EditorAllPlatesArrangeOptions } from './useEditorAllPlatesArrange'
 
-/** Shared clearance for Auto-arrange and Fill bed so they agree about what fits. */
-const PLATE_PACKING_GAP_MM = 6
-
-interface EditorPlatePackingOptions {
-  activePlateIndex: number
-  stateRef: MutableRefObject<EditorState | null>
-  groupByKeyRef: MutableRefObject<Map<string, THREE.Group>>
-  primeTowerObjRef: MutableRefObject<THREE.Object3D | null>
+/**
+ * What both hooks read is declared once, on the project-wide one. `printerModel` is the printer
+ * being arranged for (the size of its print head, and where it wants the prime tower), `spacing`
+ * the user's own gap in mm, and `turnsModels` whether a model that does not fit may be turned.
+ */
+interface EditorPlatePackingOptions extends EditorAllPlatesArrangeOptions {
+  /** The nozzles a model on the VIEWED plate needs. */
   instanceNozzlesRef: MutableRefObject<(instance: EditorInstance) => Set<number>>
-  updatePlates: (updater: (plates: EditorPlate[]) => EditorPlate[], kind?: 'structure' | 'transform') => void
+  /** The active plate prints one model at a time, so the print head has to fit between them. */
+  printsByObject: boolean
 }
 
-/** Return the two history-aware plate gestures while keeping scene refs at their existing owner. */
-export function useEditorPlatePacking({
-  activePlateIndex,
-  stateRef,
-  groupByKeyRef,
-  primeTowerObjRef,
-  instanceNozzlesRef,
-  updatePlates
-}: EditorPlatePackingOptions) {
+/** The drawn tower's size, which depends on the plate's materials and height, or null without one. */
+function renderedTowerSize(tower: THREE.Object3D | null): TowerSize | null {
+  const { towerWidth: width, towerDepth: depth, towerBrim: brim } = tower?.userData ?? {}
+  return typeof width === 'number' && typeof depth === 'number' ? { width, depth, ...(typeof brim === 'number' ? { brim } : {}) } : null
+}
+
+/** The corners of every footprint cell, where the arrangement puts it. */
+function arrangedCorners(items: readonly ArrangeItemInput[], result: ArrangeResult) {
+  return items.flatMap((item) => placedFootprintCorners(item.cells, result.moves.get(item.key) ?? { dx: 0, dy: 0 }))
+}
+
+function movedTower(plate: EditorPlate, corner: TowerCorner | null): EditorPlate['primeTower'] {
+  return plate.primeTower && corner ? { ...plate.primeTower, ...corner } : plate.primeTower
+}
+
+/** Return the history-aware plate gestures while keeping scene refs at their existing owner. */
+export function useEditorPlatePacking(options: EditorPlatePackingOptions) {
+  const {
+    activePlateIndex,
+    stateRef,
+    groupByKeyRef,
+    primeTowerObjRef,
+    instanceNozzlesRef,
+    printerModel,
+    printsByObject,
+    processSettings,
+    spacing,
+    turnsModels,
+    updatePlates
+  } = options
+  const { handleArrangeAllPlates } = useEditorAllPlatesArrange(options)
+
+  /** The gap to keep between models, for both gestures so they agree about what fits. */
+  const gapFor = useCallback((plate: EditorPlate): number => {
+    const wanted = arrangeGap(plate.instances, processSettings, spacing)
+    if (!printsByObject) return wanted
+    const heights = plate.instances.map((instance) => {
+      const group = groupByKeyRef.current.get(instance.key)
+      return group ? Math.max(0, printableMeshBox(group).max.z) : 0
+    })
+    return Math.max(wanted, byObjectGap(printerModel, Math.max(0, ...heights)))
+  }, [groupByKeyRef, printerModel, printsByObject, processSettings, spacing])
+
   /**
    * Read the plate's packing constraints out of the LIVE scene: which zones bar which nozzle, and
    * where the prime tower currently stands (its size depends on the plate's filament count and
@@ -43,27 +85,19 @@ export function useEditorPlatePacking({
    * `demandingInstances` are the objects whose nozzle reach must be honoured: every instance for
    * Auto-arrange, which moves them all, but only the copied object for Fill bed, since nothing
    * already placed moves and a neighbour's reach is therefore not this operation's problem.
+   *
+   * `towerStays` is false when the tower will be moved to suit the result, so it blocks nothing.
    */
-  const plateObstaclesFor = useCallback((plate: EditorPlate, demandingInstances: ReadonlyArray<EditorInstance>) => {
-    const tower = primeTowerObjRef.current
-    const towerCenter = tower ? tower.getWorldPosition(new THREE.Vector3()) : null
-    return computePlateObstacles({
-      bed: plate.bed,
-      zones: plate.bed.excludeAreas.map((zone) => ({
-        polygon: zone.polygon,
-        requiredNozzle: zoneRequiredNozzle(zone.label)
-      })),
-      nozzleDemands: demandingInstances.map((instance) => instanceNozzlesRef.current(instance)),
-      primeTower: tower && towerCenter
-        ? {
-            centerX: towerCenter.x,
-            centerY: towerCenter.y,
-            width: typeof tower.userData.towerWidth === 'number' ? tower.userData.towerWidth : 0,
-            depth: typeof tower.userData.towerDepth === 'number' ? tower.userData.towerDepth : 0
-          }
-        : null,
-      rasterizePolygon: rasterizePolygonCells
-    })
+  const plateObstaclesFor = useCallback((
+    plate: EditorPlate,
+    demandingInstances: ReadonlyArray<EditorInstance>,
+    towerStays = true
+  ) => {
+    return platePackingRoom(
+      plate,
+      demandingInstances.map((instance) => instanceNozzlesRef.current(instance)),
+      towerStays ? renderedTowerFootprint(primeTowerObjRef.current) : null
+    )
   }, [instanceNozzlesRef, primeTowerObjRef])
 
   /**
@@ -73,7 +107,7 @@ export function useEditorPlatePacking({
    * object's nozzle can reach; unprintable zones and the prime tower are blocked
    * cells. Items that cannot fit stay where they are and are reported.
    */
-  const handleArrangeAll = useCallback(() => {
+  const handleArrangeActivePlate = useCallback(() => {
     const plate = stateRef.current?.plates.find((entry) => entry.index === activePlateIndex)
     if (!plate || plate.instances.length === 0) return
     // A locked plate keeps its layout. Mirrors BambuStudio, whose arrange skips every object on a
@@ -81,44 +115,56 @@ export function useEditorPlatePacking({
     // belt-and-braces rather than the only stop: it keeps the rule with the operation, where a
     // future caller (a shortcut, a context-menu item, a batch action) will find it.
     if (plate.locked) return
-    const items: Array<{ key: string; cells: number[] }> = []
+    const items: ArrangeItemInput[] = []
     for (const instance of plate.instances) {
       const group = groupByKeyRef.current.get(instance.key)
       if (!group) continue
       const cells = computeFootprintCells(group)
       if (cells.size === 0) continue
-      items.push({ key: instance.key, cells: [...cells] })
+      items.push({
+        key: instance.key,
+        cells: [...cells],
+        ...(turnsModels ? { turned: () => turnedFootprints(instance, group) } : {})
+      })
     }
     if (items.length === 0) return
 
     // Every object on the plate moves, so every object's nozzle reach constrains the usable area.
-    const obstacles = plateObstaclesFor(plate, plate.instances)
-    const result = arrangePlateItems(items, {
-      bed: obstacles.safeArea,
-      blockedCells: obstacles.blockedCells,
-      spacingMm: PLATE_PACKING_GAP_MM
-    })
+    const spacingMm = gapFor(plate)
+    const arrange = (towerStays: boolean): ArrangeResult => {
+      const obstacles = plateObstaclesFor(plate, plate.instances, towerStays)
+      return arrangePlateItems(items, {
+        bed: obstacles.safeArea,
+        blockedCells: obstacles.blockedCells,
+        spacingMm
+      })
+    }
+    // Models get the middle of the bed and the tower goes beside them, as in Bambu Studio. When it
+    // does not fit there, or a model is left over, it holds its place and the models pack around it.
+    const tower = renderedTowerSize(primeTowerObjRef.current)
+    const { packing: result, towerCorner } = packBesideTower(
+      tower != null && plate.primeTower != null,
+      arrange,
+      (packed) => (packed.unplaced.length === 0
+        ? towerBesideModels(arrangedCorners(items, packed), tower!, plate.bed, printerModel)
+        : null)
+    )
     if (result.moves.size === 0) {
       toast.error(tr('editor.arrange.no-room'))
       return
     }
     updatePlates((plates) => plates.map((entry) => entry.index !== activePlateIndex ? entry : {
       ...entry,
+      primeTower: movedTower(entry, towerCorner),
       instances: entry.instances.map((instance) => {
         const move = result.moves.get(instance.key)
-        if (!move) return instance
-        const position = instance.position.clone()
-        position.x += move.dx
-        position.y += move.dy
-        // Moving a shearing object bakes it to T·S·R (drop the exact matrix) so it renders/saves
-        // at its new position rather than the original baked-in one.
-        return { ...instance, position, exactMatrix: undefined }
+        return move ? arrangedInstance(instance, move) : instance
       })
     }), 'transform')
     if (result.unplaced.length > 0) {
       toast.error(tr('editor.arrange.unplaced', { count: result.unplaced.length }))
     }
-  }, [activePlateIndex, groupByKeyRef, plateObstaclesFor, stateRef, updatePlates])
+  }, [activePlateIndex, gapFor, groupByKeyRef, plateObstaclesFor, primeTowerObjRef, printerModel, stateRef, turnsModels, updatePlates])
 
   /**
    * BambuStudio's "Fill bed with copies" (`FillBedJob`): fill the plate's remaining space with
@@ -167,7 +213,7 @@ export function useEditorPlatePacking({
     const offsets = planFillBedCopies({
       bed: obstacles.safeArea,
       blockedCells: obstacles.blockedCells,
-      spacingMm: PLATE_PACKING_GAP_MM,
+      spacingMm: gapFor(plate),
       templateFootprint: [...templateFootprint],
       occupiedFootprints
     })
@@ -195,7 +241,7 @@ export function useEditorPlatePacking({
       return { ...entry, instances: [...entry.instances, ...copies] }
     }), 'structure')
     toast.success(tr('editor.arrange.filled', { count: offsets.length }))
-  }, [activePlateIndex, groupByKeyRef, plateObstaclesFor, stateRef, updatePlates])
+  }, [activePlateIndex, gapFor, groupByKeyRef, plateObstaclesFor, stateRef, updatePlates])
 
-  return { handleArrangeAll, handleFillBedWithCopies }
+  return { handleArrangeActivePlate, handleArrangeAllPlates, handleFillBedWithCopies }
 }

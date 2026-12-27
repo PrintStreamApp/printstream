@@ -27,6 +27,8 @@ export function createPointerClaim(target: PointerCaptureTarget, control: Toggle
   let claimedPointerId: number | null = null
 
   return {
+    get isHeld() { return claimedPointerId !== null },
+
     /**
      * Claim `event` when the caller has established that viewport content owns the press.
      * Returns false for non-primary, nested, or already-disabled gestures.

@@ -8,9 +8,11 @@ test('selecting an added part without moving it creates no history entry', () =>
   const mesh = new THREE.Object3D()
   rotor.add(mesh)
   let history = 0
+  let settled = 0
   const drag = createEditorPartDrag({
     recordHistory: () => { history += 1 },
     writeBackPartMesh: () => undefined,
+    settleHost: () => { settled += 1 },
     reseatPivot: () => undefined
   })
 
@@ -18,7 +20,7 @@ test('selecting an added part without moving it creates no history entry', () =>
   assert.equal(drag.active, true)
   assert.equal(drag.finish(), mesh)
   assert.equal(drag.active, false)
-  assert.equal(history, 0)
+  assert.deepEqual([history, settled], [0, 0])
 })
 
 test('a part drag converts world motion through its rotated rotor and preserves height', () => {
@@ -31,10 +33,12 @@ test('a part drag converts world motion through its rotated rotor and preserves 
   rotor.updateMatrixWorld(true)
   let history = 0
   const writes: THREE.Object3D[] = []
+  const settled: THREE.Object3D[] = []
   let reseated = 0
   const drag = createEditorPartDrag({
     recordHistory: () => { history += 1 },
     writeBackPartMesh: (part) => { writes.push(part) },
+    settleHost: (part) => { settled.push(part) },
     reseatPivot: () => { reseated += 1 }
   })
 
@@ -49,6 +53,8 @@ test('a part drag converts world motion through its rotated rotor and preserves 
   assert.equal(history, 1)
   assert.deepEqual(writes, [mesh, mesh])
   assert.equal(reseated, 2)
+  assert.deepEqual(settled, [], 'the object stays put while the part is dragged')
   assert.equal(drag.finish(), mesh)
+  assert.deepEqual(settled, [mesh])
   assert.equal(drag.move(new THREE.Vector3(20, 36, 0)), false)
 })

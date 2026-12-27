@@ -60,12 +60,36 @@ export async function resolveQueueableLibraryFile(
 }
 
 export const queueItemInclude = {
-  libraryFile: { select: { id: true } },
+  libraryFile: { select: { id: true, name: true, ownerBridgeId: true, storedPath: true, versions: { select: { id: true, name: true, ownerBridgeId: true, storedPath: true } } } },
   targetPrinter: { select: { id: true, name: true } },
   lastPrinter: { select: { id: true, name: true } }
 } satisfies Prisma.QueueItemInclude
 
 export type QueueItemRow = Prisma.QueueItemGetPayload<{ include: typeof queueItemInclude }>
+
+/** The file a queued item prints: its bytes, and the archived version holding them, if any. */
+export interface QueuedFileSource {
+  name: string
+  ownerBridgeId: string | null
+  storedPath: string
+  /** Null while the library file still holds these bytes. */
+  versionId: string | null
+}
+
+/**
+ * The bytes an item was queued with. The library file may have been sliced, uploaded or restored over
+ * since, which archives them as a version. Null when the file or that version is gone.
+ */
+export function resolveQueuedFileSource(row: Pick<QueueItemRow, 'libraryFile' | 'libraryFileStoredPath'>): QueuedFileSource | null {
+  const file = row.libraryFile
+  if (!file) return null
+  if (!row.libraryFileStoredPath || row.libraryFileStoredPath === file.storedPath) {
+    return { name: file.name, ownerBridgeId: file.ownerBridgeId, storedPath: file.storedPath, versionId: null }
+  }
+  const version = file.versions.find((entry) => entry.storedPath === row.libraryFileStoredPath)
+  if (!version) return null
+  return { name: version.name, ownerBridgeId: version.ownerBridgeId, storedPath: version.storedPath, versionId: version.id }
+}
 
 const requiredFilamentsArraySchema = z.array(queueRequiredFilamentSchema)
 
@@ -103,7 +127,8 @@ export interface InspectedQueuePlate {
 
 /**
  * Backfill each filament's `usedGrams` and `nozzleId` from `source` (matched by filament id) when it
- * doesn't already carry them. Both are authoritative slice data tied to the filament SLOT, they
+ * doesn't already carry them, and the nozzle size and flow it was sliced for where the source states
+ * them. All are authoritative slice data tied to the filament SLOT, they
  * don't change when the user overrides a material's type/color/brand, so an explicit material
  * override (which omits them) gets them filled in from the inspected plate (or the prior stored row).
  */
@@ -112,11 +137,18 @@ export function withPlateSliceDataFrom(
   source: QueueRequiredFilament[]
 ): QueueRequiredFilament[] {
   const sourceById = new Map(source.map((filament) => [filament.id, filament]))
-  return filaments.map((filament) => ({
-    ...filament,
-    usedGrams: filament.usedGrams ?? sourceById.get(filament.id)?.usedGrams ?? null,
-    nozzleId: filament.nozzleId ?? sourceById.get(filament.id)?.nozzleId ?? null
-  }))
+  return filaments.map((filament) => {
+    const sliced = sourceById.get(filament.id)
+    const nozzleDiameter = filament.nozzleDiameter ?? sliced?.nozzleDiameter
+    const nozzleFlow = filament.nozzleFlow ?? sliced?.nozzleFlow
+    return {
+      ...filament,
+      usedGrams: filament.usedGrams ?? sliced?.usedGrams ?? null,
+      nozzleId: filament.nozzleId ?? sliced?.nozzleId ?? null,
+      ...(nozzleDiameter ? { nozzleDiameter } : {}),
+      ...(nozzleFlow ? { nozzleFlow } : {})
+    }
+  })
 }
 
 export function parseRequiredFilaments(json: string | null): QueueRequiredFilament[] {
@@ -196,10 +228,12 @@ function normalizeResult(value: string | null): QueueItemDto['lastResult'] {
 }
 
 export function toQueueItemDto(row: QueueItemRow): QueueItemDto {
+  const source = resolveQueuedFileSource(row)
   return {
     id: row.id,
     libraryFileId: row.libraryFileId,
-    fileAvailable: Boolean(row.libraryFileId && row.libraryFile),
+    libraryFileVersionId: source?.versionId ?? null,
+    fileAvailable: source !== null,
     fileName: row.fileName,
     kind: row.kind === '3mf' ? '3mf' : 'gcode',
     plateIndex: row.plateIndex,
@@ -237,14 +271,15 @@ export function toQueueItemDto(row: QueueItemRow): QueueItemDto {
 }
 
 /** Reduce a row to just what the shared matcher needs to place it on a printer. */
-export function toQueueItemPlacement(row: Pick<QueueItemRow, 'targetKind' | 'targetPrinterId' | 'targetModel' | 'requiredFilamentsJson' | 'compatibleModelsJson' | 'projectExtruderCount'>): QueueItemPlacement {
+export function toQueueItemPlacement(row: Pick<QueueItemRow, 'targetKind' | 'targetPrinterId' | 'targetModel' | 'requiredFilamentsJson' | 'compatibleModelsJson' | 'projectExtruderCount' | 'nozzleDiametersJson'>): QueueItemPlacement {
   return {
     targetKind: row.targetKind as QueueTargetKind,
     targetPrinterId: row.targetPrinterId,
     targetModel: row.targetModel,
     requiredFilaments: parseRequiredFilaments(row.requiredFilamentsJson),
     compatibleModels: parseCompatibleModels(row.compatibleModelsJson),
-    projectExtruderCount: row.projectExtruderCount
+    projectExtruderCount: row.projectExtruderCount,
+    nozzleDiameters: parseNozzleDiameters(row.nozzleDiametersJson)
   }
 }
 

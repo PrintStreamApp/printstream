@@ -17,6 +17,9 @@ This file provides the attribution, license notice, and corresponding-source off
 | 2.7.1.62   | https://github.com/bambulab/BambuStudio/releases/tag/v02.07.01.62               | https://github.com/bambulab/BambuStudio/tree/v02.07.01.62      |
 | 2.8.2.60   | https://github.com/bambulab/BambuStudio/releases/tag/v02.08.02.60               | https://github.com/bambulab/BambuStudio/tree/v02.08.02.60      |
 | 2.8.2.61   | https://github.com/bambulab/BambuStudio/releases/tag/v02.08.02.61               | https://github.com/bambulab/BambuStudio/tree/v02.08.02.61      |
+| 2.9.1.70   | https://github.com/bambulab/BambuStudio/releases/tag/v02.09.01.70               | https://github.com/bambulab/BambuStudio/tree/v02.09.01.70      |
+| 2.9.2.62   | https://github.com/bambulab/BambuStudio/releases/tag/v02.09.02.62               | https://github.com/bambulab/BambuStudio/tree/v02.09.02.62      |
+| 2.9.2.65   | https://github.com/bambulab/BambuStudio/releases/tag/v02.09.02.65               | https://github.com/bambulab/BambuStudio/tree/v02.09.02.65      |
 | 2.8.0.50 (beta) | https://github.com/bambulab/BambuStudio/releases/tag/v02.08.00.50           | https://github.com/bambulab/BambuStudio/tree/v02.08.00.50      |
 | 2.8.1.55 (beta) | https://github.com/bambulab/BambuStudio/releases/tag/v02.08.01.55           | https://github.com/bambulab/BambuStudio/tree/v02.08.01.55      |
 | 2.8.4.57 (beta) | https://github.com/bambulab/BambuStudio/releases/tag/v02.08.04.57           | https://github.com/bambulab/BambuStudio/tree/v02.08.04.57      |

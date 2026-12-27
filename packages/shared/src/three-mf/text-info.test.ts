@@ -13,7 +13,8 @@ import {
   TEXT_INFO_FONT_VERSION,
   defaultTextInfo,
   parseTextInfo,
-  serializeTextInfo
+  serializeTextInfo,
+  textThicknessAboveSurface
 } from './text-info.js'
 
 test('the stamped font version clears both of Studio\'s gates', () => {
@@ -90,4 +91,37 @@ test("an apostrophe survives a round trip, because Studio escapes it as &apos;",
   // And a file Studio itself wrote, which uses &apos; where we would use a literal quote.
   const fromStudio = parseTextInfo('<text_info text="Bob&apos;s &amp; Co" font_name="X"/>')
   assert.equal(fromStudio?.text, "Bob's & Co")
+})
+
+test('several lines, their spacing, alignment and letter rotation survive a round trip', () => {
+  const info = {
+    ...defaultTextInfo('First\nSecond', 'Noto Sans'),
+    lineGap: -120, charRotation: 45, horizontalAlign: 'left' as const, verticalAlign: 'bottom' as const
+  }
+  const xml = serializeTextInfo(info)
+
+  // A raw line break in an attribute is read back as a space by any XML parser.
+  assert.match(xml, /text="First&#xA;Second"/)
+  assert.deepEqual(parseTextInfo(xml), info)
+})
+
+test('centred upright text carries no extra fields, whichever way the file spells centred', () => {
+  const info = defaultTextInfo('Plain', 'Noto Sans')
+  assert.deepEqual(parseTextInfo(serializeTextInfo(info)), info)
+  assert.deepEqual(parseTextInfo(serializeTextInfo(info).replace('horizontal="center"', 'horizontal="2"'))?.horizontalAlign, 'right')
+})
+
+test('an earlier PrintStream record is told apart from a new one and from Studio\'s, through any copy', () => {
+  const now = { ...defaultTextInfo('x', 'DejaVu Sans'), thickness: 3, embeddedDepth: 1 }
+  assert.equal(textThicknessAboveSurface(parseTextInfo(serializeTextInfo(now))!), 3)
+
+  const earlier = serializeTextInfo(now).replace(`font_version="${TEXT_INFO_FONT_VERSION}"`, 'font_version="2.3"')
+  const parsed = parseTextInfo(earlier)!
+  assert.equal(textThicknessAboveSurface(parsed), 2, 'its thickness is the whole body, sink depth included')
+  // A copied part writes the record again, and must not turn into a new one.
+  assert.equal(serializeTextInfo(parsed), earlier)
+
+  const studio = earlier.replace('font_index="0"', 'font_index="-1"')
+  assert.equal(textThicknessAboveSurface(parseTextInfo(studio)!), 3)
+  assert.equal(textThicknessAboveSurface(parseTextInfo(earlier.replace('"2.3"', '"2.8"'))!), 3)
 })

@@ -59,3 +59,9 @@ test('the outline still describes the part', () => {
   const position = edges.geometry.getAttribute('position')
   assert.ok(position && position.count > 0, 'the edge outline has no vertices')
 })
+
+test('a part above the outline limit is drawn without one, at the limit it keeps it', () => {
+  // A box has 12 triangles.
+  assert.ok(edgeLinesOf(createThreeMfPartObject(groundedPartGeometry(), { outlineTriangleLimit: 12 })))
+  assert.equal(edgeLinesOf(createThreeMfPartObject(groundedPartGeometry(), { outlineTriangleLimit: 11 })), null)
+})

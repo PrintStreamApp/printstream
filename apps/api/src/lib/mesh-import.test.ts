@@ -59,10 +59,10 @@ test('an OBJ resolves the selected MTL resource named by mtllib', async () => {
   }])
 
   assert.equal(mesh.sourceColorMode, 'material')
-  assert.deepEqual(mesh.triangleCornerColors, [
-    0.25, 0.5, 0.75, 1,
-    0.25, 0.5, 0.75, 1,
-    0.25, 0.5, 0.75, 1
+  assert.deepEqual(Array.from(mesh.triangleCornerColors ?? []), [
+    64, 128, 191, 255,
+    64, 128, 191, 255,
+    64, 128, 191, 255
   ])
 })
 

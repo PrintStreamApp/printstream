@@ -4,6 +4,7 @@
  * remains removable even when its marker covers the surface where it was added.
  */
 import * as THREE from 'three'
+import { createRemovalHover } from './editorRemovalHover'
 
 export interface CutConnectorTargets {
   plane: THREE.Object3D | null
@@ -15,15 +16,17 @@ export type CutConnectorEdit =
   | { kind: 'add'; worldPoint: THREE.Vector3 }
   | { kind: 'remove'; id: string }
 
+/** The placed connector a click would remove, which wins over the surface behind it. */
+function connectorUnderPointer(raycaster: THREE.Raycaster, markers: THREE.Object3D[]): THREE.Object3D | null {
+  let node: THREE.Object3D | null = raycaster.intersectObjects(markers, true)[0]?.object ?? null
+  while (node && typeof node.userData.connectorId !== 'string') node = node.parent
+  return node
+}
+
 /** Return true when a marker or cut surface accepted the click; a parallel ray has no target. */
 export function pickCutConnectorEdit(raycaster: THREE.Raycaster, targets: CutConnectorTargets): CutConnectorEdit | null {
-  const markerHit = raycaster.intersectObjects(targets.markers, true)[0]
-  if (markerHit) {
-    let node: THREE.Object3D | null = markerHit.object
-    while (node && typeof node.userData.connectorId !== 'string') node = node.parent
-    const id = node?.userData.connectorId
-    if (typeof id === 'string') return { kind: 'remove', id }
-  }
+  const marker = connectorUnderPointer(raycaster, targets.markers)
+  if (marker) return { kind: 'remove', id: marker.userData.connectorId as string }
 
   // A visible section hit is exact, without a separate containment test.
   if (targets.section) {
@@ -48,13 +51,15 @@ interface CutConnectorHoverOptions {
   pointer: THREE.Vector2
   raycaster: THREE.Raycaster
   isActive: () => boolean
-  getSection: () => THREE.Object3D | null
+  getTargets: () => Pick<CutConnectorTargets, 'section' | 'markers'>
   showHover: (point: THREE.Vector3 | null) => void
+  /** What the tip on a placed connector says a click does. */
+  removeTip: () => string
 }
 
 /**
- * Track the cut section under the pointer and clear the copy cursor when the tool ends.
- * The section and mode are read on each move because this controller lives for one viewport mount.
+ * Show what a click would do: the ghost of a new connector on the cut section, or the placed one it
+ * would remove. The cursor is cleared when the tool ends. The targets and mode are read on each move because this controller lives for one viewport mount.
  */
 export function createCutConnectorHover({
   canvas,
@@ -62,11 +67,14 @@ export function createCutConnectorHover({
   pointer,
   raycaster,
   isActive,
-  getSection,
-  showHover
+  getTargets,
+  showHover,
+  removeTip
 }: CutConnectorHoverOptions) {
+  const removal = createRemovalHover({ canvas, removeTip })
   let cursorShown = false
   const clearCursor = () => {
+    removal.clear()
     if (!cursorShown) return
     canvas.style.cursor = ''
     cursorShown = false
@@ -78,22 +86,30 @@ export function createCutConnectorHover({
         clearCursor()
         return
       }
-      const section = getSection()
-      if (!section) {
-        showHover(null)
-        clearCursor()
-        return
-      }
-
+      const { section, markers } = getTargets()
       const rect = canvas.getBoundingClientRect()
       pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1
       pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1
       raycaster.setFromCamera(pointer, camera)
-      const hit = raycaster.intersectObject(section, false)[0]
+
+      const placed = connectorUnderPointer(raycaster, markers)
+      if (placed) {
+        showHover(null)
+        removal.show(placed)
+        cursorShown = false
+        return
+      }
+
+      removal.clear()
+      const hit = section ? raycaster.intersectObject(section, false)[0] : undefined
       showHover(hit ? hit.point.clone() : null)
       canvas.style.cursor = hit ? 'copy' : ''
       cursorShown = hit != null
     },
-    dispose: clearCursor
+    /** Forget the hover: an edit rebuilds the markers, the pointer leaves, or the viewport closes. */
+    clear: () => {
+      showHover(null)
+      clearCursor()
+    }
   }
 }

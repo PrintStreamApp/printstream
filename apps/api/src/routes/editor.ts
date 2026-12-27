@@ -27,8 +27,11 @@ import {
   exportArrangedThreeMfSchema,
   saveArrangedThreeMfSchema,
   importNormalizationSchema,
+  missingImportsRequestSchema,
+  restagedImportIdSchema,
   stageImportFromLibrarySchema,
   type ExportArrangedThreeMf,
+  type MissingImportsResponse,
   type StagedImport,
   text
 } from '@printstream/shared'
@@ -44,9 +47,9 @@ import { requireRequestPermission } from '../lib/authorization.js'
 import { resolveLibraryFileToLocalPath } from '../lib/bridge-library-files.js'
 import { resolvePinnedContentBase } from '../lib/library-content-base.js'
 import { persistFilamentSettingOverrides } from '../lib/save-filament-overrides.js'
-import { applyMachineOverridesToProject, applyMachinePresetChange, healSavedProjectMachineTopology, projectHasCompleteMachine, retargetSavedProjectMachine } from '../lib/save-retarget.js'
+import { applyMachineOverridesToProject, applyMachinePresetChange, applyNozzleFlowsToProject, healSavedProjectMachineTopology, projectHasCompleteMachine, retargetSavedProjectMachine } from '../lib/save-retarget.js'
 import { badRequest, HttpError, notFound } from '../lib/http-error.js'
-import { getStagedImport, resolveSceneEditImports, stageImport } from '../lib/import-store.js'
+import { getStagedImport, missingStagedImports, resolveSceneEditImports, stageImport } from '../lib/import-store.js'
 import { discardHiddenSlicedOutput, persistLibraryFileFromLocalPath } from '../lib/library-files.js'
 import { resolveLibraryObjMaterialCompanions } from '../lib/library-obj-materials.js'
 import { describeImportFormats, detectImportFormat, meshToBinaryStl, parseImportedMesh, type ImportedMesh } from '../lib/mesh-import.js'
@@ -104,12 +107,12 @@ const upload = createMultipartUpload({
 export const editorRouter = Router()
 
 /** The 3MF extractor reads through the ZIP by path, so an uploaded buffer takes a temp-file hop. */
-async function extractThreeMfMeshFromBuffer(buffer: Buffer): Promise<ImportedMesh> {
+async function extractThreeMfMeshFromBuffer(buffer: Buffer, options: { sourceColors: boolean }): Promise<ImportedMesh> {
   const workDir = await mkdtemp(path.join(tmpdir(), 'printstream-editor-import-'))
   const filePath = path.join(workDir, 'import.3mf')
   try {
     await writeFile(filePath, buffer)
-    return await extractThreeMfImportMesh(filePath)
+    return await extractThreeMfImportMesh(filePath, options)
   } finally {
     await rm(workDir, { recursive: true, force: true })
   }
@@ -201,18 +204,22 @@ editorRouter.post(
     if (companions.length > 0 && format !== 'obj') {
       throw badRequest(text('error.editor.companion-resources-only-supported-obj'))
     }
+    // A multipart field, so it arrives as text beside the file. Defaulting rather than rejecting a
+    // request that omits it: `object` is the common case, and the CLIENT type already makes the
+    // choice mandatory (`ImportNormalization`), so an omission here means a hand-made request.
+    const normalize = importNormalizationSchema.catch('object').parse(request.body?.normalize)
+    const restaged = restagedImportIdSchema.optional().safeParse(request.body?.importId)
+    if (!restaged.success) throw invalidRequest(restaged.error)
+    const importId = restaged.data
+    // Only a whole object's colours are ever mapped; a part takes its host's material.
     const mesh = format === '3mf'
-      ? await extractThreeMfMeshFromBuffer(file.buffer)
+      ? await extractThreeMfMeshFromBuffer(file.buffer, { sourceColors: normalize === 'object' })
       : await parseImportedMesh(file.buffer, format, companions.map((companion) => ({
           name: companion.originalname,
           bytes: companion.buffer
         })))
     const name = path.parse(file.originalname).name || 'Imported model'
-    // A multipart field, so it arrives as text beside the file. Defaulting rather than rejecting a
-    // request that omits it: `object` is the common case, and the CLIENT type already makes the
-    // choice mandatory (`ImportNormalization`), so an omission here means a hand-made request.
-    const normalize = importNormalizationSchema.catch('object').parse(request.body?.normalize)
-    const staged = stageImport({ workspaceId, name, format, mesh, normalize })
+    const staged = stageImport({ workspaceId, name, format, mesh, normalize, importId })
     // Deliberately unaudited: staging is TRANSIENT and high-frequency. The mesh goes to an in-memory
     // LRU with a 2h TTL and nothing durable is created; one editor session stages an import per
     // added model, per cut half, per split shell, per carried helper volume and per primitive. What
@@ -247,14 +254,30 @@ editorRouter.post(
       ? await resolveLibraryObjMaterialCompanions(libraryFile, sourceBytes)
       : []
     const mesh = format === '3mf'
-      ? await extractThreeMfImportMesh(localPath, parsed.data.objectId != null ? { objectId: parsed.data.objectId } : undefined)
+      ? await extractThreeMfImportMesh(localPath, {
+          ...(parsed.data.objectId != null ? { objectId: parsed.data.objectId } : {}),
+          sourceColors: parsed.data.normalize === 'object'
+        })
       : await parseImportedMesh(sourceBytes!, format, companions)
     const name = path.parse(libraryFile.name).name || 'Imported model'
-    const staged = stageImport({ workspaceId, name, format, mesh, normalize: parsed.data.normalize })
+    const staged = stageImport({ workspaceId, name, format, mesh, normalize: parsed.data.normalize, importId: parsed.data.importId })
     // Transient and high-frequency, exactly as for the upload route above: audited where the
     // geometry is persisted, not where it is staged.
     skipRequestAuditLog(request)
     response.status(201).json({ import: staged satisfies StagedImport })
+  }
+)
+
+/** Which of an editor's imports were dropped here, so that it can put them back before they are needed. */
+editorRouter.post(
+  '/imports/missing',
+  requireRequestPermission(LIBRARY_UPLOAD_PERMISSION),
+  (request, response) => {
+    const parsed = missingImportsRequestSchema.safeParse(request.body)
+    if (!parsed.success) throw invalidRequest(parsed.error)
+    skipRequestAuditLog(request)
+    const missing = missingStagedImports(parsed.data.importIds, requireRequestWorkspaceId(request))
+    response.json({ missing } satisfies MissingImportsResponse)
   }
 )
 
@@ -288,10 +311,9 @@ editorRouter.get(
       response.status(204).end()
       return
     }
-    // The quantizer works on 8-bit RGB buckets, so byte RGBA is lossless for this workflow and one
-    // quarter the size of float32. It also gives the wire format no platform-endian dependency.
-    const values = Uint8Array.from(colors, (value) => Math.round(Math.max(0, Math.min(1, value)) * 255))
-    const buffer = Buffer.from(values.buffer, values.byteOffset, values.byteLength)
+    // The sidecar is stored as RGBA bytes (the quantizer works on 8-bit colours, so nothing is lost),
+    // which is also the wire format: no copy, and no platform-endian dependency.
+    const buffer = Buffer.from(colors.buffer, colors.byteOffset, colors.byteLength)
     response.setHeader('Cache-Control', 'private, max-age=300')
     await sendModelBuffer(request, response, buffer, 'application/vnd.printstream.source-colors')
   }
@@ -319,7 +341,7 @@ function stagedImportMesh(mesh: ImportedMesh, partParam: unknown): ImportedMesh 
  * (`invalidRequest`), so the schema's own reason (a `validation.slicing.*` message) reaches the
  * user, and its full issues go to the log.
  */
-function parseArrangedBody<T>(schema: { safeParse: (body: unknown) => z.SafeParseReturnType<unknown, T> }, body: unknown, what: string): T {
+function parseArrangedBody<T>(schema: { safeParse: (body: unknown) => z.ZodSafeParseResult<T> }, body: unknown, what: string): T {
   const parsed = schema.safeParse(body)
   if (!parsed.success) {
     console.warn(`[editor] ${what} validation failed:`, JSON.stringify(parsed.error.issues))
@@ -532,6 +554,14 @@ async function bakeArrangedThreeMf(
       extraCleanupDirs.push(path.dirname(overriddenPath))
       machineOverridesPersisted = true
     }
+  }
+
+  const withFlowsPath = retarget
+    ? await applyNozzleFlowsToProject({ arrangedPath: bakedPath, fileName, toolheads: retarget.toolheads, flushVolumes: sceneEdit.flushVolumes })
+    : null
+  if (withFlowsPath) {
+    bakedPath = withFlowsPath
+    extraCleanupDirs.push(path.dirname(withFlowsPath))
   }
 
   return { bakedPath, importCount: imports.length, extraCleanupDirs, baseFile, machineTopologyHealed, machinePresetReauthored, machineOverridesPersisted }

@@ -13,7 +13,7 @@ import type {
   Printer,
   PrinterStatus
 } from '@printstream/shared'
-import { createUnsupportedPrinterPrintOptions, getPrinterDisplayCapabilities } from '@printstream/shared'
+import { amsUnitCode, createUnsupportedPrinterPrintOptions, getPrinterDisplayCapabilities, isRackAmsUnitId } from '@printstream/shared'
 
 export function buildHomeAssistantSnapshot(
   printers: readonly Printer[],
@@ -142,7 +142,7 @@ function buildAmsSnapshot(printer: Printer, unit: PrinterStatus['ams'][number]):
     printerId: printer.id,
     printerName: printer.name,
     printerSerial: printer.serial,
-    name: `${printer.name} AMS ${unit.unitId + 1}`,
+    name: `${printer.name} ${isRackAmsUnitId(unit.unitId) ? `AMS-${amsUnitCode(unit.unitId)}` : `AMS ${unit.unitId + 1}`}`,
     unitId: unit.unitId,
     nozzleId: unit.nozzleId,
     supportDrying: unit.supportDrying,

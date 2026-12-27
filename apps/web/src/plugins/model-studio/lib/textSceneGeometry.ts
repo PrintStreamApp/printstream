@@ -5,13 +5,18 @@
  * exactly the vetted host meshes so a text part cannot project onto itself.
  */
 import * as THREE from 'three'
+import { worldFaceNormal } from '../editorGeometry'
 
 /**
- * World-space triangles of specific meshes.
+ * World-space triangles of specific meshes, nine numbers a triangle.
  *
  * Unlike `collectWorldTriangles`, which walks a whole group, this takes exactly the meshes the
  * caller vetted -- which for text means the host without the text's own part, since a Join part is
  * printed geometry and every group walk keeps it.
+ *
+ * An indexed geometry is read through its index. Its position attribute holds each corner once, in
+ * no triangle order, so reading it straight through yields triangles the mesh does not have and a
+ * surface cut that follows none of its faces.
  */
 export function worldTrianglesOf(meshes: readonly THREE.Mesh[]): Float32Array {
   const chunks: Float32Array[] = []
@@ -20,10 +25,13 @@ export function worldTrianglesOf(meshes: readonly THREE.Mesh[]): Float32Array {
   for (const mesh of meshes) {
     const position = mesh.geometry.getAttribute('position')
     if (!position) continue
+    const index = mesh.geometry.getIndex()
+    const count = index ? index.count : position.count
     mesh.updateWorldMatrix(true, false)
-    const out = new Float32Array(position.count * 3)
-    for (let i = 0; i < position.count; i += 1) {
-      vertex.fromBufferAttribute(position as THREE.BufferAttribute, i).applyMatrix4(mesh.matrixWorld)
+    const out = new Float32Array(count * 3)
+    for (let i = 0; i < count; i += 1) {
+      vertex.fromBufferAttribute(position as THREE.BufferAttribute, index ? index.getX(i) : i)
+        .applyMatrix4(mesh.matrixWorld)
       out[i * 3] = vertex.x
       out[i * 3 + 1] = vertex.y
       out[i * 3 + 2] = vertex.z
@@ -54,9 +62,11 @@ export function dotVec(a: { x: number; y: number; z: number }, b: THREE.Vector3)
  * off the model sees nothing along an outward ray, and a point inside a wall sees the wall's back.
  * Casting inward finds the near face from either side, which is what makes text keep its grip while
  * the pointer wanders off the geometry and back on.
+ *
+ * `object` is the mesh the point is on, for a caller that needs more of it than the normal.
  */
 export function nearestSurfaceAt(anchor: THREE.Vector3, targets: readonly THREE.Mesh[], box: THREE.Box3):
-{ point: THREE.Vector3; normal: THREE.Vector3 } | null {
+{ point: THREE.Vector3; normal: THREE.Vector3; object: THREE.Object3D } | null {
   if (targets.length === 0 || box.isEmpty()) return null
   const reach = box.getSize(new THREE.Vector3()).length()
   if (reach <= 0) return null
@@ -78,6 +88,7 @@ export function nearestSurfaceAt(anchor: THREE.Vector3, targets: readonly THREE.
   if (!best?.hit.face) return null
   return {
     point: best.hit.point.clone(),
-    normal: best.hit.face.normal.clone().transformDirection(best.hit.object.matrixWorld).normalize()
+    normal: worldFaceNormal(best.hit.object, best.hit.face.normal),
+    object: best.hit.object
   }
 }

@@ -13,11 +13,16 @@ interface ProcessOverrideHydrationOptions {
   sliceConfigRef: MutableRefObject<SliceSettingsController | undefined>
   stateRef: MutableRefObject<EditorState | null>
   setState: Dispatch<SetStateAction<EditorState | null>>
+  /**
+   * Whether the host can take per-object settings yet. A project opened before the slicer's presets
+   * have loaded has its scenes first, and its settings would be passed over for good.
+   */
+  canSeedObjects: boolean
 }
 
 /** Seed per-object and per-part overrides without marking the reopened project dirty. */
 export function useEditorProcessOverrideHydration(options: ProcessOverrideHydrationOptions): void {
-  const { scenesByPlate, sliceConfigRef, stateRef, setState } = options
+  const { scenesByPlate, sliceConfigRef, stateRef, setState, canSeedObjects } = options
   const seededObjectIdsRef = useRef<Set<number>>(new Set())
   const seededPartKeysRef = useRef<Set<string>>(new Set())
 
@@ -36,7 +41,8 @@ export function useEditorProcessOverrideHydration(options: ProcessOverrideHydrat
       }
     }
     if (Object.keys(additions).length > 0) perObject.onChange({ ...current, ...additions })
-  }, [scenesByPlate, sliceConfigRef])
+    // `canSeedObjects` is what brings this back when the ref's settings appear after the scenes.
+  }, [scenesByPlate, sliceConfigRef, canSeedObjects])
 
   useEffect(() => {
     const current = stateRef.current

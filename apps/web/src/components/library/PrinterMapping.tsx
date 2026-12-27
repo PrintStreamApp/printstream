@@ -12,7 +12,10 @@ import { Alert, Box, Button, Option, Select, Stack, Tooltip, Typography } from '
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import {
   findFilamentCompatibilityIssues,
+  findSlotHotendIssue,
+  formatNozzleDiameterLabel,
   PRINTERS_MANAGE_PERMISSION,
+  printTrayIssueText,
   type FilamentCompatibilityIssue,
   type Printer,
   type PrinterStatus,
@@ -25,13 +28,17 @@ import { getSlotRemainingState } from '../../lib/slotRemaining'
 import {
   buildPrinterTrayGroups,
   formatCompatibilityIssue,
+  formatNozzleDiameterIssue,
   resolvePrinterNozzleCount,
   stopEventPropagation,
   trayHasLoadedFilament,
   trayHasUnknownSpool,
-  type PrinterTrayOption
+  type PrinterTrayOption,
+  requiredMaterialLabel
 } from '../../lib/libraryViewHelpers'
 import { filterTrayGroupsForFilament } from '../../lib/printerTrayMapping'
+import { formatSlotHotend } from '../../lib/nozzleRackHelpers'
+import { mixesNozzleSizes, slotHotendIssue, type SlicedNozzles } from '../../lib/slicedNozzles'
 import { OverflowTooltipText } from '../OverflowTooltipText'
 import { PresetNameWithBrandMark } from '../BambuBrandMark'
 import { PrinterSlotEditDialog } from '../printers/PrinterSlotEditDialog'
@@ -42,6 +49,9 @@ import { useHasPermission } from '../../lib/authQuery'
 import { currentDisplayLocale, useTr } from '../../localization/i18n'
 import { formatGrams } from '../../lib/units'
 import { localizedNozzleLabel } from '../../lib/nozzleLabel'
+
+/** Room left between the open slot list and the edge of the screen. */
+const LISTBOX_EDGE_GAP_PX = 20
 
 /**
  * A tray option carrying the tracked spool's remaining grams, which the printer
@@ -84,6 +94,7 @@ export function PrinterMapping({
   usedGramsById,
   mapping,
   issues,
+  slicedNozzles,
   autoSelectedFilamentIds,
   notice,
   onChange
@@ -95,6 +106,8 @@ export function PrinterMapping({
   usedGramsById: Map<number, number>
   mapping: number[]
   issues: FilamentCompatibilityIssue[]
+  /** What the whole plate was sliced for, so a caller that renders one row still names its size. */
+  slicedNozzles?: SlicedNozzles
   /** Filament ids whose current selection came from the auto match (marked in the row). */
   autoSelectedFilamentIds?: ReadonlySet<number>
   /**
@@ -104,7 +117,7 @@ export function PrinterMapping({
   notice?: string | null
   onChange: (filamentId: number, tray: number) => void
 }) {
-  const { tr } = useTr()
+  const { tr, trText } = useTr()
   const resolveSlotFilament = useSlotFilamentIdentityLookup()
   // Tracked grams are attached to EVERY tray, not just the one being labelled: an
   // auto-refill pool is graded on its combined remaining, so a mate whose figure was
@@ -131,10 +144,12 @@ export function PrinterMapping({
     [issues]
   )
 
+  const namesNozzleSize = slicedNozzles !== undefined && mixesNozzleSizes(slicedNozzles)
+
   if (trayGroups.length === 0) {
     return (
       <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 1 }}>
-        {tr('library.print.no-trays', { printer: printer.name })}
+        {status?.online ? tr('library.print.no-trays', { printer: printer.name }) : tr('library.print.offline-no-trays', { printer: printer.name })}
       </Typography>
     )
   }
@@ -162,12 +177,18 @@ export function PrinterMapping({
         }))
         const issue = issueByFilamentId.get(filament.id)
         const nozzleLabel = localizedNozzleLabel(filament.nozzleId ?? null, 'short', nozzleCount)
-        const filamentPrimaryLabel = [
-          filament.filamentName ?? filament.filamentType ?? 'filament',
-          colorLabel
-        ].filter(Boolean).join(' · ')
+        const filamentPrimaryLabel = requiredMaterialLabel(filament, colorLabel)
+        const slicedNozzle = slicedNozzles?.get(filament.id)
+        const hotendIssueFor = (trayIndex: number): string | null => {
+          const unusableHotend = status ? findSlotHotendIssue(status, trayIndex) : null
+          if (unusableHotend) return trText(printTrayIssueText(unusableHotend))
+          const hotendIssue = slotHotendIssue(status, trayIndex, slicedNozzle)
+          return hotendIssue ? formatNozzleDiameterIssue(hotendIssue, nozzleCount) : null
+        }
+        const pickedHotendIssue = selectedTray ? hotendIssueFor(selectedTray.mappingValue) : null
         const filamentMetaLabel = [
           nozzleLabel,
+          namesNozzleSize ? formatNozzleDiameterLabel(slicedNozzle?.nozzleDiameter) : null,
           grams != null ? formatGrams(grams, currentDisplayLocale(), { fractionDigits: grams < 10 ? 1 : 0 }) : null
         ].filter(Boolean).join(' · ')
         const allowedTrayByValue = new Map(
@@ -230,7 +251,7 @@ export function PrinterMapping({
                 size="sm"
                 value={value === -1 ? null : value}
                 placeholder={tr('library.print.choose-slot')}
-                color={value === -1 || issue ? 'warning' : 'neutral'}
+                color={pickedHotendIssue ? 'danger' : value === -1 || issue ? 'warning' : 'neutral'}
                 onChange={(_event, next) => next != null && onChange(filament.id, next)}
                 renderValue={(option) => {
                   if (!option) return <Typography level="body-xs">{tr('library.print.choose-slot')}</Typography>
@@ -242,6 +263,8 @@ export function PrinterMapping({
                       trays={printerTrays}
                       printerId={printer.id}
                       nozzleCount={nozzleCount}
+                      hotendLabel={formatSlotHotend(status, tray.mappingValue)}
+                      hotendIssueLabel={pickedHotendIssue}
                       requiredFilamentType={filament.filamentType}
                       requiredNozzleId={filament.nozzleId ?? null}
                       requiredGrams={grams ?? null}
@@ -265,10 +288,12 @@ export function PrinterMapping({
                   },
                   listbox: {
                     placement: 'bottom-end',
-                    modifiers: [{ name: 'equalWidth', enabled: false }],
+                    // Wider than a phone's field, so it is kept clear of the screen's edges: lined up with
+                    // the field's end alone it hung out of the dialog on the left.
+                    modifiers: [{ name: 'equalWidth', enabled: false }, { name: 'preventOverflow', options: { padding: LISTBOX_EDGE_GAP_PX } }],
                     sx: {
-                      minWidth: { xs: 'min(92vw, 360px)', sm: 360 },
-                      maxWidth: 'calc(100vw - 32px)',
+                      minWidth: { xs: `min(calc(100vw - ${2 * LISTBOX_EDGE_GAP_PX}px), 360px)`, sm: 360 },
+                      maxWidth: `calc(100vw - ${2 * LISTBOX_EDGE_GAP_PX}px)`,
                       width: 'max-content'
                     }
                   }
@@ -291,12 +316,17 @@ export function PrinterMapping({
                     }
                     for (const tray of group.trays) {
                       nodes.push(
-                        <Option key={tray.key} value={tray.mappingValue}>
+                        // A fixed label: without one Joy registers the option under its visible text, which is
+                        // empty until the list opens. The next status then registers them all again, and the
+                        // list jumps back to its top under the pointer.
+                        <Option key={tray.key} value={tray.mappingValue} label={tray.badgeLabel}>
                           <SlotOptionLabel
                             tray={tray}
                             trays={printerTrays}
                             printerId={printer.id}
                             nozzleCount={nozzleCount}
+                            hotendLabel={formatSlotHotend(status, tray.mappingValue)}
+                            hotendIssueLabel={hotendIssueFor(tray.mappingValue)}
                             requiredFilamentType={filament.filamentType}
                             requiredNozzleId={filament.nozzleId ?? null}
                             requiredGrams={grams ?? null}
@@ -326,6 +356,11 @@ export function PrinterMapping({
             {issue && (
               <Typography level="body-xs" color="warning" sx={{ pl: 'calc(14px + 8px)' }}>
                 {formatCompatibilityIssue(issue, nozzleCount)}
+              </Typography>
+            )}
+            {pickedHotendIssue && (
+              <Typography level="body-xs" color="danger" sx={{ pl: 'calc(14px + 8px)' }}>
+                {pickedHotendIssue}
               </Typography>
             )}
             {selectedUnknownTray && (
@@ -379,6 +414,8 @@ export function SlotOptionLabel({
   trays,
   printerId,
   nozzleCount,
+  hotendLabel,
+  hotendIssueLabel,
   requiredFilamentType,
   requiredNozzleId,
   requiredGrams,
@@ -389,6 +426,10 @@ export function SlotOptionLabel({
   trays: readonly MappingTrayOption[]
   printerId?: string | null
   nozzleCount?: number | null
+  /** The hotend this slot feeds, as size and flow, on a printer where the slot decides it. */
+  hotendLabel?: string | null
+  /** Why that hotend cannot print the material, said on the row's warning mark. */
+  hotendIssueLabel?: string | null
   requiredFilamentType?: string | null
   requiredNozzleId?: number | null
   requiredGrams?: number | null
@@ -452,7 +493,7 @@ export function SlotOptionLabel({
       ? (tray.nozzleId != null
         ? tr('library.print.incompatible-nozzle-slot', { required: localizedNozzleLabel(requiredNozzleId ?? null, 'short', nozzleCount) ?? tr('library.print.the-target-nozzle'), slot: localizedNozzleLabel(tray.nozzleId, 'short', nozzleCount) ?? '' })
         : tr('library.print.incompatible-nozzle', { required: localizedNozzleLabel(requiredNozzleId ?? null, 'short', nozzleCount) ?? tr('library.print.the-target-nozzle') }))
-      : null
+      : hotendIssueLabel ?? null
   const badgeBackground = filamentBackground(identity.colors, tray.color, 'var(--joy-palette-neutral-800)')
   const badgeForeground = filamentTextColor(identity.colors, tray.color, 'var(--joy-palette-text-primary)')
   return (
@@ -509,13 +550,18 @@ export function SlotOptionLabel({
             `remainingDetail` is null for any spool that is neither RFID-tagged nor tracked,
             so the badge could never appear on exactly the manually-set spools the printer
             happily chains, and auto-refill looked like a Bambu-spool-only feature. */}
-        {(remainingDetail || remainingState.usesAutoRefill) && (
+        {(hotendLabel || remainingDetail || remainingState.usesAutoRefill) && (
           <Stack
             direction="row"
             spacing={0.5}
+            useFlexGap
             alignItems="center"
-            sx={{ gridColumn: '1 / 2', minWidth: 0 }}
+            // A phone's picker has no room for both a hotend and a remaining figure on one line.
+            sx={{ gridColumn: '1 / 2', minWidth: 0, flexWrap: hotendLabel ? 'wrap' : undefined, rowGap: 0 }}
           >
+            {/* First, and wrapped rather than cut short: on these printers it is what makes a slot
+                right or wrong. */}
+            {hotendLabel && <Typography level="body-xs" textColor="text.secondary">{hotendLabel}</Typography>}
             {remainingDetail && (
               <Typography
                 level="body-xs"

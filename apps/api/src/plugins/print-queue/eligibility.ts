@@ -20,6 +20,7 @@ import {
   type QueueSettings
 } from '@printstream/shared'
 import { printerManager } from '../../lib/printer-manager.js'
+import { parseStoredPrinterNozzleDiameters } from '../../lib/printer-record.js'
 import type { WorkspaceScopedPrismaClient } from '../../lib/prisma.js'
 import type { PluginSettingStore } from '../../plugin/types.js'
 
@@ -58,7 +59,7 @@ export async function buildOrderedPrinterContexts(
   settings: QueueSettings
 ): Promise<ServerPrinterContext[]> {
   const printers = await prisma.printer.findMany({
-    select: { id: true, name: true, model: true, position: true },
+    select: { id: true, name: true, model: true, position: true, currentNozzleDiameters: true },
     orderBy: { position: 'asc' }
   })
 
@@ -66,7 +67,13 @@ export async function buildOrderedPrinterContexts(
   for (const printer of printers) {
     const status = printerManager.getStatus(printer.id)
     if (!status) continue
-    contexts.push({ printerId: printer.id, name: printer.name, model: printer.model, status })
+    contexts.push({
+      printerId: printer.id,
+      name: printer.name,
+      model: printer.model,
+      status,
+      savedNozzleDiameters: parseStoredPrinterNozzleDiameters(printer.currentNozzleDiameters)
+    })
   }
 
   if (settings.loadBalance === 'sort-order') return contexts

@@ -34,6 +34,12 @@ export type SlicedArtifactMetadata = {
   printerProfileName: string | null
   processProfileName: string | null
   filamentByProjectId: Map<number, FilamentMetadata>
+  /**
+   * The request describes a printer with several nozzles and names one for none of its materials:
+   * the user left the grouping to the engine. Absent or false for a caller that says nothing about
+   * nozzles, where the source file's own grouping stands, a hand-made one included.
+   */
+  groupingLeftToEngine?: boolean
 }
 
 /** Parse project settings from a 3MF entry, rejecting malformed non-object JSON. */
@@ -77,12 +83,27 @@ export function buildSlicedArtifactMetadata(
 
   if (!printerModel && !printerProfileName && !processProfileName && filamentByProjectId.size === 0) return null
 
+  const namedNozzles = [...filamentByProjectId.values()].filter((filament) => filament.nozzleId != null).length
   return {
     printerModel,
     printerProfileName,
     processProfileName,
-    filamentByProjectId
+    filamentByProjectId,
+    groupingLeftToEngine: (request.target.toolheads?.length ?? 0) >= 2 && filamentByProjectId.size > 0 && namedNozzles === 0
   }
+}
+
+/**
+ * The request's filaments without the ones the project does not hold. Naming more makes the engine
+ * count more materials than its other arrays have, and crash reading past them. Settings that state
+ * no materials leave only the request to go by.
+ */
+function filamentsTheProjectHolds(
+  settings: Record<string, unknown>,
+  filaments: ReadonlyMap<number, FilamentMetadata>
+): Map<number, FilamentMetadata> {
+  const count = Math.max(stringArray(settings.filament_colour).length, stringArray(settings.filament_settings_id).length)
+  return new Map([...filaments].filter(([projectFilamentId]) => count === 0 || projectFilamentId <= count))
 }
 
 export function rewriteProjectSettingsMetadata(
@@ -90,6 +111,7 @@ export function rewriteProjectSettingsMetadata(
   metadata: SlicedArtifactMetadata
 ): Record<string, unknown> {
   const next = { ...settings }
+  const filaments = filamentsTheProjectHolds(settings, metadata.filamentByProjectId)
 
   if (metadata.printerProfileName) {
     // Emit `printer_model` exactly as BambuStudio reports it per model, the machine
@@ -124,7 +146,7 @@ export function rewriteProjectSettingsMetadata(
     clearInheritsGroupSlot(next, 'process')
   }
 
-  for (const [projectFilamentId, filament] of metadata.filamentByProjectId.entries()) {
+  for (const [projectFilamentId, filament] of filaments) {
     const index = projectFilamentId - 1
     if (index < 0) continue
     if (filament.type) setArrayValue(next, 'filament_type', index, filament.type)
@@ -149,10 +171,15 @@ export function rewriteProjectSettingsMetadata(
   // MODE from the per-plate `model_settings.config` metadata and the MAP from the
   // `--filament-map` command-line flag (see `filament-map-args.ts`). We still write it here so
   // the saved artifact's metadata matches the gcode.
-  const manualNozzle = buildManualNozzleAssignment(next, metadata.filamentByProjectId)
+  const manualNozzle = buildManualNozzleAssignment(next, filaments)
   if (manualNozzle) {
     next.filament_map = manualNozzle.filament_map
     next.filament_map_mode = manualNozzle.filament_map_mode
+  } else if (metadata.groupingLeftToEngine) {
+    // The engine groups the materials itself, by its default mode. A leftover Manual would claim a
+    // hand-made map nobody chose, and a leftover Convenience would match spools the engine invents.
+    // The map keeps its length, because the engine indexes it without a bounds check.
+    delete next.filament_map_mode
   }
 
   return next
@@ -195,6 +222,33 @@ export function rewriteSliceInfoMetadata(xml: string, metadata: SlicedArtifactMe
   })
 
   return nextXml
+}
+
+/**
+ * Fill in the printer ID where the engine left it empty, which it does whenever it loads no separate
+ * printer preset. An ID that is already there stays. Printers compare it with their own hardware
+ * when a print is started again from their history.
+ *
+ * @param projectSettings The sliced project's own settings, which say what it was sliced for.
+ * @param fallbackModel The model to use when those settings do not name a known printer.
+ */
+export function fillMissingPrinterModelId(
+  sliceInfoXml: string,
+  projectSettings: Record<string, unknown> | null,
+  fallbackModel: string | null
+): string {
+  const projectModel = [projectSettings?.printer_model].flat()[0]
+  const namedModel = typeof projectModel === 'string' ? projectModel.trim() : ''
+  // Another maker's printer can share a Bambu model name ("Artillery Sidewinder X1").
+  const bambuModel = /^Bambu Lab\b/i.test(namedModel) ? extractPrinterModelFromProfileName(namedModel) : null
+  const printerModelId = resolveBambuPrinterModelId(bambuModel) ?? resolveBambuPrinterModelId(fallbackModel)
+  if (!printerModelId) return sliceInfoXml
+
+  const tag = `<metadata key="printer_model_id" value="${escapeXmlAttribute(printerModelId)}"/>`
+  return sliceInfoXml
+    .replace(/<metadata\s+key="printer_model_id"\s+value="\s*"\s*\/>/g, tag)
+    .replace(/(<plate\b[^>]*>)([\s\S]*?<\/plate>)/g, (plate, opening: string, rest: string) =>
+      rest.includes('key="printer_model_id"') ? plate : `${opening}\n    ${tag}${rest}`)
 }
 
 function parseFilamentId(attrs: string): number | null {
@@ -243,6 +297,8 @@ function extractPrinterModelFromProfileName(profileName: string | null): string 
   if (/\bH2D\b/i.test(normalized)) return 'H2D'
   if (/\bH2S\b/i.test(normalized)) return 'H2S'
   if (/\bH2C\b/i.test(normalized)) return 'H2C'
+  if (/\bH3C\b/i.test(normalized)) return 'H3C'
+  if (/\bP3C\b/i.test(normalized)) return 'P3C'
   if (/\bP2S\b/i.test(normalized)) return 'P2S'
   if (/\bP1S\b/i.test(normalized)) return 'P1S'
   if (/\bP1P\b/i.test(normalized)) return 'P1P'
@@ -284,7 +340,9 @@ function resolveBambuPrinterModelId(model: string | null): string | null {
     h2d: 'O1D',
     h2dpro: 'O1E',
     h2c: 'O1C2',
-    h2s: 'O1S'
+    h2s: 'O1S',
+    h3c: 'N10',
+    p3c: 'N11'
   }
   return codes[key] ?? null
 }

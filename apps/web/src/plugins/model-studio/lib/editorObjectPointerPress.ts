@@ -14,8 +14,12 @@ interface ObjectPointerPressOptions {
   extraSelectedKeys: ReadonlyArray<string>
   getMode: () => GizmoMode
   setMode: (mode: GizmoMode) => void
+  /** Whether a tap adds to the selection without a modifier key, as it can on a touch screen. */
+  isAdding?: () => boolean
   beginEmptyClick: (event: PointerEvent) => void
   beginCollapseClick: (key: string, event: PointerEvent) => void
+  /** Toggle on release, and only if the finger stayed put: it may be starting an orbit or a pinch. */
+  beginToggleClick: (key: string, event: PointerEvent) => void
   toggleAdditiveSelection: (key: string) => void
   selectExclusive: (key: string) => void
   raycaster: THREE.Raycaster
@@ -32,12 +36,17 @@ interface ObjectPointerPressOptions {
 export function handleEditorObjectPointerPress(options: ObjectPointerPressOptions): boolean {
   const {
     event, group, selectedKey, extraSelectedKeys, getMode, setMode,
-    beginEmptyClick, beginCollapseClick, toggleAdditiveSelection, selectExclusive,
+    beginEmptyClick, beginCollapseClick, beginToggleClick, toggleAdditiveSelection, selectExclusive,
     raycaster, bedPlane, dragPoint, resetPanelSync, beginBodyDrag, beginCoDrag,
     canvas, orbit
   } = options
 
+  const isAdding = options.isAdding?.() ?? false
   if (!group) {
+    // Selecting several by tapping would lose them all to one tap beside an object.
+    if (isAdding) return true
+    // An ear is a small target, so a miss must not close the tool. BambuStudio keeps both too.
+    if (getMode() === 'brimEars') return true
     // Clear only on a motionless release; an empty-space orbit keeps the selection.
     beginEmptyClick(event)
     return true
@@ -48,6 +57,10 @@ export function handleEditorObjectPointerPress(options: ObjectPointerPressOption
   const wasExtra = typeof key === 'string' && extraSelectedKeys.includes(key)
   if (typeof key === 'string' && (event.ctrlKey || event.metaKey)) {
     toggleAdditiveSelection(key)
+    return true
+  }
+  if (typeof key === 'string' && isAdding) {
+    beginToggleClick(key, event)
     return true
   }
 

@@ -4,6 +4,7 @@ import type { PrintStartOptionSelection, PrinterPrintStartOptions } from '@print
 import {
   applyRecordedPrintStartOptions,
   arePrintStartModesAvailable,
+  clampPrintStartMode,
   DEFAULT_PRINT_START_OPTIONS,
   resolvePrintStartDefaults,
   type PrintStartDialogOptions
@@ -199,4 +200,15 @@ test('a restored auto is clamped to on for a printer without auto bed leveling',
   })
 
   assert.equal(seeded.bedLevel, 'on')
+})
+
+test('only an auto the target cannot run is replaced with on', () => {
+  const onOffOnly = { supported: true, autoSupported: false }
+
+  assert.equal(clampPrintStartMode('auto', onOffOnly), 'on')
+  assert.equal(clampPrintStartMode('off', onOffOnly), 'off')
+  assert.equal(clampPrintStartMode('auto', { supported: true, autoSupported: true }), 'auto')
+  // Unsupported or still unknown options are hidden and settled when the print is sent.
+  assert.equal(clampPrintStartMode('auto', { supported: false, autoSupported: false }), 'auto')
+  assert.equal(clampPrintStartMode('auto', null), 'auto')
 })

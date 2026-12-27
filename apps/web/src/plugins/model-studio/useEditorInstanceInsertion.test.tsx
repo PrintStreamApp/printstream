@@ -78,4 +78,11 @@ test('staged geometry, source colour, and primitives share the insertion gate', 
   const primitive = view.result.current.state?.plates[0]?.instances[1]
   assert.ok(primitive)
   assert.equal(view.result.current.selectedKey, primitive.key)
+
+  act(() => { added = view.result.current.addStagedImport({ ...staged, name: 'Flat.stl', volume: 0 }) })
+  assert.equal(added, false, 'a flat model has nothing to print')
+  assert.equal(checkpoints, 2)
+  assert.equal(view.result.current.state?.plates[0]?.instances.length, 2)
+  act(() => { added = view.result.current.addStagedImport({ ...staged, volume: 0.001 }) })
+  assert.equal(added, true, 'a tiny model is still a model')
 })

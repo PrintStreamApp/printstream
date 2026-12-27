@@ -4,6 +4,7 @@
  * from them, per-order print items with their dispatch/activity state, and
  * progress rollups.
  */
+import { MAX_PROJECT_FILAMENTS } from './mixed-filament.js'
 import { z } from 'zod'
 import { printFromLibrarySchema, threeMfProjectFilamentSchema } from './printer.js'
 import { validationMessage } from './messages/validation.js'
@@ -119,7 +120,7 @@ export const orderCreateSchema = z.object({
   printFilamentOverrides: z.array(z.object({
     templatePrintId: z.string().min(1),
     variantCopyIndex: z.number().int().nonnegative().max(999),
-    projectFilaments: z.array(threeMfProjectFilamentSchema).max(64)
+    projectFilaments: z.array(threeMfProjectFilamentSchema).max(MAX_PROJECT_FILAMENTS)
   })).max(200).optional(),
   variants: z.array(z.object({
     variantId: z.string().min(1),

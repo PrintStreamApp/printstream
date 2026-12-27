@@ -26,95 +26,100 @@ export type PaintTreeNode =
 
 const EXTENSION_MARKER = 3
 
-/** Decode a paint attribute string into its split tree, or null when malformed. */
-export function decodePaintTree(code: string): PaintTreeNode | null {
-  const bits: boolean[] = []
-  for (let i = code.length - 1; i >= 0; i -= 1) {
-    const value = Number.parseInt(code[i]!, 16)
-    if (!Number.isFinite(value)) return null
-    for (let bit = 0; bit < 4; bit += 1) bits.push(Boolean(value & (1 << bit)))
-  }
-  let cursor = 0
-  const read = (count: number): number | null => {
-    if (cursor + count > bits.length) return null
-    let value = 0
-    for (let bit = 0; bit < count; bit += 1) {
-      if (bits[cursor + bit]) value |= 1 << bit
-    }
-    cursor += count
-    return value
-  }
-  const parse = (): PaintTreeNode | null => {
-    const splits = read(2)
-    if (splits == null) return null
-    if (splits === 0) {
-      let state = read(2)
-      if (state == null) return null
-      if (state === EXTENSION_MARKER) {
-        state = EXTENSION_MARKER
-        let chunk = read(4)
-        if (chunk == null) return null
-        while (chunk === 15) {
-          state += 15
-          chunk = read(4)
-          if (chunk == null) return null
-        }
-        state += chunk
-      }
-      return { kind: 'leaf', state }
-    }
-    const special = read(2)
-    if (special == null || special > 2) return null
-    const reversed: PaintTreeNode[] = []
-    for (let child = 0; child <= splits; child += 1) {
-      const node = parse()
-      if (!node) return null
-      reversed.push(node)
-    }
-    return { kind: 'split', splits: splits as 1 | 2 | 3, special: special as 0 | 1 | 2, children: reversed.reverse() }
-  }
-  const root = parse()
-  // Trailing bits are only the implicit nibble padding (always zero in practice).
-  return root
+/**
+ * Upper bound on one triangle's paint code, in characters (one character is one node, plus one to
+ * seven more on a leaf in a high-numbered material).
+ *
+ * A large flat face is one or two triangles however finely it is painted, so its code grows with
+ * the length of the painted edges and the number of the material: ten 180 mm brush lines on one
+ * face take 117,000 characters in material 3 and 295,000 in material 96. This is the most one
+ * triangle may hold; what bounds a whole request is the API's body limit (`PROJECT_EDIT_JSON_LIMITS`),
+ * which is four times this. Anything that builds a tree keeps it within this length
+ * ({@link paintLeafCodeLength}), so it can always be saved.
+ */
+export const MAX_PAINT_CODE_LENGTH = 1_000_000
+
+/**
+ * How deep a tree may nest before its code counts as malformed. Brushes stop at twelve levels and
+ * BambuStudio's finest refinement at twenty; without a bound a code of nothing but splits would
+ * overflow the stack of whatever reads it.
+ */
+const MAX_PAINT_TREE_DEPTH = 64
+
+/** How many characters a leaf in `state` takes in a code. */
+export function paintLeafCodeLength(state: number): number {
+  return state < EXTENSION_MARKER ? 1 : 2 + Math.floor((state - EXTENSION_MARKER) / 15)
 }
+
+/**
+ * Decode a paint attribute string into its split tree, or null when malformed.
+ *
+ * Every field of the bitstream ends on a hex digit, so this reads whole digits from the end.
+ */
+export function decodePaintTree(code: string): PaintTreeNode | null {
+  if (!/^[0-9A-Fa-f]+$/.test(code)) return null
+  let cursor = code.length
+  /** The next hex digit, or -1 past the start of the string. */
+  const readDigit = (): number => {
+    if (cursor === 0) return -1
+    cursor -= 1
+    const char = code.charCodeAt(cursor)
+    // '0'-'9' are 48-57; 'A'-'F' and 'a'-'f' differ only in bit 32.
+    return char <= 57 ? char - 48 : (char | 32) - 87
+  }
+  const parse = (depth: number): PaintTreeNode | null => {
+    if (depth > MAX_PAINT_TREE_DEPTH) return null
+    const digit = readDigit()
+    if (digit < 0) return null
+    const splits = digit & 0b11
+    const rest = digit >> 2
+    if (splits === 0) {
+      if (rest !== EXTENSION_MARKER) return { kind: 'leaf', state: rest }
+      let state = EXTENSION_MARKER
+      let chunk = readDigit()
+      while (chunk === 15) {
+        state += 15
+        chunk = readDigit()
+      }
+      return chunk < 0 ? null : { kind: 'leaf', state: state + chunk }
+    }
+    if (rest > 2) return null
+    // Children are serialized last first.
+    const children = new Array<PaintTreeNode>(splits + 1)
+    for (let child = splits; child >= 0; child -= 1) {
+      const node = parse(depth + 1)
+      if (!node) return null
+      children[child] = node
+    }
+    return { kind: 'split', splits: splits as 1 | 2 | 3, special: rest as 0 | 1 | 2, children }
+  }
+  return parse(0)
+}
+
+const HEX_DIGITS = '0123456789ABCDEF'
 
 /** Encode a paint tree back into the reversed-hex attribute string. */
 export function encodePaintTree(root: PaintTreeNode): string {
-  const bits: boolean[] = []
-  const write = (value: number, count: number) => {
-    for (let bit = 0; bit < count; bit += 1) bits.push(Boolean(value & (1 << bit)))
-  }
+  const digits: string[] = []
+  const write = (digit: number) => digits.push(HEX_DIGITS[digit]!)
   const emit = (node: PaintTreeNode) => {
-    if (node.kind === 'leaf') {
-      write(0, 2)
-      if (node.state >= EXTENSION_MARKER) {
-        write(EXTENSION_MARKER, 2)
-        let remaining = node.state - EXTENSION_MARKER
-        while (remaining >= 15) {
-          write(15, 4)
-          remaining -= 15
-        }
-        write(remaining, 4)
-      } else {
-        write(node.state, 2)
-      }
+    if (node.kind === 'split') {
+      write(node.splits | (node.special << 2))
+      // Children serialized in reverse order (TriangleSelector compatibility).
+      for (let child = node.splits; child >= 0; child -= 1) emit(node.children[child]!)
       return
     }
-    write(node.splits, 2)
-    write(node.special, 2)
-    // Children serialized in reverse order (TriangleSelector compatibility).
-    for (let child = node.splits; child >= 0; child -= 1) emit(node.children[child]!)
+    if (node.state < EXTENSION_MARKER) {
+      write(node.state << 2)
+      return
+    }
+    write(EXTENSION_MARKER << 2)
+    let remaining = node.state - EXTENSION_MARKER
+    for (; remaining >= 15; remaining -= 15) write(15)
+    write(remaining)
   }
   emit(root)
-  let out = ''
-  for (let offset = 0; offset < bits.length; offset += 4) {
-    let value = 0
-    for (let bit = 0; bit < 4; bit += 1) {
-      if (bits[offset + bit]) value |= 1 << bit
-    }
-    out = value.toString(16).toUpperCase() + out
-  }
-  return out
+  return digits.reverse().join('')
 }
 
 /** True when the tree paints nothing (every leaf is state 0). */

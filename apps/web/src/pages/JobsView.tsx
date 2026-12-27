@@ -1109,7 +1109,7 @@ function ActiveSlicingJobCard({
             </Stack>
             <Stack direction="row" spacing={1} alignItems="center" sx={{ flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
               <Chip size="sm" variant="outlined" color="neutral">{tr('jobs.kind.slicing')}</Chip>
-              <Chip size="sm" color={slicingStatusColor(job.status)} variant="soft">{getSlicingJobStatusLabel(job)}</Chip>
+              <Chip size="sm" color={slicingStatusColor(job)} variant="soft">{getSlicingJobStatusLabel(job)}</Chip>
               {canCancel && (
                 <Button
                   size="sm"
@@ -1154,7 +1154,7 @@ function ActiveSlicingJobCard({
                   </Typography>
                 ) : undefined}
                 value={progressPercent}
-                color={slicingStatusColor(job.status)}
+                color={slicingStatusColor(job)}
                 footer={(
                   <Typography level="body-xs" textColor="text.tertiary" sx={{ minWidth: 0, whiteSpace: { xs: 'normal', sm: 'nowrap' }, overflowWrap: 'anywhere' }}>
                     {formatSlicingProgress(job, progressFrame)}
@@ -1220,7 +1220,7 @@ function SlicingJobHistoryCard({ job, printerName, action }: { job: SlicingJob; 
                   <Typography level="title-md" sx={{ minWidth: 0, overflowWrap: 'anywhere', textWrap: 'balance' }}>
                     {displayName}
                   </Typography>
-                  <Chip size="sm" variant="soft" color={slicingStatusColor(job.status)} sx={{ flexShrink: 0 }}>
+                  <Chip size="sm" variant="soft" color={slicingStatusColor(job)} sx={{ flexShrink: 0 }}>
                     {getSlicingJobStatusLabel(job)}
                   </Chip>
                   <Chip size="sm" variant="outlined" color="neutral" sx={{ flexShrink: 0 }}>{tr('jobs.kind.slicing')}</Chip>

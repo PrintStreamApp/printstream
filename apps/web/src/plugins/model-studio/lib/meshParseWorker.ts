@@ -12,7 +12,7 @@
  */
 /// <reference lib="webworker" />
 import type { LocalizedText } from '@printstream/shared'
-import { buildThreeMfGeometries, buildStlGeometry, collectMeshPaint, type MeshPaintByChannel } from './meshParseCore'
+import { buildThreeMfGeometries, buildStlGeometry, collectMeshPaint, REVERSED_FACES_USER_DATA_KEY, type MeshPaintByChannel } from './meshParseCore'
 import { errorWire, text } from '../../../localization/textError'
 
 /** Client -> worker: one parse task. `buffer` is transferred, so the client sends a copy. */
@@ -34,6 +34,7 @@ export interface ParsedMeshEntry {
   position: Float32Array
   normal?: Float32Array
   paint?: MeshPaintByChannel
+  hasReversedFaces?: boolean
 }
 
 /**
@@ -64,7 +65,8 @@ ctx.onmessage = (event: MessageEvent<MeshParseRequest>) => {
         objectId,
         position,
         normal,
-        paint: collectMeshPaint(geometry.userData)
+        paint: collectMeshPaint(geometry.userData),
+        hasReversedFaces: geometry.userData[REVERSED_FACES_USER_DATA_KEY] === true
       }
       entries.push(entry)
       transfer.push(position.buffer as ArrayBuffer)

@@ -19,9 +19,13 @@
  */
 import {
   isPrinterActiveJobStage,
+  staleNozzleRack,
   wasPrintCancelled,
   deepEqual,
+  type AmsBackupObstacle,
+  type AmsSlotAddress,
   type Printer,
+  type PrinterNozzleFlow,
   type PrinterPressureAdvanceProfile,
   type PrinterStage,
   type PrinterStatus,
@@ -32,6 +36,8 @@ import { env } from './env.js'
 import { decorateSlotMaterials, loadSlotMaterials } from './slot-materials.js'
 import { PrinterCommandReplies } from './printer-command-replies.js'
 import { bridgeSessionManager } from './bridge-session-manager.js'
+import { rackCommandLatch } from './rack-command-gate.js'
+import { parseAmsBackupObstacles, queryAmsBackupFields } from './ams-spool-command-payloads.js'
 import { rootPrisma } from './prisma.js'
 import { printerEvents } from './printer-events.js'
 import {
@@ -44,6 +50,7 @@ import {
   makeOfflineStatus,
   parsePressureAdvanceProfiles,
   parsePressureAdvanceProfilesFailure,
+  type PressureAdvanceNozzleFilter,
   parseReport,
   stringOrNull
 } from './bambu-report-parser.js'
@@ -57,12 +64,18 @@ interface ManagedPrinter {
 }
 
 interface PendingPressureAdvanceProfilesRequest {
+  /** The nozzle the profiles were asked for. */
+  nozzle: PressureAdvanceNozzleFilter
   timer: ReturnType<typeof setTimeout>
   resolve: (profiles: PrinterPressureAdvanceProfile[]) => void
   reject: (error: Error) => void
 }
 
 const PRESSURE_ADVANCE_REQUEST_TIMEOUT_MS = 5_000
+/** How long the backup dialog waits for the printer's answer before showing every spool. */
+const AMS_BACKUP_QUERY_TIMEOUT_MS = 5_000
+/** How long a command waits to hear that the printer refused it; one that says nothing took it. */
+const COMMAND_REFUSAL_TIMEOUT_MS = 3_000
 const LOG_MQTT_TRAFFIC = env.MQTT_DEBUG_LOGS
 
 /**
@@ -193,22 +206,54 @@ class PrinterManager {
     return this.publishCommandWithSequence(printerId, payload) !== null
   }
 
+  /**
+   * Publish a `print` command and hear whether the printer turned it down, which it says in a reply
+   * and nowhere else. The command is on its way before this first waits.
+   *
+   * @returns `undelivered` when no bridge took it, `refused` when the printer answered with a failure,
+   *   and `accepted` otherwise, also when it does not answer in {@link COMMAND_REFUSAL_TIMEOUT_MS}.
+   */
+  async publishCommandHearingRefusal(printerId: string, print: { command: string } & Record<string, unknown>): Promise<'undelivered' | 'refused' | 'accepted'> {
+    let reply: Promise<Record<string, unknown> | null> = Promise.resolve(null)
+    const sent = this.publishCommandWithSequence(printerId, { print }, (sequenceId) => {
+      reply = this.commandReplies.wait(printerId, sequenceId, print.command, COMMAND_REFUSAL_TIMEOUT_MS).catch(() => null)
+    })
+    if (!sent) {
+      this.commandReplies.clear(printerId, 'Printer is not connected')
+      return 'undelivered'
+    }
+    return (await reply)?.result === 'fail' ? 'refused' : 'accepted'
+  }
+
+  /**
+   * Ask the printer for the pressure-advance profiles of one nozzle.
+   *
+   * The question has BambuStudio's two shapes (`DevCalib::PrepareFetchQueue`): a printer with one
+   * nozzle is asked for a size, one with several for everything, and neither for a `nozzle_id`. The
+   * reply is sorted here. With one nozzle only the size counts, as there: such a printer may not say
+   * which flow is fitted, and its profiles of another flow would disappear without a reason.
+   */
   async requestPressureAdvanceProfiles(
     printerId: string,
     request: {
       filamentId: string
       extruderId: number
       nozzleDiameter: string
-      nozzleTypeCode?: string | null
+      /** The nozzle's flow, when known: with several nozzles, profiles of another flow are left out. */
+      nozzleFlow?: PrinterNozzleFlow | null
+      /** A rack hotend's position and serial, when the position is known. */
+      hotendPosition?: { nozzle_pos: number; nozzle_sn: string }
+      /** Whether that hotend is on the toolhead, which the reply may number differently. */
+      hotendMounted?: boolean
     }
   ): Promise<PrinterPressureAdvanceProfile[]> {
+    const hasSeveralExtruders = (this.managed.get(printerId)?.status.nozzles?.length ?? 0) > 1
+    const hasSeveralNozzles = hasSeveralExtruders || request.hotendPosition !== undefined
     const sequenceId = this.publishCommandWithSequence(printerId, {
       print: {
         command: 'extrusion_cali_get',
         filament_id: request.filamentId,
-        extruder_id: request.extruderId,
-        nozzle_id: `${request.nozzleTypeCode ?? 'HS00'}-${request.nozzleDiameter}`,
-        nozzle_diameter: request.nozzleDiameter
+        ...(hasSeveralNozzles ? {} : { nozzle_diameter: request.nozzleDiameter })
       }
     })
 
@@ -217,21 +262,41 @@ class PrinterManager {
     }
 
     const key = `${printerId}:${sequenceId}`
+    const nozzle = {
+      diameter: request.nozzleDiameter,
+      extruderId: hasSeveralExtruders ? request.extruderId : null,
+      flow: hasSeveralNozzles ? request.nozzleFlow ?? null : null,
+      hotend: request.hotendPosition ? { position: request.hotendPosition, mounted: request.hotendMounted === true } : null
+    }
     return await new Promise<PrinterPressureAdvanceProfile[]>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pendingPressureAdvanceProfiles.delete(key)
         reject(new Error('Pressure-advance profile refresh timed out'))
       }, PRESSURE_ADVANCE_REQUEST_TIMEOUT_MS)
 
-      this.pendingPressureAdvanceProfiles.set(key, { timer, resolve, reject })
+      this.pendingPressureAdvanceProfiles.set(key, { timer, nozzle, resolve, reject })
     })
   }
 
   /** Send an automatic calibration command and await its correlated firmware reply. Never saves a profile. */
   async requestAutomaticCalibration(printerId: string, command: 'extrusion_cali' | 'extrusion_cali_get_result', fields: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return await this.sendForReply(printerId, { ...fields, command })
+  }
+
+  /**
+   * Ask what the printer has against each AMS slot in a backup chain: behind `main`, or at the head of
+   * a new one without it. Null when it does not answer, or answers with a failure.
+   */
+  async requestAmsBackupObstacles(printerId: string, main: AmsSlotAddress | null): Promise<AmsBackupObstacle[] | null> {
+    const reply = await this.sendForReply(printerId, queryAmsBackupFields(main), AMS_BACKUP_QUERY_TIMEOUT_MS).catch(() => null)
+    return reply && parseAmsBackupObstacles(reply)
+  }
+
+  /** Send one `print` command and wait for the reply that carries its sequence id. Rejects when none comes. */
+  private async sendForReply(printerId: string, print: { command: string } & Record<string, unknown>, timeoutMs?: number): Promise<Record<string, unknown>> {
     let reply: Promise<Record<string, unknown>> | undefined
-    const sent = this.publishCommandWithSequence(printerId, { print: { ...fields, command } }, (sequenceId) => {
-      reply = this.commandReplies.wait(printerId, sequenceId, command)
+    const sent = this.publishCommandWithSequence(printerId, { print }, (sequenceId) => {
+      reply = this.commandReplies.wait(printerId, sequenceId, print.command, timeoutMs)
     })
     if (!sent) {
       this.commandReplies.clear(printerId, 'Printer is not connected')
@@ -273,7 +338,7 @@ class PrinterManager {
 
     console.warn(`[printer:${entry.printer.name}] reconnect requested without an assigned bridge`)
     this.clearPendingPressureAdvanceRequests(printerId, 'Printer has no assigned bridge')
-    this.mergeAndEmit(entry, { online: false })
+    this.markOffline(entry)
     return false
   }
 
@@ -340,6 +405,9 @@ class PrinterManager {
     }
 
     this.resolvePressureAdvanceProfiles(entry, report)
+    // Seen here rather than on the `status` event, which an unchanged rack would never raise.
+    rackCommandLatch.observeReport(printerId, report)
+    this.commandReplies.accept(printerId, report)
 
     const delta = parseReport(report, entry.printer, entry.status)
     if (!delta) {
@@ -382,7 +450,7 @@ class PrinterManager {
     // drop, not a session blip), so surface it now and drop any pending grace.
     this.cancelPendingBridgePrinterOffline(printerId)
     this.clearPendingPressureAdvanceRequests(printerId, 'Bridge printer went offline')
-    this.mergeAndEmit(entry, { online: false })
+    this.markOffline(entry)
   }
 
   /**
@@ -408,7 +476,7 @@ class PrinterManager {
       const entry = this.managed.get(printerId)
       if (!entry) return
       this.clearPendingPressureAdvanceRequests(printerId, 'Bridge session disconnected')
-      this.mergeAndEmit(entry, { online: false })
+      this.markOffline(entry)
     }, BRIDGE_OFFLINE_GRACE_MS)
     timer.unref?.()
     this.pendingOfflineTimers.set(printerId, timer)
@@ -471,6 +539,7 @@ class PrinterManager {
         ? {
             ...previousStatus,
             online: false,
+            nozzleRack: staleNozzleRack(previousStatus.nozzleRack),
             firmwareVersion: previousStatus.firmwareVersion ?? null
           }
         : makeOfflineStatus(printer),
@@ -506,6 +575,7 @@ class PrinterManager {
     }
 
     this.resolvePressureAdvanceProfiles(entry, parsed)
+    rackCommandLatch.observeReport(entry.printer.id, parsed)
     this.commandReplies.accept(entry.printer.id, parsed)
     logPrintStartReply(entry.printer.name, parsed)
 
@@ -513,6 +583,21 @@ class PrinterManager {
     if (!delta) return
 
     this.applyStatusDelta(entry, delta, readFaultSourceObservation(parsed, entry.printer.serial))
+  }
+
+  /**
+   * Record that a printer dropped offline. What its nozzle rack was DOING is no longer known once
+   * reports stop (a hotend may be taken out by hand while it is off), so that part of the rack goes
+   * back to "not reported" and a hotend move waits for fresh reports after it reconnects. The
+   * hotends themselves stay listed. A filament change step is dropped for the same reason: it would
+   * offer to stop a change that may be long over.
+   */
+  private markOffline(entry: ManagedPrinter): PrinterStatus {
+    return this.mergeAndEmit(entry, {
+      online: false,
+      nozzleRack: staleNozzleRack(entry.status.nozzleRack),
+      filamentChange: { ...entry.status.filamentChange, currentStepLabel: null, currentStepIndex: null, printerStage: undefined }
+    })
   }
 
   private mergeAndEmit(entry: ManagedPrinter, delta: Partial<PrinterStatus>): PrinterStatus {
@@ -608,7 +693,7 @@ class PrinterManager {
     }
 
     try {
-      pending.resolve(parsePressureAdvanceProfiles(parsed.print))
+      pending.resolve(parsePressureAdvanceProfiles(parsed.print, pending.nozzle))
     } catch (error) {
       pending.reject(error instanceof Error ? error : new Error('Invalid pressure-advance profile response'))
     }

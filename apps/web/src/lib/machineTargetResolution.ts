@@ -32,10 +32,11 @@
  * `components/library/SliceFileModal.tsx` and `plugins/model-studio/useLocalSliceSettingsController.ts`
  * (the two hosts). Absorbed `lib/bakedDefaultsSeed.ts`, whose one-shot seed this replaces.
  */
+import { machineNozzleFlowOptions, NO_PICKED_NOZZLE_FLOWS, type MachineNozzleFlowOptions, type PickedNozzleFlows } from './nozzleFlowOptions'
+import { isPlateTypeRejectedByPrinter } from '@printstream/shared'
 import type {
   LibraryFile,
   Printer,
-  PrinterNozzleFlow,
   SlicingPresetSummary,
   SlicingTargetDescriptor,
   ThreeMfIndex
@@ -82,7 +83,8 @@ export interface MachineTargetIntent {
   printerId?: string
   printerModel?: string
   nozzleDiameter?: string
-  nozzleFlow?: PrinterNozzleFlow
+  /** Flow picks by printer model. One made for another model is kept, and back when that is chosen again. */
+  nozzleFlows?: Readonly<Partial<Record<string, PickedNozzleFlows>>>
   plateType?: string
   /**
    * A machine preset chosen by hand. Honoured only while the current model and nozzle can still
@@ -143,7 +145,12 @@ export interface MachineTargetResolution {
   nozzleDiameter: string
   nozzleDiameterOptions: string[]
   selectedNozzleDiameters: number[]
-  nozzleFlow: PrinterNozzleFlow
+  /** The flows the user picked for this printer model; a nozzle without one is left to the printer or the project. */
+  nozzleFlows: PickedNozzleFlows
+  /** The flows the project states, while its own printer model and nozzle size are the target. */
+  projectNozzleFlows: ThreeMfIndex['projectNozzleFlows']
+  /** The flows each nozzle of the chosen printer preset is made in; undefined when no preset says. */
+  nozzleFlowOptions: MachineNozzleFlowOptions | undefined
   plateType: string
   plateTypeOptions: string[]
   modelCompatibleMachineProfiles: SlicingPresetSummary[]
@@ -275,6 +282,10 @@ export function resolveMachineTarget(inputs: MachineTargetInputs, intent: Machin
   const parsedNozzle = Number.parseFloat(nozzleDiameter)
   const selectedNozzleDiameters = Number.isFinite(parsedNozzle) && parsedNozzle > 0 ? [parsedNozzle] : []
 
+  // The project's nozzles count for its own printer and size only, as in Bambu Studio.
+  const keepsProjectNozzles = (projectModel === null || projectModel === selectedPrinterModel)
+    && projectNozzle !== null && Number(projectNozzle) === Number(nozzleDiameter)
+
   // 4. Machine profile. Derived unless the user picked one, which they do through
   //    `intent.printerProfileId` rather than a second writer.
   const compatibleMachineProfiles = machineProfiles.filter((profile) => isMachineProfileCompatible(profile, selectedPrinterModel, selectedNozzleDiameters))
@@ -339,11 +350,14 @@ export function resolveMachineTarget(inputs: MachineTargetInputs, intent: Machin
   //    whatever the file happened to be saved with, but a real printer's configured plate states
   //    what is physically on that machine. `plateFromPrinter` is non-null only when a real printer
   //    is the target, so a model-only target still seeds from the project.
-  const plateTypeOptions = resolveCompatiblePlateTypes(file, bakedIndex, selectedMachineProfile, printerCompatibleProcessProfiles)
+  //    Plates the target printer does not take are not offered. One the project names can still be
+  //    picked (and is flagged), but is not the default: its temperatures are for another plate.
+  const plateTypeOptions = resolveCompatiblePlateTypes(file, bakedIndex, selectedMachineProfile, printerCompatibleProcessProfiles, targetPrinterModel)
   const plateFromIntent = !catalogueResolved && intent.plateType
     ? intent.plateType
     : matchPlateTypeByLabel(plateTypeOptions, intent.plateType)
-  const plateFromProject = matchPlateTypeByLabel(plateTypeOptions, resolveProjectPlateType(file, bakedIndex))
+  const projectPlate = matchPlateTypeByLabel(plateTypeOptions, resolveProjectPlateType(file, bakedIndex))
+  const plateFromProject = projectPlate && !isPlateTypeRejectedByPrinter(projectPlate, targetPrinterModel) ? projectPlate : null
   const plateFromPrinter = matchPlateTypeByLabel(plateTypeOptions, selectedPrinter?.currentPlateType)
   let plateType = ''
   let plateOrigin: MachineTargetOrigin = 'unseeded'
@@ -373,7 +387,9 @@ export function resolveMachineTarget(inputs: MachineTargetInputs, intent: Machin
     nozzleDiameter,
     nozzleDiameterOptions,
     selectedNozzleDiameters,
-    nozzleFlow: intent.nozzleFlow ?? 'standard',
+    nozzleFlows: intent.nozzleFlows?.[selectedPrinterModel] ?? NO_PICKED_NOZZLE_FLOWS,
+    projectNozzleFlows: keepsProjectNozzles ? bakedIndex?.projectNozzleFlows : undefined,
+    nozzleFlowOptions: machineNozzleFlowOptions(selectedMachineProfile, compatibleMachineProfiles),
     plateType,
     plateTypeOptions,
     modelCompatibleMachineProfiles,

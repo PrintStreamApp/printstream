@@ -39,9 +39,12 @@ export function materializeImportedObjects(
     importPartTransforms,
     importPaint,
     importPartTypes,
+    importPartNames,
     importPartMeshReplacements,
     importRemovedParts,
-    importPartOrder
+    importPartOrder,
+    importTextInfo,
+    importMeshSources
   } = edits
   const importIdToObjectId = new Map<string, number>()
   const meshObjects: string[] = []
@@ -138,7 +141,7 @@ export function materializeImportedObjects(
         // would hand each survivor its removed neighbour's material, type and overrides.
         multiParts.map((entry, i) => ({
           componentObjectId: componentIds[i]!,
-          name: entry.part.name,
+          name: importPartNames.get(imported.importId)?.get(entry.sourceIndex) ?? entry.part.name,
           // A helper volume carries no material (BambuStudio writes extruder 0), so it must
           // never inherit the object's: see threeMfPartSubtypeCarriesFilament.
           extruder: threeMfPartSubtypeCarriesFilament(partTypes?.get(entry.sourceIndex) ?? entry.part.subtype ?? null)
@@ -149,14 +152,18 @@ export function materializeImportedObjects(
           // The type the user chose on the unsaved import ("Change type") wins; otherwise the
           // solid keeps the type it was imported WITH, a 3MF's support blocker stays a blocker
           // instead of silently baking as printed geometry.
-          subtype: partTypes?.get(entry.sourceIndex) ?? entry.part.subtype ?? undefined
+          subtype: partTypes?.get(entry.sourceIndex) ?? entry.part.subtype ?? undefined,
+          meshSource: importMeshSources.get(imported.importId)?.get(entry.sourceIndex)
         }))
       ))
     } else {
       // Solid index 0 is a single-solid import's only mesh.
       meshObjects.push(renderImportedMeshObjectXml(objectId, imported.mesh, genUuid, importPaint.get(imported.importId)?.get(0)))
       if (!isPartImport) {
-        settingsObjects.push(renderImportedModelSettingsObjectXml(objectId, imported.name, objectExtruder))
+        settingsObjects.push(renderImportedModelSettingsObjectXml(
+          objectId, imported.name, objectExtruder, importTextInfo.get(imported.importId),
+          importMeshSources.get(imported.importId)?.get(0)
+        ))
       }
     }
   }

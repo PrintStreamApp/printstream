@@ -10,17 +10,20 @@
 import {
   evaluateQueueMatch,
   withPrintNozzleIds,
-  getDetectedPrinterNozzleDiameters,
+  findPrintNozzleDiameterIssues,
+  hasDirectFeedRack,
   isPlateTypeCompatible,
   isPrinterActiveJobStage,
   isPrinterModelCompatible,
   loadedSlotsFromStatus,
   normalizePlateType,
+  printerHotendDiameters,
   queueItemNozzleLayout,
   type Printer,
   type PrinterModel,
   type PrinterStatus,
-  type QueueItem
+  type QueueItem,
+  type QueueRequiredFilament
 } from '@printstream/shared'
 import { plateTypeDisplayLabel } from '../../lib/slicingPresetMatching'
 
@@ -30,6 +33,10 @@ export type AspectState = 'match' | 'mismatch' | 'unknown' | 'na'
 export interface PrinterAspectMatch {
   printerId: string
   online: boolean
+  /**
+   * Not running a job. A printer that is only changing filament still counts: the start dialog keeps
+   * it in the list, names it as busy and holds its start button until it is done.
+   */
   idle: boolean
   model: AspectState
   nozzle: AspectState
@@ -50,22 +57,49 @@ function normalizeDiameter(value: string): string {
   return Number.isFinite(parsed) ? String(parsed) : value.trim()
 }
 
-/** This printer's detected nozzle diameters (normalized, e.g. ["0.4"]). */
-function printerNozzleDiameters(status: PrinterStatus | undefined): string[] {
-  return getDetectedPrinterNozzleDiameters(status)
-    .map((nozzle) => nozzle.diameter)
-    .filter((diameter): diameter is string => diameter != null)
-    .map(normalizeDiameter)
+/**
+ * The sizes the nozzle chip names. A rack holds many hotends of few sizes, so there each size is
+ * named once ("0.4/0.6"); elsewhere it is one size per nozzle ("0.4/0.4").
+ */
+function nozzleSizesLabel(diameters: readonly (string | null)[], hasRack: boolean): string {
+  const known = diameters.filter((diameter) => diameter !== null)
+  return `${(hasRack ? [...new Set(known)].sort() : known).join('/')} mm`
 }
 
-function nozzleState(item: QueueItem, have: string[]): AspectState {
+/**
+ * Whether the printer has the sizes the file was sliced for, by the rule that starts or refuses the
+ * print, so an H2C's parked hotends count. On a direct-feed rack the slots decide which hotend
+ * prints; none are chosen yet here, so it is enough that the rack holds each size.
+ *
+ * @param required the item's filaments, bound to the nozzles they print from on this printer.
+ */
+function nozzleState(
+  item: QueueItem,
+  printer: Printer,
+  status: PrinterStatus | undefined,
+  required: QueueRequiredFilament[],
+  diameters: readonly (string | null)[]
+): AspectState {
   if (item.nozzleDiameters.length === 0) return 'na'
-  if (have.length === 0) return 'unknown'
-  const haveSet = new Set(have)
-  return item.nozzleDiameters.map(normalizeDiameter).every((diameter) => haveSet.has(diameter)) ? 'match' : 'mismatch'
+  if (diameters.every((diameter) => diameter === null)) return 'unknown'
+
+  if (hasDirectFeedRack(status)) {
+    if (item.nozzleDiameters.map(normalizeDiameter).every((diameter) => diameters.includes(diameter))) return 'match'
+    return diameters.includes(null) ? 'unknown' : 'mismatch'
+  }
+
+  const sizeIssues = findPrintNozzleDiameterIssues({
+    status,
+    savedNozzleDiameters: printer.currentNozzleDiameters,
+    plateFilaments: required,
+    plateNozzleSizes: item.nozzleDiameters,
+    amsMapping: null
+  }).filter((issue) => issue.requiredFlow === undefined)
+  if (sizeIssues.length === 0) return 'match'
+  return sizeIssues.some((issue) => issue.selectedDiameter !== null) ? 'mismatch' : 'unknown'
 }
 
-/** Match the file's sliced-for plate against the printer's manually-set `currentPlateType`. */
+/** Match the file's sliced-for plate/** Match the file's sliced-for plate against the printer's manually-set `currentPlateType`. */
 function plateState(item: QueueItem, printer: Printer): AspectState {
   if (!normalizePlateType(item.plateType)) return 'na'
   if (!normalizePlateType(printer.currentPlateType)) return 'unknown'
@@ -90,11 +124,11 @@ export function matchPrinterAspects(
   const model: AspectState = item.compatibleModels.length === 0
     ? 'na'
     : isPrinterModelCompatible(item.compatibleModels as PrinterModel[], printer.model as PrinterModel) ? 'match' : 'mismatch'
-  const nozzles = printerNozzleDiameters(status)
-  const nozzle = nozzleState(item, nozzles)
-  const plate = plateState(item, printer)
   // A single-nozzle file prints on the right nozzle only of a dual-nozzle printer.
   const required = withPrintNozzleIds(item.requiredFilaments, queueItemNozzleLayout(item), printer.model)
+  const hotendDiameters = printerHotendDiameters(status, printer.currentNozzleDiameters)
+  const nozzle = nozzleState(item, printer, status, required, hotendDiameters)
+  const plate = plateState(item, printer)
   const matchResult = status && item.requiredFilaments.length > 0
     ? evaluateQueueMatch(required, loadedSlotsFromStatus(status), { allowTypeOnlyMatch })
     : null
@@ -105,7 +139,9 @@ export function matchPrinterAspects(
   const requiredNozzles = item.nozzleDiameters.map(normalizeDiameter)
   const nozzleLabel = item.nozzleDiameters.length === 0
     ? null
-    : `${(nozzles.length > 0 ? nozzles : requiredNozzles).join('/')} mm`
+    : hotendDiameters.some((diameter) => diameter !== null)
+      ? nozzleSizesLabel(hotendDiameters, Boolean(status?.nozzleRack))
+      : nozzleSizesLabel(requiredNozzles, false)
   const plateType = normalizePlateType(printer.currentPlateType) ?? normalizePlateType(item.plateType)
   const plateLabel = plateType ? plateTypeDisplayLabel(plateType) : null
   const materialLabel = item.requiredFilaments.length === 0

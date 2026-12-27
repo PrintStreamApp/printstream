@@ -3,7 +3,7 @@
  * process-settings dialog. The heavy catalog stays behind LazyProcessSettingsDialog.
  */
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
-import { PER_OBJECT_PROCESS_KEYS } from '@printstream/shared'
+import { PER_PART_PROCESS_KEYS } from '@printstream/shared'
 import type { ProcessSettingsDialogProps } from '../../components/ProcessSettingsDialog'
 import type { SliceSettingsController } from '../../components/library/SliceSettingsPanel'
 import { LazyProcessSettingsDialog } from './LazyProcessSettingsDialog'
@@ -11,6 +11,7 @@ import { useTr } from '../../localization/i18n'
 import type { EditorState } from './lib/editorModel'
 import {
   applyEditorPartProcessOverrides,
+  editorPartProcessSettingsKind,
   readEditorPartProcessOverrides,
   type EditorPartProcessSettingsTarget
 } from './lib/editorPartProcessSettings'
@@ -43,8 +44,12 @@ export function EditorPartProcessSettingsDialog(props: EditorPartProcessSettings
       sourceFileId={perObject.sourceFileId}
       initialOverrides={memberOverrides[0] ?? {}}
       initialOverridesByMember={memberOverrides}
-      visibilityContext={{ ...perObject.visibilityContext, isGlobalConfig: false }}
-      allowedKeys={PER_OBJECT_PROCESS_KEYS}
+      visibilityContext={{
+        ...perObject.visibilityContext,
+        isGlobalConfig: false,
+        partKind: editorPartProcessSettingsKind(stateRef.current, target)
+      }}
+      allowedKeys={PER_PART_PROCESS_KEYS}
       baseOverlay={{ ...perObject.globalOverrides, ...objectOverrides }}
       resolveConfig={resolveConfig}
       titlePrefix={tr('editor.dialogs.process-settings.part-title')}

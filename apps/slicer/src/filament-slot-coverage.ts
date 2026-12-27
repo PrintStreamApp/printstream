@@ -4,13 +4,18 @@
  * Owns one invariant, and it is the whole reason this module exists:
  *
  * > **`--load-filaments` carries exactly one entry per project filament slot, or
- * > it is not passed at all. A SHORT list is never emitted.**
+ * > it is not passed at all. A list of another length is never emitted.**
  *
  * BambuStudio sizes its per-filament vectors from the loaded filament count and
  * indexes them by the project's slot ids. Hand it 1 preset for a 2-filament
  * project and it does not error, it broadcasts that preset across every slot, so
  * a PETG slot silently inherits a support filament's 210°C, and the loader then
  * reads out of bounds and segfaults (opaque exit 139; issue #66).
+ *
+ * A list LONGER than the project is as fatal: the loader writes each preset into that slot's place in
+ * arrays sized for the project, and segfaults before it has logged anything but its version (2.9.2,
+ * four presets for a project of one material). A request can map more materials than the project it
+ * names holds, so the project's own count decides and the extra ones are ignored.
  *
  * The list used to be built from whichever presets the REQUEST could resolve to a
  * file, which is not one-per-slot: a slot left on the project's own preset
@@ -79,13 +84,14 @@ export interface FilamentSlotCoverageInput {
 
 /**
  * One preset source per project slot, or `null` when full coverage is impossible
- * (see the invariant above, a short list is never returned).
+ * (see the invariant above, a list of another length is never returned).
  *
  * Returns null for a project with no filament slots at all, which is simply
  * "nothing to load" rather than a failure.
  */
 export async function buildFilamentSlotCoverage(input: FilamentSlotCoverageInput): Promise<FilamentSlotSource[] | null> {
-  const slotCount = Math.max(input.slots.length, input.embeddedPresetNames.length)
+  // The engine counts the project's materials by these names. Unread settings leave only the request.
+  const slotCount = input.embeddedPresetNames.length || input.slots.length
   if (slotCount === 0) return null
 
   // Index the request's slots by their 1-based project filament id rather than by

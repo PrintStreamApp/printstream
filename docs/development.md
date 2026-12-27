@@ -38,12 +38,12 @@ npm run dev:bootstrap   # once per machine
 npm run dev
 ```
 
-The host uses the exact Node/npm pair in `.nvmrc` and `package.json` for the thin launcher (currently Node 22.23.4 and npm 10.9.9). Do not run the install with Node 24/npm 11: the engine check rejects that pair. The image supplies the matching Node 22 runtime, PostgreSQL tooling, and the slicer toolchain. The host bridge uses `ffmpeg` from `PATH` (or `BRIDGE_FFMPEG_PATH`) for camera relay; printer status, library storage, and printing still work when it is absent, but camera streaming does not. `npm run dev:down` removes this checkout's containers and network while preserving its database volume. Run `npm run dev:host -- snapshot` when the primary checkout's current data should become the baseline for new worktrees.
+The host uses the exact Node/npm pair in `.nvmrc` and `package.json` for the thin launcher (currently Node 22.24.0 and npm 10.9.9). Do not run the install with Node 24/npm 11: the engine check rejects that pair. The image supplies the matching Node 22 runtime, PostgreSQL tooling, and the slicer toolchain. The host bridge uses `ffmpeg` from `PATH` (or `BRIDGE_FFMPEG_PATH`) for camera relay; printer status, library storage, and printing still work when it is absent, but camera streaming does not. `npm run dev:down` removes this checkout's containers and network while preserving its database volume. Run `npm run dev:host -- snapshot` when the primary checkout's current data should become the baseline for new worktrees.
 
 If the pinned host runtime is unavailable, install through the pinned container while preserving host ownership:
 
 ```bash
-docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/workspace" --workdir /workspace node:22.23.4-bookworm npm ci
+docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/workspace" --workdir /workspace node:22.24.0-bookworm npm ci
 ```
 
 The root `package.json` lists which dependencies may run their install scripts in `allowScripts`. Approved: Prisma's client, engines and CLI, esbuild, the embedded PostgreSQL binaries, and Devkit (a git dependency, approved unpinned). Denied: fsevents (it ships a prebuilt binary). The pinned npm 10 ignores the field and runs every install script; npm 11 honours it and skips any unlisted script with a warning, so the list takes effect with the move to npm 11. The keys name exact versions, so a bump of an approved package updates its key in the same commit.

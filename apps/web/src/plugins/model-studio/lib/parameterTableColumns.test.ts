@@ -19,7 +19,8 @@ import {
 test('every pickable column is a key an object can actually override', () => {
   // A column outside `PER_OBJECT_PROCESS_KEYS` could only ever repeat the global value on every
   // row, which reads as agreement rather than as a column that cannot work.
-  assert.deepEqual([...PARAMETER_TABLE_AVAILABLE_KEYS], [...PER_OBJECT_PROCESS_KEYS])
+  assert.ok(PARAMETER_TABLE_AVAILABLE_KEYS.every((key) => PER_OBJECT_PROCESS_KEYS.includes(key)))
+  assert.ok(PARAMETER_TABLE_AVAILABLE_KEYS.length < 50, 'short enough to pick from')
 })
 
 test('every default column is pickable and is in the catalogue', () => {

@@ -132,3 +132,8 @@ test('resolveProjectFilamentColorName gates marketing names on a Bambu-branded f
     'Jade White'
   )
 })
+
+test('a spool the printer names only by its product is not labelled with that name twice', () => {
+  const tray = { ...CUSTOM_PLA_WHITE, color: '#F72323', colors: ['#F72323'], trayName: 'PLA Basic', trayInfoIdx: 'GFA00' }
+  assert.equal(filamentIdentityLabel(resolveFilamentIdentity(tray)), 'PLA Basic')
+})

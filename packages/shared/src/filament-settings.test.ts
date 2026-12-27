@@ -6,8 +6,10 @@ import {
   filamentConfigValuesEqual,
   filamentSettingOverridesSchema,
   filamentSettingsCatalog,
+  isFilamentSettingRelevant,
   FILAMENT_SETTING_KEYS,
   isFilamentSettingKey,
+  printerValuesForFilamentOverride,
   resolveFilamentConfigRequestSchema,
   scalarizeFilamentConfig,
   type FilamentConfig
@@ -336,4 +338,31 @@ test('with no preset to diff against, the declared record is taken at its word',
     baselineResolved: false
   })
   assert.deepEqual(resolvedFilamentModifiedKeys(state), ['nozzle_temperature'])
+})
+
+test('settings only newer printers read are offered for those printers alone', () => {
+  for (const key of ['filament_pre_heating_enabled', 'optional_cooling_fan_speed']) assert.ok(key in filamentSettingsCatalog.options, key)
+  assert.equal(isFilamentSettingRelevant('filament_pre_heating_enabled', 'Bambu PLA Basic @BBL P3C'), true)
+  assert.equal(isFilamentSettingRelevant('filament_pre_heating_enabled', 'H2C'), false)
+  // The P3C's two auxiliary fans run together, so it has no separate settings for the left one.
+  assert.equal(isFilamentSettingRelevant('optional_cooling_fan_speed', 'Bambu Lab H3C 0.4 nozzle'), true)
+  assert.equal(isFilamentSettingRelevant('optional_cooling_fan_speed', 'P3C'), false)
+  assert.equal(isFilamentSettingRelevant('optional_cooling_fan_speed', null), false)
+  assert.equal(isFilamentSettingRelevant('nozzle_temperature', null), true)
+})
+
+test('a filament override starts from the printer, nozzle type by nozzle type', () => {
+  const printer = {
+    printer_extruder_variant: ['Direct Drive Standard', 'Direct Drive High Flow'],
+    z_hop: ['0.4', '0.6'],
+    wipe: ['1', 'nil'],
+    use_relative_e_distances: '1'
+  }
+  const both = { filament_extruder_variant: ['Direct Drive High Flow', 'Direct Drive Standard'] }
+  const bowden = { filament_extruder_variant: ['Bowden Standard'] }
+  assert.deepEqual(printerValuesForFilamentOverride('filament_z_hop', both, printer), ['0.6', '0.4'])
+  assert.deepEqual(printerValuesForFilamentOverride('filament_wipe', both, printer), [null, '1'], 'the printer holds nothing for High Flow')
+  assert.deepEqual(printerValuesForFilamentOverride('filament_z_hop', {}, printer), ['0.4'])
+  assert.equal(printerValuesForFilamentOverride('filament_z_hop', bowden, printer), null)
+  assert.equal(printerValuesForFilamentOverride('filament_unknown', {}, printer), null)
 })

@@ -20,6 +20,7 @@ import {
   THREE_MF_PROJECT_SETTINGS_ENTRY,
   THREE_MF_SLICE_INFO_ENTRY,
   applyNozzleAssignmentToProjectSettings,
+  applyNozzleFlowsToProjectSettings,
   clearManualFilamentMapFromModelSettings
 } from '@printstream/shared/three-mf'
 import {
@@ -39,6 +40,7 @@ import {
   type ProcessVariantLayout,
   type ProfileRecord,
   type SceneEdit,
+  type SlicingTarget,
   firstProfileString
 } from '@printstream/shared'
 import { applyClientSliceSettings, type ClientSliceSettingsPass } from './clientSliceSettingsPass'
@@ -89,6 +91,27 @@ export async function applyBakeSettingsPasses(
   if (passes.machineSettingOverrides) {
     await applyMachineOverridesToEntries(output, passes.machineSettingOverrides)
   }
+  if (passes.toolheads) applyNozzleFlowsToEntries(output, edit, passes.toolheads)
+}
+
+/**
+ * Keep the nozzle flows chosen in the dialog in the saved project, as Bambu Studio's project does.
+ * Counterpart of `applyNozzleFlowsToProject` on the api. A changed flow drops the stored purge volumes,
+ * so the session's own are written again after it.
+ */
+function applyNozzleFlowsToEntries(output: Record<string, Uint8Array>, edit: SceneEdit, toolheads: SlicingTarget['toolheads']): void {
+  const entry = output[THREE_MF_PROJECT_SETTINGS_ENTRY]
+  if (!entry?.length) return
+  let settings: ProfileRecord
+  try {
+    settings = JSON.parse(new TextDecoder().decode(entry)) as ProfileRecord
+  } catch {
+    return
+  }
+  const written = applyNozzleFlowsToProjectSettings(settings, toolheads)
+  if (written === settings) return
+  output[THREE_MF_PROJECT_SETTINGS_ENTRY] = new TextEncoder().encode(JSON.stringify(written))
+  reapplyFlushVolumesAfterRetarget(output, edit)
 }
 
 /** What the process pass needs to know about the steps before it. */
@@ -129,6 +152,8 @@ export interface ClientBakeSettingsPasses {
   machineRetarget?: (projectSettings: ProfileRecord) => Promise<MachineRetargetPlan | null>
   /** The user's own printer-setting edits, applied last in the machine domain. */
   machineSettingOverrides?: MachineOverridesPass
+  /** The toolheads being saved for, whose flows the project keeps; last, over the final machine. */
+  toolheads?: SlicingTarget['toolheads']
   /** The material tune dialog's "Save in this 3MF" edits, applied FIRST. See the order note above. */
   filamentSettingOverrides?: FilamentOverridesPass
   /**

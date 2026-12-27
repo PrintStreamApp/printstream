@@ -4,6 +4,7 @@ import type { NozzleRack, NozzleRackSlot } from '@printstream/shared'
 import {
   formatNozzleRackStatus,
   formatNozzleSlotHardware,
+  formatRackTool,
   isNozzleRackChanging,
   summarizeNozzleRack
 } from './nozzleRackHelpers.js'
@@ -12,6 +13,8 @@ function slot(over: Partial<NozzleRackSlot> = {}): NozzleRackSlot {
   return {
     nozzleId: 0,
     onRack: false,
+    address: null,
+    present: true,
     diameter: '0.4',
     typeCode: null,
     material: 'hardened-steel',
@@ -24,6 +27,7 @@ function slot(over: Partial<NozzleRackSlot> = {}): NozzleRackSlot {
 
 function rack(over: Partial<NozzleRack> = {}): NozzleRack {
   return {
+    layout: 'ab',
     status: 'idle',
     position: 'centre',
     replacingFromNozzleId: null,
@@ -34,7 +38,7 @@ function rack(over: Partial<NozzleRack> = {}): NozzleRack {
 }
 
 test('formatNozzleSlotHardware joins diameter, material, and flow', () => {
-  assert.equal(formatNozzleSlotHardware(slot()), '0.4 mm · Hardened steel · High flow')
+  assert.equal(formatNozzleSlotHardware(slot()), '0.4 mm · Hardened steel · High Flow')
   assert.equal(formatNozzleSlotHardware(slot({ material: null, flow: null, diameter: null, typeCode: 'HH01' })), 'HH01')
   assert.equal(formatNozzleSlotHardware(slot({ material: null, flow: null, diameter: null, typeCode: null })), 'Nozzle')
 })
@@ -63,4 +67,11 @@ test('a mid-swap rack reports as changing', () => {
 test('formatNozzleRackStatus produces friendly labels', () => {
   assert.equal(formatNozzleRackStatus('idle'), 'Idle')
   assert.equal(formatNozzleRackStatus('pickHotend'), 'Picking hotend')
+})
+
+test('a tool that is not a hotend goes by its name, whatever size it reports', () => {
+  assert.equal(formatNozzleSlotHardware(slot({ tool: 'cutter' })), 'Cutter')
+  assert.equal(formatNozzleSlotHardware(slot({ tool: 'other', typeCode: 'XX01' })), 'Unknown tool')
+  assert.equal(formatRackTool(slot({ tool: 'nozzle' })), null)
+  assert.equal(formatRackTool(slot()), null, 'no type reported is taken as a hotend')
 })

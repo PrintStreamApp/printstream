@@ -39,6 +39,9 @@ function query(overrides: Partial<FilamentBlacklistQuery> = {}): FilamentBlackli
     nozzleDiameter: null,
     extruderId: null,
     externalSpool: false,
+    amsType: null,
+    amsName: null,
+    scene: 'print',
     hasFilamentSwitch: false,
     calibMode: null,
     usedForSupport: null,
@@ -102,10 +105,8 @@ test('an unknown nozzle flow never matches a flow-constrained rule', () => {
   assert.deepEqual(blacklistProhibitions(unknown), [], 'an unparsed nozzle must not invent an E3D prohibition')
 })
 
-test('an unknown nozzle DIAMETER still matches a diameter-constrained rule', () => {
-  // The opposite of the flow rule above, and deliberately so: Studio guards the diameter filter on
-  // `has_value()`, so the material-level warning still reaches the user when we could not read the
-  // nozzle. Pinned because "make these two consistent" is the obvious wrong refactor.
+test('an unknown nozzle DIAMETER never matches a diameter-constrained rule', () => {
+  // BambuStudio 2.9 reversed this: a rule about one nozzle size cannot be judged without the size.
   const withDiameter = checkFilamentBlacklist(query({
     printerModel: 'H2D',
     filamentName: 'Bambu TPU 85A',
@@ -121,7 +122,7 @@ test('an unknown nozzle DIAMETER still matches a diameter-constrained rule', () 
     externalSpool: true
   }))
   assert.ok(blacklistWarnings(withDiameter).length > 0)
-  assert.deepEqual(withoutDiameter, withDiameter)
+  assert.deepEqual(withoutDiameter.filter((finding) => /0\.4/.test(finding.message)), [])
 })
 
 test('a diameter outside the rule list does not match', () => {
@@ -146,7 +147,7 @@ test('a Bambu-only rule fires for BOTH spellings of the vendor', () => {
       externalSpool: false
     }))
     assert.equal(blacklistProhibitions(findings).length, 1, `${vendor} should match the Bambu-only rule`)
-    assert.equal(blacklistProhibitions(findings)[0]?.message, "AMS does not support 'Bambu Lab PET-CF'.")
+    assert.equal(blacklistProhibitions(findings)[0]?.message, 'PET-CF does not support AMS printing, as filament may break in the bent PTFE tube above the toolhead.')
   }
 })
 
@@ -210,7 +211,7 @@ test('%s is filled from the filament name, or the type where the rule says so', 
   const switchFinding = byName.find((finding) => /Filament Track Switch/.test(finding.message))
   assert.equal(
     switchFinding?.message,
-    'Bambu PLA Silk may fail to load or unload due to the Filament Track Switch. If you wish to continue.'
+    'Bambu PLA Silk may fail to load or unload due to the Filament Track Switch.'
   )
 
   const byType = checkFilamentBlacklist(query({
@@ -253,9 +254,9 @@ test('rules sharing one description collapse to a single finding', () => {
 })
 
 test('a rule that names no printer applies to every printer', () => {
-  // The cold-pull TPU advisory constrains nothing but the type, so it must reach an unknown model.
-  const findings = checkFilamentBlacklist(query({ printerModel: 'unknown', filamentType: 'TPU', externalSpool: true }))
-  assert.ok(findings.some((finding) => /cold pull/.test(finding.message)))
+  // TPU in an AMS names no model, so it must reach an unknown one.
+  const findings = checkFilamentBlacklist(query({ printerModel: 'unknown', filamentType: 'TPU' }))
+  assert.ok(findings.some((finding) => /TPU is not supported by AMS/.test(finding.message)))
 })
 
 test('nothing matches when nothing is known', () => {
@@ -275,7 +276,39 @@ test('the refusal message names the slot and points at the dialog', () => {
   assert.match(message, /confirm the unsupported combination in the print dialog/)
 })
 
-test('external spool tray indexes are 254 and 255', () => {
+test('a material rule can depend on which AMS the spool is in, and names that AMS', () => {
+  const spool = { printerModel: 'H3C', filamentVendor: 'Bambu', filamentType: 'PPA-CF', filamentName: 'Bambu PPA-CF' } as const
+  const inRack = checkFilamentBlacklist(query({ ...spool, amsType: 'ams-3h', amsName: 'AMS-3H' }))
+  assert.deepEqual(blacklistProhibitions(inRack).map((finding) => finding.message), [
+    'PPA-CF filament does not support AMS-3H feeding. Use an external spool instead.'
+  ])
+
+  const inAms2Pro = checkFilamentBlacklist(query({ ...spool, amsType: 'ams-2-pro', amsName: 'AMS A' }))
+  assert.deepEqual(blacklistProhibitions(inAms2Pro).map((finding) => finding.message), [
+    'PPA-CF does not support AMS A printing, as filament may break in the bent PTFE tube above the toolhead.'
+  ])
+})
+
+test('of the rules sharing a group only the highest priority is reported', () => {
+  // The prohibition and the general carbon-fibre caution describe one hazard.
+  const findings = checkFilamentBlacklist(query({
+    printerModel: 'H2D', filamentVendor: 'Bambu', filamentType: 'PET-CF', amsType: 'ams', amsName: 'AMS A'
+  }))
+  assert.equal(blacklistProhibitions(findings).length, 1)
+  assert.ok(!findings.some((finding) => /^Use PET-CF in AMS A/.test(finding.message)))
+})
+
+test('a rule BambuStudio hides from its print page never grades a print', () => {
+  const tpuHotend = { printerModel: 'H3C', filamentType: 'PLA', filamentName: 'Bambu PLA Basic', nozzleFlow: 'tpu-285' } as const
+  const mentionsHotend = (findings: ReturnType<typeof checkFilamentBlacklist>) =>
+    findings.some((finding) => /2\.85 mm TPU hotend/.test(finding.message))
+  assert.ok(mentionsHotend(checkFilamentBlacklist(query({ ...tpuHotend, scene: 'assignment' }))))
+  assert.ok(!mentionsHotend(checkFilamentBlacklist(query({ ...tpuHotend, scene: 'print' }))))
+})
+
+test('external spool tray indexes are 247 to 255', () => {
+  assert.ok(isExternalSpoolTrayIndex(247))
+  assert.ok(!isExternalSpoolTrayIndex(246))
   assert.ok(isExternalSpoolTrayIndex(254))
   assert.ok(isExternalSpoolTrayIndex(255))
   assert.ok(!isExternalSpoolTrayIndex(0))
@@ -300,10 +333,10 @@ test('the generated code map agrees with the app-wide one', () => {
 test('every generated rule carries an action and a description', () => {
   assert.ok(FILAMENT_BLACKLIST_RULES.length > 0)
   for (const rule of FILAMENT_BLACKLIST_RULES) {
-    assert.ok(rule.action === 'prohibition' || rule.action === 'warning')
+    assert.ok(['prohibition', 'critical_warning', 'warning'].includes(rule.action))
     assert.ok(rule.description.length > 0)
     // A `%s` with no substitution would reach a user verbatim; the generator refuses to emit one.
-    if (rule.description.includes('%s')) assert.ok(rule.substitution)
+    assert.equal(rule.substitutions?.length ?? 0, rule.description.split('%s').length - 1, rule.description)
   }
 })
 

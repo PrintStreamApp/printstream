@@ -13,6 +13,7 @@ import {
   ButtonGroup,
   Divider,
   FormControl,
+  FormHelperText,
   FormLabel,
   Input,
   ListItemContent,
@@ -29,8 +30,13 @@ import RestartAltRoundedIcon from '@mui/icons-material/RestartAltRounded'
 import SaveRoundedIcon from '@mui/icons-material/SaveRounded'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  amsTrayIndex,
   checkFilamentBlacklistForAssignment,
   hasBambuRfidTag,
+  MAX_PA_K_VALUE,
+  PRESSURE_ADVANCE_PROFILE_NAME_MAX_LENGTH,
+  slotHasPressureAdvanceNozzle,
+  supportsFilamentWeightEdit,
   getAmsLoadFilamentAvailability,
   getAmsRescanAvailability,
   getAmsUnloadFilamentAvailability,
@@ -47,7 +53,10 @@ import {
 import { ScrollableModalDialog, ScrollableDialogBody } from '../ScrollableDialog'
 import { PrinterMaterialSettings } from '../PrinterMaterialSettings'
 import { SlotMaterialFields } from '../SlotMaterialFields'
-import { slotMaterialDraft, automaticSlotMaterial, genericSlotMaterial, inventorySlotMaterial } from '../../lib/slotMaterialDraft'
+import { amsSlotQuickActionCommand } from '../../lib/amsSlotCommands'
+import { slotMaterialDraft, automaticSlotMaterial, genericSlotMaterial, inventorySlotMaterial, slotMaterialFormChanged } from '../../lib/slotMaterialDraft'
+import { useDiscardChangesPrompt } from '../../hooks/useDiscardChangesPrompt'
+import { useMirroredRef } from '../../hooks/useMirroredRef'
 import { apiFetch } from '../../lib/apiClient'
 import { toast } from '../../lib/toast'
 import { DialogSection } from '../DialogSection'
@@ -56,6 +65,8 @@ import { BackAwareModal as Modal } from '../BackAwareModal'
 import { ColorSwatchPicker } from '../ColorSwatchPicker'
 import { AmsSlotBlacklistNotice } from './AmsSlotBlacklistNotice'
 import { FilamentChangeProgressPanel } from './FilamentChangeProgressPanel'
+import { useFilamentChangeControls } from './useFilamentChangeControls'
+import { SpoolWeightSection } from './SpoolWeightSection'
 import { bambuColorName, bambuMaterialFromPresetName, bambuMaterialFromType } from '../../data/bambuColors'
 import { BAMBU_FILAMENT_PRESETS, BAMBU_FILAMENT_PRESET_GROUPS, filamentTypeDefaults } from '../../data/filamentSetupCatalog'
 import { PluginSlot } from '../../plugin/PluginSlot'
@@ -70,12 +81,29 @@ import {
   isRawTrayCode,
   resolveFilamentColorSwatches,
   resolveFilamentDisplay,
-  filamentColorSwatchesForDisplay
+  filamentColorSwatchesForDisplay,
+  trayColorToSend
 } from '../../lib/filamentColor'
 import { amsCalibrationSlotLabel, amsSlotTitle } from '../../lib/printerTrayMapping'
 import { filamentPresetLabel, normalizeHex } from '../../lib/printersViewHelpers'
+import { findSavedPressureAdvanceProfile, pressureAdvanceDraftProblems, profileWithSameName } from '../../lib/pressureAdvanceProfileDraft'
+import { usePromptDialog } from '../PromptDialogProvider'
 import { usePendingFilamentActionLabel, withDisabledActionReason } from './printerActionHelpers'
 import { trText, useTr } from '../../localization/i18n'
+
+/** A printer files a new profile a moment after it accepts it, so the list is asked for this often, this far apart. */
+const SAVED_PROFILE_LOOKUPS = 3
+const SAVED_PROFILE_LOOKUP_DELAY_MS = 1000
+
+/** Everything the pressure advance window can change, so leaving it can put back what it opened with. */
+interface PressureAdvanceChoice {
+  /** The chosen profile's index, or `default`. */
+  profile: string
+  /** The profile being typed, if one is. */
+  editor: 'idle' | 'create' | 'edit'
+  name: string
+  kValue: string
+}
 
 export function AmsSlotEditModal({
   printerId,
@@ -98,6 +126,7 @@ export function AmsSlotEditModal({
   onClose: () => void
 }) {
   const { tr } = useTr()
+  const { confirm } = usePromptDialog()
   const normalizeSelectedPressureAdvanceProfile = (caliIdx: number | null | undefined): string => (
     caliIdx == null || caliIdx < 0 ? 'default' : String(caliIdx)
   )
@@ -122,16 +151,25 @@ export function AmsSlotEditModal({
   const [libraryMaterialType, setLibraryMaterialType] = useState<string | null>(null)
   const [librarySpoolLabel, setLibrarySpoolLabel] = useState<string | null>(null)
   const [selectedPaProfile, setSelectedPaProfile] = useState<string>(normalizeSelectedPressureAdvanceProfile(slot.caliIdx))
-  const [paEditorMode, setPaEditorMode] = useState<'idle' | 'create' | 'edit'>('idle')
-  const [newPaProfileKValue, setNewPaProfileKValue] = useState<string>(slot.k != null ? slot.k.toFixed(3) : '')
+  const paEditorModeRef = useRef<PressureAdvanceChoice['editor']>('idle')
+  const [paEditorMode, setPaEditorMode] = useMirroredRef<PressureAdvanceChoice['editor']>(paEditorModeRef, 'idle')
+  const [newPaProfileKValue, setNewPaProfileKValue] = useState<string>('')
   const [newPaProfileName, setNewPaProfileName] = useState<string>('')
+  /** What the open profile editor started with; typing back to it is no change. */
+  const [paDraftStart, setPaDraftStart] = useState({ name: '', kValue: '' })
   const compatibilityProblem = slotMaterialCompatibilityError(materialIdentity.filamentType, type, trayInfoIdx)
   const compatibilityError = compatibilityProblem ? trText(compatibilityProblem) : null
+  const [original] = useState({ type, trayInfoIdx, color })
+  const [weightUnsent, setWeightUnsent] = useState(false)
+  const confirmDiscard = useDiscardChangesPrompt()
   const [error, setError] = useState<string | null>(null)
   const [pendingFilamentActionLabel, setPendingFilamentActionLabel] = usePendingFilamentActionLabel(status)
+  const filamentChangeControls = useFilamentChangeControls(printerId)
   // The pressure-advance + calibration surface lives behind a button in its own dialog to keep the
   // main slot dialog uncluttered for people who never touch it.
   const [tuningOpen, setTuningOpen] = useState(false)
+  /** The choice as the window opened: what Cancel goes back to. */
+  const [tuningStart, setTuningStart] = useState<PressureAdvanceChoice | null>(null)
 
   /** Derive nozzle temp range from the selected filament type / preset. */
   const tempsForCurrentType = () => {
@@ -153,6 +191,19 @@ export function AmsSlotEditModal({
     return printerPressureAdvanceProfilesResponseSchema.parse(response)
   }
 
+  /** The profile that was just saved, once the printer lists it, or null when it never does. */
+  const awaitSavedPressureAdvanceProfile = async (saved: Parameters<typeof findSavedPressureAdvanceProfile>[1]) => {
+    for (let attempt = 1; attempt <= SAVED_PROFILE_LOOKUPS; attempt += 1) {
+      const { profiles } = await fetchPressureAdvanceProfiles()
+      const found = findSavedPressureAdvanceProfile(profiles, saved)
+      if (found) return found
+      if (attempt < SAVED_PROFILE_LOOKUPS) {
+        await new Promise((resolve) => setTimeout(resolve, SAVED_PROFILE_LOOKUP_DELAY_MS))
+      }
+    }
+    return null
+  }
+
   const applySelectedPressureAdvanceProfile = async (profileId: string) => {
     await apiFetch(`/api/printers/${printerId}/command`, {
       method: 'POST',
@@ -169,8 +220,8 @@ export function AmsSlotEditModal({
   const resetPressureAdvanceEditor = useCallback(() => {
     setPaEditorMode('idle')
     setNewPaProfileName('')
-    setNewPaProfileKValue(slot.k != null ? slot.k.toFixed(3) : '')
-  }, [slot.k])
+    setNewPaProfileKValue('')
+  }, [setPaEditorMode])
 
   const send = useMutation({
     mutationFn: async () => {
@@ -179,7 +230,7 @@ export function AmsSlotEditModal({
       // Skip setAmsSlot in that case so we never overwrite the detected spool.
       if (!isBambuSpool) {
         if (compatibilityError) throw new Error(compatibilityError)
-        const trayColor = color.replace('#', '').padEnd(8, 'F').slice(0, 8).toUpperCase()
+        const trayColor = trayColorToSend(color, slot)
         const { tempMin, tempMax } = tempsForCurrentType()
         await apiFetch(`/api/printers/${printerId}/command`, {
           method: 'POST',
@@ -199,30 +250,12 @@ export function AmsSlotEditModal({
       let profileToApply = selectedPaProfile
       if (canManagePressureAdvanceProfiles) {
         if (paEditorMode !== 'idle') {
-          const parsed = Number(newPaProfileKValue)
-          if (!Number.isFinite(parsed)) {
-            throw new Error(tr('ams.pressure-advance.k-value-number'))
-          }
-
-          const trimmedProfileName = newPaProfileName.trim()
-          if (trimmedProfileName === '') {
-            throw new Error(tr('ams.pressure-advance.name-required'))
-          }
-
-          if (paEditorMode === 'edit' && selectedSavedPaProfile) {
-            await apiFetch(`/api/printers/${printerId}/command`, {
-              method: 'POST',
-              body: {
-                type: 'deleteAmsPressureAdvanceProfile',
-                amsId: unit.unitId,
-                slotId: slot.slot,
-                caliIdx: selectedSavedPaProfile.caliIdx,
-                filamentId: selectedSavedPaProfile.filamentId,
-                nozzleDiameter: selectedSavedPaProfile.nozzleDiameter ?? '0.4',
-                extruderId: 0
-              } satisfies Extract<PrinterCommand, { type: 'deleteAmsPressureAdvanceProfile' }>
-            })
-          }
+          const profileName = newPaProfileName.trim()
+          const kValue = Number(newPaProfileKValue)
+          // Saved over the edited profile, or over the one whose name a new profile takes.
+          const replaced = isEditingPressureAdvanceProfile
+            ? selectedSavedPaProfile
+            : profileWithSameName(profileName, pressureAdvanceProfiles, null)
 
           await apiFetch(`/api/printers/${printerId}/command`, {
             method: 'POST',
@@ -230,24 +263,22 @@ export function AmsSlotEditModal({
               type: 'createAmsPressureAdvanceProfile',
               amsId: unit.unitId,
               slotId: slot.slot,
-              kValue: parsed,
+              kValue,
               filamentId: trayInfoIdx,
-              settingId: selectedSavedPaProfile?.settingId ?? '',
-              profileName: trimmedProfileName,
-              nozzleDiameter: selectedSavedPaProfile?.nozzleDiameter ?? '0.4',
-              extruderId: 0
+              settingId: (replaced ?? selectedSavedPaProfile)?.settingId ?? '',
+              profileName,
+              nozzleDiameter: (replaced ?? selectedSavedPaProfile)?.nozzleDiameter ?? '0.4',
+              extruderId: 0,
+              ...(replaced ? { replaces: { caliIdx: replaced.caliIdx, nozzleId: replaced.nozzleId, nCoef: replaced.nCoef } } : {})
             } satisfies Extract<PrinterCommand, { type: 'createAmsPressureAdvanceProfile' }>
           })
 
-          const refreshedProfiles = await fetchPressureAdvanceProfiles()
-          const createdProfile = [...refreshedProfiles.profiles]
-            .sort((left, right) => right.caliIdx - left.caliIdx)
-            .find((profile) => {
-              const profileName = profile.name?.trim() ?? ''
-              return profile.filamentId === trayInfoIdx
-                && profileName === trimmedProfileName
-                && Math.abs(profile.kValue - parsed) < 0.0005
-            })
+          const createdProfile = await awaitSavedPressureAdvanceProfile({
+            filamentId: trayInfoIdx,
+            name: profileName,
+            kValue,
+            replacedCaliIdx: replaced?.caliIdx ?? null
+          })
 
           if (!createdProfile) {
             throw new Error(tr('ams.pressure-advance.saved-not-found'))
@@ -273,7 +304,11 @@ export function AmsSlotEditModal({
       // printer reads offline until its next report.
       onClose()
     },
-    onError: (err: Error) => setError(err.message)
+    onError: async (err: Error) => {
+      setError(err.message)
+      // The printer may have stored the profile all the same, so show what it has now.
+      if (paEditorMode !== 'idle') await queryClient.invalidateQueries({ queryKey: pressureAdvanceProfilesQueryKey })
+    }
   })
 
   const resetSlot = useMutation({
@@ -292,13 +327,7 @@ export function AmsSlotEditModal({
     mutationFn: () =>
       apiFetch(`/api/printers/${printerId}/command`, {
         method: 'POST',
-        body: {
-          type: 'loadAmsFilament',
-          amsId: unit.unitId,
-          slotId: slot.slot,
-          extruderId: unit.nozzleId ?? undefined,
-          nozzleTemp: defaultNozzleTemp
-        }
+        body: amsSlotQuickActionCommand('load', unit, slot, status)
       }),
     onSuccess: () => {
       setError(null)
@@ -312,13 +341,7 @@ export function AmsSlotEditModal({
     mutationFn: () =>
       apiFetch(`/api/printers/${printerId}/command`, {
         method: 'POST',
-        body: {
-          type: 'unloadAmsFilament',
-          amsId: unit.unitId,
-          slotId: slot.slot,
-          extruderId: unit.nozzleId ?? undefined,
-          nozzleTemp: defaultNozzleTemp
-        }
+        body: amsSlotQuickActionCommand('unload', unit, slot, status)
       }),
     onSuccess: () => {
       setError(null)
@@ -328,47 +351,83 @@ export function AmsSlotEditModal({
     onError: (err: Error) => setError(err.message)
   })
 
+  // On a nozzle rack a profile belongs to the slot's own hotend. When the printer has not said
+  // which one that is, the profile controls are left out instead of showing the API's refusal.
+  const pressureAdvanceNozzleKnown = slotHasPressureAdvanceNozzle(status, amsTrayIndex(unit.type, unit.unitId, slot.slot))
   const pressureAdvanceProfilesQueryKey = ['printer-pressure-advance-profiles', printerId, unit.unitId, slot.slot, trayInfoIdx] as const
   const pressureAdvanceProfilesQuery = useQuery({
     queryKey: pressureAdvanceProfilesQueryKey,
     // Pressure advance (flow dynamics / K-value) calibration applies to Bambu
     // RFID spools too, not just custom filament: the only requirement is a
     // known filament id to scope the profiles to.
-    enabled: trayInfoIdx !== '',
+    enabled: trayInfoIdx !== '' && pressureAdvanceNozzleKnown,
     queryFn: fetchPressureAdvanceProfiles
   })
   const pressureAdvanceProfiles: PrinterPressureAdvanceProfile[] = pressureAdvanceProfilesQuery.data?.profiles ?? []
-  const canManagePressureAdvanceProfiles = trayInfoIdx !== ''
+  const canManagePressureAdvanceProfiles = trayInfoIdx !== '' && pressureAdvanceNozzleKnown
   const selectedSavedPaProfile = selectedPaProfile === 'default'
     ? null
     : pressureAdvanceProfiles.find((profile) => String(profile.caliIdx) === selectedPaProfile) ?? null
   const isEditingPressureAdvanceProfile = paEditorMode === 'edit'
   const selectedPaProfileExists = selectedPaProfile === 'default'
     || pressureAdvanceProfiles.some((profile) => String(profile.caliIdx) === selectedPaProfile)
-  const isPressureAdvanceDraftValid = newPaProfileName.trim() !== '' && Number.isFinite(Number(newPaProfileKValue))
+  // The slot can use a profile the list leaves out: the printer did not answer, or it filed the profile
+  // under another nozzle. Saving then leaves that choice alone, so it must not block the other fields.
+  const keepsUnlistedPaProfile = !selectedPaProfileExists
+    && trayInfoIdx === (slot.trayInfoIdx ?? '')
+    && selectedPaProfile === normalizeSelectedPressureAdvanceProfile(slot.caliIdx)
+  // A detected spool has no other field to save.
+  const isPaSelectionSavable = selectedPaProfileExists || paEditorMode !== 'idle' || (keepsUnlistedPaProfile && !isBambuSpool)
+  const paDraftProblems = pressureAdvanceDraftProblems(
+    { name: newPaProfileName, kValue: newPaProfileKValue },
+    pressureAdvanceProfiles,
+    isEditingPressureAdvanceProfile ? selectedSavedPaProfile?.caliIdx ?? null : null
+  )
+  const isPressureAdvanceDraftValid = paDraftProblems.name === null && paDraftProblems.kValue === null
+  const isPaDraftUsable = paEditorMode === 'idle' || isPressureAdvanceDraftValid
 
   const pressureAdvanceProfileLabel = (profile: Pick<PrinterPressureAdvanceProfile, 'caliIdx' | 'kValue' | 'name'>) => {
     const profileName = profile.name && profile.name.trim() !== '' ? profile.name : tr('ams.pressure-advance.unnamed-profile', { index: profile.caliIdx })
     return tr('ams.pressure-advance.profile-option', { name: profileName, k: profile.kValue.toFixed(3) })
   }
 
+  /** The name and K value a draft still needs, in words. An empty field only says so through its hint. */
+  const paNameProblemText = paDraftProblems.name === 'too-long'
+    ? tr('ams.pressure-advance.name-too-long', { max: PRESSURE_ADVANCE_PROFILE_NAME_MAX_LENGTH })
+    : paDraftProblems.name === 'taken' ? tr('ams.pressure-advance.name-taken') : null
+  const paKValueProblemText = paDraftProblems.kValue === 'out-of-range'
+    ? tr('ams.pressure-advance.k-value-range', { max: MAX_PA_K_VALUE })
+    : null
+
+  /** What Save is going to do with the choice made in the profile dialog, which has no Save of its own. */
+  const pendingPaChangeText = (() => {
+    if (paEditorMode !== 'idle') {
+      return isPressureAdvanceDraftValid
+        ? tr('ams.pressure-advance.pending-draft', { name: newPaProfileName.trim() })
+        : tr('ams.pressure-advance.pending-incomplete')
+    }
+    if (!selectedPaProfileExists || trayInfoIdx !== (slot.trayInfoIdx ?? '')) return null
+    if (selectedPaProfile === normalizeSelectedPressureAdvanceProfile(slot.caliIdx)) return null
+    return tr('ams.pressure-advance.pending-selection', {
+      name: selectedSavedPaProfile ? pressureAdvanceProfileLabel(selectedSavedPaProfile) : tr('ams.pressure-advance.default')
+    })
+  })()
+
   const autoSelectedPaTarget = useRef<string | null>(null)
+  const paFilament = useRef(trayInfoIdx)
   useEffect(() => {
+    const filamentChanged = paFilament.current !== trayInfoIdx
+    paFilament.current = trayInfoIdx
+    // A live update must not take a half-typed profile away, or move it onto another one.
+    if (!filamentChanged && paEditorModeRef.current !== 'idle') return
     autoSelectedPaTarget.current = null
+    resetPressureAdvanceEditor()
     setSelectedPaProfile(
       trayInfoIdx === (slot.trayInfoIdx ?? '')
         ? normalizeSelectedPressureAdvanceProfile(slot.caliIdx)
         : 'default'
     )
-  }, [slot.caliIdx, slot.trayInfoIdx, trayInfoIdx])
-
-  useEffect(() => {
-    setNewPaProfileKValue(slot.k != null ? slot.k.toFixed(3) : '')
-  }, [slot.k])
-
-  useEffect(() => {
-    resetPressureAdvanceEditor()
-  }, [resetPressureAdvanceEditor, trayInfoIdx])
+  }, [slot.caliIdx, slot.trayInfoIdx, trayInfoIdx, resetPressureAdvanceEditor])
 
   const deletePressureAdvanceProfile = useMutation({
     mutationFn: () => {
@@ -384,7 +443,8 @@ export function AmsSlotEditModal({
           caliIdx: selectedSavedPaProfile.caliIdx,
           filamentId: selectedSavedPaProfile.filamentId,
           nozzleDiameter: selectedSavedPaProfile.nozzleDiameter ?? '0.4',
-          extruderId: 0
+          extruderId: 0,
+          nozzleId: selectedSavedPaProfile.nozzleId
         } satisfies Extract<PrinterCommand, { type: 'deleteAmsPressureAdvanceProfile' }>
       })
     },
@@ -392,27 +452,112 @@ export function AmsSlotEditModal({
       setError(null)
       setSelectedPaProfile('default')
       resetPressureAdvanceEditor()
+      // The deleted profile is nothing Cancel could go back to.
+      setTuningStart({ profile: 'default', editor: 'idle', name: '', kValue: '' })
       // Live updates deliver the slot's state; see the save above for why it is not refreshed.
       await queryClient.invalidateQueries({ queryKey: pressureAdvanceProfilesQueryKey })
     },
     onError: (err: Error) => setError(err.message)
   })
 
+  /** A deleted profile is gone from the printer for good, for every slot that uses it. */
+  const requestDeletePressureAdvanceProfile = async () => {
+    if (!selectedSavedPaProfile) return
+    const confirmed = await confirm({
+      title: tr('ams.pressure-advance.delete-title'),
+      description: tr('ams.pressure-advance.delete-description', { name: pressureAdvanceProfileLabel(selectedSavedPaProfile) }),
+      confirmLabel: tr('ams.pressure-advance.delete-confirm'),
+      color: 'danger'
+    })
+    if (confirmed) deletePressureAdvanceProfile.mutate()
+  }
+
+  /** Save, after asking when a new profile would replace a stored one of the same name. */
+  const requestSave = async () => {
+    // Saving closes the dialog, and does not include the weight, which has its own button.
+    if (weightUnsent && !await confirmDiscard(tr('ams.slot.weight.unsent'))) return
+    const replaced = paEditorMode === 'create'
+      ? profileWithSameName(newPaProfileName, pressureAdvanceProfiles, null)
+      : null
+    if (replaced) {
+      const confirmed = await confirm({
+        title: tr('ams.pressure-advance.replace-title'),
+        description: tr('ams.pressure-advance.replace-description', { name: pressureAdvanceProfileLabel(replaced) }),
+        confirmLabel: tr('ams.pressure-advance.replace-confirm'),
+        color: 'warning'
+      })
+      if (!confirmed) return
+    }
+    send.mutate()
+  }
+
+  const openPressureAdvanceEditor = (mode: 'create' | 'edit', draft: { name: string; kValue: string }) => {
+    setPaEditorMode(mode)
+    setPaDraftStart(draft)
+    setNewPaProfileName(draft.name)
+    setNewPaProfileKValue(draft.kValue)
+  }
+
   const startCreatingPressureAdvanceProfile = () => {
-    setPaEditorMode('create')
-    setNewPaProfileName('')
-    setNewPaProfileKValue(slot.k != null ? slot.k.toFixed(3) : '')
+    openPressureAdvanceEditor('create', { name: '', kValue: slot.k != null ? slot.k.toFixed(3) : '' })
   }
 
   const startEditingPressureAdvanceProfile = () => {
     if (!selectedSavedPaProfile) return
-    setPaEditorMode('edit')
-    setNewPaProfileName(selectedSavedPaProfile.name?.trim() || tr('ams.pressure-advance.unnamed-profile', { index: selectedSavedPaProfile.caliIdx }))
-    setNewPaProfileKValue(selectedSavedPaProfile.kValue.toFixed(3))
+    openPressureAdvanceEditor('edit', {
+      name: selectedSavedPaProfile.name?.trim() || tr('ams.pressure-advance.unnamed-profile', { index: selectedSavedPaProfile.caliIdx }),
+      kValue: selectedSavedPaProfile.kValue.toFixed(3)
+    })
   }
 
   const cancelEditingPressureAdvanceProfile = () => {
     resetPressureAdvanceEditor()
+  }
+
+  const openTuning = () => {
+    setTuningStart({ profile: selectedPaProfile, editor: paEditorMode, name: newPaProfileName, kValue: newPaProfileKValue })
+    setTuningOpen(true)
+  }
+
+  const paEditorChanged = (() => {
+    if (!tuningStart) return false
+    // An editor opened in this visit counts once something is typed in it.
+    const start = tuningStart.editor === 'idle' && paEditorMode !== 'idle'
+      ? { ...paDraftStart, editor: paEditorMode }
+      : tuningStart
+    return paEditorMode !== start.editor || newPaProfileName !== start.name || newPaProfileKValue !== start.kValue
+  })()
+  /** Whether this visit to the pressure advance window changed anything that Done would keep. */
+  const tuningChanged = tuningStart !== null && (selectedPaProfile !== tuningStart.profile || paEditorChanged)
+
+  /** Leave the pressure advance window without keeping what was changed in it, after asking. */
+  const requestCancelTuning = async () => {
+    if (tuningChanged && !await confirmDiscard()) return
+    if (tuningStart) {
+      setSelectedPaProfile(tuningStart.profile)
+      setPaEditorMode(tuningStart.editor)
+      setNewPaProfileName(tuningStart.name)
+      setNewPaProfileKValue(tuningStart.kValue)
+    }
+    setTuningOpen(false)
+  }
+
+  // A detected spool reports its own material. A picked library spool counts even when it looks the
+  // same: saving is what files it with the slot.
+  const materialChanged = !isBambuSpool && (manualIdentity === false || slotMaterialFormChanged(
+    { ...original, identity: slotMaterialDraft({ ...slot, spool: trackedIdentity }) },
+    { type, trayInfoIdx, color, identity: materialIdentity }
+  ))
+
+  /** True when nothing would be lost, or the user agrees to lose it. */
+  const mayDiscard = async () => {
+    if (materialChanged || pendingPaChangeText !== null) return confirmDiscard()
+    return !weightUnsent || confirmDiscard(tr('ams.slot.weight.unsent'))
+  }
+
+  /** Every way out of the dialog. It stays open while a save is on its way to the printer. */
+  const requestClose = async () => {
+    if (!send.isPending && await mayDiscard()) onClose()
   }
 
   const rescan = useMutation({
@@ -431,12 +576,14 @@ export function AmsSlotEditModal({
     onError: (err: Error) => toast.error(err.message)
   })
 
-  const requestRescan = () => {
+  const requestRescan = async () => {
+    if (!await mayDiscard()) return
     rescan.mutate()
     onClose()
   }
 
-  const requestResetSlot = () => {
+  const requestResetSlot = async () => {
+    if (!await mayDiscard()) return
     resetSlot.mutate()
     onClose()
   }
@@ -534,8 +681,8 @@ export function AmsSlotEditModal({
   const detectedFilament = resolveFilamentDisplay(slot)
   const detectedPresetLabel = filamentPresetLabel(slot.trayInfoIdx, detectedFilament.material, slot.filamentType, { trayUuid: slot.trayUuid })
   const detectedColorName = detectedFilament.name
-  const detectedHeaderBg = filamentBackground(detectedFilament.colors, slot.color, 'var(--joy-palette-neutral-700)')
-  const detectedHeaderFg = filamentTextColor(detectedFilament.colors, slot.color, 'var(--joy-palette-text-primary)')
+  const detectedHeaderBg = filamentBackground(detectedFilament.colors, slot.color, 'var(--joy-palette-neutral-700)', slot.opacity)
+  const detectedHeaderFg = filamentTextColor(detectedFilament.colors, slot.color, 'var(--joy-palette-text-primary)', slot.opacity)
   const showDetectedTrayName = Boolean(
     slot.trayName
     && slot.trayName !== slot.filamentType
@@ -556,9 +703,9 @@ export function AmsSlotEditModal({
     : commonFilamentColorName(normalizedColor) ?? (!selectedBambuPreset ? bambuColorName(normalizedColor, swatchMaterial) : null)
 
   return (
-    <Modal open onClose={onClose}>
+    <Modal open onClose={() => void requestClose()}>
       <ScrollableModalDialog sx={{ maxWidth: 420, width: '100%', gap: 0 }}>
-        <ModalClose />
+        <ModalClose disabled={send.isPending} />
         <Typography level="h4">{amsSlotTitle(unit.unitId, slot.slot)}</Typography>
         <ScrollableDialogBody>
         <Typography level="body-sm" textColor="text.tertiary">
@@ -737,12 +884,17 @@ export function AmsSlotEditModal({
             variant="soft"
             color="neutral"
             fullWidth
-            onClick={() => setTuningOpen(true)}
+            onClick={openTuning}
           >
             {tr('ams.pressure-advance.open')}
           </Button>
+          {pendingPaChangeText && (
+            <Typography level="body-xs" color={isPaDraftUsable ? undefined : 'warning'}>
+              {pendingPaChangeText}
+            </Typography>
+          )}
 
-          <Modal open={tuningOpen} onClose={() => setTuningOpen(false)}>
+          <Modal open={tuningOpen} onClose={() => void requestCancelTuning()}>
             <ModalDialog sx={{ maxWidth: 480, width: '100%', maxHeight: '90dvh', overflow: 'auto' }}>
               <ModalClose />
               <Typography level="h4">{tr('ams.pressure-advance.title')}</Typography>
@@ -763,7 +915,7 @@ export function AmsSlotEditModal({
                     label: amsCalibrationSlotLabel(unit.unitId, slot.slot, slot.filamentType)
                   }}
                 />
-          <DialogSection
+          {pressureAdvanceNozzleKnown && <DialogSection
             title={tr('ams.pressure-advance.studio-profile-title')}
             description={tr('ams.pressure-advance.studio-profile-description')}
           >
@@ -777,8 +929,12 @@ export function AmsSlotEditModal({
                   <FormLabel>{tr('ams.pressure-advance.selected-profile')}</FormLabel>
                   <Select
                     value={selectedPaProfile}
+                    placeholder={keepsUnlistedPaProfile && !pressureAdvanceProfilesQuery.isLoading
+                      ? tr('ams.pressure-advance.unlisted-profile', { index: selectedPaProfile })
+                      : undefined}
                     onChange={(_event, value) => value && setSelectedPaProfile(value)}
-                    disabled={!canManagePressureAdvanceProfiles || pressureAdvanceProfilesQuery.isLoading || deletePressureAdvanceProfile.isPending}
+                    // An open editor belongs to the selected profile, so the selection stays put until it closes.
+                    disabled={!canManagePressureAdvanceProfiles || paEditorMode !== 'idle' || pressureAdvanceProfilesQuery.isLoading || deletePressureAdvanceProfile.isPending}
                     renderValue={(option) => (
                       <Typography level="body-sm" noWrap title={typeof option?.label === 'string' ? option.label : undefined}>
                         {option?.label ?? tr('ams.pressure-advance.default')}
@@ -810,25 +966,32 @@ export function AmsSlotEditModal({
                   )}
                   {canManagePressureAdvanceProfiles && (
                     <ButtonGroup size="sm" variant="soft" color="neutral" sx={{ alignSelf: 'flex-start', mt: 1 }}>
-                      <Button disabled={deletePressureAdvanceProfile.isPending || send.isPending} onClick={startCreatingPressureAdvanceProfile}>
+                      <Button disabled={paEditorMode !== 'idle' || deletePressureAdvanceProfile.isPending || send.isPending} onClick={startCreatingPressureAdvanceProfile}>
                         {tr('ams.pressure-advance.new')}
                       </Button>
                       <Button
-                        disabled={!selectedSavedPaProfile || deletePressureAdvanceProfile.isPending || send.isPending}
+                        disabled={!selectedSavedPaProfile || paEditorMode !== 'idle' || deletePressureAdvanceProfile.isPending || send.isPending}
                         onClick={startEditingPressureAdvanceProfile}
                       >
                         {tr('common.edit')}
                       </Button>
                       <Button
                         color="danger"
-                        disabled={!selectedSavedPaProfile || send.isPending}
+                        disabled={!selectedSavedPaProfile || paEditorMode !== 'idle' || send.isPending}
                         loading={deletePressureAdvanceProfile.isPending}
-                        onClick={() => deletePressureAdvanceProfile.mutate()}
+                        onClick={() => void requestDeletePressureAdvanceProfile()}
                       >
                         {tr('common.delete')}
                       </Button>
                     </ButtonGroup>
                   )}
+                  {paEditorMode === 'idle' && pendingPaChangeText && (
+                    <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
+                      {tr('ams.pressure-advance.save-applies')}
+                    </Typography>
+                  )}
+                  {/* The delete runs from this dialog, which covers the slot dialog's own error line. */}
+                  {error && <Typography level="body-xs" color="danger" sx={{ mt: 0.5 }}>{error}</Typography>}
                   {pressureAdvanceProfilesQuery.isLoading && (
                     <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
                       {tr('ams.pressure-advance.loading')}
@@ -848,47 +1011,75 @@ export function AmsSlotEditModal({
                 {paEditorMode !== 'idle' && (
                   <>
                     <Divider />
-                    <FormControl>
-                      <FormLabel>{isEditingPressureAdvanceProfile ? tr('ams.pressure-advance.edit-profile') : tr('ams.pressure-advance.new-profile')}</FormLabel>
+                    <Typography level="title-sm">
+                      {isEditingPressureAdvanceProfile ? tr('ams.pressure-advance.edit-profile') : tr('ams.pressure-advance.new-profile')}
+                    </Typography>
+                    <FormControl error={paNameProblemText !== null}>
+                      <FormLabel>{tr('ams.pressure-advance.name')}</FormLabel>
                       <Input
                         value={newPaProfileName}
                         onChange={(event) => setNewPaProfileName(event.target.value)}
                         placeholder={tr('ams.pressure-advance.name-placeholder')}
                         disabled={!canManagePressureAdvanceProfiles || deletePressureAdvanceProfile.isPending || send.isPending}
                       />
+                      {paNameProblemText && <FormHelperText>{paNameProblemText}</FormHelperText>}
+                    </FormControl>
+                    <FormControl error={paKValueProblemText !== null}>
+                      <FormLabel>{tr('ams.pressure-advance.k-value')}</FormLabel>
                       <Input
                         type="number"
                         value={newPaProfileKValue}
                         onChange={(event) => setNewPaProfileKValue(event.target.value)}
                         placeholder={slot.k != null ? slot.k.toFixed(3) : '0.020'}
-                        slotProps={{ input: { step: 0.001, min: 0, max: 2 } }}
+                        slotProps={{ input: { step: 0.001, min: 0, max: MAX_PA_K_VALUE } }}
                         disabled={!canManagePressureAdvanceProfiles || deletePressureAdvanceProfile.isPending || send.isPending}
                       />
-                      <Button
-                        size="sm"
-                        variant="plain"
-                        sx={{ alignSelf: 'flex-end' }}
-                        disabled={send.isPending || deletePressureAdvanceProfile.isPending}
-                        onClick={cancelEditingPressureAdvanceProfile}
-                      >
-                        {isEditingPressureAdvanceProfile ? tr('ams.pressure-advance.cancel-edit') : tr('ams.pressure-advance.cancel-new')}
-                      </Button>
-                      <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
-                        {isEditingPressureAdvanceProfile
-                          ? tr('ams.pressure-advance.save-replaces')
-                          : tr('ams.pressure-advance.save-creates')}
-                      </Typography>
+                      {paKValueProblemText && <FormHelperText>{paKValueProblemText}</FormHelperText>}
                     </FormControl>
+                    <Typography level="body-xs" textColor="text.tertiary">
+                      {isEditingPressureAdvanceProfile
+                        ? tr('ams.pressure-advance.save-replaces')
+                        : tr('ams.pressure-advance.save-creates')}
+                    </Typography>
+                    <Button
+                      size="sm"
+                      variant="plain"
+                      sx={{ alignSelf: 'flex-end' }}
+                      disabled={send.isPending || deletePressureAdvanceProfile.isPending}
+                      onClick={cancelEditingPressureAdvanceProfile}
+                    >
+                      {isEditingPressureAdvanceProfile ? tr('ams.pressure-advance.cancel-edit') : tr('ams.pressure-advance.cancel-new')}
+                    </Button>
                   </>
                 )}
               </Stack>
-            </DialogSection>
-                <Stack direction="row" justifyContent="flex-end" sx={{ pt: 0.5 }}>
-                  <Button variant="plain" color="neutral" onClick={() => setTuningOpen(false)}>{tr('common.close')}</Button>
+            </DialogSection>}
+                <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 0.5 }}>
+                  <Button variant="plain" color="neutral" onClick={() => void requestCancelTuning()}>
+                    {tuningChanged ? tr('common.cancel') : tr('common.close')}
+                  </Button>
+                  {/* Done keeps the choice for the slot dialog's Save, the only one that writes to the printer. */}
+                  {tuningChanged && withDisabledActionReason(
+                    <Button disabled={!isPaDraftUsable} onClick={() => setTuningOpen(false)}>{tr('common.done')}</Button>,
+                    isPaDraftUsable ? null : tr('ams.pressure-advance.pending-incomplete')
+                  )}
                 </Stack>
               </Stack>
             </ModalDialog>
           </Modal>
+
+          {hasFilament && supportsFilamentWeightEdit(printerModel) && (
+            <SpoolWeightSection
+              printerId={printerId}
+              printerModel={printerModel}
+              status={status}
+              amsId={unit.unitId}
+              slotId={slot.slot}
+              remainPercent={slot.remainPercent}
+              totalWeightGrams={slot.totalWeightGrams}
+              onUnsentChange={setWeightUnsent}
+            />
+          )}
 
           <DialogSection
             title={tr('filament.section.actions')}
@@ -930,7 +1121,7 @@ export function AmsSlotEditModal({
                   { fill: true }
                 )}
               </ButtonGroup>
-              <FilamentChangeProgressPanel status={status} pendingActionLabel={pendingFilamentActionLabel} />
+              <FilamentChangeProgressPanel status={status} printerModel={printerModel} pendingActionLabel={pendingFilamentActionLabel} {...filamentChangeControls} />
             </Stack>
           </DialogSection>
 
@@ -944,8 +1135,8 @@ export function AmsSlotEditModal({
                 startDecorator={<RefreshRoundedIcon />}
                 fullWidth
                 loading={rescan.isPending || rescanActive}
-                disabled={!rescanAvailability.allowed}
-                onClick={requestRescan}
+                disabled={send.isPending || !rescanAvailability.allowed}
+                onClick={() => void requestRescan()}
               >
                 {tr('ams.slot.rescan')}
               </Button>,
@@ -959,7 +1150,8 @@ export function AmsSlotEditModal({
                 startDecorator={<RestartAltRoundedIcon />}
                 fullWidth
                 loading={resetSlot.isPending}
-                onClick={requestResetSlot}
+                disabled={send.isPending}
+                onClick={() => void requestResetSlot()}
               >
                 {tr('filament.action.reset-slot')}
               </Button>
@@ -968,14 +1160,14 @@ export function AmsSlotEditModal({
           </DialogSection>
           <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 1 }}>
             <Stack direction="row" spacing={1}>
-              <Button variant="plain" onClick={onClose}>
+              <Button variant="plain" disabled={send.isPending} onClick={() => void requestClose()}>
                 {isBambuSpool ? tr('common.close') : tr('common.cancel')}
               </Button>
               <Button
                 loading={send.isPending}
-                disabled={(!isBambuSpool && Boolean(compatibilityError)) || deletePressureAdvanceProfile.isPending || (paEditorMode !== 'idle' && !isPressureAdvanceDraftValid) || (canManagePressureAdvanceProfiles && !selectedPaProfileExists && paEditorMode === 'idle')}
+                disabled={(!isBambuSpool && Boolean(compatibilityError)) || deletePressureAdvanceProfile.isPending || !isPaDraftUsable || (canManagePressureAdvanceProfiles && !isPaSelectionSavable)}
                 startDecorator={<SaveRoundedIcon />}
-                onClick={() => send.mutate()}
+                onClick={() => void requestSave()}
               >
                 {isBambuSpool ? tr('ams.slot.save-profile') : tr('common.save')}
               </Button>

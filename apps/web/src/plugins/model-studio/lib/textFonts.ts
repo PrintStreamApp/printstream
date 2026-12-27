@@ -6,8 +6,9 @@
  * exposes no outline data to script at all.
  *
  * The bundled faces are DejaVu subsets built by `scripts/dev/generate-text-tool-fonts.mjs` and
- * served from `public/`, so they cost nothing until the tool is opened. They deliberately cover
- * Latin-1 and common punctuation only; anything beyond that is what "load your own font" is for.
+ * served from `public/`, each fetched when a text first uses it. They deliberately cover the Latin,
+ * Greek and Cyrillic letters of the European languages and common punctuation only; anything beyond that is what "load your own font" is for, and
+ * the panel names the characters a font lacks (`missingCharacters` in `textLayout.ts`).
  *
  * Parsed fonts are cached for the session because parsing is pure work on bytes that never change,
  * and re-parsing on every keystroke of the text field would be absurd.
@@ -58,28 +59,86 @@ export function bundledFace(family: string, bold: boolean, italic: boolean): Tex
     ?? null
 }
 
+/**
+ * The face a family and weight resolve to: a face the user loaded under that family name, else the
+ * bundled cut. Null when the family is neither.
+ */
+export function textFaceFor(
+  family: string,
+  bold: boolean,
+  italic: boolean,
+  userFaces: readonly TextFontFace[]
+): TextFontFace | null {
+  return userFaces.find((face) => face.family === family) ?? bundledFace(family, bold, italic)
+}
+
 /** Whether a family ships the requested cut, so the UI can disable a checkbox that would do nothing. */
 export function hasBundledCut(family: string, bold: boolean, italic: boolean): boolean {
   return BUNDLED_FONTS.some((face) => face.family === family && face.bold === bold && face.italic === italic)
 }
 
 const parsed = new Map<string, Font>()
+/**
+ * Faces loaded from the user's files, by id. Kept for as long as the page is open, so a text made
+ * with one finds it again however often the editor or the tool is closed in between.
+ */
+const userFaces = new Map<string, TextFontFace>()
+
+/** The faces the user has loaded so far, in the order they were loaded. */
+export function loadedUserFaces(): TextFontFace[] {
+  return [...userFaces.values()]
+}
+
+/** Can a text in this family be built here: is it bundled, or has its font file been loaded? */
+export function isFontFamilyAvailable(family: string): boolean {
+  return BUNDLED_FAMILIES.includes(family) || loadedUserFaces().some((face) => face.family === family)
+}
+
+/** Units per em of every bundled face. They are all cuts of DejaVu, which is drawn on 2048. */
+export const BUNDLED_UNITS_PER_EM = 2048
+
+/**
+ * Units per em of the face a family and weight resolve to, without waiting for a download.
+ *
+ * A saved line gap is stored in font units and the panel edits millimetres, so reopening text has
+ * to convert before any font has been fetched. A face parsed this session answers for itself; a
+ * bundled face not yet fetched answers with the bundled constant, which a test checks against the
+ * shipped files.
+ */
+export function unitsPerEmForFamily(family: string, bold: boolean, italic: boolean): number {
+  const face = textFaceFor(family, bold, italic, loadedUserFaces())
+  return (face ? parsed.get(face.id)?.unitsPerEm : undefined) ?? BUNDLED_UNITS_PER_EM
+}
+
+/** Units per em of one resolved face; the bundled constant until its file has been parsed. */
+export function unitsPerEmForFace(face: TextFontFace): number {
+  return parsed.get(face.id)?.unitsPerEm ?? BUNDLED_UNITS_PER_EM
+}
 
 /** Parse font bytes, throwing a message worth showing rather than opentype's internal one. */
 function parseFont(bytes: ArrayBuffer, label: string): Font {
   try {
     return opentype.parse(bytes)
-  } catch (error) {
+  } catch {
     throw new Error(tr('editor.text.font-parse-failed', { family: label }))
   }
 }
 
-/** Load and parse a bundled face, memoized for the session. */
-export async function loadBundledFont(face: TextFontFace, signal?: AbortSignal): Promise<Font> {
+/** Bundled faces on their way, by id, so the panel and the geometry asking at once fetch one file. */
+const loading = new Map<string, Promise<Font>>()
+
+/** Load and parse a bundled face, memoized for the session. A failed load can be tried again. */
+export async function loadBundledFont(face: TextFontFace): Promise<Font> {
   const cached = parsed.get(face.id)
   if (cached) return cached
+  const pending = loading.get(face.id) ?? fetchBundledFont(face).finally(() => { loading.delete(face.id) })
+  loading.set(face.id, pending)
+  return pending
+}
+
+async function fetchBundledFont(face: TextFontFace): Promise<Font> {
   if (!face.url) throw new Error(tr('editor.text.font-not-bundled', { family: face.family }))
-  const response = await fetch(face.url, { signal })
+  const response = await fetch(face.url)
   if (!response.ok) throw new Error(tr('editor.text.font-load-failed', { family: face.family, status: response.status }))
   const font = parseFont(await response.arrayBuffer(), face.family)
   parsed.set(face.id, font)
@@ -102,7 +161,9 @@ export async function loadUserFont(file: File): Promise<TextFontFace> {
     ?? font.names.macintosh?.fontFamily?.en
     ?? font.names.unicode?.fontFamily?.en
     ?? file.name.replace(/\.[^.]+$/, '')
-  return { id, family, bold: false, italic: false }
+  const face: TextFontFace = { id, family, bold: false, italic: false }
+  userFaces.set(id, face)
+  return face
 }
 
 /** A face already parsed this session, bundled or user-loaded. */

@@ -100,3 +100,43 @@ test('the editor writer resolves nozzle ids independently for each plate', () =>
   const index = buildThreeMfIndex(xml, applyNozzleAssignmentToProjectSettings(projectSettings, filaments), new Map(), new Map())
   assert.deepEqual(index.plates.map((p) => p.filaments.map((f) => f.nozzleId)), [[0, 1], [0, 1]])
 })
+
+test('a grouping counts as made by hand only when a plate or the project says Manual', () => {
+  const byHand = (modelSettingsXml: string | null, settings: Record<string, unknown> = {}) => buildThreeMfIndex(
+    null, JSON.stringify({ ...JSON.parse(projectSettings), ...settings }), new Map(), new Map(), null, modelSettingsXml
+  ).filamentGroupingByHand
+  const plateMode = (...modes: string[]) => `<config>${modes.map((mode, index) =>
+    `<plate><metadata key="plater_id" value="${index + 1}"/><metadata key="filament_map_mode" value="${mode}"/></plate>`
+  ).join('')}</config>`
+
+  assert.equal(byHand(plateMode('Auto For Flush')), false, 'a recorded nozzle is then only the last result')
+  assert.equal(byHand(plateMode('Auto For Flush', 'Manual')), true)
+  assert.equal(byHand(plateMode('Nozzle Manual')), true)
+  assert.equal(byHand(null), false)
+  assert.equal(byHand(null, { filament_map_mode: 'Manual' }), true)
+  assert.equal(byHand(plateMode('Auto For Match'), { filament_map_mode: 'Manual' }), true, 'a save here records it on the project')
+})
+
+test('a sliced filament carries the flow of its nozzle and whether it is printed on its own', () => {
+  const sliceInfo = '<config><plate><metadata key="index" value="1"/>'
+    + '<filament id="1" type="PLA" used_g="1" nozzle_diameter="0.40" volume_type="High Flow" directly_used="true"/>'
+    + '<filament id="2" type="PLA" used_g="1" nozzle_diameter="0.40" volume_type="Hybrid" directly_used="false"/>'
+    + '<filament id="3" type="PLA" used_g="1"/>'
+    + '</plate></config>'
+  const filaments = buildThreeMfIndex(sliceInfo, projectSettings, new Map(), new Map()).plates[0]?.filaments ?? []
+  assert.deepEqual(filaments.map((f) => [f.nozzleFlow, f.directlyUsed]), [['high', true], [undefined, false], [undefined, undefined]])
+})
+
+// On an H2C a "Nozzle Manual" project's `filament_nozzle_map` counts hotends of the rack. Read as
+// an extruder, hotend 3 named a nozzle the printer does not have and the grouping was dropped.
+test('a Nozzle Manual project on a two-extruder rack printer names each filament\'s extruder', () => {
+  const settings = JSON.stringify({
+    filament_type: ['PLA', 'PLA', 'PLA'], filament_colour: ['#111111', '#222222', '#333333'],
+    physical_extruder_map: ['1', '0'], filament_map_mode: 'Nozzle Manual',
+    filament_map: ['1', '2', '2'], filament_nozzle_map: ['0', '3', '5']
+  })
+  const index = buildThreeMfIndex(null, settings, new Map(), new Map())
+  assert.equal(index.filamentGroupingByHand, true)
+  // Extruder 1 is the left nozzle (runtime 1), extruder 2 the right one (runtime 0).
+  assert.deepEqual(index.projectFilaments.map((filament) => filament.nozzleId), [1, 0, 0])
+})

@@ -9,10 +9,11 @@ import {
   getPrinterPrintStartOptions,
   isDirectPrintableFileName,
   PRINTS_DISPATCH_PERMISSION,
-  printerModelHasDualNozzles,
+  printerModelHasMultipleExternalSpools,
   printFromLibrarySchema,
   printStartOptionSelectionSchema,
   type LibraryFile,
+  type LocalizedText,
   type PrinterStatus,
   text
 } from '@printstream/shared'
@@ -28,7 +29,8 @@ import {
   normalizePrintStartOptionsForPrinter,
   printDispatcher
 } from '../lib/print-dispatcher.js'
-import { assertLibraryPrintCompatibilityForIndex } from '../lib/print-filament-compatibility.js'
+import { assertLibraryPrintCompatibilityForIndex, assertPrintTraysUsable } from '../lib/print-filament-compatibility.js'
+import { printStartNeeds, printStartRefusal } from '../lib/print-start-checks.js'
 import { printGuards } from '../lib/print-guards.js'
 import { startTrackedPrintJob } from '../lib/print-job-recorder.js'
 import { printerManager } from '../lib/printer-manager.js'
@@ -98,6 +100,7 @@ export function registerLibraryReprintRoute(
     const blocked = printGuards.evaluate({ printerId: printer.id, source: 'reprint' })
     if (blocked) throw conflict(blocked.reason ?? text('error.printing.blocked-by-plugin'))
     printDispatcher.assertNoActiveDispatchForPrinter(printer.id)
+    printDispatcher.assertPrinterAllowsPrintStart(printer.id)
 
     const sourceKind = getPrintSourceKind(file.name)
     let index: ParsedThreeMfIndex | null = null
@@ -123,6 +126,14 @@ export function registerLibraryReprintRoute(
         allowBlacklistedFilament: parsed.data.allowBlacklistedFilament,
         currentPlateType: parsed.data.currentPlateType,
         currentNozzleDiameters: parsed.data.currentNozzleDiameters
+      })
+    } else {
+      assertPrintTraysUsable(null, {
+        plate: parsed.data.plate,
+        printerModel: printer.model,
+        printerStatus: printerManager.getStatus(printer.id),
+        amsMapping: parsed.data.amsMapping,
+        isProject: false
       })
     }
 
@@ -162,9 +173,20 @@ export function registerLibraryReprintRoute(
       externalFilamentChangeAssist: normalizedOptions.externalFilamentChangeAssist,
       useAms: parsed.data.useAms,
       amsMapping: parsed.data.amsMapping,
-      dualNozzles: printerModelHasDualNozzles(printer.model)
+      multipleExternalSpools: printerModelHasMultipleExternalSpools(printer.model)
     })
-    const trackedJobId = await startTrackedPrintJob({
+    const startNeeds = printStartNeeds({
+      printerModel: printer.model,
+      index,
+      plate: parsed.data.plate,
+      amsMapping: parsed.data.amsMapping,
+      isProject: sourceKind === '3mf',
+      savedNozzleDiameters: parsed.data.currentNozzleDiameters
+    })
+    // The rack and the slots are looked at once more in the call that publishes: the checks above ran
+    // before the file was read and the job recorded.
+    let lateRefusal: LocalizedText | null = null
+    const trackedJobId = await printDispatcher.startWhileReserved(printer.id, () => startTrackedPrintJob({
       printerId: printer.id,
       jobName: target.subtaskName,
       fileName: file.name,
@@ -184,8 +206,12 @@ export function registerLibraryReprintRoute(
         printOptions: printStartOptionSelectionSchema.parse(parsed.data),
         calibrationOption: null
       },
-      publish: () => printerManager.publishCommand(printer.id, { print: printPayload })
-    })
+      publish: () => {
+        lateRefusal = printStartRefusal(startNeeds, printerManager.getStatus(printer.id))
+        return lateRefusal ? 'refused' : printerManager.publishCommand(printer.id, { print: printPayload })
+      }
+    }))
+    if (lateRefusal) throw conflict(lateRefusal)
     if (!trackedJobId) throw badRequest(text('error.printers.command-not-delivered'))
     annotateRequestAuditLog(request, {
       action: 'reprint-print',

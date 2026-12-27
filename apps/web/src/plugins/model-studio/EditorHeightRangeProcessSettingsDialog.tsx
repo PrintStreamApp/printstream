@@ -3,7 +3,7 @@
  * Layer height and material stay in the range editor as the authoritative inputs.
  */
 import type { MutableRefObject } from 'react'
-import { PER_OBJECT_PROCESS_KEYS } from '@printstream/shared'
+import { PER_PART_PROCESS_KEYS } from '@printstream/shared'
 import type { ProcessSettingsDialogProps } from '../../components/ProcessSettingsDialog'
 import type { SliceSettingsController } from '../../components/library/SliceSettingsPanel'
 import { LazyProcessSettingsDialog } from './LazyProcessSettingsDialog'
@@ -11,12 +11,9 @@ import { useTr } from '../../localization/i18n'
 import { applyEditorHeightRangeSettings } from './lib/editorHeightRangeSettings'
 import { effectiveHeightRanges, type EditorHeightRange, type EditorState } from './lib/editorModel'
 
-// Bambu's band reader requires layer_height, which the range editor owns inline. Flush-into
-// changes an entire object's wipe behavior and is not a per-band setting. Keep this the same
-// curated process subset as the object gear beyond those exclusions.
-const HEIGHT_RANGE_TUNABLE_KEYS = PER_OBJECT_PROCESS_KEYS.filter(
-  (key) => key !== 'layer_height' && !key.startsWith('flush_into_')
-)
+// A band changes how its layers print, so it takes what a part takes. Layer height is an object's
+// setting, and the range editor owns a band's own one inline.
+const HEIGHT_RANGE_TUNABLE_KEYS = PER_PART_PROCESS_KEYS
 
 interface EditorHeightRangeProcessSettingsDialogProps {
   target: { key: string; objectId: number; name: string }

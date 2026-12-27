@@ -35,14 +35,19 @@ import type {
   SlicingPresetSummary,
   ThreeMfProjectFilament
 } from '@printstream/shared'
-import { createSlicingJobSchema } from '@printstream/shared'
+import { amsBackupGroupKey, createSlicingJobSchema, plainFilamentType } from '@printstream/shared'
 import {
   externalSpoolLabelText,
+  printerExternalSpoolLabelText,
+  isExternalTrayIndex,
+  nozzleDiameterIssueLabel,
+  nozzleIssueSpecLabel,
+  nozzleMismatchCause,
+  rackSizesLabel,
   amsTrayIndex,
   effectiveAmsNozzleId,
   expandMixedFilamentIds,
   fallbackPlateNumber,
-  formatNozzleDiameterLabel,
   getPrinterControlCapabilities,
   isAmsHtUnitId,
   isDualReachableAmsUnit,
@@ -56,6 +61,7 @@ import { amsSlotBadge, amsUnitName, type PrinterTrayGroup as PrinterTrayGroupBas
 import { type LibrarySort, type LibraryViewMode } from '../components/LibraryBrowser'
 import { joinClauses, tr, trText } from '../localization/i18n'
 import { localizedNozzleLabel } from './nozzleLabel'
+import { spoolChoiceWarnings } from './spoolChoiceWarnings'
 import { plateTypeDisplayLabel } from './slicingPresetMatching'
 
 export const LIBRARY_PAGE_SIZE_OPTIONS = [25, 50, 100] as const
@@ -274,13 +280,26 @@ export function formatPlateTypeIssue(issue: PlateTypeMismatchIssue): string {
 }
 
 export function formatNozzleDiameterIssue(issue: NozzleDiameterCompatibilityIssue, nozzleCount?: number | null): string {
-  const nozzleLabel = localizedNozzleLabel(issue.extruderId, 'long', nozzleCount) ?? tr('library.print.required-nozzle')
-  const required = formatNozzleDiameterLabel(issue.requiredDiameter) ?? issue.requiredDiameter
+  const label = nozzleDiameterIssueLabel(issue, nozzleCount)
+  const nozzleLabel = label ? trText(label) : tr('library.print.required-nozzle')
+  // A flow mismatch names size and flow on both sides; a size mismatch names the sizes alone.
+  const specLabel = (diameter: string, flow: typeof issue.requiredFlow) => {
+    const label = nozzleIssueSpecLabel(diameter, flow)
+    return typeof label === 'string' ? label : trText(label)
+  }
+  const required = specLabel(issue.requiredDiameter, issue.requiredFlow)
   if (!issue.selectedDiameter) {
     return tr('library.print.nozzle-issue-unknown', { nozzle: nozzleLabel, required })
   }
-  const selected = formatNozzleDiameterLabel(issue.selectedDiameter) ?? issue.selectedDiameter
-  return tr('library.print.nozzle-issue', { nozzle: nozzleLabel, required, selected })
+  const cause = nozzleMismatchCause(issue)
+  if (cause === 'rackHotendSize') {
+    return tr('error.print.rack-size-issue', { nozzle: nozzleLabel, required, sizes: rackSizesLabel(issue) })
+  }
+  const selected = specLabel(issue.selectedDiameter, issue.selectedFlow)
+  // A hotend is fitted, not set: there is no saved size to correct for it.
+  return cause === 'printerNozzleSize'
+    ? tr('library.print.nozzle-issue', { nozzle: nozzleLabel, required, selected })
+    : tr('library.print.nozzle-issue-fitted', { nozzle: nozzleLabel, required, selected })
 }
 
 export function filamentsForMapping(
@@ -335,20 +354,25 @@ export function trayHasUnknownSpool(tray: Pick<PrinterTrayOption, 'filamentType'
   return !trayHasLoadedFilament(tray) && tray.occupied === true
 }
 
+/**
+ * Every slot a print can feed from, by unit. The external spools come last, as in BambuStudio's slot
+ * picker: an H3C has nine of them, mostly empty, which would push its AMS slots out of sight.
+ */
 export function buildPrinterTrayGroups(status: PrinterStatus | undefined): PrinterTrayGroup[] {
+  if (!status) return []
   const groups: PrinterTrayGroup[] = []
-  if (!status) return groups
+  const external: PrinterTrayGroup[] = []
   const nozzleCount = status.nozzles.length > 0 ? status.nozzles.length : null
   if (status.externalSpools.length > 0) {
-    groups.push({
+    external.push({
       key: 'external',
       label: tr('spools.location.external'),
       trays: status.externalSpools.map((spool) => ({
         mappingValue: spool.amsId,
         key: `external-${spool.amsId}`,
         kind: 'external',
-        label: externalSpoolLabel(spool, status.externalSpools.length),
-        badgeLabel: externalSpoolLabel(spool, status.externalSpools.length),
+        label: trText(printerExternalSpoolLabelText(status, spool.amsId)),
+        badgeLabel: trText(printerExternalSpoolLabelText(status, spool.amsId)),
         groupLabel: tr('spools.location.external'),
         color: spool.color,
         colors: spool.colors,
@@ -357,6 +381,7 @@ export function buildPrinterTrayGroups(status: PrinterStatus | undefined): Print
         trayInfoIdx: spool.trayInfoIdx,
         remainPercent: spool.remainPercent,
         trayUuid: spool.trayUuid,
+        backupGroup: amsBackupGroupKey(status, { amsId: spool.amsId, slotId: 0 }),
         nozzleId: spool.nozzleId
       }))
     })
@@ -375,7 +400,8 @@ export function buildPrinterTrayGroups(status: PrinterStatus | undefined): Print
         groupLabel,
         isDualReachableAmsUnit(unit)
           ? tr('library.print.track-switch-input', { input: String(unit.switchInput) })
-          : localizedNozzleLabel(unitNozzleId, 'long', nozzleCount)
+          // With one nozzle its name is only "Nozzle", which tells no unit from another.
+          : nozzleCount === 1 ? null : localizedNozzleLabel(unitNozzleId, 'long', nozzleCount)
       ].filter(Boolean).join(' · '),
       trays: unit.slots.map((slot) => ({
         mappingValue: amsTrayIndex(unit.type, unit.unitId, slot.slot),
@@ -391,6 +417,7 @@ export function buildPrinterTrayGroups(status: PrinterStatus | undefined): Print
         trayInfoIdx: slot.trayInfoIdx,
         remainPercent: slot.remainPercent,
         trayUuid: slot.trayUuid,
+        backupGroup: amsBackupGroupKey(status, { amsId: unit.unitId, slotId: slot.slot }),
         nozzleId: unitNozzleId,
         occupied: slot.occupied ?? null,
         amsUnitId: unit.unitId,
@@ -399,7 +426,7 @@ export function buildPrinterTrayGroups(status: PrinterStatus | undefined): Print
       }))
     })
   }
-  return groups
+  return [...groups, ...external]
 }
 
 /**
@@ -426,7 +453,7 @@ export function printerHasSelectableTrays(status: PrinterStatus | undefined): bo
 }
 
 export function isExternalSpoolMappingValue(value: number): boolean {
-  return value === VIRTUAL_TRAY_MAIN_ID || value === VIRTUAL_TRAY_DEPUTY_ID
+  return isExternalTrayIndex(value)
 }
 
 /** Whether any filament shown for the selected plate will print from an external spool. */
@@ -452,6 +479,12 @@ export function externalSpoolLabel(spool: ExternalSpool, spoolCount: number): st
   return trText(externalSpoolLabelText(spool.amsId, spoolCount))
 }
 
+/** What a sliced material is called beside its slot: its preset, or its type when the file names none. */
+export function requiredMaterialLabel(filament: Pick<ThreeMfProjectFilament, 'filamentName' | 'filamentType'>, colorLabel: string | null): string {
+  const material = filament.filamentName ?? (filament.filamentType && plainFilamentType(filament.filamentType))
+  return [material || 'filament', colorLabel].filter(Boolean).join(' \u00b7 ')
+}
+
 export function formatCompatibilityIssue(issue: FilamentCompatibilityIssue, nozzleCount?: number | null): string {
   const subject = tr('library.print.issue-subject', { id: issue.filamentId, filament: issue.requiredFilamentName ?? issue.requiredFilamentType ?? tr('library.print.issue-subject-fallback') })
   // The web's own trays carry the picker's label; catalog text (from shared code) renders here.
@@ -464,7 +497,7 @@ export function formatCompatibilityIssue(issue: FilamentCompatibilityIssue, nozz
     parts.push(tr('library.print.issue-type', {
       tray: trayLabel,
       selected: issue.selectedFilamentType ?? tr('library.print.issue-unknown-material'),
-      required: issue.requiredFilamentType ?? tr('library.print.issue-sliced-material')
+      required: issue.requiredFilamentType ? plainFilamentType(issue.requiredFilamentType) : tr('library.print.issue-sliced-material')
     }))
   }
   if (issue.nozzleMismatch) {
@@ -484,34 +517,16 @@ export function getSelectedTrayWarningMessages(input: {
   filaments: ThreeMfProjectFilament[]
   status: PrinterStatus | undefined
 }): string[] {
-  const warnings = new Set<string>()
-  let hasAms = false
-  let hasExternal = false
-
-  for (const filament of input.filaments) {
-    const mappingValue = input.mapping[filament.id - 1]
-    if (typeof mappingValue !== 'number' || mappingValue < 0) continue
-    const tray = input.trayByMappingValue.get(mappingValue)
-    if (!tray) continue
-    hasAms = hasAms || tray.kind === 'ams'
-    hasExternal = hasExternal || tray.kind === 'external'
-    if (!tray.filamentType && !tray.trayInfoIdx) {
-      warnings.add(tr('library.print.unknown-tray-details'))
-    }
-  }
-
-  if (hasAms && hasExternal) {
-    warnings.add(tr('library.print.mixed-trays'))
-  }
+  const warnings = spoolChoiceWarnings(input)
   if (input.status?.sdCardPresent === false) {
     // Without storage the FTPS upload fails after a long, opaque "Dispatch failed",
     // so surface it while the user is still choosing the printer. Subsumes the
     // former timelapse-specific storage note (no storage blocks the whole print,
     // not just timelapse).
-    warnings.add(tr('library.print.no-storage'))
+    warnings.push(tr('library.print.no-storage'))
   }
 
-  return Array.from(warnings)
+  return warnings
 }
 
 export function resolvePrinterNozzleCount(printer: Printer, status: PrinterStatus | undefined): number | null {

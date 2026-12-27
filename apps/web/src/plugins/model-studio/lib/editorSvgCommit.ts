@@ -2,18 +2,16 @@
  * Stages and commits one SVG tool action. Preparation, refusal, and all geometry staging finish
  * before a history checkpoint or live state mutation. EditorView supplies its current scene and
  * UI callbacks; this module owns the three artwork paths: re-edit, hosted part, standalone object.
+ * Importing as coloured regions is a fourth gesture with its own module, dispatched from here.
  */
 import { tr, trText } from '../../../localization/i18n'
 import * as THREE from 'three'
 import { extractErrorMessage, text, type LocalizedText } from '@printstream/shared'
-import type { SvgToolValue } from '../SvgToolPanel'
-import { printableMeshBox, rotorOf } from '../editorGeometry'
 import { toast } from '../../../lib/toast'
-import { addedPartDropPosition, soupSize } from './addedParts'
+import { PLAIN_PLACEMENT, placeOnModel } from './artworkPlacement'
 import type { EditorImportStore } from './editorImportStore'
 import {
   addedPartHostId,
-  instanceFromStagedImport,
   planSvgReextrude,
   stagedFootprint,
   svgArtworkParts,
@@ -22,10 +20,15 @@ import {
 } from './editorModel'
 import { applyEditorSvgReextrude } from './editorSvgReextrudeCommit'
 import { prepareSvgReextrudeSafety } from './editorSvgReextrudeSafety'
-import { appendEditorSvgParts, stageEditorSvgPieces, storeEditorSvgSource } from './editorSvgPartCommit'
-import { prepareSvgArtwork } from './svgArtworkPreparation'
-import { svgObjectFrameShift, type ParsedSvg } from './svgGeometry'
-import { triangleSoupToBinaryStl } from './meshCut'
+import { commitEditorSvgColorRegions } from './editorSvgColorRegionCommit'
+import { appendEditorSvgParts, stageEditorSvgPieces } from './editorSvgPartCommit'
+import { meshesOfParts } from './grabbedPartMeshes'
+import { stagePartsOnlyObject } from './partsOnlyObject'
+import type { SourceColorMaterial } from './sourceColorImport'
+import { standaloneArtwork } from './standaloneArtwork'
+import { artworkBaseName, prepareSvgArtwork } from './svgArtworkPreparation'
+import type { ParsedSvg } from './svgGeometry'
+import type { SvgToolValue } from './svgToolValue'
 
 interface SvgReeditTarget {
   entryPath: string
@@ -46,17 +49,30 @@ export interface EditorSvgCommitOptions {
   groupByKey: ReadonlyMap<string, THREE.Group>
   importStore: EditorImportStore
   projectFilamentCount: () => number
+  /** The project's materials with their colours, for matching coloured regions to them. */
+  projectMaterials: () => readonly SourceColorMaterial[]
   recordHistory: () => void
   addInstance: (
     instance: EditorInstance,
     footprint: ReturnType<typeof stagedFootprint>,
     options: { recordHistory: false }
   ) => boolean
+  /** Keep the tool open on artwork now on a model, so it can be dragged and changed there. */
+  keepEditing: (artwork: { entryPath: string; hostId: number }) => void
   publishBakedState: (state: EditorState) => void
   refreshAddedPartMeshes: () => void
+  /** Measure the object before its artwork changes; the returned function puts it back on the bed. */
+  watchArtworkHost: (group: THREE.Group) => () => void
   regenerateThumbnail: () => void
   closeTool: () => void
   setImporting: (busy: boolean) => void
+}
+
+/** The mesh of one saved part in its own space, or null when it is not drawn. */
+export function savedPartBox(group: THREE.Object3D, partIndex: number): THREE.Box3 | null {
+  const [mesh] = meshesOfParts(group, [{ kind: 'baked', partIndex }])
+  const position = mesh?.geometry.getAttribute('position')
+  return position ? new THREE.Box3().setFromBufferAttribute(position as THREE.BufferAttribute) : null
 }
 
 type PreparedSvgArtwork = NonNullable<ReturnType<typeof prepareSvgArtwork>>
@@ -68,6 +84,14 @@ export async function commitEditorSvgArtwork(options: EditorSvgCommitOptions): P
 
   options.setImporting(true)
   try {
+    // Regions are never a re-edit: they carry no artwork record to reopen. The flag outlives the
+    // file it was ticked for, so it only counts while this artwork has colours to offer, which is
+    // also the only time the panel shows it.
+    if (options.settings.colorRegions && !options.reedit && artwork.colorLoops.length > 0) {
+      await commitEditorSvgColorRegions(options)
+      return
+    }
+
     const state = options.stateRef.current
     const prepared = prepareSvgArtwork({
       artwork,
@@ -112,22 +136,20 @@ async function reextrudeArtwork(
   state: EditorState,
   reedit: SvgReeditTarget
 ): Promise<void> {
-  const { soups, split, partName } = prepared
+  const { soups, split, partName, entryPath } = prepared
   // The artwork's own host wins over whichever object is now selected.
   const artworkHost = state.plates.flatMap((entry) => entry.instances)
     .find((entry) => addedPartHostId(entry) === reedit.hostId) ?? null
   const artworkGroup = artworkHost ? options.groupByKey.get(artworkHost.key) : null
-  const dropPosition = artworkHost && artworkGroup
-    ? addedPartDropPosition(
-      options.settings.operation,
-      printableMeshBox(artworkGroup),
-      soupSize(soups[0]!.soup),
-      (point) => rotorOf(artworkGroup).worldToLocal(point)
-    )
-    : new THREE.Vector3()
+  // An object that is the artwork has nothing else to print, so its pieces stay printed parts. The
+  // tool may still hold the operation of an artwork that was open before.
+  const operation = standaloneArtwork(state, artworkHost) ? 'normal_part' : options.settings.operation
+  const landed = artworkGroup
+    ? placeOnModel(artworkGroup, soups, operation, options.settings.thickness)
+    : { soups, placement: PLAIN_PLACEMENT() }
   const survivors = svgArtworkParts(state, reedit.hostId, reedit.entryPath)
   const plan = planSvgReextrude(survivors, soups.map((piece) => piece.index), split)
-  const safety = prepareSvgReextrudeSafety(state, reedit.hostId, options.settings.operation, plan)
+  const safety = prepareSvgReextrudeSafety(state, reedit.hostId, operation, plan)
   if (safety.refused) {
     toast.error(tr('editor.svg.nothing-left'))
     return
@@ -135,21 +157,33 @@ async function reextrudeArtwork(
 
   const staged = await stageEditorSvgPieces(options.importStore, soups, partName)
   options.recordHistory()
+  const settleHost = artworkGroup ? options.watchArtworkHost(artworkGroup) : null
   const result = applyEditorSvgReextrude({
     state,
     hostId: reedit.hostId,
-    operation: options.settings.operation,
+    operation,
+    thickness: options.settings.thickness,
     prepared,
     plan,
     safety,
     stagedPieces: staged,
-    dropPosition,
+    dropPlacement: landed.placement,
+    savedPartBox: (partIndex) => artworkGroup ? savedPartBox(artworkGroup, partIndex) : null,
     fallbackFilamentId: artworkHost?.filamentId ?? 1
   })
-  if (result.bakedStateChanged) options.publishBakedState(state)
+  if (result.bakedStateChanged) {
+    options.publishBakedState(state)
+    // The viewport drops the replaced parts with its next render, and they must not be measured below.
+    if (artworkGroup) {
+      const replaced = [...safety.removedBaked].map((partIndex) => ({ kind: 'baked', partIndex }) as const)
+      for (const mesh of meshesOfParts(artworkGroup, replaced)) mesh.removeFromParent()
+    }
+  }
   options.refreshAddedPartMeshes()
+  settleHost?.()
   options.regenerateThumbnail()
-  options.closeTool()
+  if (entryPath) options.keepEditing({ entryPath, hostId: reedit.hostId })
+  else options.closeTool()
   toast.success(trText(svgUpdateSummaryText(result)))
 }
 
@@ -165,7 +199,7 @@ export function svgUpdateSummaryText(result: { replacedCount: number; addedCount
   return text('editor.svg.update-summary', { changes })
 }
 
-/** Add every SVG shape beside one selected model at a shared artwork origin. */
+/** Put every SVG shape on the surface of the selected model at a shared artwork origin. */
 async function addHostedArtwork(
   options: EditorSvgCommitOptions,
   prepared: PreparedSvgArtwork,
@@ -174,69 +208,72 @@ async function addHostedArtwork(
   group: THREE.Group,
   hostId: number
 ): Promise<void> {
-  const { soups, split, partName } = prepared
-  const rotor = rotorOf(group)
-  rotor.updateWorldMatrix(true, false)
-  const position = addedPartDropPosition(
-    options.settings.operation,
-    printableMeshBox(group),
-    soupSize(soups[0]!.soup),
-    (point) => rotor.worldToLocal(point)
-  )
+  const { split, partName, entryPath } = prepared
+  const { operation, thickness } = options.settings
+  const { soups, placement } = placeOnModel(group, prepared.soups, operation, thickness)
   const staged = await stageEditorSvgPieces(options.importStore, soups, partName)
   options.recordHistory()
   appendEditorSvgParts({
     state, hostId, prepared, stagedPieces: staged,
-    operation: options.settings.operation, filamentId: instance.filamentId, position
+    operation, filamentId: instance.filamentId, placement
   })
   options.refreshAddedPartMeshes()
   options.regenerateThumbnail()
-  options.closeTool()
+  // Without stored artwork there is nothing for the tool to stay open on.
+  if (entryPath) options.keepEditing({ entryPath, hostId })
+  else options.closeTool()
   toast.success(split ? tr('editor.svg.added-parts', { count: soups.length }) : tr('editor.svg.added-as-part'))
 }
 
-/** Make the largest SVG shape the body and attach the remaining shapes after all staging. */
+/**
+ * Make the artwork an object of its own, standing on the bed.
+ *
+ * Its shapes are the object's parts, exactly as they are on a model, so their records are saved and
+ * the tool reopens them after a save as before it.
+ */
 async function addStandaloneArtwork(
   options: EditorSvgCommitOptions,
   prepared: PreparedSvgArtwork
 ): Promise<void> {
-  const ordered = [...prepared.soups].sort((a, b) => b.coverage - a.coverage)
-  const body = ordered[0]!
-  const frame = svgObjectFrameShift(body.soup)
-  const stagedBody = await options.importStore.stageFile(
-    new File([triangleSoupToBinaryStl(body.soup)], `${prepared.partName(body.index)}.stl`, { type: 'application/octet-stream' }),
-    'object'
-  )
-  // All geometry must be ready before the first session mutation, or a failed piece leaves a body.
-  const stagedRest = await stageEditorSvgPieces(options.importStore, ordered.slice(1), prepared.partName)
+  const { soups, entryPath, partName } = prepared
+  // All geometry must be ready before the first session mutation, or a failed piece leaves half a drawing.
+  const staged = await stageEditorSvgPieces(options.importStore, soups, partName)
+  const created = await stagePartsOnlyObject(options.importStore, artworkBaseName(options.fileName))
   if (options.projectFilamentCount() === 0) {
     toast.error(tr('editor.objects.add-material-to-project-first'))
     return
   }
 
   options.recordHistory()
-  const created = instanceFromStagedImport(stagedBody, options.importStore.meshUrl)
-  // Objects have no persistent SVG authoring channel yet; the body record lasts this session.
-  const bodyRecord = prepared.recordFor(body.index)
-  if (bodyRecord) created.svgPart = bodyRecord
-  const liveForSources = options.stateRef.current
-  if (liveForSources) storeEditorSvgSource(liveForSources, prepared)
   // The gesture already owns its checkpoint. The shared object add must not take a second one.
-  if (!options.addInstance(created, stagedFootprint(stagedBody), { recordHistory: false })) return
-  options.closeTool()
-  toast.success(ordered.length > 1
-    ? tr('editor.svg.added-with-shapes', { count: ordered.length - 1 })
-    : tr('editor.svg.added'))
-
-  const restHostId = addedPartHostId(created)
+  if (!options.addInstance(created, soupFootprint(soups), { recordHistory: false })) return
   const live = options.stateRef.current
-  if (ordered.length <= 1 || restHostId == null || !live) return
-  // Object staging moved the body's origin; the extra pieces retain their drawing coordinates.
+  const hostId = addedPartHostId(created)
+  if (!live || hostId == null) return
+
   appendEditorSvgParts({
-    state: live, hostId: restHostId, prepared, stagedPieces: stagedRest,
+    state: live, hostId, prepared, stagedPieces: staged,
     operation: 'normal_part', filamentId: created.filamentId,
-    position: new THREE.Vector3(frame.x, frame.y, frame.z)
+    // The pieces are built around their middle, so this stands them on the bed.
+    placement: { ...PLAIN_PLACEMENT(), position: new THREE.Vector3(0, 0, options.settings.thickness / 2) }
   })
   options.refreshAddedPartMeshes()
   options.regenerateThumbnail()
+  if (entryPath) options.keepEditing({ entryPath, hostId })
+  else options.closeTool()
+  toast.success(soups.length > 1
+    ? tr('editor.svg.added-with-shapes', { count: soups.length - 1 })
+    : tr('editor.svg.added'))
+}
+
+/** What the pieces cover across the plate, in the drawing's own coordinates. */
+function soupFootprint(soups: PreparedSvgArtwork['soups']): ReturnType<typeof stagedFootprint> {
+  const box = new THREE.Box3()
+  const point = new THREE.Vector3()
+  for (const { soup } of soups) {
+    for (let at = 0; at < soup.length; at += 3) box.expandByPoint(point.fromArray(soup, at))
+  }
+  const center = box.getCenter(new THREE.Vector3())
+  const size = box.getSize(new THREE.Vector3())
+  return { center: { x: center.x, y: center.y }, size: { width: size.x, depth: size.y } }
 }

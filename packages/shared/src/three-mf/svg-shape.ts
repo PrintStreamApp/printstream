@@ -145,6 +145,11 @@ export interface SvgPartRecord {
   thickness: number
   /** Whether a detected backdrop shape was kept. Needed to reproduce the same piece set on reopen. */
   includeBackground: boolean
+  /**
+   * Whether the part was made with the file's clip paths applied. Absent on artwork without any, and
+   * on parts saved before the importer knew them, which must be read again as they were then.
+   */
+  clipsApplied?: boolean
 }
 
 /**
@@ -153,15 +158,12 @@ export interface SvgPartRecord {
  *
  * Studio re-parses the SVG itself and gets its OWN integer extents, so this has to undo nanosvg's
  * unit conversion for the artwork to reopen at the size the user picked rather than its natural one.
- *
- * ASSUMES the file's coordinates are unitless user units, which is what a drawing tool emits and
- * what {@link SVG_USER_UNITS_PER_MM} is derived for. A file declaring physical units (`width="50mm"`)
- * resolves differently inside nanosvg and would reopen mis-scaled in Studio; nothing here can detect
- * that without reimplementing `nsvg__scaleToViewbox`. Revisit if that turns up in a real file.
+ * `naturalMmPerSourceUnit` is that conversion for the file at hand: 25.4/96 for bare numbers, and
+ * whatever its page size says for a file that states one in real units.
  */
-export function studioShapeScale(mmPerSourceUnit: number): number {
+export function studioShapeScale(mmPerSourceUnit: number, naturalMmPerSourceUnit = 1 / SVG_USER_UNITS_PER_MM): number {
   if (!Number.isFinite(mmPerSourceUnit) || mmPerSourceUnit <= 0) return STUDIO_SHAPE_SCALE
-  return STUDIO_SHAPE_SCALE * mmPerSourceUnit * SVG_USER_UNITS_PER_MM
+  return (STUDIO_SHAPE_SCALE * mmPerSourceUnit) / naturalMmPerSourceUnit
 }
 
 /**
@@ -267,6 +269,18 @@ export function parseBambuStudioShape(source: string): BambuStudioShape {
   }
 }
 
+/** The longest path a save request may carry (`sceneEditBambuShapeSchema`). */
+const MAX_SHAPE_PATH_LENGTH = 300
+
+/**
+ * Whether a parsed record is complete enough to be written back. One without a scale, or with a
+ * path no edit may carry, is left out, so that it cannot stop the project from opening or saving.
+ */
+export function canWriteBambuStudioShape(shape: BambuStudioShape): boolean {
+  return shape.scale > 0 && shape.depth > 0
+    && shape.filePath.length <= MAX_SHAPE_PATH_LENGTH && shape.filePathIn3mf.length <= MAX_SHAPE_PATH_LENGTH
+}
+
 /**
  * Read a volume BambuStudio embossed as one of ours, so a file authored there reopens editable here
  * rather than as anonymous solids.
@@ -278,8 +292,8 @@ export function parseBambuStudioShape(source: string): BambuStudioShape {
  *
  * `widthMm` cannot be recovered and is reported as 0. Studio stores `scale` relative to nanosvg's
  * OWN extents for the file, which are not known until the artwork has been parsed, so resolving a
- * millimetre width here would mean guessing; the reopen path has the bytes and can derive it. Zero
- * is the honest "not known yet", and no caller may treat it as a real width.
+ * millimetre width here would mean guessing; the editor measures the part's mesh instead when it
+ * opens one. Zero is the honest "not known yet", and no caller may treat it as a real width.
  */
 export function svgPartRecordFromBambuShape(shape: BambuStudioShape): SvgPartRecord | null {
   if (shape.filePathIn3mf.length === 0) return null
@@ -293,7 +307,9 @@ export function svgPartRecordFromBambuShape(shape: BambuStudioShape): SvgPartRec
     widthMm: 0,
     thickness: shape.depth,
     // Studio has no backdrop concept: it extrudes every shape in the file, so nothing was excluded.
-    includeBackground: true
+    includeBackground: true,
+    // Studio trims by clip paths itself.
+    clipsApplied: true
   }
 }
 
@@ -307,6 +323,7 @@ export function serializeSvgPartRecord(record: SvgPartRecord): string {
     ['thickness', `${record.thickness}`],
     ['include_background', record.includeBackground ? '1' : '0']
   ]
+  if (record.clipsApplied) attributes.push(['clips_applied', '1'])
   return `<${PRINTSTREAM_SVG_ELEMENT} ${attributes.map(([key, value]) => `${key}="${value}"`).join(' ')}/>`
 }
 
@@ -324,6 +341,7 @@ export function parseSvgPartRecord(source: string): SvgPartRecord | null {
     pieceIndex: Math.trunc(numberAttribute(source, 'piece_index', 0)),
     widthMm: numberAttribute(source, 'width_mm', 0),
     thickness: numberAttribute(source, 'thickness', 0),
-    includeBackground: numberAttribute(source, 'include_background', 0) !== 0
+    includeBackground: numberAttribute(source, 'include_background', 0) !== 0,
+    ...(numberAttribute(source, 'clips_applied', 0) !== 0 ? { clipsApplied: true } : {})
   }
 }

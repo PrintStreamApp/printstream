@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import yazl from 'yazl'
 import { buildBuiltinSlicingPresetId, hasDualNozzleMachineShape, type SceneEditFilament } from '@printstream/shared'
-import { applyMachineOverridesToProject, applyResolvedMachinePreset, authorProjectMachineFromProfile, healSavedProjectMachineTopology, projectHasCompleteMachine, readProjectMachinePresetName } from './save-retarget.js'
+import { applyMachineOverridesToProject, applyNozzleFlowsToProject, applyResolvedMachinePreset, authorProjectMachineFromProfile, healSavedProjectMachineTopology, projectHasCompleteMachine, readProjectMachinePresetName } from './save-retarget.js'
 import { slicerClient } from './slicer-client.js'
 import { readEntry } from './three-mf-internal.js'
 
@@ -171,6 +171,37 @@ test('authorProjectMachineFromProfile gives an editor slice the dual-nozzle topo
   // We author the MACHINE, not the user's materials.
   assert.deepEqual(authored.filament_settings_id, DAMAGED_H2D_SETTINGS.filament_settings_id)
   assert.deepEqual(authored.filament_colour, DAMAGED_H2D_SETTINGS.filament_colour)
+})
+
+test('a library project sliced for a larger printer is moved onto its bed, but an arranged one is not', async () => {
+  slicerClient.resolveMachineConfig = (async () => H2D_MACHINE_CONFIG) as typeof slicerClient.resolveMachineConfig
+  const arrangedPath = await writeThreeMf({
+    '3D/3dmodel.model': '<model><build><item objectid="1" transform="1 0 0 0 1 0 0 0 1 128 128 0" printable="1"/></build></model>',
+    'Metadata/model_settings.config': '<config><plate><metadata key="plater_id" value="1"/><model_instance><metadata key="object_id" value="1"/><metadata key="instance_id" value="0"/></model_instance></plate></config>',
+    'Metadata/project_settings.config': JSON.stringify({
+      printer_model: 'Bambu Lab A1',
+      printable_area: ['0x0', '256x0', '256x256', '0x256'],
+      prime_tower_width: '35',
+      wipe_tower_x: ['23'],
+      wipe_tower_y: ['91']
+    })
+  })
+  const layoutAfter = async (movesLayout: boolean): Promise<{ item: string; tower: unknown }> => {
+    const authoredPath = await authorProjectMachineFromProfile({
+      arrangedPath,
+      fileName: 'project.3mf',
+      slicerTargetId: null,
+      machineFile: { source: 'builtin', name: 'Bambu Lab H2D 0.4 nozzle' },
+      movesLayout
+    })
+    assert.ok(authoredPath)
+    cleanupDirs.push(path.dirname(authoredPath))
+    const settings = JSON.parse((await readEntry(authoredPath, 'Metadata/project_settings.config')).toString('utf8')) as Record<string, unknown>
+    const model = (await readEntry(authoredPath, '3D/3dmodel.model')).toString('utf8')
+    return { item: /transform="([^"]*)"/.exec(model)?.[1] ?? '', tower: [settings.wipe_tower_x, settings.wipe_tower_y] }
+  }
+  assert.deepEqual(await layoutAfter(true), { item: '1 0 0 0 1 0 0 0 1 175 160 0', tower: [['70'], ['123']] })
+  assert.deepEqual(await layoutAfter(false), { item: '1 0 0 0 1 0 0 0 1 128 128 0', tower: [['23'], ['91']] })
 })
 
 test('projectHasCompleteMachine separates "same printer" from "fully defined"', async () => {
@@ -384,4 +415,31 @@ test('a save with no overrides on a project that has none rewrites nothing', asy
   })
   assert.equal(applied, null, 'no record, no request: the ordinary save must not rewrite project settings')
   assert.equal(resolved, false)
+})
+
+test('a save keeps the nozzle flows chosen in the dialog, and the purge volumes edited with them', async () => {
+  const settings = {
+    ...COMPLETE_H2D_SETTINGS,
+    printer_extruder_id: ['1', '1', '2', '2'],
+    printer_extruder_variant: ['Direct Drive Standard', 'Direct Drive High Flow', 'Direct Drive Standard', 'Direct Drive High Flow'],
+    nozzle_volume_type: ['Standard', 'Standard'],
+    flush_volumes_matrix: ['0', '1', '2', '0', '0', '1', '2', '0']
+  }
+  const arrangedPath = await writeThreeMf({ '3D/3dmodel.model': '<model/>', 'Metadata/project_settings.config': JSON.stringify(settings) })
+  const save = async (left: 'standard' | 'high', right: 'standard' | 'high', matrix?: number[][][]) => {
+    const saved = await applyNozzleFlowsToProject({
+      arrangedPath, fileName: 'project.3mf',
+      toolheads: [{ id: 'nozzle-1', label: 'Left', nozzleFlow: left }, { id: 'nozzle-0', label: 'Right', nozzleFlow: right }],
+      ...(matrix ? { flushVolumes: { matrix, multiplier: [1, 1] } as never } : {})
+    })
+    if (!saved) return null
+    cleanupDirs.push(path.dirname(saved))
+    return JSON.parse((await readEntry(saved, 'Metadata/project_settings.config')).toString('utf8')) as Record<string, unknown>
+  }
+  assert.equal(await save('standard', 'standard'), null, 'nothing chosen, nothing rewritten')
+  const high = await save('high', 'standard')
+  assert.deepEqual(high?.nozzle_volume_type, ['High Flow', 'Standard'])
+  assert.equal(high?.flush_volumes_matrix, undefined)
+  const edited = await save('high', 'high', [[[0, 5], [6, 0]], [[0, 7], [8, 0]]])
+  assert.deepEqual(edited?.flush_volumes_matrix, ['0', '5', '6', '0', '0', '7', '8', '0'])
 })

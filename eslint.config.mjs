@@ -4,6 +4,12 @@ import tseslint from 'typescript-eslint'
 import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 
+/** Browser code also runs on self-hosted sites served over plain HTTP, where this method is absent. */
+const RANDOM_UUID_RESTRICTION = {
+  selector: 'MemberExpression[property.name="randomUUID"]',
+  message: 'crypto.randomUUID does not exist on plain HTTP sites. Use randomUUID from @printstream/shared.'
+}
+
 export default tseslint.config(
   {
     ignores: [
@@ -58,6 +64,11 @@ export default tseslint.config(
     }
   },
   {
+    files: ['packages/shared/src/**/*.ts'],
+    ignores: ['packages/shared/src/random-id.ts', 'packages/shared/src/**/*.test.ts'],
+    rules: { 'no-restricted-syntax': ['error', RANDOM_UUID_RESTRICTION] }
+  },
+  {
     files: ['apps/web/**/*.{ts,tsx}'],
     plugins: {
       'react-hooks': reactHooks,
@@ -69,6 +80,7 @@ export default tseslint.config(
       'no-alert': 'error',
       'no-restricted-syntax': [
         'error',
+        RANDOM_UUID_RESTRICTION,
         {
           selector: 'JSXElement[openingElement.name.name="MenuItem"] > JSXElement > JSXOpeningElement[name.name=/(Icon|Rounded|Outlined|Sharp|TwoTone)$/]',
           message: 'Wrap MenuItem icons in ListItemDecorator.'

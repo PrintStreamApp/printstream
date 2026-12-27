@@ -5,8 +5,8 @@
  * Extracted from PrinterCard to keep the card body render-focused.
  */
 import { Box } from '@mui/joy'
-import type { AmsSlot, AmsUnit, ExternalSpool } from '@printstream/shared'
-import { AmsUnitRow, ExternalSpoolRow } from './PrinterCardRows'
+import { printerModelHasDirectRack, type AmsSlot, type AmsUnit, type ExternalSpool } from '@printstream/shared'
+import { AmsUnitRow, ExternalSpoolGroup, ExternalSpoolRow } from './PrinterCardRows'
 import { amsUnitSlotSpan } from '../../lib/printersViewHelpers'
 
 export interface PrinterCardAmsGridProps {
@@ -56,6 +56,8 @@ export function PrinterCardAmsGrid({
   onResetSlot,
   onEditExternalSpool
 }: PrinterCardAmsGridProps) {
+  // A rack's holders belong to its hotends, so they share one numbered card even when it reports only two.
+  const groupExternalSpools = printerModelHasDirectRack(printerModel) || externalSpools.length > 2
   return (
     <Box
       sx={{
@@ -97,7 +99,12 @@ export function PrinterCardAmsGrid({
           />
         </Box>
       ))}
-      {showExternalSpools && externalSpools.map((spool) => (
+      {showExternalSpools && groupExternalSpools && (
+        <Box sx={{ gridColumn: 'span 4' }}>
+          <ExternalSpoolGroup spools={externalSpools} onEdit={onEditExternalSpool} printerId={printerId} />
+        </Box>
+      )}
+      {showExternalSpools && !groupExternalSpools && externalSpools.map((spool) => (
         <Box
           key={spool.amsId}
           sx={{

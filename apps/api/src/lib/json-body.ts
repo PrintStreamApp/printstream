@@ -7,13 +7,9 @@
  * Both the bytes and the number of values are limited; see `json-limits.ts` in the shared package.
  */
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express'
-import { exceedsJsonLimits, text, type JsonLimits } from '@printstream/shared'
+import { exceedsJsonLimits, PROJECT_EDIT_JSON_LIMITS, text, type JsonBodyLimits } from '@printstream/shared'
 import { authUsesExplicitPermissions } from './auth-context.js'
 import { badRequest, HttpError } from './http-error.js'
-
-interface JsonBodyLimits extends JsonLimits {
-  maxBytes: number
-}
 
 /**
  * Every route not listed below. The largest ordinary bodies are lists of ids for a bulk action: at
@@ -26,16 +22,8 @@ export const STANDARD_JSON_LIMITS: JsonBodyLimits = {
   maxContainers: 10_000
 }
 
-/**
- * A project edit or an imported preset. Triangle paint is the large part of an edit: one short
- * object entry for each painted triangle, so entries stay above what the byte limit can hold.
- */
-export const LARGE_JSON_LIMITS: JsonBodyLimits = {
-  maxBytes: 4 * 1024 * 1024,
-  maxArrayItems: 100_000,
-  maxObjectEntries: 400_000,
-  maxContainers: 25_000
-}
+/** A project edit or an imported preset. */
+export const LARGE_JSON_LIMITS: JsonBodyLimits = PROJECT_EDIT_JSON_LIMITS
 
 /** The routes that carry a whole project edit or preset. */
 const LARGE_JSON_ROUTES = new Set([

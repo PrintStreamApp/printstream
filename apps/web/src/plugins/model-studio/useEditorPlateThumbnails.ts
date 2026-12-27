@@ -1,11 +1,14 @@
 /**
  * Owns the offscreen plate renderer, live thumbnail capture, and stale-thumbnail refresh queue.
  * Plate IDs identify cached images across reorders; the active plate uses its mounted scene,
- * while inactive plates are rebuilt only after a material edit or an explicit save/slice capture.
+ * while inactive plates are rebuilt only when queued (a material edit, an arrangement, undo, or a
+ * project saved without a picture of the plate) or for
+ * an explicit save/slice capture, which also draws the plates the queue has not reached.
  */
 import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
 import * as THREE from 'three'
-import type { EditorInstance, EditorState } from './lib/editorModel'
+import type { InstanceGroupBuilder } from './lib/editorInstanceGroup'
+import type { EditorPlate, EditorState } from './lib/editorModel'
 import { createPlateThumbnailRenderer, type PlateThumbnailRenderer } from './lib/plateThumbnail'
 import { materialThumbnailsChanged, type MaterialThumbnailInputs } from './lib/materialThumbnailInvalidation'
 import { captureEditorPlateThumbnails, type PlateThumbnailCaptureOptions } from './lib/editorPlateThumbnailCapture'
@@ -17,7 +20,7 @@ interface EditorPlateThumbnailOptions {
   stateRef: MutableRefObject<EditorState | null>
   activePlateIndex: number
   filamentColors: Record<number, string>
-  buildInstanceGroup: (instance: EditorInstance) => Promise<THREE.Group | null>
+  buildInstanceGroup: InstanceGroupBuilder
   sceneRef: MutableRefObject<THREE.Scene | null>
   plateRootRef: MutableRefObject<THREE.Group | null>
   pendingScenePlatesRef: MutableRefObject<Set<number>>
@@ -26,6 +29,12 @@ interface EditorPlateThumbnailOptions {
   staleEmbeddedPlates: ReadonlySet<number>
   setStaleEmbeddedPlates: Dispatch<SetStateAction<ReadonlySet<number>>>
   regenerateActiveThumbnailRef: MutableRefObject<(() => void) | null>
+  /** The picture the project was saved with for a plate, or null when it has none. */
+  embeddedThumbnailUrl: (plate: EditorPlate) => string | null
+  /** Whether the plate on screen has finished building, so drawing the others does not hold it up. */
+  isActivePlateBuilt: boolean
+  /** Makes the offscreen renderer. Injectable because a test has no WebGL. Must be stable. */
+  createRenderer?: () => PlateThumbnailRenderer
 }
 
 /** Return active-plate and save/slice capture actions while managing thumbnail invalidation. */
@@ -43,19 +52,25 @@ export function useEditorPlateThumbnails(options: EditorPlateThumbnailOptions) {
     setPlateThumbnails,
     staleEmbeddedPlates,
     setStaleEmbeddedPlates,
-    regenerateActiveThumbnailRef
+    regenerateActiveThumbnailRef,
+    embeddedThumbnailUrl,
+    isActivePlateBuilt,
+    createRenderer = createPlateThumbnailRenderer
   } = options
   const thumbnailRendererRef = useRef<PlateThumbnailRenderer | null>(null)
+  // Read at capture time through a ref, so a save sees the queue as it is then.
+  const stalePlatesRef = useRef(staleEmbeddedPlates)
+  stalePlatesRef.current = staleEmbeddedPlates
 
   /** Lazily create one renderer so opening the editor need not allocate another WebGL context. */
   const getThumbnailRenderer = useCallback((): PlateThumbnailRenderer => {
     let renderer = thumbnailRendererRef.current
     if (!renderer) {
-      renderer = createPlateThumbnailRenderer()
+      renderer = createRenderer()
       thumbnailRendererRef.current = renderer
     }
     return renderer
-  }, [])
+  }, [createRenderer])
   useEffect(() => () => {
     thumbnailRendererRef.current?.dispose()
     thumbnailRendererRef.current = null
@@ -89,6 +104,7 @@ export function useEditorPlateThumbnails(options: EditorPlateThumbnailOptions) {
         buildInstanceGroup,
         getLiveThumbnails: () => plateThumbnailsRef.current,
         getPendingScenePlates: () => pendingScenePlatesRef.current,
+        getStalePlates: () => stalePlatesRef.current,
         setLiveThumbnail: (plateId, url) => {
           setPlateThumbnails((existing) => ({ ...existing, [plateId]: url }))
         }
@@ -118,6 +134,27 @@ export function useEditorPlateThumbnails(options: EditorPlateThumbnailOptions) {
     setStaleEmbeddedPlates(new Set(affected))
   }, [filamentColors, state?.baseFilamentIds, stateRef, activePlateIndex,
     setPlateThumbnails, setStaleEmbeddedPlates])
+
+  /**
+   * Queue the plates that have no picture at all, or their tiles would keep loading until each one
+   * was opened. Not every program saves pictures. Each plate is queued once, so one that cannot be
+   * drawn is not tried forever.
+   */
+  const queuedWithoutPictureRef = useRef<Set<number>>(new Set())
+  useEffect(() => {
+    if (!state || !isActivePlateBuilt) return
+    const missing = state.plates.filter((plate) => (
+      plate.index !== activePlateIndex
+      && !pendingScenePlatesRef.current.has(plate.plateId)
+      && !queuedWithoutPictureRef.current.has(plate.plateId)
+      && !plateThumbnailsRef.current[plate.plateId]
+      && !embeddedThumbnailUrl(plate)
+    ))
+    if (missing.length === 0) return
+    for (const plate of missing) queuedWithoutPictureRef.current.add(plate.plateId)
+    setStaleEmbeddedPlates((pending) => new Set([...pending, ...missing.map((plate) => plate.plateId)]))
+  }, [state, isActivePlateBuilt, activePlateIndex, embeddedThumbnailUrl, pendingScenePlatesRef,
+    plateThumbnailsRef, setStaleEmbeddedPlates])
 
   /** Drain invalidated inactive plates one at a time so edits remain responsive. */
   useEffect(() => {

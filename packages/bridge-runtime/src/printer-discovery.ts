@@ -33,7 +33,11 @@ const MODEL_CODE_TO_LABEL: Record<string, PrinterModel> = {
   H2DPRO: 'H2DPRO',
   O1C: 'H2C',
   O1C2: 'H2C',
-  H2S: 'H2S'
+  H2S: 'H2S',
+  N10: 'H3C',
+  'N10-V2': 'H3C',
+  N11: 'P3C',
+  'N11-V2': 'P3C'
 }
 
 interface DiscoveryEntry {
@@ -184,6 +188,8 @@ function normalizeDiscoveredModel(value: string | null): PrinterModel {
       'BAMBU LAB P2S': 'P2S',
       'BAMBU LAB H2D PRO': 'H2DPRO',
       'BAMBU LAB H2S': 'H2S',
+      'BAMBU LAB H3C': 'H3C',
+      'BAMBU LAB P3C': 'P3C',
       'H2D PRO': 'H2DPRO'
     } satisfies Partial<Record<string, PrinterModel>>)[canonical]
     ?? 'unknown'

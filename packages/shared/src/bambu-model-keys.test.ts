@@ -111,6 +111,8 @@ test('our device-code tables still match the vendored BambuStudio resources', as
 
   for (const file of readdirSync(printers)) {
     if (!file.endsWith('.json') || file === 'filaments_blacklist.json') continue
+    // A printer Bambu has not announced, still under its code name. Any other unknown one fails.
+    if (file === 'N8.json') continue
     const code = file.slice(0, -'.json'.length)
     const parsed = JSON.parse(readFileSync(join(printers, file), 'utf8')) as Record<string, { display_name?: string }>
     const displayName = parsed['00.00.00.00']?.display_name

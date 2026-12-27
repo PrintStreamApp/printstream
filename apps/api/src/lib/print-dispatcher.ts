@@ -7,6 +7,9 @@
  * Queued jobs can be cancelled; uploading jobs honor cancellation before
  * publishing the MQTT start command, including during the short settling pause
  * some models get between the upload and the start (`postUploadStartDelayMs`).
+ * The printer may have changed during the upload, so its rack, slots and nozzles are checked again
+ * in the call that publishes the start (`print-start-checks.ts`), and on a retry. A printer that only
+ * changes filament or moves its rack by then is waited for, up to `MAX_START_HOLD_MS`.
  * A published start then waits in `starting`
  * until the printer's own status confirms or refutes it (via the print-job
  * recorder; see `print-start-confirmation.ts`), because the publish only reaches
@@ -35,17 +38,22 @@ import {
   bridgeUpdateStatusSchema,
   getPrinterPrintStartOptions,
   formatBytes,
+  getPrintStartAvailability,
+  hasDirectFeedRack,
+  renderText,
   isPrinterActiveJobStage,
   postUploadStartDelayMs,
+  isExternalTrayIndex,
   isPhysicalAmsTrayIndex,
   mappingNeedsExternalSpoolChangeAssist,
-  printerModelHasDualNozzles,
+  printerModelHasMultipleExternalSpools,
   printStartOptionSelectionSchema,
   trayIndexToAmsSlot,
   VIRTUAL_TRAY_DEPUTY_ID,
   VIRTUAL_TRAY_MAIN_ID,
   type JobTag,
   type JobTagSnapshot,
+  type LocalizedText,
   type PrintDispatchJob,
   type PrintFromLibrary,
   type PrintNozzleOffsetCalibrationMode,
@@ -61,6 +69,8 @@ import { conflict } from './http-error.js'
 import { readLibraryProjectFilamentChips } from './library-three-mf.js'
 import { prisma, rootPrisma } from './prisma.js'
 import { printerManager } from './printer-manager.js'
+import { printerBusyRefusal, printNozzleRefusal, printStartRefusal, printTrayRefusal, type PrintStartNeeds } from './print-start-checks.js'
+import { pendingRackCommandRefusal, rackCommandLatch } from './rack-command-gate.js'
 import {
   deletePrinterFile,
   uploadBridgeLibraryFileToPrinterPath,
@@ -87,6 +97,13 @@ import { printerEvents } from './printer-events.js'
 
 type DispatchStatus = PrintDispatchJob['status']
 const MAX_UPLOAD_ATTEMPTS = 3
+/** How often a held start looks whether the printer is done with its filament or its rack. */
+const START_HOLD_POLL_MS = 1_000
+/**
+ * How long a start is held at most. A load can stall until somebody clears it at the printer, and the
+ * print must not begin while they stand there, on a plate nobody has looked at since.
+ */
+const MAX_START_HOLD_MS = 10 * 60_000
 const UPLOAD_RETRY_BACKOFF_MS = [2_000, 5_000]
 // `starting` counts as active: the printer may be about to start this job, so a second
 // dispatch (or a retry) must not overwrite its file on the SD card in the meantime.
@@ -141,7 +158,12 @@ interface DispatchJobState {
    */
   postStartSkipObjectIds: number[] | null
   /** Whether the target printer is dual-nozzle (drives external-tray encoding in `ams_mapping2`). */
-  dualNozzles: boolean
+  multipleExternalSpools: boolean
+  /**
+   * What the file needs of the printer's slots and nozzles, checked again right before the start
+   * command and on a retry, because either may have changed during the upload. Runtime-only.
+   */
+  startNeeds: PrintStartNeeds | null
   status: DispatchStatus
   progressMessage: string
   uploadAttempt: number
@@ -186,6 +208,8 @@ interface EnqueueSnapshotPrintInput extends Omit<EnqueueLibraryPrintInput, 'file
   /** See `DispatchJobState.sourceProjectFileId`; read off the printed file by the caller. */
   sourceProjectFileId?: string | null
   sliceSettingsJson?: string | null
+  /** See `DispatchJobState.startNeeds`; read off the parsed file by the caller. */
+  startNeeds?: PrintStartNeeds | null
 }
 
 const BAMBU_STUDIO_SEND_DIALOG_DEFAULTS = {
@@ -227,6 +251,26 @@ class PrintDispatcher {
   // the check during that window and double-print. Reserved synchronously, released
   // once the job is registered (or on failure).
   private readonly reservedPrinterIds = new Set<string>()
+
+  /**
+   * Hold the printer while a route starts a file already on it, which has no dispatch job: until the
+   * start command is out, no other print and no rack command may be sent. The hold always ends with
+   * `start`. Once the command is out, a direct-feed rack stays held until the printer answers.
+   *
+   * @param start Publishes the start command; resolves falsy when nothing was sent.
+   */
+  async startWhileReserved<Started>(printerId: string, start: () => Promise<Started>): Promise<Started> {
+    this.assertNoActiveDispatchForPrinter(printerId)
+    this.assertPrinterAllowsPrintStart(printerId)
+    this.reservedPrinterIds.add(printerId)
+    try {
+      const started = await start()
+      if (started && hasDirectFeedRack(printerManager.getStatus(printerId))) rackCommandLatch.hold(printerId)
+      return started
+    } finally {
+      this.reservedPrinterIds.delete(printerId)
+    }
+  }
 
   hasActiveDispatchForPrinter(printerId: string): boolean {
     if (this.reservedPrinterIds.has(printerId)) return true
@@ -271,6 +315,39 @@ class PrintDispatcher {
     }
   }
 
+  /**
+   * Refuses a print start while the printer runs a job, changes filament or its nozzle rack is at work,
+   * as BambuStudio does, or while it has not yet answered a rack command we sent. Every way of starting a
+   * print calls this beside the active-dispatch check. A rack whose state is unknown refuses nothing.
+   */
+  assertPrinterAllowsPrintStart(printerId: string): void {
+    const refusal = printerBusyRefusal(printerManager.getStatus(printerId)) ?? pendingRackCommandRefusal(printerId)
+    if (refusal) throw conflict(refusal)
+  }
+
+  /** Why this job's start command must not go out now, judged on the printer's latest report; or null. */
+  private startRefusal(job: DispatchJobState): LocalizedText | null {
+    return printStartRefusal(job.startNeeds, printerManager.getStatus(job.printerId))
+  }
+
+  /**
+   * Fail a job whose start was refused after its upload, with the sentence a request would have been
+   * answered with. The file is removed first, as for a cancelled upload: nothing will print it, and a
+   * retry uploads it again. The removal is bounded by the bridge request's own timeout and never throws.
+   * It is left alone while the printer runs a job, which may have been started at the printer from this
+   * very file. A printer that was only busy is announced, so that a queued item is not marked failed.
+   */
+  private async failRefusedStart(job: DispatchJobState, printer: NonNullable<ReturnType<typeof printerManager.getPrinter>>, refusal: LocalizedText): Promise<void> {
+    const sentence = renderText('en-US', refusal)
+    // Judged before the removal below: the printer may be free again by the time that is done.
+    const isBusy = printerBusyRefusal(printerManager.getStatus(job.printerId)) !== null
+    console.warn(`[dispatch] job ${job.id}: start refused for ${job.printerName}: ${sentence}`)
+    const status = printerManager.getStatus(job.printerId)
+    if (!status?.online || !isPrinterActiveJobStage(status.stage)) await this.cleanupUploadedArtifact(job, printer)
+    this.finish(job, 'failed', 'Print was not started', sentence)
+    if (isBusy) printerEvents.emit('print-dispatch.refused-busy', { printerId: job.printerId, jobId: job.id })
+  }
+
   async enqueueSnapshotPrint(
     input: EnqueueSnapshotPrintInput,
     loadedPrinter?: Awaited<ReturnType<typeof prisma.printer.findFirst>> | null
@@ -284,6 +361,7 @@ class PrintDispatcher {
     if (!printer.bridgeId) throw new Error('Printer bridge assignment is required')
     await this.assertBridgeAllowsPrinting(printer.bridgeId, printer.workspaceId)
     this.assertNoActiveDispatchForPrinter(printer.id)
+    this.assertPrinterAllowsPrintStart(printer.id)
     const blocked = printGuards.evaluate({ printerId: printer.id, source: 'dispatch' })
     if (blocked) throw new Error(blocked.reason ?? 'Print blocked by a plugin')
     if (!snapshot.ownerBridgeId) throw new Error('Library snapshots must be bridge-backed')
@@ -391,7 +469,8 @@ class PrintDispatcher {
       },
       selectedPrintOptions: printStartOptionSelectionSchema.parse(input),
       postStartSkipObjectIds,
-      dualNozzles: printerModelHasDualNozzles(printer.model),
+      multipleExternalSpools: printerModelHasMultipleExternalSpools(printer.model),
+      startNeeds: input.startNeeds ? { ...input.startNeeds, amsMapping } : null,
       status: 'queued',
       progressMessage: 'Waiting to send',
       uploadAttempt: 0,
@@ -499,13 +578,15 @@ class PrintDispatcher {
    *
    * Throws a 409 when the printer is offline, busy, or already receiving another dispatch:
    * a retry re-uploads the SAME remote file name, so retrying a start the printer picked up
-   * late would overwrite the file it is printing.
+   * late would overwrite the file it is printing. Also when the slots or nozzles the job was
+   * checked against have changed since.
    */
   retry(workspaceId: string, jobId: string): PrintDispatchJob | null {
     const job = this.jobs.get(jobId)
     if (!job || job.workspaceId !== workspaceId) return null
     if (job.status !== 'failed') return toDto(job)
     this.assertPrinterReadyForRetry(job.printerId)
+    this.assertPrinterStillFits(job)
     job.status = 'queued'
     job.progressMessage = 'Waiting to retry'
     job.uploadAttempt = 0
@@ -520,7 +601,9 @@ class PrintDispatcher {
     job.updatedAt = new Date()
     // Re-arm the journal row: back to queued and clear the rob-1 start boundary so the
     // retry's own start attempt re-establishes it.
+    // Announced once the journal says so, because a listener that reads it would still see the failure.
     void recordDispatchStatus(job.id, 'queued', { error: null, finishedAt: null, clearStartAttempt: true })
+      .then(() => printerEvents.emit('print-dispatch.retried', { printerId: job.printerId, jobId: job.id }))
     this.enqueueForPrinter(job)
     return toDto(job)
   }
@@ -534,6 +617,20 @@ class PrintDispatcher {
       throw conflict(text('error.print.printer-busy-print-retry-once'))
     }
     this.assertNoActiveDispatchForPrinter(printerId)
+    this.assertPrinterAllowsPrintStart(printerId)
+  }
+
+  /** Refuses a retry when the printer's slots or nozzles no longer fit the file. */
+  private assertPrinterStillFits(job: DispatchJobState): void {
+    if (!job.startNeeds) return
+    // Correcting the printer's saved nozzle sizes is how a refusal for an unreported size is solved.
+    const saved = printerManager.getPrinter(job.printerId)?.currentNozzleDiameters
+    if (job.startNeeds.nozzles && saved) {
+      job.startNeeds = { ...job.startNeeds, nozzles: { ...job.startNeeds.nozzles, saved } }
+    }
+    const status = printerManager.getStatus(job.printerId)
+    const refusal = printTrayRefusal(job.startNeeds, status) ?? printNozzleRefusal(job.startNeeds, status)
+    if (refusal) throw conflict(refusal)
   }
 
   private enqueueForPrinter(job: DispatchJobState): void {
@@ -570,6 +667,7 @@ class PrintDispatcher {
         await artifact.cleanup()
       }
       await this.settleAfterUpload(job, printer.model, job.abortController.signal)
+      await this.holdWhilePrinterIsBusy(job, job.abortController.signal)
       if (job.cancelRequested) {
         // The upload finished before the cancel landed: the bytes are on the printer's
         // SD but no print was started, so delete them rather than leaking the file.
@@ -582,6 +680,13 @@ class PrintDispatcher {
           startedAt: job.startedAt ?? job.createdAt
         })
         this.finish(job, 'cancelled', 'Cancelled after upload; print was not started')
+        return
+      }
+
+      // Before the start boundary below, so the usual refusal leaves nothing half-started behind.
+      const refusal = this.startRefusal(job)
+      if (refusal) {
+        await this.failRefusedStart(job, printer, refusal)
         return
       }
 
@@ -644,13 +749,18 @@ class PrintDispatcher {
         job.disposeStartConfirmation?.()
         job.disposeStartConfirmation = null
       }
+      // Recording the start waits on the database, so the last look is inside `publish` itself.
+      let lateRefusal: LocalizedText | null = null
       const startedJobId = await startTrackedPrintJob({
         jobId: job.id,
         printerId: job.printerId,
         jobName: job.jobName,
         fileName: job.fileName,
         metadata: this.buildPendingStartMetadata(job),
-        publish: () => printerManager.publishCommand(printer.id, { print: printPayload })
+        publish: () => {
+          lateRefusal = this.startRefusal(job)
+          return lateRefusal ? 'refused' : printerManager.publishCommand(printer.id, { print: printPayload })
+        }
       }).catch((error: unknown) => {
         disarmPostStartSkip?.()
         stopWaitingForStart()
@@ -659,6 +769,10 @@ class PrintDispatcher {
       if (!startedJobId) {
         disarmPostStartSkip?.()
         stopWaitingForStart()
+        if (lateRefusal) {
+          await this.failRefusedStart(job, printer, lateRefusal)
+          return
+        }
         console.warn(`[dispatch] MQTT start command failed for printer ${job.printerId} (job ${job.id}): printer disconnected before start`)
         this.finish(job, 'failed', 'Printer disconnected before start command', 'Printer disconnected')
         return
@@ -708,6 +822,23 @@ class PrintDispatcher {
     if (delayMs <= 0 || job.cancelRequested) return
     this.touch(job, `Waiting for ${job.printerName} to settle before starting`)
     await abortableDelay(delayMs, signal)
+  }
+
+  /**
+   * Hold the start while the printer changes filament or its nozzle rack is at work, either of which can
+   * begin during the upload. The printer takes no print then, and it usually ends by itself in moments.
+   *
+   * Gives up after `MAX_START_HOLD_MS`, and at once when the printer starts a job of its own; the look
+   * that follows refuses the start in both cases. A cancel ends it like the pause above. A printer that
+   * went offline is left to the start command, which reports it.
+   */
+  private async holdWhilePrinterIsBusy(job: DispatchJobState, signal: AbortSignal): Promise<void> {
+    for (let heldMs = 0; heldMs < MAX_START_HOLD_MS && !job.cancelRequested; heldMs += START_HOLD_POLL_MS) {
+      const message = startHoldMessage(job.printerName, printerManager.getStatus(job.printerId))
+      if (!message) return
+      if (job.progressMessage !== message) this.touch(job, message)
+      await abortableDelay(START_HOLD_POLL_MS, signal)
+    }
   }
 
   /**
@@ -883,6 +1014,17 @@ class PrintDispatcher {
   }
 }
 
+/** What a held start waits for, or null when the printer needs no waiting for or runs a job. */
+function startHoldMessage(printerName: string, status: PrinterStatus | undefined): string | null {
+  if (!status?.online || isPrinterActiveJobStage(status.stage)) return null
+  if (getPrintStartAvailability(status).allowed) return null
+  // Asked without the filament change, what is left is the rack.
+  const isRackBusy = !getPrintStartAvailability({ nozzleRack: status.nozzleRack }).allowed
+  return isRackBusy
+    ? `Waiting for ${printerName} to finish moving its hotends`
+    : `Waiting for ${printerName} to finish changing filament`
+}
+
 interface PrintArtifact {
   localPath: string | null
   remoteName: string
@@ -993,7 +1135,7 @@ export interface ProjectFilePrintCommandInput {
    * Whether the target printer is a dual-nozzle machine. Drives the external
    * virtual-tray encoding in `ams_mapping2` (see {@link amsMapping2Entry}).
    */
-  dualNozzles: boolean
+  multipleExternalSpools: boolean
   /**
    * Instance `identify_id`s to exclude from the print, sent as the payload's
    * `skip_objects` array (what Bambu Handy sends; there is an is_support_partskip
@@ -1020,14 +1162,21 @@ const AMS_MAPPING_2_UNSET = 0xff
  * `get_ams_mapping_result`, which -1s virtual trays before pushing v0).
  */
 function flatAmsMappingEntry(trayIndex: number): number {
+  // BambuStudio converts only these two; a rack's other spools (247-253) go out as they are.
   return trayIndex === VIRTUAL_TRAY_MAIN_ID || trayIndex === VIRTUAL_TRAY_DEPUTY_ID ? -1 : trayIndex
+}
+
+/** Whether this is one of a nozzle rack's own external spools (247-253), which no older printer has. */
+function isRackOnlyExternalTray(trayIndex: number): boolean {
+  return isExternalTrayIndex(trayIndex) && trayIndex < VIRTUAL_TRAY_DEPUTY_ID
 }
 
 /**
  * The wire `use_ams` for a print, mirroring BambuStudio's decision
  * (`SelectMachineDialog`, SelectMachine.cpp: `_HasAms`/`_HasExt`): any physical
- * AMS tray in the mapping → true (mixed included); a mapping that targets only
- * external virtual trays → false; a mapping naming no tray at all (absent, or
+ * AMS tray in the mapping → true (mixed included), and so does a rack's external
+ * spool below 254, because only 254 and 255 are external to Studio here; a mapping
+ * that targets only those two → false; a mapping naming no tray at all (absent, or
  * every entry pruned to -1) carries no signal, so the caller's flag stands.
  *
  * Deriving here, not in each caller, is what keeps every dispatch path
@@ -1039,10 +1188,8 @@ function flatAmsMappingEntry(trayIndex: number): number {
  */
 function resolveEffectiveUseAms(useAms: boolean, amsMapping: number[] | null | undefined): boolean {
   if (!amsMapping || amsMapping.length === 0) return useAms
-  if (amsMapping.some(isPhysicalAmsTrayIndex)) return true
-  const hasExternalTray = amsMapping.some(
-    (trayIndex) => trayIndex === VIRTUAL_TRAY_MAIN_ID || trayIndex === VIRTUAL_TRAY_DEPUTY_ID
-  )
+  if (amsMapping.some((trayIndex) => isPhysicalAmsTrayIndex(trayIndex) || isRackOnlyExternalTray(trayIndex))) return true
+  const hasExternalTray = amsMapping.some(isExternalTrayIndex)
   return hasExternalTray ? false : useAms
 }
 
@@ -1058,17 +1205,18 @@ function resolveEffectiveUseAms(useAms: boolean, amsMapping: number[] | null | u
  * Encodings, matching capture-verified behavior:
  * - regular slots `{unit, slot}`; AMS HT `{128+, 0}` (tray index IS the unit id)
  * - unmapped (-1 from plate pruning) -> 0xff/0xff
- * - external virtual trays: dual-nozzle machines keep the chosen 254/255
- *   (deputy/main); single-nozzle machines always send 255, their status
+ * - external virtual trays: machines with several keep the chosen id (254/255
+ *   for deputy/main, 247-255 for a direct-feed rack's hotends); machines with
+ *   one holder always send 255, their status
  *   reports the external tray as 254, but firmware routes `ams_id: 254` to
  *   AMS tray 0, so only VIRTUAL_TRAY_MAIN_ID is valid there
  * - the AMS Lite Mixed band (24-27) is sent unset: ambiguous in reverse
  *   (`trayIndexToAmsSlot` reads it as regular unit 6), and a contradicting
  *   pair is worse than none; the flat entry still carries the correct index
  */
-function amsMapping2Entry(trayIndex: number, dualNozzles: boolean): { ams_id: number; slot_id: number } {
-  if (trayIndex === VIRTUAL_TRAY_MAIN_ID || trayIndex === VIRTUAL_TRAY_DEPUTY_ID) {
-    return { ams_id: dualNozzles ? trayIndex : VIRTUAL_TRAY_MAIN_ID, slot_id: 0 }
+function amsMapping2Entry(trayIndex: number, multipleExternalSpools: boolean): { ams_id: number; slot_id: number } {
+  if (isExternalTrayIndex(trayIndex)) {
+    return { ams_id: multipleExternalSpools ? trayIndex : VIRTUAL_TRAY_MAIN_ID, slot_id: 0 }
   }
   const liteMixedBand = trayIndex >= AMS_LITE_MIXED_TRAY_INDEX_OFFSET && trayIndex < AMS_LITE_MIXED_TRAY_INDEX_OFFSET + 4
   const slot = liteMixedBand ? null : trayIndexToAmsSlot(trayIndex)
@@ -1123,7 +1271,7 @@ export function buildProjectFilePrintCommand(input: ProjectFilePrintCommandInput
   }
   if (input.amsMapping && input.amsMapping.length > 0) {
     printPayload.ams_mapping = input.amsMapping.map(flatAmsMappingEntry)
-    printPayload.ams_mapping2 = input.amsMapping.map((trayIndex) => amsMapping2Entry(trayIndex, input.dualNozzles))
+    printPayload.ams_mapping2 = input.amsMapping.map((trayIndex) => amsMapping2Entry(trayIndex, input.multipleExternalSpools))
   }
   if (input.skipObjects && input.skipObjects.length > 0) {
     printPayload.skip_objects = input.skipObjects
@@ -1149,7 +1297,7 @@ function buildPrintStartPayload(job: DispatchJobState): Record<string, unknown> 
     externalFilamentChangeAssist: job.options.externalFilamentChangeAssist,
     useAms: job.options.useAms,
     amsMapping: job.options.amsMapping,
-    dualNozzles: job.dualNozzles,
+    multipleExternalSpools: job.multipleExternalSpools,
     skipObjects: job.postStartSkipObjectIds
   })
 }
