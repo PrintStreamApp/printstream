@@ -1,6 +1,40 @@
 {
   "releases": [
     {
+      "version": "1.5.1",
+      "releasedOn": "2026-12-27",
+      "changes": [
+        "Order templates now accept files exported from a single plate of a larger project. Before, saving failed with \"Plate 1 does not exist\".",
+        "A file you just picked for an order template is no longer shown as missing from the library."
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "Bestellvorlagen akzeptieren jetzt Dateien, die aus einer einzelnen Druckplatte eines größeren Projekts exportiert wurden. Bisher schlug das Speichern mit „Druckplatte 1 existiert nicht“ fehl.",
+          "Bei einer Datei, die du gerade für eine Bestellvorlage ausgewählt hast, wird nicht mehr angezeigt, dass sie in der Bibliothek fehlt."
+        ],
+        "es-ES": [
+          "Las plantillas de pedido ya aceptan archivos exportados de una sola placa de un proyecto más grande. Antes, al guardar aparecía el error «La placa 1 no existe».",
+          "Un archivo que acabas de elegir para una plantilla de pedido ya no aparece como ausente de la biblioteca."
+        ],
+        "fr-FR": [
+          "Les modèles de commande acceptent désormais les fichiers exportés à partir d’une seule plaque d’un projet plus grand. Auparavant, l’enregistrement échouait avec « La plaque 1 n’existe pas ».",
+          "Un fichier que vous venez de choisir pour un modèle de commande n’est plus signalé comme absent de la bibliothèque."
+        ],
+        "ja-JP": [
+          "注文テンプレートで、大きなプロジェクトの1枚のプレートだけを書き出したファイルを使えるようになりました。以前は「プレート 1 は存在しません」と表示され、保存できませんでした。",
+          "注文テンプレート用に選んだばかりのファイルが、「ライブラリにない」と表示されることがなくなりました。"
+        ],
+        "pt-BR": [
+          "Os modelos de pedido agora aceitam arquivos exportados de uma única placa de um projeto maior. Antes, ao salvar, aparecia o erro “A placa 1 não existe”.",
+          "Um arquivo que você acabou de escolher para um modelo de pedido não aparece mais como ausente da biblioteca."
+        ],
+        "zh-CN": [
+          "订单模板现在可以使用从较大项目中单独导出某一盘得到的文件。以前保存时会失败，并提示“不存在第 1 盘”。",
+          "为订单模板刚选好文件后，不再提示文件库中缺少该文件。"
+        ]
+      }
+    },
+    {
       "version": "1.5.0",
       "releasedOn": "2026-12-26",
       "changes": [

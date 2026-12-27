@@ -1,6 +1,6 @@
 {
   "name": "@printstream/shared",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",

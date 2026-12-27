@@ -172,6 +172,51 @@ export function addTemplateDraftItemPlate(item: TemplateDraftItem): TemplateDraf
   return setTemplateDraftItemPlateQuantity(item, nextPlate, 1)
 }
 
+/**
+ * Point a draft item at a newly picked file, with no plate chosen yet. Which plates exist is only
+ * known once the file's index loads, so {@link startTemplateDraftItemPlates} chooses then; until
+ * it does, the item's total is zero and the template cannot be saved.
+ */
+export function pickTemplateDraftItemFile(
+  item: TemplateDraftItem,
+  file: { id: string; name: string }
+): TemplateDraftItem {
+  return { ...item, libraryFileId: file.id, libraryFileName: file.name, plateQuantities: [] }
+}
+
+/**
+ * Give a newly picked file its starting quantity: one copy of its first plate. A file exported
+ * from one plate of a larger project keeps that plate's original number, so the first plate is
+ * not always plate 1. `plateIndexes` is empty when the file has no readable index, and then
+ * plate 1 is the only sensible guess.
+ *
+ * Returns the item unchanged when it has moved on to another file or already has quantities, so
+ * a slow index read never overwrites a later choice.
+ */
+export function startTemplateDraftItemPlates(
+  item: TemplateDraftItem,
+  libraryFileId: string,
+  plateIndexes: number[]
+): TemplateDraftItem {
+  if (item.libraryFileId !== libraryFileId || item.plateQuantities.length > 0) return item
+  return setTemplateDraftItemPlateQuantity(item, plateIndexes[0] ?? 1, 1)
+}
+
+/**
+ * Set one plate's quantity in a file whose plates are known, dropping any quantity held for a
+ * plate the file does not have (it may have been replaced since the template was saved). The
+ * editor lists only existing plates, so a leftover would be saved without ever being shown.
+ */
+export function setIndexedTemplateDraftItemPlateQuantity(
+  item: TemplateDraftItem,
+  plate: number,
+  quantity: number,
+  plateIndexes: number[]
+): TemplateDraftItem {
+  const existingPlates = item.plateQuantities.filter((entry) => plateIndexes.includes(entry.plate))
+  return setTemplateDraftItemPlateQuantity({ ...item, plateQuantities: existingPlates }, plate, quantity)
+}
+
 export function removeTemplateDraftItemPlate(item: TemplateDraftItem, plate: number): TemplateDraftItem {
   const normalizedPlate = normalizePlate(plate)
   return {

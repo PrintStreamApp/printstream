@@ -10,8 +10,11 @@ import {
   flattenTemplateDraftItems,
   getTemplateDraftItemTotalQuantity,
   groupTemplateItems,
+  pickTemplateDraftItemFile,
   renameTemplateDraftItemPlate,
-  setTemplateDraftItemPlateQuantity
+  setIndexedTemplateDraftItemPlateQuantity,
+  setTemplateDraftItemPlateQuantity,
+  startTemplateDraftItemPlates
 } from './templateDraft.js'
 
 test('groupTemplateItems combines template rows from the same file and notes into per-plate quantities', () => {
@@ -138,4 +141,29 @@ test('editing a template keeps which variant is the default, and saving always s
   ])
   assert.deepEqual(draft.map((variant) => variant.isDefault), [true, false])
   assert.deepEqual(flattenTemplateDraftVariants(draft).map((variant) => variant.isDefault), [true, false])
+})
+
+test('a picked file starts with one copy of its first plate, whatever that plate is numbered', () => {
+  const picked = pickTemplateDraftItemFile(createEmptyTemplateDraftItem(), { id: 'file-1', name: 'plate-7.gcode.3mf' })
+  assert.equal(getTemplateDraftItemTotalQuantity(picked), 0)
+
+  assert.deepEqual(startTemplateDraftItemPlates(picked, 'file-1', [7]).plateQuantities, [{ plate: 7, quantity: 1 }])
+  assert.deepEqual(startTemplateDraftItemPlates(picked, 'file-1', [1, 2]).plateQuantities, [{ plate: 1, quantity: 1 }])
+  assert.deepEqual(startTemplateDraftItemPlates(picked, 'file-1', []).plateQuantities, [{ plate: 1, quantity: 1 }])
+})
+
+test('a late plate index never overwrites a newer file or a quantity already chosen', () => {
+  const picked = pickTemplateDraftItemFile(createEmptyTemplateDraftItem(), { id: 'file-2', name: 'beta.gcode.3mf' })
+  assert.equal(startTemplateDraftItemPlates(picked, 'file-1', [7]), picked)
+
+  const chosen = setTemplateDraftItemPlateQuantity(picked, 3, 2)
+  assert.equal(startTemplateDraftItemPlates(chosen, 'file-2', [1, 3]), chosen)
+})
+
+test('changing a listed plate drops quantities for plates the file no longer has', () => {
+  const stale = { ...createEmptyTemplateDraftItem(), libraryFileId: 'file-1', plateQuantities: [{ plate: 1, quantity: 1 }, { plate: 7, quantity: 1 }] }
+  assert.deepEqual(
+    setIndexedTemplateDraftItemPlateQuantity(stale, 7, 4, [7, 8]).plateQuantities,
+    [{ plate: 7, quantity: 4 }]
+  )
 })

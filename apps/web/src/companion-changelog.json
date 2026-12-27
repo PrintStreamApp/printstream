@@ -1,6 +1,40 @@
 {
   "releases": [
     {
+      "version": "1.4.2",
+      "releasedOn": "2026-12-27",
+      "changes": [
+        {
+          "text": "Windows: when a Microsoft Store update closes PrintStream, it now reopens in the system tray by itself, so notifications keep coming.",
+          "channels": [
+            "github",
+            "in-app",
+            "microsoft"
+          ]
+        }
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "Windows: Wenn ein Update aus dem Microsoft Store PrintStream schließt, startet die App jetzt von selbst wieder im Infobereich, sodass du weiterhin Benachrichtigungen erhältst."
+        ],
+        "es-ES": [
+          "Windows: cuando una actualización de Microsoft Store cierra PrintStream, ahora la aplicación vuelve a abrirse sola en la bandeja del sistema, para que sigas recibiendo notificaciones."
+        ],
+        "fr-FR": [
+          "Windows : lorsqu’une mise à jour du Microsoft Store ferme PrintStream, l’application se rouvre désormais d’elle-même dans la zone de notification, et vous continuez à recevoir les notifications."
+        ],
+        "ja-JP": [
+          "Windows：Microsoft Store からのアップデートで PrintStream が終了しても、自動的に通知領域で再起動し、通知が引き続き届くようになりました。"
+        ],
+        "pt-BR": [
+          "Windows: quando uma atualização da Microsoft Store fecha o PrintStream, o aplicativo agora reabre sozinho na bandeja do sistema, para que você continue recebendo notificações."
+        ],
+        "zh-CN": [
+          "Windows：PrintStream 因 Microsoft Store 更新而关闭后，现在会自动在系统托盘中重新启动，让您继续收到通知。"
+        ]
+      }
+    },
+    {
       "version": "1.4.1",
       "releasedOn": "2026-12-26",
       "changes": [

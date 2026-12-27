@@ -58,7 +58,7 @@ import type {
   ThreeMfIndex
 } from '@printstream/shared'
 import { isDirectPrintableFileName } from '@printstream/shared'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '../../../lib/apiClient'
 import { formatLibraryFileName } from '../../../lib/libraryDisplay'
 import { BackAwareModal as Modal } from '../../../components/BackAwareModal'
@@ -82,6 +82,7 @@ import {
 import { parseLibrarySort, parseLibraryViewMode } from '../../../lib/printersViewHelpers'
 import { useLocalStorageState } from '../../../hooks/useLocalStorageState'
 import { LibraryPlatePreview } from '../../../components/LibraryPlateSelect'
+import { ProgressSpinner } from '../../../components/ProgressSpinner'
 import { useTr } from '../../../localization/i18n'
 import { ColorSwatchPicker } from '../../../components/ColorSwatchPicker'
 import { isUnslicedThreeMfFile } from '../../../lib/libraryFileTags'
@@ -95,9 +96,12 @@ import {
   getTemplateDraftItemQuantity,
   getTemplateDraftItemTotalQuantity,
   groupTemplateVariants,
+  pickTemplateDraftItemFile,
   removeTemplateDraftItemPlate,
   renameTemplateDraftItemPlate,
+  setIndexedTemplateDraftItemPlateQuantity,
   setTemplateDraftItemPlateQuantity,
+  startTemplateDraftItemPlates,
   type TemplateDraftItem,
   type TemplateDraftVariant
 } from '../templateDraft'
@@ -122,6 +126,15 @@ import {
 import { libraryGroupKey, librarySortKey, libraryViewModeKey } from '../../../lib/storageKeys'
 import { filamentColorSwatchesForDisplay } from '../../../lib/filamentColor'
 
+/** The plates of a library file's current version, shared by the picker and the item editor. */
+function libraryPlatesQueryOptions(libraryFileId: string) {
+  return queryOptions({
+    queryKey: ['library-plates', libraryFileId],
+    queryFn: ({ signal }) => apiFetch<ThreeMfIndex>(`/api/library/${libraryFileId}/plates`, { signal }),
+    staleTime: 60_000
+  })
+}
+
 export function TemplateDialog({
   files,
   template,
@@ -134,6 +147,7 @@ export function TemplateDialog({
   onSaved: () => void
 }) {
   const { tr } = useTr()
+  const queryClient = useQueryClient()
   const isEditing = Boolean(template)
   const [name, setName] = useState(template?.name ?? '')
   const [code, setCode] = useState(template?.code ?? '')
@@ -143,6 +157,10 @@ export function TemplateDialog({
     template ? groupTemplateVariants(template.variants) : [createDefaultTemplateDraftVariant()]
   ))
   const [expandedVariantIndex, setExpandedVariantIndex] = useState<number | null>(0)
+  // `files` covers only what saved templates and orders use, so files picked here are kept too;
+  // without them a file chosen a moment ago would be labelled missing.
+  const [pickedFiles, setPickedFiles] = useState<LibraryFile[]>([])
+  const knownFiles = useMemo(() => [...files, ...pickedFiles], [files, pickedFiles])
   const [error, setError] = useState<string | null>(null)
   const flattenedVariants = flattenTemplateDraftVariants(variants)
   const hasBlankVariantNames = variants.some((variant) => !variant.name.trim())
@@ -163,6 +181,28 @@ export function TemplateDialog({
 
   const updateVariant = (index: number, next: Partial<TemplateDraftVariant>) => {
     setVariants((current) => current.map((variant, variantIndex) => (variantIndex === index ? { ...variant, ...next } : variant)))
+  }
+
+  /** Update one item wherever it now sits, so a change that lands late cannot undo newer edits. */
+  const updateItemById = (itemId: string, update: (item: TemplateDraftItem) => TemplateDraftItem) => {
+    setVariants((current) => current.map((variant) => ({
+      ...variant,
+      items: variant.items.map((item) => (item.id === itemId ? update(item) : item))
+    })))
+  }
+
+  /** Switch an item to a picked file, then choose its starting plate once the file's plates load. */
+  const pickItemFile = async (itemId: string, file: LibraryFile) => {
+    setPickedFiles((current) => [...current.filter((entry) => entry.id !== file.id), file])
+    updateItemById(itemId, (item) => pickTemplateDraftItemFile(item, file))
+
+    // The query cache already reports a failed read. Plates loaded earlier are what the editor goes
+    // on listing, so they decide here too; with none, it falls back to typed plate numbers.
+    const platesOptions = libraryPlatesQueryOptions(file.id)
+    const index = await queryClient.fetchQuery(platesOptions)
+      .catch(() => queryClient.getQueryData(platesOptions.queryKey))
+    const plateIndexes = index?.plates.map((plate) => plate.index) ?? []
+    updateItemById(itemId, (item) => startTemplateDraftItemPlates(item, file.id, plateIndexes))
   }
 
   const updateVariantItems = (variantIndex: number, nextItems: TemplateDraftItem[]) => {
@@ -259,7 +299,8 @@ export function TemplateDialog({
                                 <TemplateDraftItemEditor
                                   key={item.id}
                                   item={item}
-                                  files={files}
+                                  files={knownFiles}
+                                  onPickFile={(file) => void pickItemFile(item.id, file)}
                                   onChange={(next) => updateVariantItems(
                                     variantIndex,
                                     variant.items.map((currentItem, currentIndex) => (
@@ -391,22 +432,22 @@ export function TemplateDraftItemEditor({
   item,
   files,
   onChange,
+  onPickFile,
   onRemove,
   canRemove
 }: {
   item: TemplateDraftItem
   files: LibraryFile[]
   onChange: (next: Partial<TemplateDraftItem>) => void
+  onPickFile: (file: LibraryFile) => void
   onRemove: () => void
   canRemove: boolean
 }) {
   const { tr } = useTr()
   const [pickerOpen, setPickerOpen] = useState(false)
-  const platesQuery = useQuery<ThreeMfIndex>({
-    queryKey: ['library-plates', item.libraryFileId],
-    queryFn: ({ signal }) => apiFetch<ThreeMfIndex>(`/api/library/${item.libraryFileId}/plates`, { signal }),
-    enabled: Boolean(item.libraryFileId),
-    staleTime: 60_000
+  const platesQuery = useQuery({
+    ...libraryPlatesQueryOptions(item.libraryFileId),
+    enabled: Boolean(item.libraryFileId)
   })
 
   const plates = useMemo(
@@ -475,6 +516,11 @@ export function TemplateDraftItemEditor({
                     </Typography>
                       </Sheet>
                 </>
+              ) : platesQuery.isLoading ? (
+                <>
+                  <FormLabel>{tr('orders.item-editor.plates')}</FormLabel>
+                  <ProgressSpinner size="sm" />
+                </>
               ) : hasIndexedPlates ? (
                 <>
                   <FormLabel>{tr('orders.item-editor.plates')}</FormLabel>
@@ -497,10 +543,11 @@ export function TemplateDraftItemEditor({
                               type="number"
                               value={String(getTemplateDraftItemQuantity(item, plate.index))}
                               onChange={(event) => onChange({
-                                plateQuantities: setTemplateDraftItemPlateQuantity(
+                                plateQuantities: setIndexedTemplateDraftItemPlateQuantity(
                                   item,
                                   plate.index,
-                                  Number(event.target.value) || 0
+                                  Number(event.target.value) || 0,
+                                  plates.map((entry) => entry.index)
                                 ).plateQuantities
                               })}
                             />
@@ -598,11 +645,7 @@ export function TemplateDraftItemEditor({
           selectedFileId={item.libraryFileId}
           onClose={() => setPickerOpen(false)}
           onPick={(file) => {
-            onChange({
-              libraryFileId: file.id,
-              libraryFileName: file.name,
-              plateQuantities: createEmptyTemplateDraftItem().plateQuantities
-            })
+            onPickFile(file)
             setPickerOpen(false)
           }}
         />
