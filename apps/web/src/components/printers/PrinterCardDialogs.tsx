@@ -26,6 +26,7 @@ import {
   type PrinterSelectableAirductMode,
   type PrinterStatus
 } from '@printstream/shared'
+import { HelperText } from '../HelperText'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../ScrollableDialog'
 import { DialogSection } from '../DialogSection'
 import { BackAwareModal as Modal } from '../BackAwareModal'
@@ -131,9 +132,9 @@ export function PrinterSettingsDialog({
                         </Select>
                       </FormControl>
                     )}
-                    <Typography level="body-xs" textColor="text.tertiary">
+                    <HelperText>
                       {tr('printer.dialogs.air-management-modes-help')}
-                    </Typography>
+                    </HelperText>
                   </Stack>
                 </Sheet>
               </Stack>
@@ -508,13 +509,11 @@ export function SkipObjectsModal({
                           {tr('printer.dialogs.skip-no-metadata')}
                         </Typography>
                         {unavailableReason === 'internalStorageUnsupported' && unavailableMessage ? (
-                          <Typography level="body-xs" textColor="text.tertiary">
-                            {unavailableMessage}
-                          </Typography>
+                          <HelperText>{unavailableMessage}</HelperText>
                         ) : (
-                          <Typography level="body-xs" textColor="text.tertiary">
+                          <HelperText>
                             {tr('printer.dialogs.skip-external-media-hint')}
-                          </Typography>
+                          </HelperText>
                         )}
                       </Stack>
                     )}

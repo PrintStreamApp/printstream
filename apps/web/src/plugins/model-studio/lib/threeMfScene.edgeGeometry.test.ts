@@ -1,19 +1,18 @@
 /**
- * A grounded part's edge outline must not cost a second copy of its mesh.
+ * A grounded part's edge outline must not cost a second copy of its mesh, nor hold the page.
  *
- * `createThreeMfPartObject` already clones the caller's geometry once (it computes bounds on it and
- * hands it to the mesh). The edge outline used to clone it AGAIN just to feed `EdgesGeometry`, which
- * is unnecessary twice over: three's constructor only reads `getIndex()` / `getAttribute('position')`
- * and computes the whole edge list eagerly, and it then keeps whatever it was given in
- * `parameters.geometry` -- so the throwaway copy was retained for the life of the scene, once per
- * part. On an 18 MB, 7-plate project `EdgesGeometry` was 8.9% of all non-idle CPU during the open.
+ * three's `EdgesGeometry` computes the whole edge list eagerly and then keeps whatever it was given
+ * in `parameters.geometry`, so handing it a clone once left every part with a second copy of its mesh
+ * for the life of the scene (8.9% of all non-idle CPU while opening an 18 MB, 7-plate project). The
+ * outline now holds only its lines, and a mesh read in a worker brings them along.
  *
- * Nothing type-checks a stray `.clone()`, and the symptom is invisible (slower opens, more memory,
- * identical pixels), so the identity is pinned here.
+ * Nothing type-checks either regression, and the symptom is invisible (slower opens, more memory,
+ * identical pixels), so both are pinned here.
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as THREE from 'three'
+import { buildEdgeOutline, EDGE_OUTLINE_USER_DATA_KEY } from './meshParseCore'
 import { createThreeMfPartObject } from './threeMfScene'
 
 /** A part sitting ON the bed, which is what makes the edge outline render at all. */
@@ -29,26 +28,26 @@ function edgeLinesOf(group: THREE.Object3D): THREE.LineSegments | null {
   return found
 }
 
-function meshOf(group: THREE.Object3D): THREE.Mesh | null {
-  let found: THREE.Mesh | null = null
-  group.traverse((child) => { if ((child as THREE.Mesh).isMesh) found = child as THREE.Mesh })
-  return found
-}
-
-test('the edge outline reuses the part geometry instead of copying it', () => {
-  const group = createThreeMfPartObject(groundedPartGeometry(), { color: '#ff0000' })
-  const edges = edgeLinesOf(group)
-  const mesh = meshOf(group)
+test('the edge outline holds its lines and nothing of the mesh', () => {
+  const edges = edgeLinesOf(createThreeMfPartObject(groundedPartGeometry(), { color: '#ff0000' }))
 
   assert.ok(edges, 'a grounded part should get an edge outline')
-  assert.ok(mesh, 'a grounded part should get a mesh')
-
-  const source = (edges.geometry as THREE.BufferGeometry & { parameters?: { geometry?: THREE.BufferGeometry } }).parameters?.geometry
   assert.equal(
-    source,
-    mesh.geometry,
-    'EdgesGeometry was handed a copy; it retains its input in parameters.geometry, so every part keeps a second copy of its mesh for the life of the scene'
+    (edges.geometry as THREE.BufferGeometry & { parameters?: unknown }).parameters,
+    undefined,
+    'the outline is an EdgesGeometry, which retains the mesh it was made from for the life of the scene'
   )
+  // A box has 12 edges of two points each.
+  assert.equal(edges.geometry.getAttribute('position').count, 24)
+})
+
+test('an outline that came with the mesh is drawn instead of being worked out again', () => {
+  const geometry = groundedPartGeometry()
+  const ready = buildEdgeOutline(geometry)
+  geometry.userData[EDGE_OUTLINE_USER_DATA_KEY] = ready
+
+  const edges = edgeLinesOf(createThreeMfPartObject(geometry, {}))
+  assert.equal(edges?.geometry.getAttribute('position').array, ready)
 })
 
 test('the outline still describes the part', () => {
@@ -60,8 +59,12 @@ test('the outline still describes the part', () => {
   assert.ok(position && position.count > 0, 'the edge outline has no vertices')
 })
 
-test('a part above the outline limit is drawn without one, at the limit it keeps it', () => {
-  // A box has 12 triangles.
-  assert.ok(edgeLinesOf(createThreeMfPartObject(groundedPartGeometry(), { outlineTriangleLimit: 12 })))
-  assert.equal(edgeLinesOf(createThreeMfPartObject(groundedPartGeometry(), { outlineTriangleLimit: 11 })), null)
+test('a mesh read without its outline has it worked out once, for the scene and every picture', () => {
+  const geometry = groundedPartGeometry()
+  const inScene = edgeLinesOf(createThreeMfPartObject(geometry, {}))
+  const inPicture = edgeLinesOf(createThreeMfPartObject(geometry, {}))
+
+  assert.ok(inScene && inPicture)
+  assert.notEqual(inPicture.geometry, inScene.geometry, 'disposing the picture would free the scene\'s lines')
+  assert.equal(inPicture.geometry.getAttribute('position').array, inScene.geometry.getAttribute('position').array)
 })

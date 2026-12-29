@@ -36,7 +36,7 @@
  */
 import * as THREE from 'three'
 import type { MeshParseRequest, MeshParseResponse, ParsedMeshEntry } from './meshParseWorker'
-import { applyMeshPaint, REVERSED_FACES_USER_DATA_KEY } from './meshParseCore'
+import { applyMeshPaint, EDGE_OUTLINE_USER_DATA_KEY, REVERSED_FACES_USER_DATA_KEY } from './meshParseCore'
 import { parseStlGeometry, parseThreeMfModelEntry } from './threeMfScene'
 import { errorFromWire, text, withText } from '../../../localization/textError'
 
@@ -46,12 +46,14 @@ export class MeshParseDataError extends Error {}
 /**
  * How long a freshly built pool has to report ready before it is retired for the session.
  *
- * Sized to make a FALSE retirement impossible rather than to fail fast: a healthy pool never waits
- * for this (the handshake lands in ~0.7s even in dev, where the worker pulls three + three-stdlib
- * as unbundled dev chunks), and a broken one pays it once for the whole session, so headroom is
- * nearly free while retiring a working pool would cost main-thread parsing until the tab reloads.
+ * Sized to make a FALSE retirement unlikely rather than to fail fast: the handshake includes
+ * downloading the worker, and a pool retired because of a slow connection leaves every later parse
+ * to hold the page until the tab reloads. A healthy pool never waits for this (the handshake lands
+ * in ~0.7s even in dev on a computer, where the worker pulls three + three-stdlib as unbundled dev
+ * chunks, though a phone on the dev site takes more than 5s), and a broken one pays it once for the
+ * whole session, so headroom is nearly free.
  */
-export const POOL_READY_TIMEOUT_MS = 5_000
+export const POOL_READY_TIMEOUT_MS = 10_000
 
 /** Floor of a task's deadline, absorbing dispatch jitter on a loaded machine. */
 export const MESH_PARSE_BASE_DEADLINE_MS = 15_000
@@ -84,6 +86,7 @@ interface QueuedTask {
   kind: MeshParseRequest['kind']
   /** Already a private copy, so transferring it cannot detach the caller's bytes. */
   buffer: ArrayBuffer
+  withOutlines: boolean
   deadlineMs: number
   resolve: (entries: ParsedMeshEntry[]) => void
   reject: (error: Error) => void
@@ -265,13 +268,13 @@ function pump(): void {
       replaceWorker(entry, reason)
     }, task.deadlineMs)
     entry.worker.postMessage(
-      { id: task.id, kind: task.kind, buffer: task.buffer } satisfies MeshParseRequest,
+      { id: task.id, kind: task.kind, buffer: task.buffer, withOutlines: task.withOutlines } satisfies MeshParseRequest,
       [task.buffer]
     )
   }
 }
 
-function runOnWorker(kind: MeshParseRequest['kind'], bytes: Uint8Array): Promise<ParsedMeshEntry[]> {
+function runOnWorker(kind: MeshParseRequest['kind'], bytes: Uint8Array, withOutlines = false): Promise<ParsedMeshEntry[]> {
   return ensurePool().then(() => new Promise<ParsedMeshEntry[]>((resolve, reject) => {
     const id = nextRequestId
     nextRequestId += 1
@@ -280,6 +283,7 @@ function runOnWorker(kind: MeshParseRequest['kind'], bytes: Uint8Array): Promise
       kind,
       // Copy into a transferable buffer so the original bytes survive for the fallback path.
       buffer: bytes.slice().buffer,
+      withOutlines,
       deadlineMs: meshParseDeadlineMs(bytes.byteLength),
       resolve,
       reject,
@@ -301,14 +305,26 @@ function reconstruct(entry: ParsedMeshEntry): THREE.BufferGeometry {
   if (entry.normal) geometry.setAttribute('normal', new THREE.BufferAttribute(entry.normal, 3))
   applyMeshPaint(geometry.userData, entry.paint)
   if (entry.hasReversedFaces) geometry.userData[REVERSED_FACES_USER_DATA_KEY] = true
+  if (entry.edgeOutline) geometry.userData[EDGE_OUTLINE_USER_DATA_KEY] = entry.edgeOutline
   geometry.computeBoundingSphere()
   return geometry
 }
 
+interface MeshParseOptions {
+  /**
+   * Work out each mesh's edge outline in the worker too, for a caller that hands the geometry to
+   * `createThreeMfPartObject`. The main-thread fallback leaves it to that function.
+   */
+  withOutlines?: boolean
+}
+
 /** Parse a 3MF model entry's objects to geometry off the main thread (falls back to DOM parse). */
-export async function parseThreeMfModelEntryAsync(bytes: Uint8Array): Promise<Map<number, THREE.BufferGeometry>> {
+export async function parseThreeMfModelEntryAsync(
+  bytes: Uint8Array,
+  { withOutlines = false }: MeshParseOptions = {}
+): Promise<Map<number, THREE.BufferGeometry>> {
   try {
-    const entries = await runOnWorker('threemf', bytes)
+    const entries = await runOnWorker('threemf', bytes, withOutlines)
     const geometries = new Map<number, THREE.BufferGeometry>()
     for (const entry of entries) geometries.set(entry.objectId, reconstruct(entry))
     return geometries
@@ -322,9 +338,12 @@ export async function parseThreeMfModelEntryAsync(bytes: Uint8Array): Promise<Ma
 }
 
 /** Parse a binary STL to geometry off the main thread (falls back to a synchronous main-thread parse). */
-export async function parseStlGeometryAsync(bytes: Uint8Array): Promise<THREE.BufferGeometry> {
+export async function parseStlGeometryAsync(
+  bytes: Uint8Array,
+  { withOutlines = false }: MeshParseOptions = {}
+): Promise<THREE.BufferGeometry> {
   try {
-    const entries = await runOnWorker('stl', bytes)
+    const entries = await runOnWorker('stl', bytes, withOutlines)
     const entry = entries[0]
     if (!entry) throw withText(new MeshParseDataError(), text('editor.mesh-parse.stl-empty'))
     return reconstruct(entry)

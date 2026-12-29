@@ -8,6 +8,7 @@ import { useCallback, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { extractErrorMessage, type PrinterFault } from '@printstream/shared'
+import { HelperText } from './HelperText'
 import { apiFetch } from '../lib/apiClient'
 import { formatObservedDateTime } from '../lib/time'
 import { toast } from '../lib/toast'
@@ -73,7 +74,7 @@ export function PrinterFaultDetails({ faults, canDelete = false }: { faults: rea
                 ) : null}
               </Stack>
             ))}
-            <Typography level="body-xs" textColor="text.tertiary">{tr('printer.faults.gap-note')}</Typography>
+            <HelperText>{tr('printer.faults.gap-note')}</HelperText>
           </Stack>
         </AccordionDetails>
       </Accordion> : null}

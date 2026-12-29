@@ -5,6 +5,7 @@ import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
 import { extractErrorMessage, type AuthOauthProviderConfig, type AuthBootstrap, type UpdateAuthOauthProviderConfigRequest } from '@printstream/shared'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import React, { useEffect, useState } from 'react'
+import { FieldHelperText } from '../../components/HelperText'
 import { AuthProviderToggleCard } from '../../components/AuthProviderToggleCard'
 import { apiFetch } from '../../lib/apiClient'
 import { authQueryKeys, invalidateAuthQueries, platformAuthScopeKey } from '../../lib/authQuery'
@@ -126,9 +127,9 @@ function AuthOAuthSettingsForm({
               disabled={configQuery.isLoading || saveMutation.isPending}
               placeholder={'openid\nprofile\nemail'}
             />
-            <Typography level="body-xs" textColor="text.tertiary">
+            <FieldHelperText>
               {tr('auth-oauth.settings.scopes-help')}
-            </Typography>
+            </FieldHelperText>
           </FormControl>
 
           {configQuery.data && (

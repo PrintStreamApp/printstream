@@ -4,11 +4,12 @@
  * readers and browsers without camera access use the same code field and lookup path.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, FormControl, FormLabel, Input, Sheet, Stack, Typography } from '@mui/joy'
+import { Alert, FormControl, FormLabel, Input, Sheet, Stack, } from '@mui/joy'
 import CameraAltRoundedIcon from '@mui/icons-material/CameraAltRounded'
 import type { FilamentBarcodeProduct } from '@printstream/shared'
 import type { IScannerControls } from '@zxing/browser'
 import { extractErrorMessage } from '@printstream/shared'
+import { HelperText } from '../../components/HelperText'
 import { FormDialog } from '../../components/FormDialog'
 import { lookupFilamentBarcode } from './api'
 import { useTr } from '../../localization/i18n'
@@ -148,9 +149,9 @@ export function SpoolBarcodeDialog({
             placeholder={tr('spools.barcode.code-placeholder')}
           />
         </FormControl>
-        <Typography level="body-xs" textColor="text.tertiary">
+        <HelperText>
           {tr('spools.barcode.reader-hint')}
-        </Typography>
+        </HelperText>
       </Stack>
     </FormDialog>
   )

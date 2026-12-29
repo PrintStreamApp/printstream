@@ -14,6 +14,7 @@ import GridViewRoundedIcon from '@mui/icons-material/GridViewRounded'
 import ViewListRoundedIcon from '@mui/icons-material/ViewListRounded'
 import { useQuery } from '@tanstack/react-query'
 import type { LibraryBrowseResponse, LibraryFile, LibraryFolder, LibrarySaveConflictResponse } from '@printstream/shared'
+import { FieldHelperText } from './HelperText'
 import { apiFetch } from '../lib/apiClient'
 import { formatLibraryFileName } from '../lib/libraryDisplay'
 import { findLibrarySaveConflict, librarySaveBaseNameFor } from '../lib/librarySaveConflict'
@@ -244,9 +245,9 @@ export function LibraryDestinationDialog({
                 {conflictingFile && conflictIsOtherType && (
                   // The full name, extension included: the hidden-extension display
                   // form would hide exactly the difference being reported.
-                  <FormHelperText>
+                  <FieldHelperText>
                     {tr('library.destination.name-taken-by-other-type', { name: conflictingFile.name })}
-                  </FormHelperText>
+                  </FieldHelperText>
                 )}
                 {conflictingFile && !conflictIsOtherType && (
                   <FormHelperText sx={{ color: 'warning.plainColor' }}>

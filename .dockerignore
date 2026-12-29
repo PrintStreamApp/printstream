@@ -28,6 +28,8 @@ data
 !data/demo-captures/**
 apps/api/data
 apps/bridge/release
+# Sliced plates for the 3D speed test page, hundreds of megabytes on a machine that uses it.
+apps/web/bench/plates
 .artifacts
 !apps/web/src/data
 !apps/web/src/data/**

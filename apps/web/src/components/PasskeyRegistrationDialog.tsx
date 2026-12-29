@@ -12,6 +12,7 @@ import {
   Typography
 } from '@mui/joy'
 import React from 'react'
+import { FieldHelperText } from './HelperText'
 import { BackAwareModal as Modal } from './BackAwareModal'
 import { useTr } from '../localization/i18n'
 
@@ -65,9 +66,9 @@ export function PasskeyRegistrationDialog({
             autoFocus
             disabled={loading}
           />
-          <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.75 }}>
+          <FieldHelperText>
             {tr('passkeys.registration.name-hint')}
-          </Typography>
+          </FieldHelperText>
         </FormControl>
 
         {error && (

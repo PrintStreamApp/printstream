@@ -130,6 +130,7 @@ export const theme = createAppTheme({
     primary: '#fff',
     secondary: '#dee7f0',
     tertiary: '#d4dee8',
+    note: '#a3b1c1',
     icon: '#d4dee8'
   }
 })
@@ -163,6 +164,7 @@ export const auroraTheme = createAppTheme({
     primary: '#fff',
     secondary: '#d1dbe5',
     tertiary: '#bdcad9',
+    note: '#a3b1c1',
     icon: '#bdcad9'
   }
 })

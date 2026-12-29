@@ -25,6 +25,7 @@ import {
   type QueueItem,
   type ThreeMfProjectFilament
 } from '@printstream/shared'
+import { HelperText } from '../../components/HelperText'
 import { BackAwareModal as Modal } from '../../components/BackAwareModal'
 import { FilamentSpoolIcon } from '../../components/FilamentSpoolIcon'
 import { PrinterMapping } from '../../components/library/PrinterMapping'
@@ -356,9 +357,9 @@ export function QueueStartDialog({
 
                 {filaments.length > 0 && selectedPrinter ? (
                   <>
-                    <Typography level="body-xs" textColor="text.tertiary">
+                    <HelperText>
                       {tr('queue.start.assign-slots')}
-                    </Typography>
+                    </HelperText>
                     <PrinterMapping
                       printer={selectedPrinter}
                       status={selectedPrinterId ? statuses[selectedPrinterId] : undefined}
@@ -386,9 +387,9 @@ export function QueueStartDialog({
                     />
                   </>
                 ) : (
-                  <Typography level="body-xs" textColor="text.tertiary">
+                  <HelperText>
                     {tr('queue.start.no-materials')}
-                  </Typography>
+                  </HelperText>
                 )}
                 <NozzleMismatchAlert entries={nozzleIssueEntries} printers={printers} statuses={statuses} />
                 {hasPrinterModelMismatch ? (

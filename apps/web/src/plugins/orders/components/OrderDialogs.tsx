@@ -12,6 +12,7 @@
  * These are extracted from `OrdersView.tsx` unchanged; behavior, props, and
  * markup are preserved.
  */
+import { FieldHelperText } from '../../../components/HelperText'
 import { useTagFilter } from '../../../hooks/useTagFilter'
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import {
@@ -511,9 +512,9 @@ export function TemplateDraftItemEditor({
                   <FormLabel>{tr('orders.item-editor.plates')}</FormLabel>
                   <Sheet variant="soft" sx={{ p: 1.25, borderRadius: 'md' }}>
                     <Typography level="body-sm">{tr('orders.item-editor.choose-file-first')}</Typography>
-                    <Typography level="body-xs" textColor="text.tertiary">
+                    <FieldHelperText>
                       {tr('orders.item-editor.plates-after-pick')}
-                    </Typography>
+                    </FieldHelperText>
                       </Sheet>
                 </>
               ) : platesQuery.isLoading ? (
@@ -556,9 +557,9 @@ export function TemplateDraftItemEditor({
                       </Sheet>
                     ))}
                   </Stack>
-                  <Typography level="body-xs" textColor="text.tertiary">
+                  <FieldHelperText>
                     {tr('orders.item-editor.quantity-hint')}
-                  </Typography>
+                  </FieldHelperText>
                 </>
               ) : (
                 <>

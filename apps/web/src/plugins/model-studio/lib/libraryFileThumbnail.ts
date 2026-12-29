@@ -7,11 +7,16 @@
  * falls back to a G-code toolpath render: a toolpath is a misleading "thumbnail", and sliced
  * outputs strip the mesh (--min-save) so a toolpath would otherwise be all that's left. Only
  * invoked after the server thumbnail fails, so files that already have one pay nothing.
+ *
+ * The model is read by the mesh workers, through the same path as the 3MF preview. Read on the page,
+ * one dense project held a phone's library for more than five seconds.
  */
+import * as THREE from 'three'
 import type { LibraryThreeMfScene } from '@printstream/shared'
 import { apiFetch } from '../../../lib/apiClient'
 import { createPlateThumbnailRenderer } from './plateThumbnail'
-import { buildThreeMfMeshGroup, createLibraryThreeMfEntryLoader, disposeObject3D } from './threeMfScene'
+import { disposeObject3D } from './threeMfScene'
+import { createLibraryThreeMfEntryBytesLoader, streamThreeMfSceneParts } from './threeMfSceneStream'
 
 // One shared offscreen renderer for all library thumbnails. Model-mesh thumbnails now render
 // eagerly for every gcode file in a list, so creating/disposing a WebGL context per thumbnail
@@ -43,16 +48,23 @@ function getSharedThumbnailRenderer() {
  * deliberately does NOT fall back to a G-code render (sliced outputs strip the mesh via
  * --min-save, which would otherwise leave only a misleading toolpath thumbnail).
  */
-export async function renderLibraryFileThumbnail(fileId: string, plate: number, signal?: AbortSignal): Promise<string | null> {
+export async function renderLibraryFileThumbnail(
+  fileId: string,
+  plate: number,
+  signal: AbortSignal = new AbortController().signal
+): Promise<string | null> {
+  const group = new THREE.Group()
   try {
     const scene = await apiFetch<LibraryThreeMfScene>(`/api/library/${fileId}/scene?plate=${plate}`, { signal })
-    const group = await buildThreeMfMeshGroup(createLibraryThreeMfEntryLoader(fileId), scene, signal)
-    try {
-      return getSharedThumbnailRenderer().render(group, scene.bed)
-    } finally {
-      disposeObject3D(group)
-    }
+    const loadEntryBytes = createLibraryThreeMfEntryBytesLoader(`/api/library/${fileId}`)
+    await streamThreeMfSceneParts(loadEntryBytes, scene, group, signal, () => {})
+
+    // The row went away while its parts were loading, so the group may be missing some of them.
+    if (signal.aborted) return null
+    return getSharedThumbnailRenderer().render(group, scene.bed)
   } catch {
     return null
+  } finally {
+    disposeObject3D(group)
   }
 }

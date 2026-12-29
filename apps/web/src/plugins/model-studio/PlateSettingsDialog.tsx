@@ -48,6 +48,7 @@ import {
   type PlateLayerFilamentSequence,
   type ProcessConfig
 } from '@printstream/shared'
+import { HelperText } from '../../components/HelperText'
 import { formatSettingValueForDisplay } from '../../components/settings/settingValueDisplay'
 import { matchPlateTypeByLabel, plateTypeDisplayLabel, plateTypeRejectedWarning } from '../../lib/slicingPresetMatching'
 import { FormDialog } from '../../components/FormDialog'
@@ -503,9 +504,9 @@ export function PlateSettingsDialog({
               setDraft((current) => ({ ...current, locked }))
             }}
           />
-          <Typography level="body-xs" textColor="text.tertiary">
+          <HelperText>
             {tr('editor.plate.lock-description')}
-          </Typography>
+          </HelperText>
         </Stack>
       </DialogSection>
     </FormDialog>

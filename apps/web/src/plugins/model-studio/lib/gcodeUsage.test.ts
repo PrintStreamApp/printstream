@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { GCODE_FEATURE_ROLES } from './gcodeFeatureRoles'
 import { gcodeNozzleLayout } from './gcodeNozzles'
-import type { GcodeStats } from './gcodePreview'
+import type { GcodeStats } from './gcodeParse'
 import { gcodeLayerSeconds, gcodeTimeBudget, gcodeUsage } from './gcodeUsage'
 
 const ROLES = 18

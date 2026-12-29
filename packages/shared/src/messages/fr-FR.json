@@ -2836,7 +2836,6 @@
   "editor.viewport.hide-sidebar": "Masquer la barre latérale",
   "editor.viewport.lazy-failed-parameter-table": "Impossible d’ouvrir le tableau des paramètres",
   "editor.viewport.lazy-opening-parameter-table": "Ouverture du tableau des paramètres…",
-  "editor.viewport.no-mesh-geometry": "Cette plaque ne contient aucune géométrie de maillage prévisualisable.",
   "editor.viewport.orientation-cube": "Cube d’orientation de l’éditeur",
   "editor.viewport.parameter-table": "Tableau des paramètres",
   "editor.viewport.project-files": "Fichiers et détails du projet",

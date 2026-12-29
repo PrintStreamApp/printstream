@@ -4,6 +4,7 @@
  */
 import { Box, Button, Stack, Typography } from '@mui/joy'
 import { flowCalibrationColumns } from '@printstream/shared'
+import { HelperText } from '../../components/HelperText'
 import { useTr } from '../../localization/i18n'
 
 export function FlowPatchPicker({ offsets, value, onChange }: {
@@ -36,9 +37,9 @@ export function FlowPatchPicker({ offsets, value, onChange }: {
         ))}
       </Box>
       <Typography level="title-sm" textAlign="center">{tr('calibration.flow-patch.front')}</Typography>
-      <Typography level="body-xs">
+      <HelperText>
         {tr('calibration.flow-patch.positions-note')}
-      </Typography>
+      </HelperText>
     </Stack>
   )
 }

@@ -21,7 +21,7 @@
  *   This preview has always shipped without them, so defaulting one on would change what every
  *   existing user sees without them asking for it.
  *
- * Counterpart: `gcodePreview.ts` (which parses the markers and owns the layer scrub) and
+ * Counterpart: `gcodeParse.ts` (which finds the markers), `gcodePreview.ts` (the layer scrub) and
  * `GcodeToolpathPanel.tsx` (whose checkboxes and swatches name them).
  */
 import * as THREE from 'three'

@@ -5,6 +5,7 @@
 import { useMemo, useState } from 'react'
 import { Box, Button, Checkbox, Option, Select, Stack, ToggleButtonGroup, Typography } from '@mui/joy'
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded'
+import { HelperText } from '../HelperText'
 import type { SliceMaterialOption } from '../../lib/slicingPresetMatching'
 import { useTr } from '../../localization/i18n'
 import { FormDialog } from '../FormDialog'
@@ -70,9 +71,9 @@ export function SyncAmsDialog({ printerModel, materials, unusedIds, options, cho
           <Button value="override">{tr('library.materials.sync-mode-override')}</Button>
         </ToggleButtonGroup>
 
-        <Typography level="body-sm" textColor="text.tertiary">
+        <HelperText>
           {mode === 'mapping' ? tr('library.materials.sync-mapping-description') : tr('library.materials.sync-override-description')}
-        </Typography>
+        </HelperText>
 
         {mode === 'mapping' ? (
           <>
@@ -86,7 +87,7 @@ export function SyncAmsDialog({ printerModel, materials, unusedIds, options, cho
               />
             ))}
             {droppedCount > 0 && (
-              <Typography level="body-xs" textColor="text.tertiary">{tr('library.materials.sync-drops-unused', { count: droppedCount })}</Typography>
+              <HelperText>{tr('library.materials.sync-drops-unused', { count: droppedCount })}</HelperText>
             )}
             {unusedOptions.length > 0 && (
               <Checkbox

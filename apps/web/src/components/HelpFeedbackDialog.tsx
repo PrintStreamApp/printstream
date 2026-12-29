@@ -17,7 +17,7 @@
  */
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Box, Button, DialogTitle, FormControl, FormHelperText, FormLabel, ModalClose, Radio, RadioGroup, Stack, Textarea, Typography } from '@mui/joy'
+import { Alert, Box, Button, DialogTitle, FormControl, FormLabel, ModalClose, Radio, RadioGroup, Stack, Textarea, Typography } from '@mui/joy'
 import {
   SUPPORT_CONTACT_EMAIL,
   hasInAppSupport,
@@ -26,6 +26,7 @@ import {
   type CreateSupportConversationResponse,
   type LicenseStatusResponse
 } from '@printstream/shared'
+import { FieldHelperText } from './HelperText'
 import { apiFetch } from '../lib/apiClient'
 import { useRuntimePolicy } from '../lib/runtimePolicy'
 import { PluginSlot } from '../plugin/PluginSlot'
@@ -208,7 +209,7 @@ export function HelpFeedbackDialog({
                     onChange={(event) => setMessage(event.target.value)}
                     slotProps={!inAppSupport ? undefined : { textarea: { onPaste: handleImagePaste } }}
                   />
-                  {inAppSupport && <FormHelperText>{tr('help.markdown-hint')}</FormHelperText>}
+                  {inAppSupport && <FieldHelperText>{tr('help.markdown-hint')}</FieldHelperText>}
                 </FormControl>
                 {/* Self-hosted submissions become a mailto: draft, which cannot carry uploads. */}
                 {inAppSupport && <SupportAttachmentsField drafts={attachmentDrafts} disabled={submitting} />}

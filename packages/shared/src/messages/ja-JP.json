@@ -2572,7 +2572,6 @@
   "editor.viewport.hide-sidebar": "サイドバーを非表示",
   "editor.viewport.lazy-failed-parameter-table": "パラメーターテーブルを開けませんでした",
   "editor.viewport.lazy-opening-parameter-table": "パラメーターテーブルを開いています…",
-  "editor.viewport.no-mesh-geometry": "このプレートにはプレビューできるメッシュのジオメトリが含まれていません。",
   "editor.viewport.orientation-cube": "エディターの方向キューブ",
   "editor.viewport.parameter-table": "パラメーターテーブル",
   "editor.viewport.project-files": "プロジェクトファイルと詳細",

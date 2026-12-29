@@ -48,6 +48,7 @@ import {
   setMachineColumnValue,
   type ProcessConfig
 } from '@printstream/shared'
+import { HelperText } from '../HelperText'
 import { useSaveSlicingPreset } from './useSaveSlicingPreset'
 import { resolveWorkspaceMachineConfig } from '../workspaceMachineResolver'
 import { useEffectiveSlicerDeveloperMode } from '../../lib/slicerDeveloperMode'
@@ -343,9 +344,9 @@ export default function MachineSettingsDialog(props: MachineSettingsDialogProps)
             </Typography>
             {buildVolumeChanged && <Chip size="sm" variant="soft" color="warning">{tr('settings.machine.changed')}</Chip>}
             {buildVolumeUnavailable && (
-              <Typography level="body-xs" textColor="text.tertiary">
+              <HelperText>
                 {tr('settings.machine.per-toolhead')}
-              </Typography>
+              </HelperText>
             )}
           </Stack>
         ) : undefined}

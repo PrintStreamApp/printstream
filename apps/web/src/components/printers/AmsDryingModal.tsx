@@ -13,7 +13,6 @@ import {
   Chip,
   DialogActions,
   FormControl,
-  FormHelperText,
   FormLabel,
   Input,
   ModalClose,
@@ -45,6 +44,7 @@ import {
   type AmsUnit,
   type PrinterCommand
 } from '@printstream/shared'
+import { FieldHelperText, HelperText } from '../HelperText'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../ScrollableDialog'
 import { DialogSection } from '../DialogSection'
 import { BackAwareModal as Modal } from '../BackAwareModal'
@@ -216,9 +216,9 @@ export function AmsDryingModal({
                   <Typography level="body-sm">
                     {dryingCycleSummary}
                   </Typography>
-                  <Typography level="body-xs" textColor="text.tertiary">
+                  <HelperText>
                     {tr('ams.drying.stop-only-hint')}
-                  </Typography>
+                  </HelperText>
                 </Stack>
               </DialogSection>
             ) : (
@@ -234,7 +234,7 @@ export function AmsDryingModal({
                         <Option key={type} value={type}>{type}</Option>
                       ))}
                     </Select>
-                    {!canAmsFullyDry(filamentType, unit.type) && <FormHelperText>{tr('ams.drying.not-fully-dried')}</FormHelperText>}
+                    {!canAmsFullyDry(filamentType, unit.type) && <FieldHelperText>{tr('ams.drying.not-fully-dried')}</FieldHelperText>}
                   </FormControl>
                   <Box
                     sx={{
@@ -253,7 +253,7 @@ export function AmsDryingModal({
                         endDecorator="°C"
                         slotProps={{ input: { min: temperatureRange.min, max: temperatureRange.max } }}
                       />
-                      <FormHelperText>{tr('ams.drying.temperature-range-hint', { min: temperatureRange.min, max: temperatureRange.max })}</FormHelperText>
+                      <FieldHelperText>{tr('ams.drying.temperature-range-hint', { min: temperatureRange.min, max: temperatureRange.max })}</FieldHelperText>
                     </FormControl>
                     <FormControl>
                       <FormLabel>{tr('ams.drying.duration')}</FormLabel>
@@ -264,7 +264,7 @@ export function AmsDryingModal({
                         endDecorator="h"
                         slotProps={{ input: { min: 1, max: AMS_DRYING_MAX_HOURS } }}
                       />
-                      <FormHelperText>{tr('ams.drying.duration-range-hint', { min: 1, max: AMS_DRYING_MAX_HOURS })}</FormHelperText>
+                      <FieldHelperText>{tr('ams.drying.duration-range-hint', { min: 1, max: AMS_DRYING_MAX_HOURS })}</FieldHelperText>
                     </FormControl>
                   </Box>
                   {canRotateSpools && (

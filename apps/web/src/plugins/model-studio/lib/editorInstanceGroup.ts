@@ -37,16 +37,7 @@ export interface InstanceGroupPurpose {
    * holds only the printed meshes, without outlines, materials, paint or brim ear markers.
    */
   measureOnly?: boolean
-  /**
-   * The group is drawn once, for a plate's picture on its tile. A part of many triangles gets no
-   * edge outlines there: they cost the page far more than the rest of the picture, and at that size
-   * they are finer than a pixel on such a part.
-   */
-  forPicture?: boolean
 }
-
-/** The most triangles a part may have to be drawn with its outlines in a plate's picture. */
-const PICTURE_OUTLINE_TRIANGLES = 10_000
 
 /** Builds one instance as the viewport shows it, or bare for measuring. */
 export type InstanceGroupBuilder = (instance: EditorInstance, purpose?: InstanceGroupPurpose) => Promise<THREE.Group | null>
@@ -68,8 +59,7 @@ export function createEditorInstanceGroupBuilder(options: InstanceGroupBuilderOp
     addSessionPartMeshes
   } = options
 
-  return async (instance, { measureOnly = false, forPicture = false } = {}) => {
-    const outlineTriangleLimit = forPicture ? PICTURE_OUTLINE_TRIANGLES : undefined
+  return async (instance, { measureOnly = false } = {}) => {
     const group = new THREE.Group()
     group.userData.instanceKey = instance.key
     // Rotation belongs inside the outer scale so gizmo scaling follows bed axes.
@@ -101,8 +91,7 @@ export function createEditorInstanceGroupBuilder(options: InstanceGroupBuilderOp
         getLayerBandUniforms,
         fetchImportGeometry,
         seedPaintOverlays,
-        measureOnly,
-        outlineTriangleLimit
+        measureOnly
       })
     } else {
       const placedParts = await buildSavedInstanceMeshes({
@@ -117,8 +106,7 @@ export function createEditorInstanceGroupBuilder(options: InstanceGroupBuilderOp
         fetchGeometry,
         fetchImportGeometry,
         seedPaintOverlays,
-        measureOnly,
-        outlineTriangleLimit
+        measureOnly
       })
       // Session-added volumes can be an object's only geometry. A helper-only object must
       // remain visible so the user can fix it, even though it has no printed part.

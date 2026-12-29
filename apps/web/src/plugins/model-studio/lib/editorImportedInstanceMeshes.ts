@@ -34,8 +34,6 @@ interface ImportedInstanceMeshOptions {
   seedPaintOverlays: (mesh: THREE.Mesh, paintKey: string, instanceKey: string) => void
   /** Only the printed shape is wanted: no outlines, materials or paint. */
   measureOnly?: boolean
-  /** See `createThreeMfPartObject`. */
-  outlineTriangleLimit?: number
 }
 
 /** Add visible imported meshes and paint tags, preserving original solid-index identity. */
@@ -51,8 +49,7 @@ export async function buildImportedInstanceMeshes({
   getLayerBandUniforms,
   fetchImportGeometry,
   seedPaintOverlays,
-  measureOnly = false,
-  outlineTriangleLimit
+  measureOnly = false
 }: ImportedInstanceMeshOptions): Promise<void> {
   if (instance.source.kind !== 'import') {
     throw new Error('Imported instance mesh builder requires a staged import.')
@@ -83,7 +80,6 @@ export async function buildImportedInstanceMeshes({
       const partFilamentId = resolveColorFilamentId(effectivePartFilamentId(part, instance.filamentId))
       const partColor = (partFilamentId != null && getFilamentColors()?.[partFilamentId]) || part.color || meshColor
       const partGroup = createPartObject(geometry, {
-        outlineTriangleLimit,
         color: partColor,
         clearanceTransform: placement,
         subtype: part.subtype
@@ -123,7 +119,6 @@ export async function buildImportedInstanceMeshes({
   // The body's type lives in partTypeChanges before a save promotes it into part zero.
   const bodySubtype = bodyPartSubtype(getState(), instance)
   const importGroup = createPartObject(geometry, {
-    outlineTriangleLimit,
     color: meshColor,
     clearanceTransform: placement,
     subtype: bodySubtype === 'normal_part' ? null : bodySubtype

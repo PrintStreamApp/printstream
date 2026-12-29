@@ -26,6 +26,7 @@
  */
 import { Button, Checkbox, FormControl, FormLabel, Option, Select, Stack, Typography } from '@mui/joy'
 import ImageRoundedIcon from '@mui/icons-material/ImageRounded'
+import { HelperText } from '../../components/HelperText'
 import { EditorToolPanelFrame } from './EditorToolPanelFrame'
 import { ADDED_PART_DISPLAY_LABELS, ADDED_PART_SUBTYPES } from './lib/addedParts'
 import { useTr } from '../../localization/i18n'
@@ -90,13 +91,13 @@ export function SvgToolPanel({
       icon={<ImageRoundedIcon />}
       width={300}
     >
-      <Typography level="body-xs" textColor="text.tertiary">
+      <HelperText>
         {reediting
           ? hasHost ? tr('editor.svg.reedit-hint') : tr('editor.svg.reedit-own-model-hint')
           : hasHost
             ? tr('editor.svg.part-hint')
             : tr('editor.svg.own-model-hint')}
-      </Typography>
+      </HelperText>
 
       <Button size="sm" variant="outlined" color="neutral" onClick={onChooseFile} loading={busy}>
         {fileName ? (reediting ? tr('editor.svg.replace-artwork') : tr('editor.svg.choose-different')) : tr('editor.svg.choose')}
@@ -140,7 +141,7 @@ export function SvgToolPanel({
         />
       )}
       {colorRegions && (
-        <Typography level="body-xs" textColor="text.tertiary">{tr('editor.svg.color-regions-hint')}</Typography>
+        <HelperText>{tr('editor.svg.color-regions-hint')}</HelperText>
       )}
 
       {/* Regions bring in every coloured shape and are always printed parts, so the backdrop and
@@ -155,11 +156,11 @@ export function SvgToolPanel({
         />
       )}
       {hasBackground && !colorRegions && !value.includeBackground && (
-        <Typography level="body-xs" textColor="text.tertiary">
+        <HelperText>
           {/* Said plainly because the artwork will come in looking different from the file, and a
               silently dropped shape reads as the tool losing part of it. */}
           {tr('editor.svg.background-left-out')}
-        </Typography>
+        </HelperText>
       )}
 
       {hasHost && !colorRegions && (

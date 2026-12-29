@@ -2704,7 +2704,6 @@
   "editor.viewport.hide-sidebar": "Seitenleiste ausblenden",
   "editor.viewport.lazy-failed-parameter-table": "Die Parametertabelle konnte nicht geöffnet werden",
   "editor.viewport.lazy-opening-parameter-table": "Parametertabelle wird geöffnet…",
-  "editor.viewport.no-mesh-geometry": "Diese Druckplatte enthält keine Mesh-Geometrie für eine Vorschau.",
   "editor.viewport.orientation-cube": "Orientierungswürfel des Editors",
   "editor.viewport.parameter-table": "Parametertabelle",
   "editor.viewport.project-files": "Projektdateien und Details",

@@ -111,7 +111,6 @@ test('building a full plate for its picture gives the page a turn between models
     bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 1 } }, parts: []
   }
   state.plates[0]!.instances.push(...Array.from({ length: 6 }, () => instanceFromStagedImport(staged)))
-  const purposes: Array<boolean | undefined> = []
   let turnsForThePage = 0
   const ticking = setInterval(() => { turnsForThePage += 1 }, 0)
   Object.assign(globalThis, { requestAnimationFrame: (callback: () => void) => setTimeout(callback, 0) })
@@ -119,8 +118,7 @@ test('building a full plate for its picture gives the page a turn between models
     await captureEditorPlateThumbnails(state, { force: true }, {
       renderer: { render: () => 'data:image/png;base64,x', dispose: () => {} },
       // Parsed already, so the promise alone yields nothing, and 30 ms of building each.
-      buildInstanceGroup: async (_instance, purpose) => {
-        purposes.push(purpose?.forPicture)
+      buildInstanceGroup: async () => {
         const until = performance.now() + 30
         while (performance.now() < until) { /* building */ }
         return new THREE.Group()
@@ -135,5 +133,4 @@ test('building a full plate for its picture gives the page a turn between models
     Reflect.deleteProperty(globalThis, 'requestAnimationFrame')
   }
   assert.ok(turnsForThePage >= 5, `the page got ${turnsForThePage} turns in six models`)
-  assert.deepEqual(new Set(purposes), new Set([true]))
 })

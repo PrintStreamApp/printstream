@@ -1,6 +1,7 @@
 /** Hardware applicability editor shared by measured, manual and edited saved calibrations. */
-import { FormControl, FormLabel, Option, Select, Stack, Typography } from '@mui/joy'
+import { FormControl, FormLabel, Option, Select, Stack, } from '@mui/joy'
 import { printerModelSchema, type CalibrationPrinterTarget, type Printer } from '@printstream/shared'
+import { HelperText } from '../../components/HelperText'
 import { DeferredKeyboardAutocomplete } from '../../components/DeferredKeyboardAutocomplete'
 import { useTr } from '../../localization/i18n'
 
@@ -41,7 +42,7 @@ export function CalibrationPrinterTargetFields({ value, onChange, printers, defa
             onChange={(_event, printerIds) => onChange({ scope: 'printers', printerIds })} />
         </FormControl>
       )}
-      <Typography level="body-xs">{tr('calibration.target.hint')}</Typography>
+      <HelperText>{tr('calibration.target.hint')}</HelperText>
     </Stack>
   )
 }

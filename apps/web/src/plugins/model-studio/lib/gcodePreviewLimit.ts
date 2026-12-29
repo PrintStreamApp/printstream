@@ -1,21 +1,23 @@
 /**
  * How much G-code of one plate this device previews, from its kind and the memory its browser reports.
  *
- * A preview needs about 18 times its text in memory (see `@printstream/shared`'s
- * `gcode-preview-limits.ts`), and what a browser tells is the device's memory, not what one tab may
- * use of it. So the memory only chooses between a few limits instead of being divided up, and a
- * device that reports none gets the usual limit for its kind. The limits below the shared one are
- * worked out from that figure, not measured on devices.
+ * What a browser tells is the device's memory, not what one tab may use of it, and the memory a
+ * preview needs does not grow evenly with its text. So the memory only chooses between a few limits
+ * instead of being divided up, and a device that reports none gets the usual limit for its kind. The
+ * peaks given below were measured for the whole browser while it opened a plate of that size.
  */
 import { GCODE_PREVIEW_MAX_MEGABYTES } from '@printstream/shared'
 import { isPhoneOrTablet, reportedMemoryGigabytes } from './deviceKind'
 
-/** A computer with little memory, or a phone or tablet with plenty: about 1.1 GB for the preview. */
-const REDUCED_MAX_MEGABYTES = 60
+/** A computer with little memory: a peak of about 2 GB, measured on a computer with more. */
+const SMALL_COMPUTER_MAX_MEGABYTES = 100
+
+/** A phone or tablet with plenty of memory: a peak of 1.4 GB on a Pixel 5, which fails at 100 MB. */
+const ROOMY_PHONE_OR_TABLET_MAX_MEGABYTES = 80
 
 /**
- * The usual limit on a phone or tablet: about 0.7 GB for the preview. An iPhone may close a tab
- * that uses about 1.5 GB, and neither it nor an iPad reports its memory.
+ * The usual limit on a phone or tablet: a peak of about 0.8 GB on a Pixel 5. An iPhone may close a
+ * tab that uses about 1.5 GB, and neither it nor an iPad reports its memory.
  */
 const PHONE_OR_TABLET_MAX_MEGABYTES = 40
 
@@ -32,11 +34,11 @@ export interface GcodePreviewLimit {
 export function gcodePreviewLimitFor(onPhoneOrTablet: boolean, memoryGigabytes: number | null): GcodePreviewLimit {
   if (onPhoneOrTablet) {
     const hasPlenty = memoryGigabytes !== null && memoryGigabytes >= PLENTY_OF_MEMORY_GIGABYTES
-    return { megabytes: hasPlenty ? REDUCED_MAX_MEGABYTES : PHONE_OR_TABLET_MAX_MEGABYTES, isPhoneOrTablet: true }
+    return { megabytes: hasPlenty ? ROOMY_PHONE_OR_TABLET_MAX_MEGABYTES : PHONE_OR_TABLET_MAX_MEGABYTES, isPhoneOrTablet: true }
   }
 
   const hasLittle = memoryGigabytes !== null && memoryGigabytes < PLENTY_OF_MEMORY_GIGABYTES
-  return { megabytes: hasLittle ? REDUCED_MAX_MEGABYTES : GCODE_PREVIEW_MAX_MEGABYTES, isPhoneOrTablet: false }
+  return { megabytes: hasLittle ? SMALL_COMPUTER_MAX_MEGABYTES : GCODE_PREVIEW_MAX_MEGABYTES, isPhoneOrTablet: false }
 }
 
 /** The limit for the device this runs on. */

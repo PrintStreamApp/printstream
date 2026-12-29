@@ -5,6 +5,7 @@
  * load/unload/rescan/reset filament actions, persisting via the printer
  * command + pressure-advance-profile endpoints.
  */
+import { FieldHelperText, HelperText } from '../HelperText'
 import { useSlotFilamentIdentityLookup } from '../../lib/slotFilamentIdentity'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -960,9 +961,9 @@ export function AmsSlotEditModal({
                     ))}
                   </Select>
                   {!canManagePressureAdvanceProfiles && (
-                    <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
+                    <FieldHelperText>
                       {tr('ams.pressure-advance.select-bambu-preset')}
-                    </Typography>
+                    </FieldHelperText>
                   )}
                   {canManagePressureAdvanceProfiles && (
                     <ButtonGroup size="sm" variant="soft" color="neutral" sx={{ alignSelf: 'flex-start', mt: 1 }}>
@@ -986,9 +987,9 @@ export function AmsSlotEditModal({
                     </ButtonGroup>
                   )}
                   {paEditorMode === 'idle' && pendingPaChangeText && (
-                    <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
+                    <FieldHelperText>
                       {tr('ams.pressure-advance.save-applies')}
-                    </Typography>
+                    </FieldHelperText>
                   )}
                   {/* The delete runs from this dialog, which covers the slot dialog's own error line. */}
                   {error && <Typography level="body-xs" color="danger" sx={{ mt: 0.5 }}>{error}</Typography>}
@@ -1003,9 +1004,9 @@ export function AmsSlotEditModal({
                     </Typography>
                   )}
                   {!pressureAdvanceProfilesQuery.isLoading && !pressureAdvanceProfilesQuery.isError && pressureAdvanceProfiles.length === 0 && (
-                    <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
+                    <FieldHelperText>
                       {tr('ams.pressure-advance.none-saved')}
-                    </Typography>
+                    </FieldHelperText>
                   )}
                 </FormControl>
                 {paEditorMode !== 'idle' && (
@@ -1036,11 +1037,11 @@ export function AmsSlotEditModal({
                       />
                       {paKValueProblemText && <FormHelperText>{paKValueProblemText}</FormHelperText>}
                     </FormControl>
-                    <Typography level="body-xs" textColor="text.tertiary">
+                    <HelperText>
                       {isEditingPressureAdvanceProfile
                         ? tr('ams.pressure-advance.save-replaces')
                         : tr('ams.pressure-advance.save-creates')}
-                    </Typography>
+                    </HelperText>
                     <Button
                       size="sm"
                       variant="plain"

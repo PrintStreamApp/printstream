@@ -9,6 +9,7 @@ import { addedPartPaintKey, effectiveAddedParts, type EditorInstance, type Edito
 import { helperVolumeSpec } from './lib/helperVolumes.js'
 import { disposeObject3D } from './lib/threeMfScene.js'
 import { applyEditorMeshLiveState } from './lib/editorMeshLiveState.js'
+import { markPartSurface } from './lib/touchingParts.js'
 import { ADDED_PART_MESH_NAME, rotorOf, type LayerBandUniforms } from './editorGeometry.js'
 
 type Options = {
@@ -93,6 +94,7 @@ export function replaceAddedPartSceneMeshes({
         instanceKey: instance.key,
         seedPaintOverlays
       })
+      markPartSurface(mesh)
     }
     rotor.add(mesh)
   }

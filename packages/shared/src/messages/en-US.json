@@ -2704,7 +2704,6 @@
   "editor.viewport.hide-sidebar": "Hide sidebar",
   "editor.viewport.lazy-failed-parameter-table": "Could not open the parameter table",
   "editor.viewport.lazy-opening-parameter-table": "Opening the parameter table…",
-  "editor.viewport.no-mesh-geometry": "This plate does not include previewable mesh geometry.",
   "editor.viewport.orientation-cube": "Editor orientation cube",
   "editor.viewport.parameter-table": "Parameter table",
   "editor.viewport.project-files": "Project files and details",

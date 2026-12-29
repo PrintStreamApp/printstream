@@ -52,6 +52,7 @@ test('added-part rebuild disposes old meshes and distinguishes printed parts fro
   assert.deepEqual(printed.userData.supportPaintPart, { addedPartImportId: 'import-printed' })
   assert.equal(printed.material.color.getHexString(), 'ff0000')
   assert.equal(aid.userData.isHelperVolume, true)
+  assert.deepEqual([printed.userData.isPartSurface, aid.userData.isPartSurface], [true, undefined], 'only printed parts claim a shared surface')
   assert.equal(aid.material.transparent, true)
   assert.equal(aid.userData.supportPaintPart, undefined)
   assert.equal(seeded.length, 1)

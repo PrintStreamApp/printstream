@@ -10,6 +10,7 @@ import {
 } from '@printstream/shared'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import React, { useState } from 'react'
+import { FieldHelperText } from '../../components/HelperText'
 import { apiFetch } from '../../lib/apiClient'
 import { useTr } from '../../localization/i18n'
 
@@ -109,7 +110,7 @@ export function AuthPasswordAccountSecuritySection({
                 value={newPassword}
                 onChange={(event) => setNewPassword(event.target.value)}
               />
-              <FormHelperText>{tr('auth.password-min-length', { count: PASSWORD_MIN_LENGTH })}</FormHelperText>
+              <FieldHelperText>{tr('auth.password-min-length', { count: PASSWORD_MIN_LENGTH })}</FieldHelperText>
             </FormControl>
 
             <FormControl required error={confirmPassword.length > 0 && !passwordsMatch}>

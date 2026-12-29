@@ -14,6 +14,7 @@ import {
   type ConnectorSettings,
   type CutConnector
 } from './lib/cutConnectors'
+import { COPLANAR_OVERLAY_OFFSET } from './lib/viewportDepthRange'
 import type { GizmoMode } from './editorGeometry'
 
 interface CutConnectorTargets {
@@ -101,9 +102,7 @@ function createCutSection(cap: Float32Array): THREE.Mesh {
     side: THREE.DoubleSide,
     roughness: 0.6,
     metalness: 0,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2
+    ...COPLANAR_OVERLAY_OFFSET
   }))
   section.renderOrder = 3
   return section

@@ -8,7 +8,7 @@
 import { useState } from 'react'
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded'
 import UploadFileRoundedIcon from '@mui/icons-material/UploadFileRounded'
-import { Alert, Box, Button, Chip, FormControl, FormHelperText, FormLabel, Input, Stack, Typography } from '@mui/joy'
+import { Alert, Box, Button, Chip, FormControl, FormLabel, Input, Stack, Typography } from '@mui/joy'
 import {
   applyRectangularMachineBuildVolume,
   clearPortableMachineBedAsset,
@@ -21,6 +21,7 @@ import {
   type ProcessConfig,
   type RectangularMachineBuildVolume
 } from '@printstream/shared'
+import { FieldHelperText, HelperText } from '../HelperText'
 import { FormDialog } from '../FormDialog'
 import { trText, useTr } from '../../localization/i18n'
 import { fileInputAccept } from '../../lib/fileInputAccept'
@@ -221,7 +222,7 @@ function BedAssetField({
           )}
         </Stack>
       )}
-      <FormHelperText>{kind === 'model' ? tr('settings.build-volume.model-formats') : tr('settings.build-volume.texture-formats')}</FormHelperText>
+      <FieldHelperText>{kind === 'model' ? tr('settings.build-volume.model-formats') : tr('settings.build-volume.texture-formats')}</FieldHelperText>
     </FormControl>
   )
 }
@@ -280,7 +281,7 @@ function MeasurementField({
         slotProps={{ input: { min, max, step: 'any' } }}
         sx={{ width: '100%', minWidth: 0 }}
       />
-      <FormHelperText>{helper}</FormHelperText>
+      <FieldHelperText>{helper}</FieldHelperText>
     </FormControl>
   )
 }
@@ -328,9 +329,9 @@ function BedOriginPreview({ volume }: { volume: RectangularMachineBuildVolume })
       </Box>
       <Stack spacing={0.25}>
         <Typography level="title-sm">{tr('settings.build-volume.reference')}</Typography>
-        <Typography level="body-xs" textColor="text.tertiary">
+        <HelperText>
           {tr('settings.build-volume.reference-help')}
-        </Typography>
+        </HelperText>
       </Stack>
     </Stack>
   )

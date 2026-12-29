@@ -6,9 +6,10 @@
  * the filament preset is always an explicit user choice because it owns the values being tested.
  */
 import { memo, useEffect, useMemo, useState } from 'react'
-import { Alert, Button, FormControl, FormHelperText, FormLabel, ModalClose, Option, Select, Stack, Typography } from '@mui/joy'
+import { Alert, Button, FormControl, FormLabel, ModalClose, Option, Select, Stack, Typography } from '@mui/joy'
 import ScienceRoundedIcon from '@mui/icons-material/ScienceRounded'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { FieldHelperText } from '../../components/HelperText'
 import { PrinterPickerDialog } from '../../components/PrinterPickerDialog'
 import {
   DEFAULT_PA_TOWER,
@@ -539,7 +540,7 @@ export const NewCalibrationDialog = memo(function NewCalibrationDialog({ printer
                           </Option>
                         ))}
                       </Select>
-                      <FormHelperText>{tr('calibration.new.nozzle-help')}</FormHelperText>
+                      <FieldHelperText>{tr('calibration.new.nozzle-help')}</FieldHelperText>
                     </FormControl>
                   )}
                   <FormControl>

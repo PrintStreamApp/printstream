@@ -13,9 +13,10 @@
  * Counterpart: `apps/api/src/plugins/bambu-cloud-sync/index.ts` (`/connect`, `/connect/verify`).
  */
 import { useState } from 'react'
-import { FormControl, FormLabel, Input, Option, Select, Stack, Typography } from '@mui/joy'
+import { FormControl, FormLabel, Input, Option, Select, Stack, } from '@mui/joy'
 import { useMutation } from '@tanstack/react-query'
 import { extractErrorMessage } from '@printstream/shared'
+import { HelperText } from '../../components/HelperText'
 import { apiFetch } from '../../lib/apiClient'
 import { FormDialog } from '../../components/FormDialog'
 import { useTr } from '../../localization/i18n'
@@ -113,9 +114,9 @@ export function BambuCloudConnectDialog({ onClose, onConnected }: {
               onChange={(event) => setPassword(event.target.value)}
             />
           </FormControl>
-          <Typography level="body-xs" textColor="text.tertiary">
+          <HelperText>
             {tr('bambu-cloud.connect.password-note')}
-          </Typography>
+          </HelperText>
         </Stack>
       </FormDialog>
     )

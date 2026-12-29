@@ -55,6 +55,7 @@ import {
   type ProjectFlushContext,
   type SceneEditFlushVolumes
 } from '@printstream/shared'
+import { FieldHelperText, HelperText } from '../HelperText'
 import type { FlushDatasets } from '../../lib/flushVolumesModel'
 import { BackAwareModal } from '../BackAwareModal'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../ScrollableDialog'
@@ -217,9 +218,9 @@ export function FlushVolumesDialog({
                     </Option>
                   ))}
                 </Select>
-                <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
+                <FieldHelperText>
                   {purgeModeDescription(tr, primeVolumeMode)}
-                </Typography>
+                </FieldHelperText>
               </FormControl>
             )}
 
@@ -281,9 +282,9 @@ export function FlushVolumesDialog({
             )}
 
             <Divider />
-            <Typography level="body-xs" textColor="text.tertiary">
+            <HelperText>
               {footnote}
-            </Typography>
+            </HelperText>
           </Stack>
         </ScrollableDialogBody>
         <DialogActions>

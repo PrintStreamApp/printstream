@@ -8,6 +8,7 @@ import {
 } from '@printstream/shared'
 import { useQuery } from '@tanstack/react-query'
 import React from 'react'
+import { HelperText } from './HelperText'
 import { BackAwareModal } from './BackAwareModal'
 import { ScrollableDialogBody, ScrollableModalDialog } from './ScrollableDialog'
 import { detectClientPlatformKey, isRecommendedPlatform } from '../lib/bridgePlatform'
@@ -122,9 +123,9 @@ export function NativeAppDownloadsDialog({
             ))}
             {query.data?.downloads.some((download) => download.fileName != null) ? (
               <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
-                <Typography level="body-xs" textColor="text.tertiary">
+                <HelperText>
                   {tr('native-app.downloads.links-expire')}
-                </Typography>
+                </HelperText>
                 <Button size="sm" variant="plain" color="neutral" loading={query.isFetching} onClick={() => { void query.refetch() }}>
                   {tr('native-app.downloads.refresh-links')}
                 </Button>

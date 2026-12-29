@@ -7,8 +7,8 @@
  * axis spans more than 327 mm, then as fine as 65,535 steps allow, which is still under 0.01 mm on
  * the largest Bambu bed.
  *
- * Pure and THREE-free. Counterpart: `gcodePreview.ts`, which packs the extrusion, travel and wipe
- * segments when it builds the preview and reads one point per slider step.
+ * Pure and THREE-free. Counterparts: `gcodePreviewData.ts`, which packs the extrusion, travel and
+ * wipe segments in the worker, and `gcodePreview.ts`, which reads one point per slider step.
  */
 
 /** The finest step kept, in mm: half of the two decimals a position is shown with. */

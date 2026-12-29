@@ -12,6 +12,7 @@
  */
 import { Button, Checkbox, Sheet, Stack, ToggleButtonGroup, Typography } from '@mui/joy'
 import JoinInnerRoundedIcon from '@mui/icons-material/JoinInnerRounded'
+import { HelperText } from '../../components/HelperText'
 import { EditorToolPanelFrame } from './EditorToolPanelFrame'
 import { ToolRunProgress } from './ToolRunProgress'
 import type { MeshBooleanLists, MeshBooleanOperation, MeshBooleanProgress, MeshBooleanTargetMode } from './lib/meshBoolean'
@@ -87,9 +88,7 @@ export function MeshBooleanPanel({
           </Button>
         ))}
       </ToggleButtonGroup>
-      <Typography level="body-xs" textColor="text.tertiary">
-        {booleanOperations().find((entry) => entry.value === operation)?.hint}
-      </Typography>
+      <HelperText>{booleanOperations().find((entry) => entry.value === operation)?.hint}</HelperText>
 
       {isDifference ? (
         // Two lists, because difference is the one operation whose answer depends on which side an
@@ -134,13 +133,13 @@ export function MeshBooleanPanel({
         // The two cases where keeping the originals is not what it sounds like. In part mode the
         // result leaves the object: kept beside its sources inside it, it would merge back into
         // them when sliced. In a difference A used to become the result, and now stays as well.
-        <Typography level="body-xs" textColor="text.tertiary">
+        <HelperText>
           {isPartMode
             ? tr('editor.boolean.keep-originals-new-object')
             : lists.a.length > 0
               ? tr('editor.boolean.keep-originals-named', { name: nameFor(lists.a[0]!) })
               : tr('editor.boolean.keep-originals-a')}
-        </Typography>
+        </HelperText>
       )}
 
       {helperVolumeCount > 0 && (
@@ -152,7 +151,7 @@ export function MeshBooleanPanel({
             onChange={(event) => onSolidPartsOnlyChange(event.target.checked)}
             slotProps={{ label: { sx: { fontSize: 'sm' } } }}
           />
-          <Typography level="body-xs" textColor="text.tertiary">
+          <HelperText>
             {/*
               The same toggle, but the two modes do different things with what it excludes: in object
               mode the volumes MOVE onto the result, in part mode they were never going anywhere --
@@ -166,7 +165,7 @@ export function MeshBooleanPanel({
               : isPartMode || keepOriginals
                 ? tr('editor.boolean.helpers-left', { count: helperVolumeCount })
                 : tr('editor.boolean.helpers-moved', { count: helperVolumeCount })}
-          </Typography>
+          </HelperText>
         </Stack>
       )}
 

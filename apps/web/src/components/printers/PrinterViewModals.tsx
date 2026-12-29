@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import { Box, Button, Chip, FormControl, FormLabel, Input, ModalClose, Option, Select, Sheet, Stack, Typography } from '@mui/joy'
 import DragIndicatorRoundedIcon from '@mui/icons-material/DragIndicatorRounded'
 import SaveRoundedIcon from '@mui/icons-material/SaveRounded'
+import { HelperText } from '../HelperText'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../../components/ScrollableDialog'
 import { type Printer, type PrinterView, type PrinterViewInput } from '@printstream/shared'
 import { BackAwareModal as Modal } from '../../components/BackAwareModal'
@@ -225,9 +226,9 @@ export function PrinterViewsModal({
                   />
                 </FormControl>
               ) : (
-                <Typography level="body-sm">
+                <HelperText>
                   {tr('printer.view.overview-changes-device-only')}
-                </Typography>
+                </HelperText>
               )}
             </DialogSection>
 

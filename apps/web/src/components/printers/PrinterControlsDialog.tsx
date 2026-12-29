@@ -24,6 +24,7 @@ import {
   type PrinterFanId,
   type PrinterStatus
 } from '@printstream/shared'
+import { HelperText } from '../HelperText'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../ScrollableDialog'
 import { DialogSection } from '../DialogSection'
 import { FilamentTrackSwitchSection } from './FilamentTrackSwitchSection'
@@ -195,9 +196,9 @@ export function PrinterControlsDialog({
                       )}
                     </Stack>
                     {!status.online && (
-                      <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 1 }}>
+                      <HelperText sx={{ mt: 1 }}>
                         {tr('printer.controls.actions-need-connection')}
-                      </Typography>
+                      </HelperText>
                     )}
                   </Sheet>
                 </DialogSection>
@@ -221,9 +222,9 @@ export function PrinterControlsDialog({
                       ))}
                     </ButtonGroup>
                     {!canAdjustPrintSpeed && (
-                      <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 1 }}>
+                      <HelperText sx={{ mt: 1 }}>
                         {tr('printer.controls.speed-needs-print')}
-                      </Typography>
+                      </HelperText>
                     )}
                   </Sheet>
                 </DialogSection>
@@ -392,9 +393,9 @@ export function PrinterControlsDialog({
                         </Stack>
                       )}
                       {!status.online && (
-                        <Typography level="body-xs" textColor="text.tertiary">
+                        <HelperText>
                           {tr('printer.controls.temperature-needs-connection')}
-                        </Typography>
+                        </HelperText>
                       )}
                     </Stack>
                   </Sheet>
@@ -464,9 +465,9 @@ export function PrinterControlsDialog({
                   )
                 })}
                       {!status.online && (
-                        <Typography level="body-xs" textColor="text.tertiary">
+                        <HelperText>
                           {tr('printer.controls.fans-need-connection')}
-                        </Typography>
+                        </HelperText>
                       )}
                     </Stack>
                   </Sheet>
@@ -570,9 +571,9 @@ export function PrinterControlsDialog({
               </Stack>
                     </Stack>
                     {!canUseMotion && (
-                      <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 1 }}>
+                      <HelperText sx={{ mt: 1 }}>
                         {tr('printer.controls.motion-needs-idle')}
-                      </Typography>
+                      </HelperText>
                     )}
                   </Sheet>
                 </DialogSection>
@@ -614,9 +615,9 @@ export function PrinterControlsDialog({
                   )
                       })}
                       {!canUseAnyExtruderControl && (
-                        <Typography level="body-xs" textColor="text.tertiary">
+                        <HelperText>
                           {tr('printer.controls.extruder-needs', { temperature: PRINTER_EXTRUDER_CONTROL_MIN_TEMP_C })}
-                        </Typography>
+                        </HelperText>
                       )}
                     </Stack>
                   </Sheet>

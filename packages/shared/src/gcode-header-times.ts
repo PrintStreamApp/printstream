@@ -20,7 +20,7 @@
  * "does the number change when I slice the same file on a faster host?".
  *
  * Consumers: `apps/slicer/src/index.ts` (fills `estimatedPrepareTimeSeconds` from a finished
- * slice) and `apps/web/src/plugins/model-studio/lib/gcodePreview.ts` (normalises its own
+ * slice) and `apps/web/src/plugins/model-studio/lib/gcodeParse.ts` (normalises its own
  * move-by-move estimate against the engine's total).
  */
 

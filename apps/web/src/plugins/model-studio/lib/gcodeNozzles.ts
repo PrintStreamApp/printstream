@@ -6,7 +6,7 @@
  * preview's move readout (`BaseRenderer.cpp:4464-4515`). Everything it reads is in the G-code's
  * own header, so a file sliced elsewhere needs no project beside it.
  *
- * Counterpart: `gcodePreview.ts` feeds it the header values and the tool changes while parsing and
+ * Counterpart: `gcodeParse.ts` feeds it the header values and the tool changes while parsing and
  * stores one nozzle per segment; `GcodeMoveReadout.tsx` and `GcodeToolpathPanel.tsx` show the name.
  */
 

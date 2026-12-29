@@ -19,11 +19,11 @@ import {
   Option,
   Select,
   Stack,
-  Switch,
-  Typography
+  Switch
 } from '@mui/joy'
 import { useMemo, useState } from 'react'
 import type { MaintenanceLubricant, MaintenanceTaskDto, MaintenanceTaskPatchRequest } from '@printstream/shared'
+import { FieldHelperText } from '../../components/HelperText'
 import { DialogSection } from '../../components/DialogSection'
 import { FormDialog } from '../../components/FormDialog'
 import { formatDayIntervalInline, formatPrintHourIntervalInline } from './maintenancePresentation'
@@ -173,9 +173,7 @@ export function MaintenanceTaskDialog({ task, busy, error, onClose, onSave, onRe
           <FormControl orientation="horizontal" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
             <div>
               <FormLabel>{tr('maintenance.dialog.track')}</FormLabel>
-              <FormHelperText sx={{ mt: 0 }}>
-                {tr('maintenance.dialog.track-helper')}
-              </FormHelperText>
+              <FieldHelperText>{tr('maintenance.dialog.track-helper')}</FieldHelperText>
             </div>
             <Switch checked={!disabled} onChange={(event) => setDisabled(!event.target.checked)} disabled={busy} />
           </FormControl>
@@ -240,7 +238,7 @@ function IntervalField({
           />
           {error !== null
             ? <FormHelperText>{error}</FormHelperText>
-            : <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>{helper}</Typography>}
+            : <FieldHelperText>{helper}</FieldHelperText>}
         </Stack>
       </Stack>
     </FormControl>

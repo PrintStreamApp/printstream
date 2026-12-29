@@ -1,6 +1,68 @@
 {
   "releases": [
     {
+      "version": "1.5.2",
+      "releasedOn": "2026-12-29",
+      "changes": [
+        "G-code previews of large prints need about half the memory and move more smoothly, especially on computers with integrated graphics.",
+        "Larger plates can be previewed: up to 200 MB of G-code on most computers (was 120 MB), and up to 80 MB on phones and tablets with at least 8 GB of memory (was 60 MB).",
+        "Pages no longer freeze for seconds while the library draws pictures of detailed models, or when you open or add one in the 3MF editor.",
+        "3MF editor: the plate pictures show the edges of detailed models again.",
+        "G-code preview: the prime tower has its shading back.",
+        "Notes under fields and next to controls now share one look: small text with an info icon."
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "G-code-Vorschauen großer Drucke brauchen etwa halb so viel Arbeitsspeicher und lassen sich flüssiger bewegen, vor allem auf Computern mit integrierter Grafik.",
+          "Größere Druckplatten lassen sich in der Vorschau anzeigen: bis zu 200 MB G-code auf den meisten Computern (bisher 120 MB) und bis zu 80 MB auf Smartphones und Tablets mit mindestens 8 GB Arbeitsspeicher (bisher 60 MB).",
+          "Seiten frieren nicht mehr sekundenlang ein, während die Bibliothek Bilder detaillierter Modelle erstellt oder wenn du ein solches Modell im 3MF-Editor öffnest oder hinzufügst.",
+          "3MF-Editor: Die Bilder der Druckplatten zeigen wieder die Kanten detaillierter Modelle.",
+          "G-code-Vorschau: Der Reinigungsturm wird wieder mit Schattierung dargestellt.",
+          "Hinweise unter Feldern und neben Steuerelementen sehen jetzt einheitlich aus: kleiner Text mit einem Info-Symbol."
+        ],
+        "es-ES": [
+          "Las vistas previas del G-code de impresiones grandes necesitan aproximadamente la mitad de memoria y se mueven con más fluidez, sobre todo en ordenadores con gráficos integrados.",
+          "Se pueden previsualizar placas más grandes: hasta 200 MB de G-code en la mayoría de los ordenadores (antes, 120 MB) y hasta 80 MB en móviles y tabletas con al menos 8 GB de memoria (antes, 60 MB).",
+          "Las páginas ya no se quedan bloqueadas durante varios segundos mientras la biblioteca dibuja imágenes de modelos detallados, ni al abrir o añadir uno en el editor 3MF.",
+          "Editor 3MF: las imágenes de las placas vuelven a mostrar las aristas de los modelos detallados.",
+          "Vista previa del G-code: la torre de purga vuelve a mostrarse con sombreado.",
+          "Las notas situadas debajo de los campos y junto a los controles ahora tienen el mismo aspecto: texto pequeño con un icono de información."
+        ],
+        "fr-FR": [
+          "Les aperçus G-code des grandes impressions utilisent environ deux fois moins de mémoire et sont plus fluides à manipuler, surtout sur les ordinateurs avec une puce graphique intégrée.",
+          "Des plaques plus volumineuses peuvent être affichées en aperçu : jusqu’à 200 Mo de G-code sur la plupart des ordinateurs (contre 120 Mo auparavant), et jusqu’à 80 Mo sur les téléphones et tablettes dotés d’au moins 8 Go de mémoire (contre 60 Mo auparavant).",
+          "Les pages ne se figent plus pendant plusieurs secondes lorsque la bibliothèque génère les images de modèles détaillés, ni lorsque vous en ouvrez ou en ajoutez un dans l’éditeur 3MF.",
+          "Éditeur 3MF : les images des plaques montrent à nouveau les arêtes des modèles détaillés.",
+          "Aperçu G-code : la tour d’amorçage retrouve son ombrage.",
+          "Les notes sous les champs et à côté des contrôles ont désormais la même présentation : du texte en petits caractères avec une icône d’information."
+        ],
+        "ja-JP": [
+          "大きな造形物の G-code プレビューで、必要なメモリが約半分になり、動きも滑らかになりました。特に内蔵グラフィックスのパソコンで効果があります。",
+          "より大きなプレートをプレビューできるようになりました。G-code の上限は、ほとんどのパソコンで 200 MB（以前は 120 MB）、メモリが 8 GB 以上のスマートフォンとタブレットで 80 MB（以前は 60 MB）です。",
+          "ライブラリで精細なモデルの画像を描画しているときや、3MF エディターで精細なモデルを開いたり追加したりするときに、ページが数秒間固まることがなくなりました。",
+          "3MF エディター：プレートの画像に、精細なモデルのエッジが再び表示されるようになりました。",
+          "G-code プレビュー：プライムタワーに再び陰影が付くようになりました。",
+          "入力欄の下や操作項目の横にある補足の見た目が、情報アイコン付きの小さな文字に統一されました。"
+        ],
+        "pt-BR": [
+          "As visualizações do G-code de impressões grandes precisam de cerca de metade da memória e se movem com mais fluidez, principalmente em computadores com placa de vídeo integrada.",
+          "Agora é possível visualizar placas maiores: até 200 MB de G-code na maioria dos computadores (antes, 120 MB) e até 80 MB em celulares e tablets com pelo menos 8 GB de memória (antes, 60 MB).",
+          "As páginas não travam mais por alguns segundos enquanto a biblioteca gera imagens de modelos detalhados, nem quando você abre ou adiciona um deles no editor de 3MF.",
+          "Editor de 3MF: as imagens das placas voltaram a mostrar as arestas dos modelos detalhados.",
+          "Visualização do G-code: a torre de purga voltou a ter sombreamento.",
+          "As notas abaixo dos campos e ao lado dos controles agora têm a mesma aparência: texto pequeno com um ícone de informação."
+        ],
+        "zh-CN": [
+          "大型打印件的 G-code 预览所需内存减少约一半，移动视图时也更流畅，在使用集成显卡的电脑上尤其明显。",
+          "现在可以预览更大的盘：大多数电脑最多支持 200 MB 的 G-code（以前为 120 MB），内存至少 8 GB 的手机和平板电脑最多支持 80 MB（以前为 60 MB）。",
+          "文件库绘制精细模型的图片时，以及在 3MF 编辑器中打开或添加精细模型时，页面不再卡住数秒。",
+          "3MF 编辑器：盘的图片重新显示精细模型的边缘线。",
+          "G-code 预览：擦料塔重新显示明暗效果。",
+          "输入框下方和控件旁边的说明现在外观统一：带信息图标的小号文字。"
+        ]
+      }
+    },
+    {
       "version": "1.5.1",
       "releasedOn": "2026-12-27",
       "changes": [

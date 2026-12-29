@@ -54,6 +54,16 @@ export type MeshPaintByChannel = Partial<Record<TrianglePaintUserDataKey, MeshPa
 /** `geometry.userData` key set to true on a mesh with reversed faces; absent otherwise. */
 export const REVERSED_FACES_USER_DATA_KEY = 'hasReversedFaces'
 
+/**
+ * `geometry.userData` key holding a mesh's edge outline, as line endpoints in the mesh's own frame,
+ * once it has been worked out: in the worker that read the mesh, or when a part was first drawn from
+ * it. `createThreeMfPartObject` draws it, so a mesh whose shape is changed in place must drop it.
+ */
+export const EDGE_OUTLINE_USER_DATA_KEY = 'edgeOutline'
+
+/** Two faces meeting at more than this many degrees have their shared edge outlined. */
+const EDGE_OUTLINE_ANGLE = 28
+
 /** Raw arrays parsed from one 3MF `<object>`'s mesh, before geometry processing. */
 export interface ThreeMfMeshArrays {
   objectId: number
@@ -164,6 +174,18 @@ export function buildGeometryFromArrays(data: ThreeMfMeshArrays): THREE.BufferGe
   const processed = prepareMeshGeometry(geometry)
   applyMeshPaint(processed.userData, data.paint)
   return processed
+}
+
+/**
+ * The edges that outline a part, as line endpoints (six numbers an edge).
+ *
+ * It takes about a third as long as reading the mesh, so a mesh read in a worker brings its outline
+ * along ({@link EDGE_OUTLINE_USER_DATA_KEY}) instead of leaving it to the page. The geometry is only
+ * read, so there is no reason to pass a copy, and only the lines are returned: three's
+ * `EdgesGeometry` itself holds on to the whole mesh it was made from.
+ */
+export function buildEdgeOutline(geometry: THREE.BufferGeometry): Float32Array {
+  return new THREE.EdgesGeometry(geometry, EDGE_OUTLINE_ANGLE).getAttribute('position').array as Float32Array
 }
 
 /** STL and 3MF must use identical shading so saving cannot change the object's appearance. */

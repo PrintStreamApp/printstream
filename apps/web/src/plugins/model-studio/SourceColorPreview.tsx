@@ -4,6 +4,7 @@ import { Box, Tab, TabList, Tabs, Typography } from '@mui/joy'
 import type { ImportedMesh, QuantizedSourceColors } from '@printstream/shared/three-mf'
 import * as THREE from 'three'
 import { OrbitControls } from 'three-stdlib'
+import { HelperText } from '../../components/HelperText'
 import {
   buildQuantizedPreviewColors,
   buildSourceColorPreviewGeometry
@@ -207,9 +208,9 @@ export function SourceColorPreview({ mesh, sourceColors, quantized, materialColo
           </Typography>
         ) : null}
       </Box>
-      <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
+      <HelperText sx={{ mt: 0.5 }}>
         {tr('editor.dialogs.source-colors.preview-hint')}
-      </Typography>
+      </HelperText>
     </Box>
   )
 }

@@ -182,25 +182,22 @@ export function partSubtypeOptions(): ReadonlyArray<{ subtype: SceneEditPartSubt
 /**
  * Per-channel wiring for the two triangle-paint brushes. Both share the brush, panel,
  * undo, and overlay machinery; they differ only in which EditorState map they edit,
- * which `geometry.userData` key seeds them, and how the overlay renders. The seam
- * overlay's stronger polygon offset draws it above support paint on doubly-painted
- * triangles.
+ * which `geometry.userData` key seeds them, and how the overlay renders.
  */
 export const PAINT_CHANNEL_SPECS: Record<TrianglePaintChannel, {
   stateKey: 'supportPaint' | 'seamPaint' | 'colorPaint' | 'fuzzyPaint'
   overlayName: string
   palette: PaintPalette
-  offsetFactor: number
 }> = {
-  supports: { stateKey: 'supportPaint', overlayName: SUPPORT_PAINT_OVERLAY_NAME, palette: SUPPORT_PAINT_COLORS, offsetFactor: -2 },
-  seam: { stateKey: 'seamPaint', overlayName: SEAM_PAINT_OVERLAY_NAME, palette: SEAM_PAINT_COLORS, offsetFactor: -3 },
+  supports: { stateKey: 'supportPaint', overlayName: SUPPORT_PAINT_OVERLAY_NAME, palette: SUPPORT_PAINT_COLORS },
+  seam: { stateKey: 'seamPaint', overlayName: SEAM_PAINT_OVERLAY_NAME, palette: SEAM_PAINT_COLORS },
   // Colour painting tints with the LIVE filament colours via colorForCode; the palette
-  // only covers undecodable split codes. Strongest offset so colour wins visually.
-  color: { stateKey: 'colorPaint', overlayName: 'colorPaintOverlay', palette: SUPPORT_PAINT_COLORS, offsetFactor: -4 },
+  // only covers undecodable split codes.
+  color: { stateKey: 'colorPaint', overlayName: 'colorPaintOverlay', palette: SUPPORT_PAINT_COLORS },
   // Fuzzy skin is a single-state channel like seam: painted or not. Its own attribute even though
   // BambuStudio gives it the same VALUE as a support enforcer (`FUZZY_SKIN = ENFORCER`), so a
   // triangle can be both and painting one must not erase the other.
-  fuzzy: { stateKey: 'fuzzyPaint', overlayName: FUZZY_PAINT_OVERLAY_NAME, palette: FUZZY_PAINT_COLORS, offsetFactor: -5 }
+  fuzzy: { stateKey: 'fuzzyPaint', overlayName: FUZZY_PAINT_OVERLAY_NAME, palette: FUZZY_PAINT_COLORS }
 }
 
 /**

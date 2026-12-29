@@ -1,6 +1,7 @@
 /** Keeps printer compatibility overrides in a secondary dialog beside inventory actions. */
 import { useState, type ReactNode } from 'react'
 import { Button, DialogActions, DialogContent, DialogTitle, ModalClose, ModalDialog, Stack, Typography } from '@mui/joy'
+import { HelperText } from './HelperText'
 import { BackAwareModal } from './BackAwareModal'
 import { useTr } from '../localization/i18n'
 
@@ -35,11 +36,11 @@ export function PrinterMaterialSettings({ error, children, libraryAction }: {
           <DialogTitle>{tr('printer.material.settings-title')}</DialogTitle>
           <DialogContent>
             <Stack spacing={2}>
-              <Typography level="body-sm">
+              <HelperText>
                 {tr('printer.material.settings-explainer')}
-              </Typography>
+              </HelperText>
               {children}
-              <Typography level="body-xs" textColor="text.tertiary">{tr('printer.material.save-hint')}</Typography>
+              <HelperText>{tr('printer.material.save-hint')}</HelperText>
             </Stack>
           </DialogContent>
           <DialogActions>

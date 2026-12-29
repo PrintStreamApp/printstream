@@ -7,7 +7,7 @@ const dom = installJsdomGlobals()
 
 const React = (await import('react')).default
 const { cleanup, fireEvent, render, screen } = await import('@testing-library/react')
-const { parseGcodeLayers } = await import('./lib/gcodePreview')
+const { parseGcodeLayers } = await import('./lib/gcodeParse')
 const { GcodeToolpathPanel } = await import('./GcodeToolpathPanel')
 
 afterEach(() => { cleanup() })

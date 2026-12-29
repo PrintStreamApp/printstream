@@ -23,6 +23,7 @@ import {
   solveFilamentGrouping,
   type FilamentGroupingMode
 } from '@printstream/shared'
+import { HelperText } from '../HelperText'
 import { BackAwareModal } from '../BackAwareModal'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../ScrollableDialog'
 import { filamentPrintsOnToolhead, findUnprintableGrouping, type GroupingToolhead } from '../../lib/filamentGroupingRules'
@@ -200,7 +201,7 @@ export function FilamentGroupingDialog({
               </Alert>
             )}
             {slicerGroups && (
-              <Typography level="body-sm">{tr('library.materials.grouping-automatic-note')}</Typography>
+              <HelperText>{tr('library.materials.grouping-automatic-note')}</HelperText>
             )}
 
             {!slicerGroups && <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>

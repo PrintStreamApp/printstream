@@ -4,8 +4,9 @@
  * may match on type alone (ignoring color), and the load-balancing strategy.
  */
 import { useEffect, useState } from 'react'
-import { Button, FormControl, FormHelperText, FormLabel, Option, Select, Stack, Switch, Typography } from '@mui/joy'
+import { Button, FormControl, FormLabel, Option, Select, Stack, Switch, Typography } from '@mui/joy'
 import type { QueueSettings } from '@printstream/shared'
+import { FieldHelperText } from '../../components/HelperText'
 import { toast } from '../../lib/toast'
 import { useTr } from '../../localization/i18n'
 import { useQueueSettingsQuery, useSaveQueueSettings } from './api'
@@ -38,7 +39,7 @@ export function SettingsPanel() {
       <FormControl orientation="horizontal" sx={{ justifyContent: 'space-between' }}>
         <Stack>
           <FormLabel>{tr('queue.settings.type-only-match')}</FormLabel>
-          <FormHelperText>{tr('queue.settings.type-only-match-help')}</FormHelperText>
+          <FieldHelperText>{tr('queue.settings.type-only-match-help')}</FieldHelperText>
         </Stack>
         <Switch
           checked={draft.allowTypeOnlyMatch}
@@ -55,7 +56,7 @@ export function SettingsPanel() {
           <Option value="idle-lru">{tr('queue.settings.load-balance-idle-lru')}</Option>
           <Option value="sort-order">{tr('queue.settings.load-balance-sort-order')}</Option>
         </Select>
-        <FormHelperText>{tr('queue.settings.load-balancing-help')}</FormHelperText>
+        <FieldHelperText>{tr('queue.settings.load-balancing-help')}</FieldHelperText>
       </FormControl>
 
       <Stack direction="row" justifyContent="flex-end">

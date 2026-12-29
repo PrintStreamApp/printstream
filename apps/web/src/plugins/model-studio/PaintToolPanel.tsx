@@ -9,6 +9,7 @@
  * gated by the caller.
  */
 import { Button, ButtonGroup, Checkbox, Chip, Option, Select, Slider, Stack, Typography } from '@mui/joy'
+import { HelperText } from '../../components/HelperText'
 import { PAINT_TOOL_LABELS, PAINT_TOOLS_BY_CHANNEL } from './editorGeometry'
 import { EditorToolPanelFrame } from './EditorToolPanelFrame'
 import { BRUSH_STEP_MM, MAX_BRUSH_RADIUS_MM, MAX_HEIGHT_BAND_MM, MIN_HEIGHT_BAND_MM, minBrushRadius } from './lib/paintBrushLimits'
@@ -202,7 +203,7 @@ export function PaintToolPanel({ paint, paintTargetIsObject, filamentOptions, on
               <Chip size="sm" variant="soft" color="neutral">{paintOverhangAngle}&deg;</Chip>
             </Stack>
           )}
-          <Typography level="body-xs" textColor="text.tertiary">
+          <HelperText>
             {activePaintTool === 'fill'
               ? tr('editor.paint.hint-fill')
               : activePaintTool === 'bucket'
@@ -218,7 +219,7 @@ export function PaintToolPanel({ paint, paintTargetIsObject, filamentOptions, on
                         : activePaintChannel === 'fuzzy'
                           ? tr('editor.paint.hint-fuzzy')
                           : tr('editor.paint.hint-supports')}
-          </Typography>
+          </HelperText>
           <Stack direction="row" spacing={0.75} justifyContent="space-between">
             <Button size="sm" variant="plain" color="danger" onClick={clearSelectedPaint}>
               {tr('editor.paint.clear-all')}

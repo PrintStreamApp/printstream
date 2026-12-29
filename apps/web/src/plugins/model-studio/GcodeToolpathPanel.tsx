@@ -20,14 +20,9 @@ import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import QueryStatsRoundedIcon from '@mui/icons-material/QueryStatsRounded'
 import { useMemo, useState } from 'react'
 import { formatNozzleDiameterLabel, type ThreeMfIndex } from '@printstream/shared'
-import {
-  GCODE_FEATURE_COLORS,
-  gcodeMetricRange,
-  type GcodeHiddenLines,
-  type GcodeMarkerVisibility,
-  type GcodeStats,
-  type GcodeValueRanges
-} from './lib/gcodePreview'
+import { gcodeMetricRange, type GcodeHiddenLines, type GcodeMarkerVisibility } from './lib/gcodePreview'
+import type { GcodeStats, GcodeValueRanges } from './lib/gcodeParse'
+import { GCODE_FEATURE_COLORS } from './lib/gcodeFeatureRoles'
 import { gcodeFeatureLabel } from './lib/gcodeFeatureLabels'
 import { GCODE_FEATURE_ROLES } from './lib/gcodeFeatureRoles'
 import { gcodeUsage, type GcodeFilamentUsage } from './lib/gcodeUsage'

@@ -3,6 +3,9 @@
  * Cache refs stay owned by EditorView and are disposed by useEditorScene on
  * teardown. A shared fetch has no build-specific abort signal: superseding
  * scene builds cancel their own consumption without cancelling a newer build.
+ *
+ * Each mesh is read with its edge outline, which both the scene and the plate pictures draw. Left
+ * to the page, finding the outlines of one dense model holds it for more than a second on a phone.
  */
 import { useCallback, type MutableRefObject } from 'react'
 import {
@@ -42,7 +45,7 @@ export function useEditorGeometryLoaders(
       const bytes = await projectSource.loadEntry(entryPath)
       // Parse + process off the main thread (worker pool) so a huge object (50MB+ of mesh XML)
       // doesn't freeze the editor while it builds: falls back to a main-thread parse on worker error.
-      return parseThreeMfModelEntryAsync(bytes)
+      return parseThreeMfModelEntryAsync(bytes, { withOutlines: true })
     })()
     cache.set(entryPath, promise)
     evictGeometryCache(cache, GEOMETRY_CACHE_MAX_ENTRIES, (map) => { for (const geometry of map.values()) geometry.dispose() })
@@ -65,7 +68,7 @@ export function useEditorGeometryLoaders(
     const promise = (async () => {
       const buffer = await importStore.fetchMesh(importId, partIndex)
       // Parse off the main thread (worker pool); falls back to a main-thread parse on worker error.
-      return parseStlGeometryAsync(new Uint8Array(buffer))
+      return parseStlGeometryAsync(new Uint8Array(buffer), { withOutlines: true })
     })()
     cache.set(cacheKey, promise)
     evictGeometryCache(cache, GEOMETRY_CACHE_MAX_ENTRIES, (geometry) => geometry.dispose())

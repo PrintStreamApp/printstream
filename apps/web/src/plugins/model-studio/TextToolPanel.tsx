@@ -36,6 +36,7 @@ import type { Font } from 'opentype.js'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { TEXT_INFO_LIMITS, type TextHorizontalAlign, type TextSurfaceType } from '@printstream/shared/three-mf'
 import type { SceneEditPartSubtype } from '@printstream/shared'
+import { FieldHelperText, HelperText } from '../../components/HelperText'
 import { textLineCount, type TextToolValue } from './lib/textToolValue'
 import type { TextToolUpdate } from './useTextEditSteps'
 import { EditorToolPanelFrame } from './EditorToolPanelFrame'
@@ -178,11 +179,11 @@ export function TextToolPanel({
       icon={<TextFieldsRoundedIcon />}
       width={300}
     >
-      <Typography level="body-xs" textColor="text.tertiary">
+      <HelperText>
         {hasHost
           ? tr('editor.text.on-model-hint')
           : tr('editor.text.own-model-hint')}
-      </Typography>
+      </HelperText>
 
       {/* Enter starts a new line, as in BambuStudio; Ctrl or Cmd with Enter leaves the field. */}
       <Textarea
@@ -344,9 +345,9 @@ export function TextToolPanel({
             >
               {surfaceModes().map((mode) => <Option key={mode.value} value={mode.value}>{mode.label}</Option>)}
             </Select>
-            <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
+            <FieldHelperText>
               {surfaceModes().find((mode) => mode.value === value.surfaceMode)?.hint}
-            </Typography>
+            </FieldHelperText>
           </FormControl>
 
           <FormControl size="sm">
@@ -360,15 +361,15 @@ export function TextToolPanel({
                 <Option key={operation.value} value={operation.value}>{operation.label}</Option>
               ))}
             </Select>
-            <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
+            <FieldHelperText>
               {textOperations().find((operation) => operation.value === value.operation)?.hint}
-            </Typography>
+            </FieldHelperText>
           </FormControl>
         </>
       ) : (
-        <Typography level="body-xs" textColor="text.tertiary">
+        <HelperText>
           {tr('editor.text.own-model-flat')}
-        </Typography>
+        </HelperText>
       )}
 
       <Button
@@ -391,7 +392,7 @@ export function TextToolPanel({
             onChange={(_event, next) => set('charRotation', next as number)}
             aria-label={tr('editor.text.letter-rotation')}
           />
-          <Typography level="body-xs" textColor="text.tertiary">{tr('editor.text.letter-rotation-hint')}</Typography>
+          <HelperText>{tr('editor.text.letter-rotation-hint')}</HelperText>
         </Stack>
       )}
 

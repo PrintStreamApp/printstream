@@ -10,10 +10,11 @@
  * list.
  */
 import { useMemo, useState } from 'react'
-import { Alert, Box, Button, Checkbox, DialogActions, FormControl, FormHelperText, FormLabel, Link,
+import { Alert, Box, Button, Checkbox, DialogActions, FormControl, FormLabel, Link,
   ModalClose, Option, Select, Slider, Stack, Tab, TabList, Tabs, ToggleButtonGroup, Tooltip, Typography } from '@mui/joy'
 import SwapVertRoundedIcon from '@mui/icons-material/SwapVertRounded'
 import { mixFilamentColors, sampleMixedFilamentGradientCurve, type MeasuredMixTable, type MixedFilamentConfig } from '@printstream/shared'
+import { FieldHelperText, HelperText } from '../HelperText'
 import { BackAwareModal } from '../BackAwareModal'
 import { ClampedNumberField } from '../ClampedNumberField'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../ScrollableDialog'
@@ -113,10 +114,10 @@ export function MixedFilamentDialog({
                   placeholder={tr('library.materials.mixed-target-placeholder')}
                   onChange={(id) => { setTargetId(id); setMatchEdit(null) }}
                 />
-                <FormHelperText>{tr('library.materials.mixed-target-help')}</FormHelperText>
+                <FieldHelperText>{tr('library.materials.mixed-target-help')}</FieldHelperText>
               </FormControl>
             ) : (
-              <Typography level="body-sm" textColor="text.tertiary">{tr('library.materials.mixed-description')}</Typography>
+              <HelperText>{tr('library.materials.mixed-description')}</HelperText>
             )}
 
             {mode === 'match' && (
@@ -219,7 +220,7 @@ function PaletteKitNotice({ kit, addition, isUsed, onAdd }: PaletteKitNoticeProp
     return <Alert color="neutral" variant="soft">{tr('library.materials.mixed-kit-no-room', { count: addition.needed })}</Alert>
   }
   if (isUsed) {
-    return <Typography level="body-xs" textColor="text.tertiary">{tr('library.materials.mixed-kit-used')}</Typography>
+    return <HelperText>{tr('library.materials.mixed-kit-used')}</HelperText>
   }
   // All five colours are in the project, but not together on one nozzle size.
   if (kit && kit.slots === null && kit.missingColors.length === 0) {
@@ -480,7 +481,7 @@ function GradientSettings({ value, firstMaterial, onChange }: GradientSettingsPr
       />
       {value.enabled && (
         <>
-          <Typography level="body-xs" textColor="text.tertiary">{tr('library.materials.mixed-gradient-help', { material: firstMaterial })}</Typography>
+          <HelperText>{tr('library.materials.mixed-gradient-help', { material: firstMaterial })}</HelperText>
           <Stack direction="row" spacing={1}>
             {labels.map((label, index) => (
               <Box key={label} sx={{ flex: 1, minWidth: 0 }}>

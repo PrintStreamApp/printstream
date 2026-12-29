@@ -42,7 +42,6 @@ export function attachEditorPaintOverlay(
   const overlay = buildTrianglePaintOverlay(mesh.geometry as THREE.BufferGeometry, codes, {
     palette: spec.palette,
     name: spec.overlayName,
-    offsetFactor: spec.offsetFactor,
     ...(channel === 'color' ? { colorForState: options.colorForState } : {})
   }, options.cache)
   if (!overlay) return null

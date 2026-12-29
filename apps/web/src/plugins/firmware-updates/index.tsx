@@ -50,6 +50,7 @@ import {
   PRINTERS_MANAGE_PERMISSION,
   PRINTERS_VIEW_PERMISSION
 } from '@printstream/shared'
+import { HelperText } from '../../components/HelperText'
 import type { WebPlugin } from '../../plugin/types'
 import { apiFetch } from '../../lib/apiClient'
 import { useAuthBootstrapQuery, useHasPermission } from '../../lib/authQuery'
@@ -419,9 +420,9 @@ function FirmwareUpdateDetailsDialog({
                         </Stack>
                       ))}
                     </Stack>
-                    <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
+                    <HelperText sx={{ mt: 0.5 }}>
                       {tr('firmware.dialog.module-firmware-note')}
-                    </Typography>
+                    </HelperText>
                   </Box>
                 )}
 
@@ -509,9 +510,9 @@ function FirmwareUpdateDetailsDialog({
                   </Box>
                 )}
 
-                <Typography level="body-xs" textColor="text.tertiary">
+                <HelperText>
                   {tr('firmware.dialog.upload-explainer')}
-                </Typography>
+                </HelperText>
 
                 {!canManagePrinters && (
                   <Alert color="neutral" variant="soft" startDecorator={<InfoOutlinedIcon />}>

@@ -57,9 +57,6 @@ export function createEditorPaintRegionPreview({ getSettings, previewRegion }: P
     const overlay = buildTrianglePaintOverlay(mesh.geometry as THREE.BufferGeometry, region.codes, {
       palette,
       name: 'paint-region-preview',
-      // Polygon offsets run negative toward the camera. -6 sits above all existing paint layers;
-      // a positive value would hide the preview behind the mesh.
-      offsetFactor: -6,
       colorForState: () => previewHex
     })
     if (!overlay) return

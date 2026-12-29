@@ -22,7 +22,7 @@
  * do not go looking for the stutter here.
  *
  * WHY IT STAYS ON IN DEV. We do not just use stock materials: `applyLayerBandOverlays`
- * (`editorGeometry.ts`) and `applyMoireFade` (`gcodePreview.ts`) patch three's shaders by string
+ * (`editorGeometry.ts`) and `applyBeadFragmentShading` (`gcodeBeadShading.ts`) patch three's shaders by string
  * replacement, injecting GLSL that references three's own internals (`transformed`, `modelMatrix`).
  * A three.js upgrade can make that injected code invalid, and this check is the ONLY thing that
  * would report it -- without it the surface just renders wrong, silently. So developers keep the

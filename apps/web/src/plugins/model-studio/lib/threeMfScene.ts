@@ -22,19 +22,19 @@ import { tr } from '../../../localization/i18n'
 import * as THREE from 'three'
 import { disposeMeshBvh } from './meshBvh'
 import {
+  EDGE_OUTLINE_USER_DATA_KEY,
   TRIANGLE_PAINT_SOURCES,
+  buildEdgeOutline,
   buildGeometryFromArrays,
   buildStlGeometry,
   type MeshPaintByChannel,
   type TrianglePaintChannel,
   type TrianglePaintUserDataKey
 } from './meshParseCore'
-import type { LibraryThreeMfScene } from '@printstream/shared'
 import { LEFT_NOZZLE_ONLY_ZONE_LABEL, RIGHT_NOZZLE_ONLY_ZONE_LABEL } from '@printstream/shared/three-mf'
-import { buildApiUrl } from '../../../lib/apiUrl'
 import { helperVolumeSpec } from './helperVolumes'
-import { fetchModelText } from './modelFetch'
 import { buildTrianglePaintOverlay, SUPPORT_PAINT_COLORS } from './supportPaint'
+import { markPartSurface } from './touchingParts'
 
 export { THREE_MF_SMOOTH_NORMAL_ANGLE } from './meshParseCore'
 export const THREE_MF_BED_CLEARANCE_THRESHOLD = 0.35
@@ -563,6 +563,19 @@ function createPolygonHatchLines(points: THREE.Vector2[], spacing: number): THRE
 }
 
 /**
+ * A mesh's edge outline. A mesh read in a worker usually brings it along; otherwise it is worked out
+ * here, which holds the page for about 3 ms per thousand triangles, and kept on the mesh so that the
+ * scene and every later picture of its plate share the one result.
+ */
+function edgeOutlineOf(geometry: THREE.BufferGeometry): Float32Array {
+  const ready = geometry.userData[EDGE_OUTLINE_USER_DATA_KEY] as Float32Array | undefined
+  if (ready) return ready
+  const outline = buildEdgeOutline(geometry)
+  geometry.userData[EDGE_OUTLINE_USER_DATA_KEY] = outline
+  return outline
+}
+
+/**
  * Build the renderable object for one 3MF/STL part: a shaded mesh plus, for parts
  * resting on the bed, subtle edge outlines: matching the read-only preview so the
  * editor and preview render identically.
@@ -587,11 +600,6 @@ export function createThreeMfPartObject(
      * the read-only previews/thumbnails (the editor manages its own live overlays).
      */
     colorPaintFilaments?: ReadonlyArray<{ id: number; color: string | null }> | null
-    /**
-     * The most triangles a part may have and still get its edge outlines. Finding them holds the
-     * page for about 3 ms per thousand triangles. Left out, every grounded part gets them.
-     */
-    outlineTriangleLimit?: number
   }
 ): THREE.Group {
   const group = new THREE.Group()
@@ -643,6 +651,7 @@ export function createThreeMfPartObject(
   if (options.transform) mesh.applyMatrix4(options.transform)
   mesh.castShadow = hasBedClearance
   mesh.receiveShadow = true
+  markPartSurface(mesh)
   if (options.colorPaintFilaments) {
     const codes = getGeometryTrianglePaint(baseGeometry, 'color')
     if (codes) {
@@ -650,7 +659,6 @@ export function createThreeMfPartObject(
       const overlay = buildTrianglePaintOverlay(baseGeometry, codes, {
         palette: SUPPORT_PAINT_COLORS,
         name: 'colorPaintOverlay',
-        offsetFactor: -4,
         colorForState: (state) => {
           const hex = palette.get(state)
           return hex ? new THREE.Color(hex).getHex() : null
@@ -661,16 +669,11 @@ export function createThreeMfPartObject(
   }
   group.add(mesh)
 
-  const triangleCount = (baseGeometry.getIndex()?.count ?? baseGeometry.getAttribute('position')?.count ?? 0) / 3
-  if (!hasBedClearance && triangleCount <= (options.outlineTriangleLimit ?? Infinity)) {
-    // No clone: `EdgesGeometry` only READS `getIndex()` / `getAttribute('position')` and never
-    // mutates its input (three's constructor computes the whole edge list eagerly). Cloning cost a
-    // full copy of every vertex buffer per part on the scene-build hot path, and it did not end
-    // there -- `EdgesGeometry` keeps its input in `parameters.geometry`, so each part also RETAINED
-    // that second copy for as long as the scene lived. The two sibling call sites in
-    // `editorGeometry.ts` already pass their geometry directly; this one was the outlier.
+  if (!hasBedClearance) {
+    const outlineGeometry = new THREE.BufferGeometry()
+    outlineGeometry.setAttribute('position', new THREE.BufferAttribute(edgeOutlineOf(geometry), 3))
     const edgeLines = new THREE.LineSegments(
-      new THREE.EdgesGeometry(baseGeometry, 28),
+      outlineGeometry,
       new THREE.LineBasicMaterial({ color: 0x09111d, transparent: true, opacity: 0.16, depthWrite: false })
     )
     edgeLines.scale.multiplyScalar(1.0004)
@@ -707,64 +710,4 @@ export function disposeObject3D(object: THREE.Object3D): void {
       disposeMaterial(disposable.material)
     }
   })
-}
-
-/**
- * Resolves one of a 3MF's mesh entries (`3D/Objects/*.model`) to its raw XML.
- *
- * The indirection exists because the bytes have two sources: a library file streams them from the
- * API's `scene-entry` endpoint, while the public 3MF editor already holds the whole archive in
- * memory and never uploads it. Both hand back the SAME unmodified zip-entry XML, `scene-entry`
- * does no server-side parsing, so the rest of the pipeline cannot tell them apart.
- */
-export type ThreeMfEntryLoader = (entryPath: string, signal?: AbortSignal) => Promise<string>
-
-/** Mesh entries of a library-stored 3MF, fetched through the API. */
-export function createLibraryThreeMfEntryLoader(fileId: string): ThreeMfEntryLoader {
-  return async (entryPath, signal) =>
-    // Stall-guarded fetch (web->API->bridge can wedge mid-body): match the
-    // editor/preview scene-entry loads rather than a bare fetch().text().
-    await fetchModelText(
-      buildApiUrl(`/api/library/${fileId}/scene-entry?path=${encodeURIComponent(entryPath)}`),
-      { credentials: 'include', signal }
-    )
-}
-
-/**
- * Build a plated 3MF scene's MESH parts (coloured by material) as a group, no plate
- * surface. Shared by the modal previewer (which adds a plate around it), the library
- * thumbnail fallback (which wants the bare model at Bambu's iso angle), and the public
- * 3MF editor. Throws if no previewable geometry is found.
- */
-export async function buildThreeMfMeshGroup(
-  loadEntry: ThreeMfEntryLoader,
-  scene: LibraryThreeMfScene,
-  signal?: AbortSignal
-): Promise<THREE.Group> {
-  const group = new THREE.Group()
-  const entryPaths = [...new Set(scene.parts.map((part) => part.entryPath))]
-  const modelMaps = new Map<string, Map<number, THREE.BufferGeometry>>()
-  await Promise.all(entryPaths.map(async (entryPath) => {
-    const xml = await loadEntry(entryPath, signal)
-    modelMaps.set(entryPath, parseThreeMfModelEntry(xml))
-  }))
-
-  let placedPartCount = 0
-  for (const part of scene.parts) {
-    const geometry = modelMaps.get(part.entryPath)?.get(part.objectId)
-    if (!geometry) continue
-    group.add(createThreeMfPartObject(geometry, {
-      // Parts without an extruder render in the DEFAULT filament, like Bambu Studio.
-      color: part.color ?? scene.projectFilaments?.[0]?.color ?? null,
-      transform: createThreeMfMatrix(part.transform),
-      subtype: part.subtype,
-      colorPaintFilaments: scene.projectFilaments ?? null
-    }))
-    placedPartCount += 1
-  }
-  if (placedPartCount === 0) {
-    disposeObject3D(group)
-    throw new Error(tr('editor.viewport.no-mesh-geometry'))
-  }
-  return group
 }

@@ -18,6 +18,7 @@
 import { useState } from 'react'
 import { Box, Checkbox, Sheet, Stack, Tooltip, Typography } from '@mui/joy'
 import type { PlatePrintUnit } from '@printstream/shared'
+import { HelperText } from '../HelperText'
 import { useTr } from '../../localization/i18n'
 
 interface PrintObjectsSectionProps {
@@ -81,9 +82,9 @@ export function PrintObjectsSection({ units, deselectedKeys, onToggle }: PrintOb
             </Box>
           )}
           {(expanded || anyDeselected) && (
-            <Typography level="body-xs" textColor="text.tertiary">
+            <HelperText>
               {tr('library.objects.deselected-skipped')}
-            </Typography>
+            </HelperText>
           )}
         </Stack>
       </Sheet>

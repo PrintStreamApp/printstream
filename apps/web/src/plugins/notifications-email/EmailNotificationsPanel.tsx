@@ -4,10 +4,11 @@
  * account address). When no email transport is configured the toggle is disabled
  * with a hint (self-hosted operators configure SMTP first).
  */
-import { Alert, FormControl, FormLabel, Stack, Switch, Typography } from '@mui/joy'
+import { Alert, FormControl, FormLabel, Stack, Switch, } from '@mui/joy'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { FieldHelperText } from '../../components/HelperText'
 import { apiFetch } from '../../lib/apiClient'
 import { useAuthBootstrapQuery } from '../../lib/authQuery'
 import { extractErrorMessage } from '@printstream/shared'
@@ -60,11 +61,11 @@ export function EmailNotificationsPanel() {
       <FormControl orientation="horizontal" sx={{ justifyContent: 'space-between', gap: 2, alignItems: 'center' }}>
         <Stack spacing={0.25} sx={{ minWidth: 0 }}>
           <FormLabel sx={{ m: 0 }}>{isPlatformScope ? tr('notifications.email.toggle-platform') : tr('notifications.email.toggle-workspace')}</FormLabel>
-          <Typography level="body-xs" textColor="text.tertiary">
+          <FieldHelperText>
             {isPlatformScope
               ? tr('notifications.email.toggle-platform-description')
               : tr('notifications.email.toggle-workspace-description')}
-          </Typography>
+          </FieldHelperText>
         </Stack>
         <Switch
           checked={subscribed}

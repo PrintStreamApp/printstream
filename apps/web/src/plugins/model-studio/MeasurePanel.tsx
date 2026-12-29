@@ -6,6 +6,7 @@
  * BambuStudio's own panel (`GLGizmoMeasure.cpp:2155-2406`).
  */
 import { Button, IconButton, Stack, Tooltip, Typography } from '@mui/joy'
+import { HelperText } from '../../components/HelperText'
 import { EditorToolPanelFrame } from './EditorToolPanelFrame'
 import { MEASURE_POINT_COLORS } from './editorGeometry'
 import { measureFeatureLabel } from './lib/measureFeatures'
@@ -123,7 +124,7 @@ export function MeasurePanel({ picks, result, onClear, onResetSlot, onDone }: Me
           ))}
         </Stack>
       ) : (
-        <Typography level="body-xs" textColor="text.tertiary">
+        <HelperText>
           {picks.length === 0
             ? tr('editor.measure.hint-first')
             : picks.length < 2
@@ -132,7 +133,7 @@ export function MeasurePanel({ picks, result, onClear, onResetSlot, onDone }: Me
               // say). Repeating the "click a second feature" prompt there reads as the click having
               // failed, and the user re-clicks something that was already selected.
               : tr('editor.measure.hint-nothing')}
-        </Typography>
+        </HelperText>
       )}
 
       <Stack direction="row" spacing={0.75} justifyContent="flex-end">

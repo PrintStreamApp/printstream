@@ -7,7 +7,7 @@
  * two-nozzle printer loads each filament once and afterwards only switches, while a printer with one
  * nozzle unloads and loads every time.
  *
- * Counterpart: `gcodePreview.ts` feeds it the changes while parsing and turns the counts into seconds
+ * Counterpart: `gcodeParse.ts` feeds it the changes while parsing and turns the counts into seconds
  * with the times from the file's own header.
  */
 

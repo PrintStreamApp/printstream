@@ -9,8 +9,9 @@
  * ("backspace the 0" then becomes "010"). The draft is dropped on blur, snapping
  * the display back to the canonical value.
  */
+import { FieldHelperText } from '../../components/HelperText'
 import { useState } from 'react'
-import { FormControl, FormHelperText, FormLabel, Input } from '@mui/joy'
+import { FormControl, FormLabel, Input } from '@mui/joy'
 
 export function NumberField({
   label,
@@ -57,7 +58,7 @@ export function NumberField({
         }}
         onBlur={() => setDraft(null)}
       />
-      {helperText ? <FormHelperText>{helperText}</FormHelperText> : null}
+      {helperText ? <FieldHelperText>{helperText}</FieldHelperText> : null}
     </FormControl>
   )
 }

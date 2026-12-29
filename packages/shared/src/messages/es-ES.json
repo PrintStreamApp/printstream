@@ -2836,7 +2836,6 @@
   "editor.viewport.hide-sidebar": "Ocultar barra lateral",
   "editor.viewport.lazy-failed-parameter-table": "No se ha podido abrir la tabla de parámetros",
   "editor.viewport.lazy-opening-parameter-table": "Abriendo la tabla de parámetros…",
-  "editor.viewport.no-mesh-geometry": "Esta placa no incluye geometría de malla que se pueda previsualizar.",
   "editor.viewport.orientation-cube": "Cubo de orientación del editor",
   "editor.viewport.parameter-table": "Tabla de parámetros",
   "editor.viewport.project-files": "Archivos y detalles del proyecto",

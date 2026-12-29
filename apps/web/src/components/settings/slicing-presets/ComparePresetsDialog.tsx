@@ -41,6 +41,7 @@ import {
   type SlicingPresetSummary
 } from '@printstream/shared'
 import { useQuery } from '@tanstack/react-query'
+import { HelperText } from '../../HelperText'
 import { BackAwareModal } from '../../BackAwareModal'
 import { EmptyState } from '../../EmptyState'
 import { ListSkeleton } from '../../ListSkeleton'
@@ -190,9 +191,9 @@ export function ComparePresetsDialog({
             {diff && diff.skippedKeyCount > 0 && (
               // Said out loud rather than hidden: BambuStudio drops these from its own diff
               // silently, which lets the surface imply two presets match when they do not.
-              <Typography level="body-xs" textColor="text.tertiary">
+              <HelperText>
                 {tr('settings.presets.compare-skipped', { count: diff.skippedKeyCount })}
-              </Typography>
+              </HelperText>
             )}
           </Stack>
         </DialogContent>

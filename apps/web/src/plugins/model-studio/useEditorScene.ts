@@ -30,6 +30,9 @@ import { guardTouchOrbitTransition } from './lib/touchOrbitGesture'
 import { installViewportPointer } from './lib/viewportPointer'
 import { useViewportPointerPreferencesRef } from '../../lib/viewportPointerPreferences'
 import * as THREE from 'three'
+import { EDITOR_MAX_FAR, fitPerspectiveDepthRange } from './lib/viewportDepthRange'
+import { createTextureUploader } from './lib/textureUpload'
+import { createTouchingPartOrder } from './lib/touchingParts'
 import { createWebglRenderer } from './lib/webglRenderer'
 import { OrbitControls, TransformControls } from 'three-stdlib'
 import { hasActiveOverlayViewer } from './lib/overlayViewerHold'
@@ -420,19 +423,18 @@ export function useEditorScene(params: EditorSceneParams): void {
     const geometryCache = geometryCacheRef.current
     const importGeometryCache = importGeometryCacheRef.current
 
-    // Logarithmic depth buffer (matching the read-only plated PreviewView) so coincident
-    // coplanar surfaces: e.g. SVG/text parts resting flush on a backdrop, or stacked
-    // duplicate parts: don't z-fight into a flickering, semi-transparent mess across the
-    // wide 0.1..5000 depth range the bed + gizmos need.
+    // No logarithmic depth buffer: it disables the GPU's early depth rejection and cost phones two
+    // thirds of their frame time. `fitPerspectiveDepthRange` below separates surfaces that are
+    // nearly touching, and `touchingParts` decides between ones that share exactly the same surface.
     let renderer: THREE.WebGLRenderer
     try {
-      renderer = createWebglRenderer({ antialias: true, logarithmicDepthBuffer: true })
+      renderer = createWebglRenderer({ antialias: true })
     } catch {
       onContextRefused?.(tr('editor.viewport.context-refused'))
       return
     }
     // Cap DPR at 2 (like the view cube): on a 3x-DPR phone or 4K display the
-    // editor's AA + log-depth + 2048² shadow + always-on loop would otherwise
+    // editor's AA + 2048² shadow + always-on loop would otherwise
     // render ~9x the fragments, a large mobile GPU/battery/thermal cost.
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     renderer.setSize(Math.max(container.clientWidth, 1), Math.max(container.clientHeight, 1))
@@ -444,6 +446,8 @@ export function useEditorScene(params: EditorSceneParams): void {
     // bleeding through thin walls, which this viewport is full of.
     renderer.shadowMap.type = THREE.PCFShadowMap
     container.appendChild(renderer.domElement)
+    const touchingParts = createTouchingPartOrder(renderer)
+    const uploadNewTextures = createTextureUploader(renderer)
 
     // A refused WebGL context returns above. Publish scene refs only after the renderer exists;
     // otherwise other editor effects can see a camera and scene that were never mounted.
@@ -1048,7 +1052,13 @@ export function useEditorScene(params: EditorSceneParams): void {
       }),
       // Screen-sized annotations must use this frame's camera, including a still-tweening view.
       syncScreenAnnotations: () => syncScreenSpaceOverlays(scene, camera, renderer.domElement.clientHeight),
-      renderScene: () => renderer.render(scene, camera),
+      renderScene: () => {
+        // The selection outlines below draw with these same planes, against depth of their own.
+        fitPerspectiveDepthRange(camera, scene, orbit.target, EDITOR_MAX_FAR)
+        touchingParts.update(scene)
+        uploadNewTextures(scene)
+        renderer.render(scene, camera)
+      },
       hasSecondarySelections: () => secondarySelectionBoxes.active,
       renderSelectionOutlines: () => renderSelectionOverlay(renderer, scene, camera),
       syncViewCube: () => viewCube.sync(camera)

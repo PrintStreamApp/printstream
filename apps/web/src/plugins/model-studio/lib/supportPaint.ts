@@ -540,10 +540,9 @@ export const FUZZY_PAINT_OVERLAY_NAME = 'fuzzyPaintOverlay'
 
 /**
  * Build the painted-triangle overlay for a mesh: a vertex-coloured copy of just the
- * painted triangles, pulled toward the camera with polygon offset so it tints the
+ * painted triangles, lifted off the surface by {@link PAINT_OVERLAY_LIFT} so it tints the
  * surface without z-fighting. Returns null when nothing is painted. `options` selects
- * the channel's palette/name and a polygon-offset factor (a more negative factor draws
- * that channel's overlay above the other's when a triangle carries both paints).
+ * the channel's palette and name.
  */
 /**
  * Decode a whole-triangle mmu colour-paint code to its 1-based filament id, or null for
@@ -610,7 +609,7 @@ export type PaintOverlayCache = Map<number, { code: string; positions: Float32Ar
 export function buildTrianglePaintOverlay(
   geometry: THREE.BufferGeometry,
   codes: SupportPaintCodes,
-  options: { palette: PaintPalette; name: string; offsetFactor: number; colorForState?: (state: number) => number | null },
+  options: { palette: PaintPalette; name: string; colorForState?: (state: number) => number | null },
   cache?: PaintOverlayCache
 ): THREE.Mesh | null {
   if (geometry.index) return null
@@ -644,10 +643,10 @@ export function buildTrianglePaintOverlay(
     }
     const tree = decodePaintTree(code)
     if (!tree) { cache?.delete(triangle); continue }
-    // Lift the overlay slightly off the surface: both viewers render with a logarithmic depth
-    // buffer, which writes gl_FragDepth and so BYPASSES polygonOffset, and without the physical lift
-    // the overlay z-fights the base mesh into stripes. The corners are lifted before the triangle is
-    // split, so neighbours stay joined along their whole edge however each of them is split.
+    // Lift the overlay slightly off the surface, or it z-fights the base mesh into stripes. A physical
+    // lift rather than `polygonOffset`, whose slope-scaled part pulls steep triangles through whatever
+    // stands in front of them. The corners are lifted before the triangle is split, so neighbours stay
+    // joined along their whole edge however each of them is split.
     const vertices = liftedTriangle(sourceArray, triangle, PAINT_OVERLAY_LIFT)
     const positions: number[] = []
     const colors: number[] = []
@@ -686,10 +685,7 @@ export function buildTrianglePaintOverlay(
     // Unlit: the overlay is a flat paint tint, so skip per-fragment lighting (much cheaper to
     // render the very dense painted mesh) and the per-vertex normals it would need.
     new THREE.MeshBasicMaterial({
-      vertexColors: true,
-      polygonOffset: true,
-      polygonOffsetFactor: options.offsetFactor,
-      polygonOffsetUnits: options.offsetFactor
+      vertexColors: true
     })
   )
   overlay.name = options.name

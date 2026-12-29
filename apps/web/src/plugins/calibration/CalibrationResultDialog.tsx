@@ -35,6 +35,7 @@ import {
   type CalibrationRun,
   type SaveCalibrationResult
 } from '@printstream/shared'
+import { FieldHelperText, HelperText } from '../../components/HelperText'
 import { toast } from '../../lib/toast'
 import { BackAwareModal } from '../../components/BackAwareModal'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../../components/ScrollableDialog'
@@ -325,7 +326,7 @@ export const CalibrationResultDialog = memo(function CalibrationResultDialog({ r
                 </Stack>
               </DialogSection>
             ) : null}
-            {priorResult?.runId ? <Typography level="body-sm">{tr('calibration.result.linked-run', { runId: priorResult.runId })}</Typography> : null}
+            {priorResult?.runId ? <HelperText>{tr('calibration.result.linked-run', { runId: priorResult.runId })}</HelperText> : null}
             <DialogSection title={tr('calibration.result.section-printer-applicability')}>
               {nozzleSummary ? <Typography level="body-sm">{nozzleSummary}</Typography> : null}
               <CalibrationPrinterTargetFields value={printerTarget} onChange={setPrinterTarget} printers={printers}
@@ -347,7 +348,7 @@ export const CalibrationResultDialog = memo(function CalibrationResultDialog({ r
                     <Option value="native">{tr('calibration.result.mode-native')}</Option>
                     <Option value="linear">{tr('calibration.result.mode-linear')}</Option>
                   </Select>
-                  <Typography level="body-xs" sx={{ mt: 0.5 }}>{tr('calibration.result.mode-hint')}</Typography>
+                  <FieldHelperText>{tr('calibration.result.mode-hint')}</FieldHelperText>
                 </FormControl>
               ) : null}
               {editing ? (
@@ -362,7 +363,7 @@ export const CalibrationResultDialog = memo(function CalibrationResultDialog({ r
                   endDecorator={kind === 'temperature' ? 'C' : kind === 'retraction' ? 'mm' : kind === 'maxVolumetricSpeed' ? 'mm3/s' : kind === 'vfa' ? 'mm/s' : undefined}
                 />
               ) : automatic ? (
-                <Typography level="body-sm">{tr('calibration.result.automatic-supplied')}</Typography>
+                <HelperText>{tr('calibration.result.automatic-supplied')}</HelperText>
               ) : run?.parameters?.kind === 'flowRatio' ? (
                 <FlowPatchPicker offsets={run?.parameters.offsets} value={offset} onChange={setOffset} />
               ) : isPressureAdvance ? (

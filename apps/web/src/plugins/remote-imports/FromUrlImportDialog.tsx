@@ -4,8 +4,9 @@ import ExtensionRoundedIcon from '@mui/icons-material/ExtensionRounded'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import LaunchRoundedIcon from '@mui/icons-material/LaunchRounded'
 import PrintRoundedIcon from '@mui/icons-material/PrintRounded'
-import { Alert, Box, Button, FormControl, FormHelperText, FormLabel, Input, Stack, Typography } from '@mui/joy'
+import { Alert, Box, Button, FormControl, FormLabel, Input, Stack, Typography } from '@mui/joy'
 import { detectRemoteImportUrl } from '@printstream/shared'
+import { FieldHelperText } from '../../components/HelperText'
 import { FormDialog } from '../../components/FormDialog'
 import { isNativeApp } from '../../native/bridge'
 import { BrowserAssistPanel } from './BrowserAssistPanel'
@@ -115,11 +116,11 @@ export function FromUrlImportDialog({
             )
           )}
         />
-        <FormHelperText>
+        <FieldHelperText>
           {isNativeApp()
             ? tr('remote-imports.url.helper-native')
             : tr('remote-imports.url.helper')}
-        </FormHelperText>
+        </FieldHelperText>
       </FormControl>
 
       {showStaleCandidatesNotice && (
@@ -140,11 +141,11 @@ export function FromUrlImportDialog({
             selectedUrl={candidateUrl}
             onSelect={(candidate) => setCandidateUrl(candidate.sourceUrl)}
           />
-          <FormHelperText>
+          <FieldHelperText>
             {pickerCandidates.length > 1
               ? tr('remote-imports.url.pick-file')
               : tr('remote-imports.url.single-file')}
-          </FormHelperText>
+          </FieldHelperText>
         </FormControl>
       )}
 

@@ -7,9 +7,10 @@
  * `capabilities` gates which rows render to what a chosen printer supports; omit it
  * (the queue's "any eligible printer" case has no single printer) to show the full set.
  */
-import { Box, FormControl, FormLabel, Option, Select, Tooltip, Typography } from '@mui/joy'
+import { Box, FormControl, FormLabel, Option, Select, Tooltip } from '@mui/joy'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import type { PrintNozzleOffsetCalibrationMode, PrintOnOffAutoMode, PrintTimelapseStorage } from '@printstream/shared'
+import { HelperText } from '../HelperText'
 import { useTr } from '../../localization/i18n'
 
 const printOptionFieldSx = {
@@ -143,7 +144,7 @@ export function PrintStartOptionsFields({
         </FormControl>
       )}
       {caps.timelapse && timelapseUnavailableReason && (
-        <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: -0.5 }}>{timelapseUnavailableReason}</Typography>
+        <HelperText>{timelapseUnavailableReason}</HelperText>
       )}
       {caps.timelapse && caps.internalTimelapseStorage && recordsTimelapse && (
         <FormControl sx={printOptionFieldSx}>

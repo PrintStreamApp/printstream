@@ -13,6 +13,7 @@ import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded'
 import NotificationsActiveRoundedIcon from '@mui/icons-material/NotificationsActiveRounded'
 import NotificationsOffRoundedIcon from '@mui/icons-material/NotificationsOffRounded'
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
+import { HelperText } from '../../components/HelperText'
 import { useAuthBootstrapQuery } from '../../lib/authQuery'
 import { useTr } from '../../localization/i18n'
 import {
@@ -109,9 +110,9 @@ export function BrowserNotificationsPanel() {
         </Alert>
       )}
       {enabledElsewhereOnly && (
-        <Typography level="body-sm" textColor="text.tertiary">
+        <HelperText>
           {isPlatformScope ? tr('notifications.browser.elsewhere-platform') : tr('notifications.browser.elsewhere-workspace')}
-        </Typography>
+        </HelperText>
       )}
       {error && <Alert color="danger" variant="soft" size="sm" startDecorator={<ErrorOutlineRoundedIcon />}>{error}</Alert>}
       <Stack direction="row" spacing={1}>

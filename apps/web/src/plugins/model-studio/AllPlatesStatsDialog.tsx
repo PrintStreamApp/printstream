@@ -20,6 +20,7 @@
 import { useMemo } from 'react'
 import { Box, Button, DialogActions, ModalClose, Sheet, Stack, Table, Typography } from '@mui/joy'
 import type { ThreeMfIndex } from '@printstream/shared'
+import { HelperText } from '../../components/HelperText'
 import { BackAwareModal } from '../../components/BackAwareModal'
 import { DialogSection } from '../../components/DialogSection'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../../components/ScrollableDialog'
@@ -122,9 +123,9 @@ export function AllPlatesStatsDialog({ open, onClose, plates, projectFilaments }
                 </Table>
               </Sheet>
               {showsCost && (
-                <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.75 }}>
+                <HelperText sx={{ mt: 0.75 }}>
                   {tr('editor.dialogs.all-plates.cost-note')}
-                </Typography>
+                </HelperText>
               )}
             </DialogSection>
 
@@ -170,9 +171,9 @@ export function AllPlatesStatsDialog({ open, onClose, plates, projectFilaments }
                 </Table>
               </Sheet>
               {unslicedPlates > 0 && (
-                <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.75 }}>
+                <HelperText sx={{ mt: 0.75 }}>
                   {tr('editor.dialogs.all-plates.unsliced-note', { count: unslicedPlates })}
-                </Typography>
+                </HelperText>
               )}
             </DialogSection>
           </Stack>

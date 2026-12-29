@@ -1,5 +1,6 @@
 /** Optional native onboarding, using the same dialog shell as other account setup. */
 import { Button, Checkbox, Stack, Typography } from '@mui/joy'
+import { HelperText } from '../../components/HelperText'
 import { FormDialog } from '../../components/FormDialog'
 import { useAuthBootstrapQuery } from '../../lib/authQuery'
 import { useMobileNotificationOffer } from './useMobileNotificationOffer'
@@ -39,9 +40,9 @@ export function MobileNotificationSetupOffer() {
       onClick={() => void openAndroidNotificationSettings().catch(() => console.warn('Could not open Android notification settings.'))}>
       {tr('notifications.mobile.android-settings')}
     </Button>}
-    <Typography level="body-sm">{tr('notifications.mobile.only-this-phone')}</Typography>
+    <HelperText>{tr('notifications.mobile.only-this-phone')}</HelperText>
     {bootstrap?.runtimePolicy.selfHosted
-      ? <Typography level="body-sm">{tr('notifications.mobile.delivery-self-hosted')}</Typography>
-      : <Typography level="body-sm">{tr('notifications.mobile.delivery-cloud')}</Typography>}
+      ? <HelperText>{tr('notifications.mobile.delivery-self-hosted')}</HelperText>
+      : <HelperText>{tr('notifications.mobile.delivery-cloud')}</HelperText>}
   </FormDialog>
 }

@@ -2572,7 +2572,6 @@
   "editor.viewport.hide-sidebar": "隐藏侧边栏",
   "editor.viewport.lazy-failed-parameter-table": "无法打开参数表格",
   "editor.viewport.lazy-opening-parameter-table": "正在打开参数表格…",
-  "editor.viewport.no-mesh-geometry": "此盘不包含可预览的网格几何形状。",
   "editor.viewport.orientation-cube": "编辑器方向立方体",
   "editor.viewport.parameter-table": "参数表格",
   "editor.viewport.project-files": "项目文件和详情",

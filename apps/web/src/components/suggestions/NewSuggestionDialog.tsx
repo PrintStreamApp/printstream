@@ -4,8 +4,9 @@
  * reports the created post via `onCreated`.
  */
 import { useState } from 'react'
-import { Button, FormControl, FormHelperText, FormLabel, Input, ModalClose, ModalDialog, Stack, Textarea, Typography } from '@mui/joy'
+import { Button, FormControl, FormLabel, Input, ModalClose, ModalDialog, Stack, Textarea, Typography } from '@mui/joy'
 import type { SuggestionResponse } from '@printstream/shared'
+import { FieldHelperText } from '../HelperText'
 import { apiFetch } from '../../lib/apiClient'
 import { BackAwareModal as Modal } from '../BackAwareModal'
 import { useTr } from '../../localization/i18n'
@@ -70,7 +71,7 @@ export function NewSuggestionDialog({
             placeholder={tr('suggestions.details-placeholder')}
             onChange={(event) => setBody(event.target.value)}
           />
-          <FormHelperText>{tr('suggestions.markdown-supported')}</FormHelperText>
+          <FieldHelperText>{tr('suggestions.markdown-supported')}</FieldHelperText>
         </FormControl>
         {error && <Typography color="danger" level="body-sm">{error}</Typography>}
         <Stack direction="row" spacing={1} justifyContent="flex-end" sx={{ pt: 0.5 }}>

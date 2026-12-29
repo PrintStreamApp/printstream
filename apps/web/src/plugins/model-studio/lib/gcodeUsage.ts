@@ -8,12 +8,12 @@
  * Without those figures (a G-code file sliced elsewhere) lengths are the parser's own and weights
  * come from the header's densities, or are left out.
  *
- * Counterpart: `gcodePreview.ts` accumulates `GcodeStats`; `GcodeToolpathPanel.tsx` draws the rows.
+ * Counterpart: `gcodeParse.ts` accumulates `GcodeStats`; `GcodeToolpathPanel.tsx` draws the rows.
  */
 import { GCODE_FEATURE_ROLES, GCODE_SUPPORT_ROLES } from './gcodeFeatureRoles'
 import { filamentPrintSeconds } from './filamentPrintTime'
 import { gcodeNozzleCount } from './gcodeNozzles'
-import type { GcodeStats } from './gcodePreview'
+import type { GcodeStats } from './gcodeParse'
 
 /** The slicer's figures for one filament of the plate, as the file index carries them. */
 export interface GcodeUsagePlateFilament {

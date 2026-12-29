@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Box, Button, Checkbox, Chip, FormControl, FormHelperText, FormLabel, Input, ListDivider, ModalClose, ModalDialog, Option, Select, Stack, Typography } from '@mui/joy'
+import { Alert, Box, Button, Checkbox, Chip, FormControl, FormLabel, Input, ListDivider, ModalClose, ModalDialog, Option, Select, Stack, Typography } from '@mui/joy'
 import AddIcon from '@mui/icons-material/Add'
 import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
@@ -7,6 +7,7 @@ import SaveRoundedIcon from '@mui/icons-material/SaveRounded'
 import DeleteRoundedIcon from '@mui/icons-material/DeleteRounded'
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { FieldHelperText, HelperText } from '../HelperText'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../../components/ScrollableDialog'
 import { StaticPluginSlot } from '../../plugin/StaticPluginSlot'
 import { LicensedPrinterBillingNotice } from './LicensedPrinterBillingNotice'
@@ -205,9 +206,9 @@ export function LocalFilePrintGate({
                 {Math.floor((uploadProgress.uploadedBytes / Math.max(uploadProgress.totalBytes, 1)) * 100)}%
               </Typography>
             )}
-            <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 1 }}>
+            <HelperText sx={{ mt: 1 }}>
               {tr('printer.form.upload-not-saved')}
-            </Typography>
+            </HelperText>
           </ModalDialog>
         </Modal>
       )}
@@ -583,11 +584,11 @@ export function PrinterFormModal({
                         setAccessCode(event.target.value)
                       }}
                     />
-                    <FormHelperText>
+                    <FieldHelperText>
                       {mode === 'edit'
                         ? tr('printer.form.access-code-hidden-help')
                         : tr('printer.form.access-code-help')}
-                    </FormHelperText>
+                    </FieldHelperText>
                   </FormControl>
                   {!hideBridgePicker && (
                     <FormControl required>
@@ -604,9 +605,9 @@ export function PrinterFormModal({
                           <Option key={bridge.id} value={bridge.id}>{bridge.name}</Option>
                         ))}
                       </Select>
-                      <FormHelperText>
+                      <FieldHelperText>
                         {tr('printer.form.bridge-help')}
-                      </FormHelperText>
+                      </FieldHelperText>
                     </FormControl>
                   )}
                 </FieldPairRow>
@@ -670,17 +671,17 @@ export function PrinterFormModal({
                       />
                       <Box sx={{ minWidth: 0 }}>
                         <Typography level="body-sm">{tr('printer.form.use-detected-nozzles')}</Typography>
-                        <Typography level="body-xs" textColor="text.tertiary">
+                        <HelperText>
                           {tr('printer.form.use-detected-nozzles-help')}
-                        </Typography>
+                        </HelperText>
                       </Box>
                     </Stack>
                   </Stack>
                 )}
                 {detectedNozzleDiameters.length > 0 && (
-                  <Typography level="body-xs" textColor="primary.softColor">
+                  <HelperText>
                     {tr('printer.form.nozzles-reported-live')}
-                  </Typography>
+                  </HelperText>
                 )}
                 <FieldPairRow>
                   <FormControl>
@@ -700,9 +701,9 @@ export function PrinterFormModal({
                         {plateTypeRejectedWarning(currentPlateType, model)}
                       </Typography>
                     )}
-                    <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
+                    <FieldHelperText>
                       {tr('printer.form.plate-type-help')}
-                    </Typography>
+                    </FieldHelperText>
                   </FormControl>
                   {isDualNozzleModel ? (
                     <FormControl>
@@ -717,9 +718,9 @@ export function PrinterFormModal({
                           <Option key={`shared-${entry}`} value={entry}>{formatNozzleDiameterLabel(entry) ?? entry}</Option>
                         ))}
                       </Select>
-                      <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
+                      <FieldHelperText>
                         {tr('printer.form.nozzle-size-dual-help')}
-                      </Typography>
+                      </FieldHelperText>
                       {detectedDualNozzles.map((summary) => (
                         <Typography key={summary} level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
                           {tr('printer.form.detected-live', { summary })}

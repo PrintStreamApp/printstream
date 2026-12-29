@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { fetchModelBytes, fetchModelText, ModelFetchStallError } from './modelFetch'
+import { fetchModelBytes, ModelFetchStallError } from './modelFetch'
 
 /**
  * Build a fake `fetch` whose body either streams the given chunks or stalls forever. The
@@ -62,15 +62,6 @@ test('fetchModelBytes reports streamed decoded-byte progress against the declare
       { loadedBytes: 3, totalBytes: 5 },
       { loadedBytes: 5, totalBytes: 5 }
     ])
-  } finally {
-    restore()
-  }
-})
-
-test('fetchModelText decodes the streamed body as UTF-8', async () => {
-  const restore = installFakeFetch({ chunks: [new TextEncoder().encode('<model/>')] })
-  try {
-    assert.equal(await fetchModelText('https://example.test/entry'), '<model/>')
   } finally {
     restore()
   }

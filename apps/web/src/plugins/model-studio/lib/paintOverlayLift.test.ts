@@ -60,7 +60,7 @@ test('the painted overlay of a curved surface has no gaps between whole and spli
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
   // Triangle 0 is split in four (each child filament 1), the others are painted whole.
   const codes = Object.fromEntries(Array.from({ length: 8 }, (_unused, triangle) => [triangle, triangle === 0 ? '44443' : '4']))
-  const overlay = buildTrianglePaintOverlay(geometry, codes, { palette: SUPPORT_PAINT_COLORS, name: 'test', offsetFactor: -1 })!
+  const overlay = buildTrianglePaintOverlay(geometry, codes, { palette: SUPPORT_PAINT_COLORS, name: 'test' })!
   const painted = overlay.geometry.getAttribute('position')
   assert.equal(painted.count / 3, 11)
   const corners = new Set<string>()

@@ -7,11 +7,15 @@ export interface InMemoryGcodePreviewSource {
   project: ClientThreeMfProject
 }
 
-/** Read one plate's G-code without routing the public editor's private artifact back to the API. */
-export function readInMemoryPlateGcode(source: InMemoryGcodePreviewSource, plateIndex: number): string {
+/**
+ * Read one plate's G-code without routing the public editor's private artifact back to the API.
+ *
+ * Returns a copy: the reader hands its bytes to a worker, which would empty the open archive's own.
+ */
+export function readInMemoryPlateGcode(source: InMemoryGcodePreviewSource, plateIndex: number): Uint8Array {
   const plate = source.project.index.plates.find((entry) => entry.index === plateIndex)
   const entryPath = plate?.gcodeFile
-  const text = entryPath ? source.project.archive.entryText(entryPath) : null
-  if (!text) throw new Error(tr('editor.preview.no-gcode'))
-  return text
+  const bytes = entryPath ? source.project.archive.entryBytes(entryPath) : null
+  if (!bytes?.length) throw new Error(tr('editor.preview.no-gcode'))
+  return bytes.slice()
 }

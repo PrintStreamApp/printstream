@@ -16,6 +16,7 @@ import AltRouteRoundedIcon from '@mui/icons-material/AltRouteRounded'
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded'
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
 import { summarizeFilamentTrackSwitch, type PrinterStatus } from '@printstream/shared'
+import { HelperText } from '../HelperText'
 import { DialogSection } from '../DialogSection'
 import {
   buildFilamentTrackSwitchRows,
@@ -94,9 +95,9 @@ export function FilamentTrackSwitchSection({ status }: { status: PrinterStatus }
             </Stack>
           </Box>
 
-          <Typography level="body-xs" textColor="text.tertiary">
+          <HelperText>
             {tr('filament.track-switch.routing-explainer')}
-          </Typography>
+          </HelperText>
         </Stack>
       </Sheet>
     </DialogSection>

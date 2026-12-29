@@ -13,6 +13,7 @@
 import * as THREE from 'three'
 import { createWebglRenderer } from './webglRenderer'
 import { isHiddenInPlateThumbnail } from '../editorGeometry'
+import { createTouchingPartOrder } from './touchingParts'
 import { BAMBU_THREE_MF_ISO_UP, BAMBU_THREE_MF_ISO_VIEW } from './viewCube'
 
 const THUMBNAIL_SIZE = 256
@@ -36,6 +37,7 @@ export function createPlateThumbnailRenderer(): PlateThumbnailRenderer {
   renderer.setPixelRatio(1)
   renderer.setSize(THUMBNAIL_SIZE, THUMBNAIL_SIZE)
   renderer.setClearColor(0x000000, 0)
+  const touchingParts = createTouchingPartOrder(renderer)
 
   const scene = new THREE.Scene()
   scene.background = null
@@ -112,10 +114,14 @@ export function createPlateThumbnailRenderer(): PlateThumbnailRenderer {
       camera.lookAt(target)
       camera.updateProjectionMatrix()
 
+      touchingParts.update(scene)
       renderer.render(scene, camera)
       const url = renderer.domElement.toDataURL('image/png')
       for (const object of hidden) object.visible = true
       scene.remove(group)
+      // Now that no part is left, this lets go of the group's geometry. A renderer outlives its picture,
+      // and would otherwise hold the last model until the next one or until it is disposed.
+      touchingParts.update(scene)
       return url
     },
     dispose() {

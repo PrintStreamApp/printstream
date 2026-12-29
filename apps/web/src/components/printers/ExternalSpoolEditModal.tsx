@@ -4,6 +4,7 @@
  * load/unload filament actions, persisting through the printer command
  * endpoint.
  */
+import { HelperText } from '../HelperText'
 import { useSlotFilamentIdentityLookup } from '../../lib/slotFilamentIdentity'
 import { useCallback, useMemo, useState } from 'react'
 import {
@@ -257,9 +258,9 @@ export function ExternalSpoolEditModal({
         <ModalClose disabled={send.isPending} />
         <Typography level="h4">{label}</Typography>
         <ScrollableDialogBody>
-        <Typography level="body-sm" textColor="text.tertiary">
+        <HelperText>
           {tr('filament.external-spool.explainer')}
-        </Typography>
+        </HelperText>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <DialogSection title={tr('filament.section.filament')}>
             <Stack spacing={1.25}>

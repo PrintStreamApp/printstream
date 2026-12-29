@@ -32,5 +32,6 @@
       "three": ["./node_modules/@types/three", "../../node_modules/@types/three"]
     }
   },
-  "include": ["src/**/*"]
+  // `bench/` is the 3D speed test page; it runs the plugin's real modules.
+  "include": ["src/**/*", "bench/**/*"]
 }

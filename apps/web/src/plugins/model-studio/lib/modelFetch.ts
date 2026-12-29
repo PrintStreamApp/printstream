@@ -197,15 +197,3 @@ export async function fetchModelBytes(
   }
   throw lastError
 }
-
-/** Convenience: fetch a model entry and decode it as UTF-8 text, with the same stall guard. */
-export async function fetchModelText(
-  url: string,
-  init: RequestInit = {},
-  stallMs: number = MODEL_FETCH_STALL_MS,
-  headersMs: number = MODEL_FETCH_HEADERS_MS,
-  attempts: number = MODEL_FETCH_ATTEMPTS
-): Promise<string> {
-  const bytes = await fetchModelBytes(url, init, stallMs, headersMs, attempts)
-  return new TextDecoder().decode(bytes)
-}

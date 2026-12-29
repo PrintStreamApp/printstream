@@ -23,11 +23,16 @@ import { OrbitControls } from 'three-stdlib'
 import { apiFetch } from '../../lib/apiClient'
 import { buildApiUrl } from '../../lib/apiUrl'
 import { useLocalStorageState } from '../../hooks/useLocalStorageState'
-import { contentCentreDepth, fitPerspectiveDepthRange, previewDepthRadius } from './lib/previewDepthRange'
+import { addPreviewLights } from './lib/previewLights'
+import { fitPerspectiveDepthRange } from './lib/viewportDepthRange'
+import { createTextureUploader } from './lib/textureUpload'
+import { createTouchingPartOrder } from './lib/touchingParts'
 import { previewChromeLayout, VIEW_CUBE_FOOTPRINT_PX, VIEWPORT_CONTROL_SIZE_PX } from './lib/previewChromeLayout'
-import { buildLayeredGcodePreview, parseGcodeLayers, type GcodeHiddenLines, type GcodeMarkerVisibility, type GcodeStats, type GcodeValueRanges, type LayeredGcodePreview } from './lib/gcodePreview'
-import type { ParsedGcodeLayers } from './lib/gcodePreview'
-import { availableGcodeViewModes, gcodeViewModeMetric, isGcodeViewMode, layerTimeValueRange, type GcodeViewMode } from './lib/gcodeViewModes'
+import { buildLayeredGcodePreview, type GcodeHiddenLines, type GcodeMarkerVisibility, type LayeredGcodePreview } from './lib/gcodePreview'
+import type { GcodeStats, GcodeValueRanges, ParsedGcodeLayers } from './lib/gcodeParse'
+import { loadGcodePreview } from './lib/gcodePreviewClient'
+import { layerTimeValueRange } from './lib/gcodeValueRange'
+import { availableGcodeViewModes, gcodeViewModeMetric, isGcodeViewMode, type GcodeViewMode } from './lib/gcodeViewModes'
 import { scanGcodeToolpathConflicts, type GcodeToolpathConflict } from './lib/gcodeConflicts'
 import WarningRoundedIcon from '@mui/icons-material/WarningRounded'
 import PrintRoundedIcon from '@mui/icons-material/PrintRounded'
@@ -147,6 +152,7 @@ const PREVIEW_HOME_VIEW_DIRECTION = (() => {
  * handler and the content loader (which learns the model bounds).
  */
 interface PreviewRig {
+  renderer: THREE.WebGLRenderer
   scene: THREE.Scene
   camera: THREE.OrthographicCamera | THREE.PerspectiveCamera
   controls: OrbitControls
@@ -158,11 +164,6 @@ interface PreviewRig {
   platedFrameRadius: number
   /** Bounds of the framed plated content; null until a plated scene has loaded. */
   platedContentSize: THREE.Vector3 | null
-  /**
-   * Radius of the loaded content's bounding sphere, which the loader re-centres on the origin.
-   * Feeds the per-frame depth-range fit (see `lib/previewDepthRange.ts`); 0 until content loads.
-   */
-  contentRadius: number
   /** Printable/model footprint used to choose the overview or detail orbit pivot. */
   pivotBounds: OrbitPivotBounds | null
   /** Bed/floor height after the loaded object has been re-centred around the origin. */
@@ -486,13 +487,12 @@ export function PreviewView(props: Record<string, unknown>) {
       initialDirection.z * 200
     )
 
-    // Log depth only for the plated 3MF scene, whose coincident coplanar part surfaces
-    // z-fight across the wide depth range. G-code toolpaths have no such geometry, and
-    // logarithmic depth writes gl_FragDepth, which disables early-Z rejection, a real
-    // per-fragment cost when the toolpath mesh runs to millions of double-sided triangles.
+    // No logarithmic depth buffer in any mode: it disables the GPU's early depth rejection, and
+    // the plated 3MF scene's orthographic camera never gained any precision from it. The
+    // perspective modes get theirs from `fitPerspectiveDepthRange` in the loop below.
     let renderer: THREE.WebGLRenderer
     try {
-      renderer = createWebglRenderer({ antialias: true, logarithmicDepthBuffer: isThreeMfScene })
+      renderer = createWebglRenderer({ antialias: true })
     } catch {
       // The browser refused a context (blocked after repeated loss, GPU process still recovering,
       // or out of contexts). Distinct from a mid-session loss: retrying cannot help.
@@ -508,6 +508,8 @@ export function PreviewView(props: Record<string, unknown>) {
     // render time, so the preview names the type it actually gets and stays matched to the editor.
     renderer.shadowMap.type = THREE.PCFShadowMap
     container.appendChild(renderer.domElement)
+    const touchingParts = createTouchingPartOrder(renderer)
+    const uploadNewTextures = createTextureUploader(renderer)
 
     const controls = new OrbitControls(camera, renderer.domElement)
     // Middle-drag PANS, matching the editor viewport and every CAD viewer; three.js defaults
@@ -527,6 +529,7 @@ export function PreviewView(props: Record<string, unknown>) {
 
     let needsRender = true
     const rigState: PreviewRig = {
+      renderer,
       scene,
       camera,
       controls,
@@ -534,7 +537,6 @@ export function PreviewView(props: Record<string, unknown>) {
       viewDistance: 200,
       platedFrameRadius: 1,
       platedContentSize: null,
-      contentRadius: 0,
       pivotBounds: null,
       pivotPlaneZ: 0,
       applyViewPreset: () => undefined,
@@ -604,22 +606,7 @@ export function PreviewView(props: Record<string, unknown>) {
       viewCube.sync(camera)
     }
 
-    scene.add(new THREE.HemisphereLight(0xffffff, isPlatedPreview ? 0x5d646b : 0x202030, isPlatedPreview ? 1.05 : 0.9))
-    const dir = new THREE.DirectionalLight(0xffffff, isPlatedPreview ? 0.5 : 0.6)
-    dir.position.set(1, 1, 1)
-    if (isThreeMfScene) {
-      dir.castShadow = true
-      dir.shadow.mapSize.set(2048, 2048)
-      dir.shadow.camera.near = 50
-      dir.shadow.camera.far = 800
-      dir.shadow.camera.left = -260
-      dir.shadow.camera.right = 260
-      dir.shadow.camera.top = 260
-      dir.shadow.camera.bottom = -260
-      dir.shadow.bias = -0.0004
-      dir.shadow.normalBias = 0.04
-    }
-    scene.add(dir)
+    addPreviewLights(scene, { plated: isPlatedPreview, shadows: isThreeMfScene })
     if (!isPlatedPreview) {
       // THREE.GridHelper lies in the XZ plane (Three's default Y-up world). This
       // preview is Z-up (applyViewPreset('iso') sets camera.up to +Z), so an
@@ -630,19 +617,6 @@ export function PreviewView(props: Record<string, unknown>) {
       stlGrid.rotation.x = Math.PI / 2
       scene.add(stlGrid)
       rigState.stlGrid = stlGrid
-    } else {
-      const keyLight = new THREE.DirectionalLight(0xfff2d8, 0.36)
-      keyLight.position.set(-1.15, 0.8, 1.6)
-      scene.add(keyLight)
-
-      // Underside lift stays, but in near-neutral grey: the previous saturated
-      // blues (0x7bc5ff / 0x5d98d1) tinted glossy angled faces visibly blue.
-      const underLight = new THREE.DirectionalLight(0xb9c4cc, 0.12)
-      underLight.position.set(-0.35, 0.2, -1)
-      scene.add(underLight)
-
-      const underFill = new THREE.AmbientLight(0x9aa4ad, 0.12)
-      scene.add(underFill)
     }
 
     let frame = 0
@@ -656,25 +630,21 @@ export function PreviewView(props: Record<string, unknown>) {
       if (!swinging) controls.update()
       if (needsRender) {
         needsRender = false
-        // Refit the depth range to the content before every draw. The G-code preview renders with
-        // a LINEAR depth buffer (log depth is off here on purpose, it costs early-Z on a
-        // million-triangle toolpath mesh), so a fixed 0.1-to-10000 range resolves depth to about a
-        // tenth of a millimetre at the framed distance: coarser than a layer, and far coarser than
-        // the 0.01mm the grid and nozzle-only zones sit above the plate. Everything z-fought.
-        if (camera instanceof THREE.PerspectiveCamera && rigState.contentRadius > 0) {
-          const { near, far } = fitPerspectiveDepthRange(
-            contentCentreDepth(camera),
-            rigState.contentRadius,
-            camera.position.distanceTo(controls.target)
-          )
-          if (camera.near !== near || camera.far !== far) {
-            camera.near = near
-            camera.far = far
-            camera.updateProjectionMatrix()
-          }
+        // A fixed 0.1-to-5000 range resolves depth to about a tenth of a millimetre at the framed
+        // distance: coarser than a layer, and far coarser than the 0.01mm the grid and nozzle-only
+        // zones sit above the plate. Everything z-fought.
+        if (camera instanceof THREE.PerspectiveCamera) {
+          fitPerspectiveDepthRange(camera, scene, controls.target)
+        } else {
+          scene.updateMatrixWorld()
         }
+        touchingParts.update(scene)
+        uploadNewTextures(scene)
         viewCube.sync(camera)
-        renderer.render(scene, camera)
+        // A G-code preview draws its own frames; see `LayeredGcodePreview.renderFrame`.
+        const gcodePreview = gcodePreviewRef.current
+        if (!gcodePreview) renderer.render(scene, camera)
+        else if (!gcodePreview.renderFrame(renderer, scene, camera)) needsRender = true
       }
       frame = requestAnimationFrame(animate)
     }
@@ -838,13 +808,7 @@ export function PreviewView(props: Record<string, unknown>) {
         // Rest the floor grid under the now-centred model.
         rig.stlGrid.position.z = -size.z / 2
       }
-      // Frame the model alone, but fit depth to everything we draw. The floor grid is
-      // much wider than small models; excluding it clips its lines at the model's near/far planes.
       const sphere = box.getBoundingSphere(new THREE.Sphere())
-      rig.contentRadius = previewDepthRadius(
-        sphere.radius,
-        rig.stlGrid ? new THREE.Box3().setFromObject(rig.stlGrid) : undefined
-      )
       const maxDimension = Math.max(size.x, size.y, size.z, 20)
       const distance = isPlatedPreview
         ? Math.max(sphere.radius * 3, maxDimension * 2, 120)
@@ -855,9 +819,9 @@ export function PreviewView(props: Record<string, unknown>) {
         camera.near = Math.max(distance / 20, 0.8)
         camera.far = Math.max(distance * 6, 1200)
       }
-      // The perspective camera's planes are NOT set here: the render loop refits them to
-      // `contentRadius` every frame, which is what keeps the toolpath layers and the bed overlays
-      // out of one another's depth bucket at any zoom (see lib/previewDepthRange.ts).
+      // The perspective camera's planes are NOT set here: the render loop refits them to what is
+      // in view every frame, which is what keeps the toolpath layers and the bed overlays out of
+      // one another's depth bucket at any zoom (see lib/viewportDepthRange.ts).
       if (previewMode === 'plate-gcode') {
         // Open the G-code preview from the editor's home angle (shared direction) so it matches
         // the full editor's view rather than the iso corner. Orbit/view-cube still work after.
@@ -914,19 +878,28 @@ export function PreviewView(props: Record<string, unknown>) {
     } else if (previewMode === 'plate-gcode') {
       // A library preview uses the stall-guarded web->API->bridge reader. The public editor
       // already holds the output archive, so it reads that private artifact directly in the tab.
-      const gcodeText = inMemoryGcode
+      const gcode = inMemoryGcode
         ? Promise.resolve().then(() => readHeldPlateGcode(inMemoryGcode, selectedPlate, deviceGcodePreviewLimit()))
         : fetchPlateGcode(
             buildApiUrl(`${resourceBase}/plate-gcode?plate=${selectedPlate}`),
             loadAbortController.signal,
             deviceGcodePreviewLimit()
           )
-      void gcodeText
-        .then((text) => {
+      void gcode
+        // In a worker: a large plate takes seconds to read, which used to freeze the page.
+        .then((bytes) => loadGcodePreview(bytes, loadAbortController.signal))
+        .then((data) => {
           if (cancelled) return
-          const parsed = parseGcodeLayers(text)
+          const { parsed } = data
           if (parsed.layerCount === 0) throw new Error(PREVIEW_LOAD_ERRORS.noGcodeGeometry())
-          const preview = buildLayeredGcodePreview(parsed)
+          const preview = buildLayeredGcodePreview(data)
+          try {
+            preview.attach(rig.renderer)
+          } catch (error) {
+            console.warn('[gcodePreview] the plate could not be put on the graphics chip', error)
+            preview.dispose()
+            throw new Error(PREVIEW_LOAD_ERRORS.loadFailed())
+          }
           gcodePreviewRef.current = preview
           setGcodeLayerCount(preview.layerCount)
           setGcodeLayerHeightWidthReference(maxGcodeLayerHeightReference(parsed.layerZ))
@@ -995,6 +968,8 @@ export function PreviewView(props: Record<string, unknown>) {
         disposeObject3D(previewObject)
         rig.invalidate()
       }
+      // Beyond what `disposeObject3D` finds by walking the object: a heavy plate's lookup tables.
+      gcodePreviewRef.current?.dispose()
       gcodePreviewRef.current = null
     }
   }, [

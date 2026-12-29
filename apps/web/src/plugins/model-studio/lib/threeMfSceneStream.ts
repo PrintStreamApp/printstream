@@ -1,8 +1,8 @@
 /**
  * Streams a plated 3MF scene's meshes into a Three.js group, one archive entry at a time.
  *
- * Split out of `PreviewView` so the read-only preview and the public 3MF editor share one
- * implementation, they differ only in where the mesh bytes come from, which is what
+ * Split out of `PreviewView` so the read-only preview, the library's pictures and the public 3MF
+ * editor share one implementation, they differ only in where the mesh bytes come from, which is what
  * {@link ThreeMfEntryBytesLoader} abstracts: a library file streams them from the API's
  * `scene-entry` endpoint, the public viewer reads them out of an archive it unzipped locally and
  * never uploaded. Both yield the SAME unmodified zip-entry XML (`scene-entry` does no server-side
@@ -35,7 +35,26 @@ export function createLibraryThreeMfEntryBytesLoader(resourceBase: string): Thre
 }
 
 /**
+ * Adds parts to `group` so that they always stand in file order, whichever arrives first.
+ *
+ * The order is what decides which of two parts sharing a surface shows (`touchingParts.ts`), so
+ * without this a flush inlay would come and go with the timing of the downloads.
+ */
+export function createFileOrderPlacer(group: THREE.Object3D): (object: THREE.Object3D, position: number) => void {
+  const positions = new Map<THREE.Object3D, number>()
+  return (object, position) => {
+    const { children } = group
+    const successor = children.findIndex((child) => (positions.get(child) ?? -1) > position)
+    group.add(object)
+    positions.set(object, position)
+    if (successor >= 0) children.splice(successor, 0, children.pop()!)
+  }
+}
+
+/**
  * Parse and place every part of `scene` into `plateGroup`.
+ *
+ * An abort can leave the group holding some of the parts, so check the signal before using it.
  *
  * @throws when the plate yielded no placeable geometry: the caller surfaces that as "nothing to
  *   preview" rather than showing an empty plate that looks like a rendering failure.
@@ -47,12 +66,13 @@ export async function streamThreeMfSceneParts(
   signal: AbortSignal,
   onProgress: (done: number, total: number) => void
 ): Promise<void> {
-  const partsByEntry = new Map<string, LibraryThreeMfScene['parts']>()
-  for (const part of scene.parts) {
+  const partsByEntry = new Map<string, Array<{ part: LibraryThreeMfScene['parts'][number]; position: number }>>()
+  for (const [position, part] of scene.parts.entries()) {
     const list = partsByEntry.get(part.entryPath)
-    if (list) list.push(part)
-    else partsByEntry.set(part.entryPath, [part])
+    if (list) list.push({ part, position })
+    else partsByEntry.set(part.entryPath, [{ part, position }])
   }
+  const place = createFileOrderPlacer(plateGroup)
 
   const total = scene.parts.length
   let done = 0
@@ -61,18 +81,18 @@ export async function streamThreeMfSceneParts(
 
   await Promise.all([...partsByEntry.entries()].map(async ([entryPath, parts]) => {
     const bytes = await loadEntryBytes(entryPath, signal)
-    const modelMap = await parseThreeMfModelEntryAsync(bytes)
+    const modelMap = await parseThreeMfModelEntryAsync(bytes, { withOutlines: true })
     if (signal.aborted) {
       // The viewer moved on (plate/file switch): drop the freshly parsed geometry rather than
       // attaching it to a group that's about to be disposed.
       for (const geometry of modelMap.values()) geometry.dispose()
       return
     }
-    for (const part of parts) {
+    for (const { part, position } of parts) {
       const geometry = modelMap.get(part.objectId)
       done += 1
       if (geometry) {
-        plateGroup.add(createThreeMfPartObject(geometry, {
+        place(createThreeMfPartObject(geometry, {
           // Parts without an extruder render in the DEFAULT filament, like Bambu Studio.
           color: part.color ?? scene.projectFilaments?.[0]?.color ?? null,
           transform: createThreeMfMatrix(part.transform),
@@ -82,7 +102,7 @@ export async function streamThreeMfSceneParts(
           // the same project looks different depending on which surface opened it.
           subtype: part.subtype,
           colorPaintFilaments: scene.projectFilaments ?? null
-        }))
+        }), position)
         placed += 1
       }
       onProgress(done, total)

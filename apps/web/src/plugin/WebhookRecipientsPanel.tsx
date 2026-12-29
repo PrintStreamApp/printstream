@@ -16,7 +16,6 @@ import {
   Button,
   Chip,
   FormControl,
-  FormHelperText,
   FormLabel,
   IconButton,
   Input,
@@ -33,6 +32,7 @@ import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded'
 import GroupsRoundedIcon from '@mui/icons-material/GroupsRounded'
 import PersonRoundedIcon from '@mui/icons-material/PersonRounded'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { FieldHelperText } from '../components/HelperText'
 import { apiFetch } from '../lib/apiClient'
 import { useTr } from '../localization/i18n'
 
@@ -170,11 +170,11 @@ export function WebhookRecipientsPanel(props: WebhookRecipientsPanelProps) {
             <Option value="everyone">{tr('plugin-host.webhook.delivers-workspace')}</Option>
             <Option value="mine">{tr('plugin-host.webhook.delivers-personal')}</Option>
           </Select>
-          <FormHelperText>
+          <FieldHelperText>
             {audience === 'mine'
               ? tr('plugin-host.webhook.delivers-personal-help')
               : tr('plugin-host.webhook.delivers-workspace-help')}
-          </FormHelperText>
+          </FieldHelperText>
         </FormControl>
       </Stack>
       {error && <Typography color="danger" level="body-sm">{error}</Typography>}

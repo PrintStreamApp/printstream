@@ -23,6 +23,7 @@ import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
 import { useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react'
 import { layerHeightAt, type LayerHeightBounds } from '@printstream/shared/three-mf'
 import type { LayerHeightPaintAction } from '@printstream/shared/three-mf'
+import { HelperText } from '../../components/HelperText'
 import { TOOL_PANEL_ANCHOR } from './editorPanels'
 import { TOOL_PANEL_Z_INDEX } from './editorLayers'
 import { VIEW_CUBE_CLEARANCE } from './lib/viewCube'
@@ -190,14 +191,16 @@ export function LayerHeightPanel({
         )}
 
         {/* Anchors the bar to the model: which height it is pointing at, and what prints there. */}
-        <Typography level="body-xs" textColor={hoverZ == null ? 'text.tertiary' : 'text.primary'}>
-          {hoverZ == null
-            ? tr('editor.layer-height.point-hint')
-            : tr('editor.layer-height.hover', { height: hoverZ.toFixed(1), layer: layerHeightAtOrNominal(profile, hoverZ, nominalHeight).toFixed(3) })}
-        </Typography>
-        <Typography level="body-xs" textColor="text.tertiary">
+        {hoverZ == null
+          ? <HelperText>{tr('editor.layer-height.point-hint')}</HelperText>
+          : (
+              <Typography level="body-xs" textColor="text.primary">
+                {tr('editor.layer-height.hover', { height: hoverZ.toFixed(1), layer: layerHeightAtOrNominal(profile, hoverZ, nominalHeight).toFixed(3) })}
+              </Typography>
+            )}
+        <HelperText>
           {tr('editor.layer-height.controls', { brush: bandWidth.toFixed(1) })}
-        </Typography>
+        </HelperText>
         <Stack direction="row" spacing={0.5} alignItems="center">
           <Chip size="sm" variant="soft">{bounds.min.toFixed(2)}–{bounds.max.toFixed(2)} mm</Chip>
           <Chip size="sm" variant="soft" color={profile.length > 0 ? 'primary' : 'neutral'}>

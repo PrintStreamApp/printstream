@@ -13,6 +13,7 @@ import {
   type ServerBackupSnapshot
 } from '@printstream/shared'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { HelperText } from '../HelperText'
 import { PageSectionHeading } from '../dashboard/PageSectionHeading'
 import { apiFetch } from '../../lib/apiClient'
 import { formatDateTime } from '../../lib/time'
@@ -167,14 +168,14 @@ export function ServerBackupsSection({ canManage }: { canManage: boolean }) {
               {status.freeBytes != null && <BackupDetail label={tr('settings.backups.free-space')} value={formatBytes(status.freeBytes)} />}
               <BackupDetail label={tr('settings.backups.folder')} value={status.directory ?? tr('bridges.details.unknown')} />
             </Box>
-            <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 1 }}>
+            <HelperText sx={{ mt: 1 }}>
               {joinSentences([
                 status.maxAgeDays != null
                   ? tr('settings.backups.max-age', { days: status.maxAgeDays })
                   : tr('settings.backups.retention'),
                 tr('settings.backups.same-disk')
               ])}
-            </Typography>
+            </HelperText>
           </CardContent>
         </Card>
       )}

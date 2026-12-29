@@ -59,6 +59,7 @@ import {
 } from '@printstream/shared'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
+import { HelperText } from './HelperText'
 import { apiFetch } from '../lib/apiClient'
 import {
   buildUserRoleOptions,
@@ -1114,13 +1115,13 @@ export function AuthAccessSection({
                       )}
 
                       {showCustomSessionDurationControls && (
-                        <Typography level="body-xs" textColor={customSessionDurationError ? 'danger.600' : 'text.tertiary'}>
-                          {customSessionDurationError ?? tr('access.sessions.custom-hint', { minutes: AUTH_SESSION_DURATION_MINUTES_MIN })}
-                        </Typography>
+                        customSessionDurationError
+                          ? <Typography level="body-xs" textColor="danger.600">{customSessionDurationError}</Typography>
+                          : <HelperText>{tr('access.sessions.custom-hint', { minutes: AUTH_SESSION_DURATION_MINUTES_MIN })}</HelperText>
                       )}
-                      <Typography level="body-xs" textColor="text.tertiary">
+                      <HelperText>
                         {tr('access.sessions.extend-note')}
-                      </Typography>
+                      </HelperText>
                     </Stack>
                   </CardContent>
                 </Card>
@@ -1644,9 +1645,9 @@ export function AuthAccessSection({
                           {canManageSupportAccess ? tr('access.support-access.edit-actions') : tr('access.support-access.view-actions')}
                         </Button>
                         {!canManageSupportAccess && (
-                          <Typography level="body-xs" textColor="text.tertiary">
+                          <HelperText>
                             {tr('access.support-access.needs-permission')}
-                          </Typography>
+                          </HelperText>
                         )}
                       </Stack>
 

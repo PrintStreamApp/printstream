@@ -20,6 +20,7 @@ import {
   Stack,
   Typography
 } from '@mui/joy'
+import { FieldHelperText, HelperText } from '../../components/HelperText'
 import { BackAwareModal } from '../../components/BackAwareModal'
 import { usePlateObjectDeselection } from '../../hooks/usePlateObjectDeselection'
 import { useQuery } from '@tanstack/react-query'
@@ -431,7 +432,7 @@ export function QueueItemDialog({ open, onClose, onBack, notice, fixedFile, defa
               <FormControl>
                 <FormLabel>{tr('queue.dialog.file')}</FormLabel>
                 <Typography level="body-sm" noWrap>{selectedFile?.name ?? '–'}</Typography>
-                {versionId ? <Typography level="body-xs" textColor="text.tertiary">{tr('queue.earlier-version')}</Typography> : null}
+                {versionId ? <FieldHelperText>{tr('queue.earlier-version')}</FieldHelperText> : null}
               </FormControl>
 
               {isThreeMf && plates.length > 0 ? (
@@ -495,7 +496,7 @@ export function QueueItemDialog({ open, onClose, onBack, notice, fixedFile, defa
                         onMaterialsChange={setMaterialsOverride}
                       />
                     ) : (
-                      <Typography level="body-xs" textColor="text.tertiary">{tr('queue.dialog.choose-printer-for-slots')}</Typography>
+                      <HelperText>{tr('queue.dialog.choose-printer-for-slots')}</HelperText>
                     )
                   ) : (
                     <QueueMaterialEditor fileFilaments={fileFilaments} value={effectiveMaterials} usedGramsById={usedGramsById} onChange={setMaterialsOverride} />

@@ -12,6 +12,7 @@
  * `MaterialEditDialog`. State stays owned by the caller; only values/setters flow
  * through the controller.
  */
+import { FieldHelperText, HelperText } from '../HelperText'
 import type { MaterialNozzleSizes } from '../../lib/mixedNozzleSizes'
 import { MaterialNozzleSizeSelect } from './MaterialNozzleSizeSelect'
 import { ProcessPresetPicker } from './ProcessPresetPicker'
@@ -1417,7 +1418,7 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
               </Tooltip>
             </Stack>
             {replacedProcessProfileName && (
-              <FormHelperText>{tr('library.slice.process-replaced', { name: replacedProcessProfileName })}</FormHelperText>
+              <FieldHelperText>{tr('library.slice.process-replaced', { name: replacedProcessProfileName })}</FieldHelperText>
             )}
           </FormControl>
         </Stack>
@@ -1590,22 +1591,22 @@ export const SliceSettingsPanel = memo(function SliceSettingsPanel({ controller,
                 </Alert>
               )}
               {hotendGroupingHandedOver && (
-                <Typography level="body-xs" textColor="text.tertiary">{tr('slicing.progress.hotend-grouping-handed-over')}</Typography>
+                <HelperText>{tr('slicing.progress.hotend-grouping-handed-over')}</HelperText>
               )}
               {forcedToolhead && (
-                <Typography level="body-xs" textColor="text.tertiary">
+                <HelperText>
                   {tr('library.materials.grouping-single-nozzle', { nozzle: forcedToolhead.label, size: nozzleDiameter })}
-                </Typography>
+                </HelperText>
               )}
               {groupingToolheads && !forcedToolhead && groupingFilaments.length > 1 && (filamentGroupingByHand ? (
-                <Typography level="body-xs" textColor="text.tertiary">
+                <HelperText>
                   {tr('library.materials.grouping-by-hand-caption')}{' '}
                   <Link component="button" type="button" level="body-xs" onClick={handFilamentGroupingToSlicer}>
                     {tr('library.materials.grouping-let-slicer-choose')}
                   </Link>
-                </Typography>
+                </HelperText>
               ) : (
-                <Typography level="body-xs" textColor="text.tertiary">{tr('library.materials.grouping-automatic-caption')}</Typography>
+                <HelperText>{tr('library.materials.grouping-automatic-caption')}</HelperText>
               ))}
               {projectFilaments.map((filament, filamentIndex) => {
                 const chosenOptionId = filamentMaterialOptionIds[filament.projectFilamentId]

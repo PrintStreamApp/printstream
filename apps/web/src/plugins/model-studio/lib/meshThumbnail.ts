@@ -8,9 +8,9 @@
  * This module is loaded lazily (dynamic `import()` from the plugin's init hook) so
  * Three.js stays out of the initial bundle until the first preview is asked for.
  *
- * Results are cached per file revision (id + uploadedAt) and fetch/parse work is
- * concurrency-limited so a library page full of STL files doesn't stampede the
- * network or main thread. A single offscreen WebGL renderer is reused for every
+ * Results are cached per file revision (id + uploadedAt). Meshes are read by the mesh
+ * workers, and fetch/parse work is concurrency-limited so a library page full of STL files
+ * doesn't stampede the network or hold the page. A single offscreen WebGL renderer is reused for every
  * snapshot.
  *
  * Each fresh render is also uploaded (best-effort) to `PUT /api/library/:id/thumbnail`,
@@ -23,7 +23,7 @@ import { createWebglRenderer } from './webglRenderer'
 import type { LibraryFile } from '@printstream/shared'
 import { isPreviewOnlyLibraryFile } from '../../../lib/libraryFileTags'
 import { apiFetchRaw } from '../../../lib/apiFetchRaw'
-import { parseStlGeometry } from './threeMfScene'
+import { parseStlGeometryAsync } from './meshParseClient'
 import { tr } from '../../../localization/i18n'
 
 const THUMBNAIL_SIZE = 256
@@ -154,7 +154,7 @@ function getRenderer(): StlRenderer {
   return renderer
 }
 
-async function fetchStlBytes(fileId: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+async function fetchStlBytes(fileId: string, signal?: AbortSignal): Promise<Uint8Array> {
   const response = await apiFetchRaw(`/api/library/${encodeURIComponent(fileId)}/mesh`, {
     method: 'GET',
     signal
@@ -162,7 +162,7 @@ async function fetchStlBytes(fileId: string, signal?: AbortSignal): Promise<Arra
   if (!response.ok) {
     throw new Error(tr('editor.thumbnail.stl-load-failed', { status: response.status }))
   }
-  return response.arrayBuffer()
+  return new Uint8Array(await response.arrayBuffer())
 }
 
 function rememberThumbnail(key: string, url: string): void {
@@ -226,7 +226,9 @@ export async function renderMeshThumbnail(file: LibraryFile, signal?: AbortSigna
       if (signal?.aborted) return null
       const bytes = await fetchStlBytes(file.id, signal)
       if (signal?.aborted) return null
-      const geometry = parseStlGeometry(bytes)
+      // In a worker: a dense mesh read on the page holds the whole library until it is done. A row
+      // that went away meanwhile does not stop it here, because the result is kept for the next one.
+      const geometry = await parseStlGeometryAsync(bytes)
       try {
         const url = getRenderer().render(geometry)
         rememberThumbnail(key, url)

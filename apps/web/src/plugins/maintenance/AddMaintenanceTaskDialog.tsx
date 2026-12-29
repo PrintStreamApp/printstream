@@ -7,9 +7,10 @@
  * an update. It also covers a shop's own routines, which Bambu will never
  * publish.
  */
-import { FormControl, FormHelperText, FormLabel, Input, Option, Select, Stack, Typography } from '@mui/joy'
+import { FormControl, FormHelperText, FormLabel, Input, Option, Select, Stack } from '@mui/joy'
 import { useState } from 'react'
 import type { MaintenanceCustomTaskRequest, MaintenanceLubricant } from '@printstream/shared'
+import { FieldHelperText } from '../../components/HelperText'
 import { DialogSection } from '../../components/DialogSection'
 import { FormDialog } from '../../components/FormDialog'
 import { useTr } from '../../localization/i18n'
@@ -100,7 +101,7 @@ export function AddMaintenanceTaskDialog({ busy, error, onClose, onCreate }: Add
             <FormControl>
               <FormLabel>{tr('maintenance.add.every-kilograms')}</FormLabel>
               <Input type="number" size="sm" slotProps={{ input: { min: 1, step: 'any' } }} value={filamentKilograms} onChange={(event) => setFilamentKilograms(event.target.value)} disabled={busy} />
-              <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>{tr('maintenance.add.roll-hint')}</Typography>
+              <FieldHelperText>{tr('maintenance.add.roll-hint')}</FieldHelperText>
             </FormControl>
           </Stack>
         </DialogSection>

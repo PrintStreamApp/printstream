@@ -36,6 +36,7 @@ import {
 } from '@printstream/shared'
 import React from 'react'
 import { useMemo, useState } from 'react'
+import { HelperText } from './HelperText'
 import { orderGroupsForDisplay, summarizeRoleFlags, toggleCollapsedSection } from './authAccessHelpers'
 import { HorizontalOverflowScroller } from './HorizontalOverflowScroller'
 import { tr, useTr } from '../localization/i18n'
@@ -143,9 +144,9 @@ export function RolePermissionsMatrix({
         justifyContent="space-between"
         alignItems={{ xs: 'flex-start', sm: 'center' }}
       >
-        <Typography level="body-xs" textColor="text.tertiary">
+        <HelperText>
           {tr('access.matrix.built-in-first')}
-        </Typography>
+        </HelperText>
         <Button
           size="sm"
           variant="soft"
@@ -573,11 +574,11 @@ export function PermissionDependencyPopover({
             <Typography level="body-sm">
               {permissionLabelMap.get(prompt.permission) ?? prompt.permission}
             </Typography>
-            <Typography level="body-xs" textColor="text.tertiary">
+            <HelperText>
               {prompt.action === 'add'
                 ? tr('access.matrix.prompt-grant-body')
                 : tr('access.matrix.prompt-remove-body')}
-            </Typography>
+            </HelperText>
             <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap' }}>
               {prompt.affectedPermissions.map((permission) => (
                 <Chip key={permission} size="sm" variant="soft" color="primary">

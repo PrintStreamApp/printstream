@@ -21,6 +21,7 @@ import {
   type PrinterStatus,
   type ThreeMfProjectFilament
 } from '@printstream/shared'
+import { HelperText } from '../HelperText'
 import { filamentBackground, filamentColorDisplayName, filamentIdentityLabel, filamentTextColor, resolveFilamentIdentity, resolveProjectFilamentColorName } from '../../lib/filamentColor'
 import { useSlotFilamentIdentityLookup } from '../../lib/slotFilamentIdentity'
 import { formatFilamentRemaining } from '../../lib/filamentSufficiency'
@@ -148,9 +149,9 @@ export function PrinterMapping({
 
   if (trayGroups.length === 0) {
     return (
-      <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 1 }}>
+      <HelperText sx={{ mt: 1 }}>
         {status?.online ? tr('library.print.no-trays', { printer: printer.name }) : tr('library.print.offline-no-trays', { printer: printer.name })}
-      </Typography>
+      </HelperText>
     )
   }
 

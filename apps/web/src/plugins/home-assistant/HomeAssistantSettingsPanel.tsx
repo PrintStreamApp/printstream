@@ -31,6 +31,7 @@ import {
   type HomeAssistantCreateAccessTokenResponse,
   type HomeAssistantSnapshot
 } from '@printstream/shared'
+import { HelperText } from '../../components/HelperText'
 import { apiFetch } from '../../lib/apiClient'
 import { getBrowserEnv } from '../../lib/browserEnv'
 import { buildWorkspacePath, parseWorkspacePathname } from '../../lib/workspaceRoute'
@@ -235,9 +236,9 @@ export function HomeAssistantSettingsPanel() {
                   </Chip>
                 ))}
               </Stack>
-              <Typography level="body-xs" textColor="text.tertiary">
+              <HelperText>
                 {tr('home-assistant.token.access-description')}
-              </Typography>
+              </HelperText>
             </Stack>
             <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
               <Button

@@ -22,7 +22,6 @@ import {
   Button,
   Checkbox,
   FormControl,
-  FormHelperText,
   FormLabel,
   Option,
   Select,
@@ -38,6 +37,7 @@ import {
   type ImportedMesh,
   type QuantizedSourceColors
 } from '@printstream/shared/three-mf'
+import { FieldHelperText } from '../../components/HelperText'
 import { FormDialog } from '../../components/FormDialog'
 import { ProgressSpinner } from '../../components/ProgressSpinner'
 import { usePersistentState } from '../../hooks/usePersistentState'
@@ -352,7 +352,7 @@ function CommittedSlider({ label, help, max, step, value, onCommit }: CommittedS
         onChange={(_event, next) => setDraft(next as number)}
         onChangeCommitted={(_event, next) => onCommit(next as number)}
       />
-      <FormHelperText>{help}</FormHelperText>
+      <FieldHelperText>{help}</FieldHelperText>
     </FormControl>
   )
 }

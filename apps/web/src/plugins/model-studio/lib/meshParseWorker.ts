@@ -12,7 +12,7 @@
  */
 /// <reference lib="webworker" />
 import type { LocalizedText } from '@printstream/shared'
-import { buildThreeMfGeometries, buildStlGeometry, collectMeshPaint, REVERSED_FACES_USER_DATA_KEY, type MeshPaintByChannel } from './meshParseCore'
+import { buildEdgeOutline, buildThreeMfGeometries, buildStlGeometry, collectMeshPaint, REVERSED_FACES_USER_DATA_KEY, type MeshPaintByChannel } from './meshParseCore'
 import { errorWire, text } from '../../../localization/textError'
 
 /** Client -> worker: one parse task. `buffer` is transferred, so the client sends a copy. */
@@ -20,6 +20,8 @@ export interface MeshParseRequest {
   id: number
   kind: 'threemf' | 'stl'
   buffer: ArrayBuffer
+  /** Work out each mesh's edge outline too, for a caller that draws one. */
+  withOutlines: boolean
 }
 
 /**
@@ -35,6 +37,7 @@ export interface ParsedMeshEntry {
   normal?: Float32Array
   paint?: MeshPaintByChannel
   hasReversedFaces?: boolean
+  edgeOutline?: Float32Array
 }
 
 /**
@@ -53,7 +56,7 @@ export type MeshParseResponse =
 const ctx = self as unknown as DedicatedWorkerGlobalScope
 
 ctx.onmessage = (event: MessageEvent<MeshParseRequest>) => {
-  const { id, kind, buffer } = event.data
+  const { id, kind, buffer, withOutlines } = event.data
   try {
     const entries: ParsedMeshEntry[] = []
     const transfer: ArrayBuffer[] = []
@@ -66,11 +69,13 @@ ctx.onmessage = (event: MessageEvent<MeshParseRequest>) => {
         position,
         normal,
         paint: collectMeshPaint(geometry.userData),
-        hasReversedFaces: geometry.userData[REVERSED_FACES_USER_DATA_KEY] === true
+        hasReversedFaces: geometry.userData[REVERSED_FACES_USER_DATA_KEY] === true,
+        edgeOutline: withOutlines ? buildEdgeOutline(geometry) : undefined
       }
       entries.push(entry)
       transfer.push(position.buffer as ArrayBuffer)
       if (normal && normal.buffer !== position.buffer) transfer.push(normal.buffer as ArrayBuffer)
+      if (entry.edgeOutline) transfer.push(entry.edgeOutline.buffer as ArrayBuffer)
     }
 
     if (kind === 'threemf') {

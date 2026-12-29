@@ -78,7 +78,7 @@ export async function captureEditorPlateThumbnails(
     try {
       for (const instance of plate.instances) {
         options.signal?.throwIfAborted()
-        const built = await context.buildInstanceGroup(instance, { forPicture: true })
+        const built = await context.buildInstanceGroup(instance)
         // Own the group before checking cancellation: an async build can finish after the abort.
         if (built) group.add(built)
         options.signal?.throwIfAborted()

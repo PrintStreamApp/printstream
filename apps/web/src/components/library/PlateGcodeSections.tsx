@@ -27,6 +27,7 @@ import {
 import AddRoundedIcon from '@mui/icons-material/AddRounded'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import HelpOutlineRoundedIcon from '@mui/icons-material/HelpOutlineRounded'
+import { HelperText } from '../HelperText'
 import { StickySectionHeader } from './StickySectionHeader'
 import { useTr } from '../../localization/i18n'
 import { filamentColorDisplayName } from '../../lib/filamentColor'
@@ -234,7 +235,7 @@ export const PlateFilamentChangesSection = memo(function PlateFilamentChangesSec
       <Sheet variant="outlined" sx={{ p: 1, borderRadius: 'sm', minWidth: 0 }}>
         <Stack spacing={0.75}>
           {isIgnored ? (
-            <Typography level="body-sm" textColor="text.tertiary">{tr('library.plates.filament-changes-ignored')}</Typography>
+            <HelperText>{tr('library.plates.filament-changes-ignored')}</HelperText>
           ) : changes.length === 0 && (
             <Typography level="body-sm" textColor="text.tertiary">{tr('library.plates.no-filament-changes')}</Typography>
           )}

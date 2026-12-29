@@ -29,6 +29,9 @@ apps/bridge/apps/bridge/data/
 # other paths, and the cost of being wrong here is committing a live credential.
 apps/data/
 
+# Sliced plates for the 3D speed test page: tens of megabytes, and somebody's models.
+apps/web/bench/plates/
+
 # Ad-hoc 3MF fixtures dropped in the repo root while investigating a file (multi-megabyte,
 # user-specific). Real fixtures live beside their tests or under /data/demo-library.
 /*.3mf

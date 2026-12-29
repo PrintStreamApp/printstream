@@ -32,8 +32,6 @@ interface SavedInstanceMeshOptions {
   seedPaintOverlays: (mesh: THREE.Mesh, paintKey: string, instanceKey: string) => void
   /** Only the printed shape is wanted: no outlines, materials or paint. */
   measureOnly?: boolean
-  /** See `createThreeMfPartObject`. */
-  outlineTriangleLimit?: number
 }
 
 /** Add the saved object's visible parts and return how many source parts had geometry. */
@@ -49,8 +47,7 @@ export async function buildSavedInstanceMeshes({
   fetchGeometry,
   fetchImportGeometry,
   seedPaintOverlays,
-  measureOnly = false,
-  outlineTriangleLimit
+  measureOnly = false
 }: SavedInstanceMeshOptions): Promise<number> {
   if (instance.source.kind !== 'object') {
     throw new Error('Saved instance mesh builder requires a project object.')
@@ -79,7 +76,6 @@ export async function buildSavedInstanceMeshes({
     const partFilamentId = resolveColorFilamentId(effectivePartFilamentId(part, instance.filamentId))
     const partColor = (partFilamentId != null && getFilamentColors()?.[partFilamentId]) || part.color || meshColor
     const partGroup = createPartObject(geometry, {
-      outlineTriangleLimit,
       color: partColor,
       clearanceTransform: placement.clone().multiply(partTransform),
       subtype: part.subtype

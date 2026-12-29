@@ -22,6 +22,7 @@ import Switch from '@mui/joy/Switch'
 import Typography from '@mui/joy/Typography'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { RemoteImportCapabilitiesResponse, RemoteImportMakerWorldCapability } from '@printstream/shared'
+import { HelperText } from '../../components/HelperText'
 import { apiFetch } from '../../lib/apiClient'
 import { extractErrorMessage } from '@printstream/shared'
 import { toast } from '../../lib/toast'
@@ -87,9 +88,9 @@ export function RemoteImportsSettingsPanel() {
         )}
       </Stack>
 
-      <Typography level="body-sm" textColor="text.tertiary">
+      <HelperText>
         {tr('remote-imports.settings.printables-note')}
-      </Typography>
+      </HelperText>
     </Stack>
   )
 }

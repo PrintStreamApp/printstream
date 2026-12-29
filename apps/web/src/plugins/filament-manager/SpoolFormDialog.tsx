@@ -28,6 +28,7 @@ import {
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown'
 import { useQuery } from '@tanstack/react-query'
 import { extractErrorMessage, normalizeFilamentFamily, type FilamentSpool, type SlicingCapabilities, type SpoolCreateInput } from '@printstream/shared'
+import { FieldHelperText } from '../../components/HelperText'
 import { BackAwareModal as Modal } from '../../components/BackAwareModal'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../../components/ScrollableDialog'
 import { ColorSwatchPicker } from '../../components/ColorSwatchPicker'
@@ -341,9 +342,9 @@ export function SpoolFormDialog({
                 onChange={set('slicingPresetName')}
                 placeholder={tr('spools.form.slicing-preset-placeholder')}
               />
-              <Typography level="body-xs" textColor="text.tertiary" sx={{ mt: 0.5 }}>
+              <FieldHelperText>
                 {tr('spools.form.slicing-preset-help')}
-              </Typography>
+              </FieldHelperText>
             </FormControl>
             {(spool?.productCode != null || initialValues?.productCode != null) && (
               <FormControl>

@@ -12,6 +12,7 @@
 import { Alert, Box, Button, ButtonGroup, Checkbox, Input, Slider, Stack, Typography } from '@mui/joy'
 import ContentCutRoundedIcon from '@mui/icons-material/ContentCutRounded'
 import WarningRoundedIcon from '@mui/icons-material/WarningRounded'
+import { HelperText } from '../../components/HelperText'
 import { EditorToolPanelFrame } from './EditorToolPanelFrame'
 import { ClampedNumberField } from '../../components/ClampedNumberField'
 import { ToolRunProgress } from './ToolRunProgress'
@@ -388,9 +389,9 @@ export function CutToolPanel({
                   { value: 'upper', label: sides.upper.show(), hint: sides.upper.showHint() }
                 ]}
               />
-              <Typography level="body-xs" textColor="text.tertiary">
+              <HelperText>
                 {tr('editor.cut.place-hint')}
-              </Typography>
+              </HelperText>
             </>
           )}
           {(connectorMode || connectorCount > 0) && (

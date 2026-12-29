@@ -5,6 +5,7 @@
  */
 import { Alert, Button, Chip, Link, Slider, Stack, Typography } from '@mui/joy'
 import WarningRoundedIcon from '@mui/icons-material/WarningRounded'
+import { HelperText } from '../../components/HelperText'
 import { EditorToolPanelFrame } from './EditorToolPanelFrame'
 import { useTr } from '../../localization/i18n'
 import { MAX_HEAD_DIAMETER_MM, MIN_HEAD_DIAMETER_MM, paintedBrimTypeLabel } from './lib/brimEarSettings'
@@ -48,7 +49,7 @@ export function BrimEarsPanel({ tool, paintTargetIsObject, onClear, onDone }: Br
             min={MIN_HEAD_DIAMETER_MM} max={MAX_HEAD_DIAMETER_MM} step={0.5}
             value={tool.headDiameter} onChange={tool.setHeadDiameter}
           />
-          <Typography level="body-xs" textColor="text.tertiary">{tr('editor.brim-ears.place-hint')}</Typography>
+          <HelperText>{tr('editor.brim-ears.place-hint')}</HelperText>
           <PanelSlider
             label={tr('editor.brim-ears.max-angle')} unit={'\u00b0'}
             min={0} max={180} step={1}

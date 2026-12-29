@@ -72,6 +72,8 @@ export interface PrintStreamThemePalette {
     primary: string
     secondary: string
     tertiary: string
+    /** Notes beside controls (`HelperText`). Set it where `tertiary` is nearly as bright as body text; otherwise they use `tertiary`. */
+    note?: string
     icon: string
   }
 }

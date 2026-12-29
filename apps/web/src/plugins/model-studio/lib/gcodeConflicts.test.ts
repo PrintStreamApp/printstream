@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseGcodeLayers } from './gcodePreview'
+import { parseGcodeLayers } from './gcodeParse'
 import { findGcodeToolpathConflict } from './gcodeConflicts'
 
 /**

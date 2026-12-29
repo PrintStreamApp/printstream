@@ -1,18 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { emptyValueRange, hasRangeSamples, roundToBin, updateValueRange } from './gcodeValueRange'
 import {
   availableGcodeViewModes,
-  emptyValueRange,
   gcodeObjectColor,
   gcodeViewModeInfo,
   gcodeViewModeMetric,
-  hasRangeSamples,
   isGcodeViewMode,
   rangeColorAt,
   rangeLegendRows,
   rangeValueAtStep,
-  roundToBin,
-  updateValueRange,
   GCODE_RANGE_COLORS,
   GCODE_RANGE_OUT_OF_RANGE_COLOR,
   GCODE_TRAVEL_COLORS,

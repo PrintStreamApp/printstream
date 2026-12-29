@@ -32,6 +32,7 @@ import * as THREE from 'three'
 import { LAYER_HEIGHT_CHANGE_STEP, layerHeightAt, type LayerHeightBounds } from '@printstream/shared/three-mf'
 import { isViewportAidMesh } from '../editorGeometry'
 import { printedBottom } from './bedRest'
+import { COPLANAR_OVERLAY_OFFSET } from './viewportDepthRange'
 
 /** Marks the meshes this module adds, so the caller can find and dispose them. */
 export const LAYER_HEIGHT_OVERLAY_NAME = 'layerHeightOverlay'
@@ -166,11 +167,7 @@ function createShading(): LayerHeightShading {
 
   const uniforms = { uLayerMinZ: { value: 0 }, uLayerHeight: { value: 1 } }
   const glow = new THREE.Color(BRUSH_GLOW[0] / 255, BRUSH_GLOW[1] / 255, BRUSH_GLOW[2] / 255)
-  const material = new THREE.MeshLambertMaterial({
-    polygonOffset: true,
-    polygonOffsetFactor: -4,
-    polygonOffsetUnits: -4
-  })
+  const material = new THREE.MeshLambertMaterial(COPLANAR_OVERLAY_OFFSET)
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uLayerProfile = { value: texture }
     shader.uniforms.uLayerMinZ = uniforms.uLayerMinZ

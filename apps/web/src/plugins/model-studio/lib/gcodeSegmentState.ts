@@ -6,7 +6,7 @@
  * another 25 to 30 MB at the moment memory is tightest. These four values are small and travel
  * together, so they share one entry, and become their own byte arrays once the file is read.
  *
- * Counterpart: `gcodePreview.ts`, which packs a segment as it is emitted and unpacks at the end.
+ * Counterpart: `gcodeParse.ts`, which packs a segment as it is emitted and unpacks at the end.
  */
 
 /** One byte per segment for each value, in file order. */
