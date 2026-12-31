@@ -87,7 +87,8 @@ export default defineConfig(({ command, mode }) => {
           theme_color: '#0d1322',
           background_color: '#070b14',
           display: 'standalone',
-          start_url: '/workspaces',
+          // `launch` reopens the last workspace instead of the chooser (`isWorkspaceLaunchSearch`).
+          start_url: '/workspaces?launch=1',
           id: '/',
           icons: [
             {

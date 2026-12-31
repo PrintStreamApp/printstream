@@ -1,6 +1,33 @@
 {
   "releases": [
     {
+      "version": "1.5.4",
+      "releasedOn": "2026-12-31",
+      "changes": [
+        "If you've installed PrintStream from your browser, it now reopens the workspace you used last instead of asking every time."
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "Wenn du PrintStream über deinen Browser installiert hast, öffnet die App jetzt den zuletzt verwendeten Workspace, statt jedes Mal nachzufragen."
+        ],
+        "es-ES": [
+          "Si has instalado PrintStream desde el navegador, ahora vuelve a abrir el último espacio de trabajo que usaste en lugar de preguntarte cada vez."
+        ],
+        "fr-FR": [
+          "Si vous avez installé PrintStream depuis votre navigateur, l’application rouvre désormais le dernier espace de travail utilisé au lieu de vous poser la question à chaque fois."
+        ],
+        "ja-JP": [
+          "ブラウザーからインストールした PrintStream は、毎回確認する代わりに、最後に使用したワークスペースを開くようになりました。"
+        ],
+        "pt-BR": [
+          "Se você instalou o PrintStream pelo navegador, ele agora reabre o último espaço de trabalho usado em vez de perguntar toda vez."
+        ],
+        "zh-CN": [
+          "如果您通过浏览器安装了 PrintStream，现在它会重新打开您上次使用的工作区，而不再每次询问。"
+        ]
+      }
+    },
+    {
       "version": "1.5.3",
       "releasedOn": "2026-12-31",
       "changes": [

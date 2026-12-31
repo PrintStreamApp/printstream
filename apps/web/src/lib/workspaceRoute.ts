@@ -1,6 +1,8 @@
 import { tr } from '../localization/i18n'
 
 const WORKSPACE_SELECTION_PATH = '/workspaces'
+/** Marks an app-icon launch. `vite.config.ts` repeats it in the manifest's `start_url`. */
+const WORKSPACE_LAUNCH_PARAM = 'launch'
 const WORKSPACE_SELECTION_PREFIX = `${WORKSPACE_SELECTION_PATH}/`
 const PLATFORM_WORKSPACE_PATH = '/platform'
 const PLATFORM_WORKSPACE_PREFIX = `${PLATFORM_WORKSPACE_PATH}/`
@@ -12,6 +14,14 @@ export interface ParsedWorkspacePath {
 
 export function buildWorkspaceSelectionPath(): string {
   return WORKSPACE_SELECTION_PATH
+}
+
+/**
+ * Whether a chooser address came from launching the installed web app, which reopens the last
+ * workspace. Every other way to the chooser is an explicit request to see the list.
+ */
+export function isWorkspaceLaunchSearch(search: string): boolean {
+  return new URLSearchParams(search).has(WORKSPACE_LAUNCH_PARAM)
 }
 
 export function buildPlatformWorkspacePath(): string {

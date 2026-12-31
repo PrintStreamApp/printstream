@@ -59,6 +59,9 @@ export const billingAppThemeOverrideKey = preference('printstream.general.appThe
  */
 export const bootBackgroundKey = defineStorageKey({ key: 'printstream.appearance.bootBackground', storage: 'local', kind: 'cache', owner })
 
+/** Id of the last workspace this browser was in, reopened when the installed web app launches. */
+export const lastWorkspaceKey = defineStorageKey({ key: 'printstream.general.lastWorkspace', storage: 'local', kind: 'record', owner })
+
 /** This device's landing page and nav tab order, per workspace slug. */
 export const landingPageOverrideKeys = preferenceFamily('printstream.general.landingPage.override')
 export const navTabOrderOverrideKeys = preferenceFamily('printstream.general.navTabOrder.override')

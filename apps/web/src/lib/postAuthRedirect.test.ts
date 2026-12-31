@@ -111,3 +111,7 @@ test('billing entry survives sign-in without accepting external or malformed bil
     assert.equal(resolvePostAuthRedirectPath(buildBootstrap(), path), '/workspaces')
   }
 })
+
+test('signing in after an installed app launch keeps the launch marker', () => {
+  assert.equal(resolvePostAuthRedirectPath(buildBootstrap(), '/workspaces?launch=1'), '/workspaces?launch=1')
+})

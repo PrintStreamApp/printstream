@@ -51,7 +51,9 @@ function resolveExplicitRedirectPath(redirectPath: string | undefined): string |
     return redirectPath
   }
 
-  if (redirectPath === buildWorkspaceSelectionPath() || redirectPath.startsWith(`${buildWorkspaceSelectionPath()}/`)) {
+  // The query matters: an installed app launched while signed out carries its launch marker here.
+  const selectionPath = buildWorkspaceSelectionPath()
+  if (redirectPath === selectionPath || redirectPath.startsWith(`${selectionPath}/`) || redirectPath.startsWith(`${selectionPath}?`)) {
     return redirectPath
   }
 

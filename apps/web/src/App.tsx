@@ -97,7 +97,7 @@ import { publishAuthBootstrapData, publishPluginCatalogData } from './lib/appShe
 import { PluginCatalogQueryProvider, usePluginCatalogQuery } from './lib/pluginCatalogQuery'
 import { isWorkspaceLandingReady, landingPageNeedsPluginCatalog, pluginBasePath, resolveDefaultWorkspaceRoute, resolveWorkspaceRouteRedirect, resolveWorkspaceLandingPath, resolveWorkspaceSwitchDestination, shouldClearPendingWorkspaceRoute } from './lib/workspaceSwitch'
 import {
-  buildPlatformWorkspacePath, buildWorkspacePath, buildWorkspaceSelectionPath, isPlatformWorkspacePath, isWorkspaceCandidatePath, parseWorkspacePathname, workspaceChooserLabel } from './lib/workspaceRoute'
+  buildPlatformWorkspacePath, buildWorkspacePath, buildWorkspaceSelectionPath, isPlatformWorkspacePath, isWorkspaceCandidatePath, isWorkspaceLaunchSearch, parseWorkspacePathname, workspaceChooserLabel } from './lib/workspaceRoute'
 import {
   activePluginSlots,
   isPluginActiveByName,
@@ -111,6 +111,7 @@ import { toast } from './lib/toast'
 import { resolveShellIdentity } from './lib/authUi'
 import { countAccessibleWorkspaceChoices, countSwitchableWorkspaceChoices, listAccessibleWorkspaces } from './lib/workspaceAccess'
 import { readWorkspaceContextHint } from './lib/workspaceContext'
+import { rememberLastWorkspace, resolveLaunchWorkspace } from './lib/lastWorkspace'
 import { JobsView } from './pages/JobsView'
 import { LibraryView } from './pages/LibraryView'
 import { PrintersView } from './pages/PrintersView'
@@ -324,6 +325,12 @@ export function App() {
   )
   const activeWorkspaceId = authBootstrapQuery.data?.workspace?.id ?? null
   const activeWorkspaceSlug = authBootstrapQuery.data?.workspace?.slug ?? null
+  // Only the user's own workspaces count: a support visit must not replace where they normally work.
+  useEffect(() => {
+    if (activeWorkspaceId && routeWorkspaceSlug === activeWorkspaceSlug && memberWorkspaceIds.has(activeWorkspaceId)) {
+      rememberLastWorkspace(activeWorkspaceId)
+    }
+  }, [activeWorkspaceId, activeWorkspaceSlug, memberWorkspaceIds, routeWorkspaceSlug])
   const switchableWorkspaceChoiceCount = useMemo(
     () => countSwitchableWorkspaceChoices({
       workspaces: switchableWorkspaceOptions,
@@ -663,6 +670,14 @@ export function App() {
   const platformWorkspaceLandingRoute = buildPlatformWorkspacePath()
   const publicDemoLandingRoute = buildWorkspacePath(PUBLIC_DEMO_WORKSPACE_SLUG, '/printers')
   const isWorkspaceSelectionRoute = routeWorkspaceSlug == null && appPathname === buildWorkspaceSelectionPath()
+  const launchWorkspace = isWorkspaceSelectionRoute ? resolveLaunchWorkspace(location.search, switchableWorkspaceOptions) : null
+  // Both cases replace history. Once the chooser shows, its address loses the launch marker, so a
+  // refresh or a later return to it shows the list instead of reopening a workspace.
+  const launchDestination = launchWorkspace
+    ? buildWorkspacePath(launchWorkspace.slug)
+    : isWorkspaceSelectionRoute && canUseWorkspaceChooser && isWorkspaceLaunchSearch(location.search)
+      ? buildWorkspaceSelectionPath()
+      : null
   // The connect-bridge deep link is a focused, workspace-agnostic landing: show
   // it with the same clean chrome as the workspace chooser (no tabs/workspace
   // label), not wrapped in the workspace or platform shell.
@@ -1320,7 +1335,7 @@ export function App() {
                 />
                 <Route
                   path="/workspaces"
-                  element={renderProtectedElement(
+                  element={launchDestination ? <Navigate to={launchDestination} replace /> : renderProtectedElement(
                     canUseWorkspaceChooser
                       ? (
                           <WorkspaceSelectionView

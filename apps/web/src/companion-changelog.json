@@ -1,6 +1,33 @@
 {
   "releases": [
     {
+      "version": "1.4.3",
+      "releasedOn": "2026-12-31",
+      "changes": [
+        "PrintStream now opens the workspace or server you chose last, instead of asking every time it starts."
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "PrintStream öffnet jetzt den Workspace oder Server, den du zuletzt ausgewählt hast, statt bei jedem Start nachzufragen."
+        ],
+        "es-ES": [
+          "PrintStream ahora abre el espacio de trabajo o servidor que elegiste la última vez, en lugar de preguntarte cada vez que se inicia."
+        ],
+        "fr-FR": [
+          "PrintStream ouvre désormais l’espace de travail ou le serveur que vous avez choisi en dernier, au lieu de vous poser la question à chaque démarrage."
+        ],
+        "ja-JP": [
+          "PrintStream は、起動のたびに確認する代わりに、最後に選択したワークスペースまたはサーバーを開くようになりました。"
+        ],
+        "pt-BR": [
+          "O PrintStream agora abre o espaço de trabalho ou servidor que você escolheu por último, em vez de perguntar sempre que é iniciado."
+        ],
+        "zh-CN": [
+          "PrintStream 现在会打开您上次选择的工作区或服务器，而不再每次启动时询问。"
+        ]
+      }
+    },
+    {
       "version": "1.4.2",
       "releasedOn": "2026-12-27",
       "changes": [
