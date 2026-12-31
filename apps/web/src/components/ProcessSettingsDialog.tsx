@@ -159,6 +159,8 @@ export type ProcessConfigRequest = {
   processProfileId: string
   targetId: string | null
   sourceFileId: string | null
+  /** An archived version of that file, by its `uploadedAt`; absent for the current one. */
+  sourceFileUploadedAt?: string | null
 }
 
 export interface ProcessConfigResolver {

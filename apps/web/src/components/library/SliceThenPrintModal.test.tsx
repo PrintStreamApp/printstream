@@ -119,7 +119,7 @@ test('an editor-owned ready result can close without discarding its hidden outpu
   assert.equal(retained, true)
 })
 
-test('the step that replaces the results dialog is handed what the slice warned about', () => {
+test('the step that replaces the results dialog is handed what the slice warned about', async () => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } } })
   queryClient.setQueryData<SlicingJobResponse>(['slicing-job', 'slice-warned'], {
     job: {
@@ -131,7 +131,12 @@ test('the step that replaces the results dialog is handed what the slice warned 
       startedAt: '2026-09-10T00:00:00.000Z', finishedAt: '2026-09-10T00:00:01.000Z', cancelRequested: false
     }
   })
-  queryClient.setQueryData(['library-file', 'output-2'], { file: { id: 'output-2', name: 'project.gcode.3mf' } })
+  // The output is read as the dialog opens: saving over a file reuses its id, so a cached row can be
+  // the version it replaced.
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => new Response(JSON.stringify({ file: { id: 'output-2', name: 'project.gcode.3mf' } }), {
+    headers: { 'content-type': 'application/json' }
+  })
 
   render(
     <QueryClientProvider client={queryClient}>
@@ -145,7 +150,11 @@ test('the step that replaces the results dialog is handed what the slice warned 
     </QueryClientProvider>
   )
 
-  assert.ok(screen.getByText('project.gcode.3mf'))
-  assert.ok(screen.getByText('A linked copy is left out of the G-code.'))
-  assert.ok(screen.getByText('Something floats'))
+  try {
+    assert.ok(await screen.findByText('project.gcode.3mf'))
+    assert.ok(screen.getByText('A linked copy is left out of the G-code.'))
+    assert.ok(screen.getByText('Something floats'))
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })

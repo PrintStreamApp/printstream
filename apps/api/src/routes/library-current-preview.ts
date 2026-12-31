@@ -177,7 +177,7 @@ export function registerLibraryCurrentPreviewRoutes(router: Router, dependencies
       } else if (isMeshLibraryFileKind(row.kind)) {
         const buffer = await readFile(onDisk)
         if (signal.aborted) return
-        // STL ships verbatim; everything else is converted once per cache window (the ETag 304 above
+        // STL ships verbatim; everything else is converted once per client and version (the ETag 304 above
         // short-circuits warm clients before this point). STEP is the expensive one, having no
         // triangle mesh at all to start from.
         stl = row.kind === 'stl'
@@ -195,7 +195,8 @@ export function registerLibraryCurrentPreviewRoutes(router: Router, dependencies
         throw notFound(text('error.library.no-mesh'))
       }
       if (signal.aborted) return
-      response.setHeader('Cache-Control', 'private, max-age=300')
+      // Keeps the revalidate-always header the ETag check above set: this URL is the same for every
+      // version of the file, so a max-age would go on showing the shape of a replaced one.
       await sendModelBuffer(request, response, stl, 'model/stl')
     } catch (error) {
       if ((error as Error).name === 'AbortError') return

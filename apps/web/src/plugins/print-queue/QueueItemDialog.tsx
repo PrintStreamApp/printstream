@@ -48,6 +48,7 @@ import {
   plainFilamentType
 } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
+import { useLibraryPlatesQuery } from '../../lib/libraryFileReads'
 import { autoSelectedFilamentIds, computeAutoTrayMapping } from '../../lib/autoTrayMatch'
 import { slicedNozzlesByFilament } from '../../lib/slicedNozzles'
 import { useSlotFilamentIdentityLookup } from '../../lib/slotFilamentIdentity'
@@ -185,12 +186,10 @@ export function QueueItemDialog({ open, onClose, onBack, notice, fixedFile, defa
   // A job prints the version it was queued with, so its plates are read from there once the file moved on.
   const versionId = item?.libraryFileVersionId ?? null
   const resourceBasePath = selectedFile ? buildLibraryResourceBasePath(selectedFile.id, versionId) : null
-  const platesQuery = useQuery<ThreeMfIndex>({
-    queryKey: ['library-plates', selectedFile?.id ?? 'none', versionId ?? 'current'],
-    queryFn: ({ signal }) => apiFetch<ThreeMfIndex>(`${resourceBasePath}/plates`, { signal }),
-    enabled: open && Boolean(selectedFile) && isThreeMf,
-    staleTime: 60_000
-  })
+  const platesQuery = useLibraryPlatesQuery(
+    { fileId: selectedFile?.id ?? null, versionId },
+    { enabled: open && isThreeMf }
+  )
   const plates = useMemo(() => platesQuery.data?.plates ?? [], [platesQuery.data])
   const activePlate = useMemo(() => plates.find((plate) => plate.index === plateIndex) ?? plates[0], [plates, plateIndex])
 

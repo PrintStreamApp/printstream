@@ -113,6 +113,8 @@ export type FilamentConfigResolver = (request: {
   filamentProfileId: string
   targetId: string | null
   sourceFileId: string | null
+  /** An archived version of that file, by its `uploadedAt`; absent for the current one. */
+  sourceFileUploadedAt?: string | null
   projectFilamentId: number | null
 }, options?: { signal?: AbortSignal }) => Promise<ResolveFilamentConfigResponse>
 

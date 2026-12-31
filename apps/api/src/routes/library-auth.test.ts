@@ -1089,8 +1089,36 @@ test('library plates responses require private revalidation', async () => {
       printerProfileName: null,
       processProfileName: null,
       printerProfileInherits: null,
-      processProfileInherits: null
+      processProfileInherits: null,
+      sourceFileUploadedAt: '2026-05-01T00:00:00.000Z'
     })
+  })
+})
+
+test('the plates of a stored snapshot name no version, because its date moves without a change', async () => {
+  prisma.libraryFile.findUnique = ((async () => ({
+    id: 'snapshot-1',
+    workspaceId: 'workspace-1',
+    ownerBridgeId: null,
+    folderId: null,
+    name: 'Part.stl',
+    storedPath: 'Part.stl',
+    sizeBytes: 1024,
+    kind: 'stl',
+    hidden: true,
+    snapshotKey: 'Part.stl:hash',
+    uploadedAt: new Date('2026-05-01T00:00:00.000Z')
+  })) as unknown) as typeof prisma.libraryFile.findUnique
+
+  await withLibraryApp({
+    authEnabled: true,
+    actor: { type: 'user', userId: 'user-1' },
+    permissions: [LIBRARY_VIEW_PERMISSION],
+    runtimePolicy: { demoMode: false }
+  }, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/api/library/snapshot-1/plates`)
+    assert.equal(response.status, 200)
+    assert.equal('sourceFileUploadedAt' in await response.json(), false)
   })
 })
 
@@ -2179,6 +2207,8 @@ test('library mesh streams raw STL bytes to view-permitted actors', async () => 
     assert.equal(response.status, 200)
     assert.equal(response.headers.get('content-type'), 'model/stl')
     assert.ok(response.headers.get('etag'))
+    // The URL is the same for every version, so a browser may never reuse the bytes unasked.
+    assert.match(response.headers.get('cache-control') ?? '', /no-cache/)
     assert.equal(await response.text(), SIMPLE_STL)
   })
 })

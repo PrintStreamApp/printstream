@@ -220,19 +220,25 @@ export async function sendLibraryFilePlates(
     uploadedAt: Date
     derivedChipsJson?: string | null
     derivedChipsVersion?: number | null
+    snapshotKey?: string | null
   }
 ): Promise<void> {
+  // A snapshot's content never changes, but its `uploadedAt` moves whenever identical content is
+  // stored again, so it names no version: read as one, slicing a past job again looked like its
+  // project had been replaced.
+  const version = row.snapshotKey ? {} : { sourceFileUploadedAt: row.uploadedAt.toISOString() }
   // Include the response contract in the validator. Older builds cached inspection failures as
   // empty 200 responses under the bare `plates` key; changing the key prevents a browser from
-  // revalidating and reusing that unsafe response after this strict inspection fix ships.
+  // revalidating and reusing that unsafe response after this strict inspection fix ships. The same
+  // goes for responses from before the index named its version (`sourceFileUploadedAt`).
   if (sendNotModifiedIfLibraryFileFresh(
     request,
     response,
     row,
-    `plates:complete-index:v${THREE_MF_INDEX_PARSER_VERSION}`
+    `plates:versioned-index:v${THREE_MF_INDEX_PARSER_VERSION}`
   )) return
   if (row.kind !== '3mf' && row.kind !== 'gcode') {
-    response.json({ plates: [], projectFilaments: [], compatiblePrinterModels: [], supportFilamentIds: [], printerProfileName: null, printerProfileInherits: null, processProfileName: null, processProfileInherits: null } satisfies LibraryThreeMfIndexDto)
+    response.json({ plates: [], projectFilaments: [], compatiblePrinterModels: [], supportFilamentIds: [], printerProfileName: null, printerProfileInherits: null, processProfileName: null, processProfileInherits: null, ...version } satisfies LibraryThreeMfIndexDto)
     return
   }
   const signal = requestAbortSignal(request, response)
@@ -258,7 +264,7 @@ export async function sendLibraryFilePlates(
     }
     // Shared with the browser's local-file path, so a plate cannot read as thumbnail-less on one
     // surface and not the other.
-    response.json(toThreeMfIndexDto(index) satisfies LibraryThreeMfIndexDto)
+    response.json({ ...toThreeMfIndexDto(index), ...version } satisfies LibraryThreeMfIndexDto)
   } catch (error) {
     if ((error as Error).name === 'AbortError') return
     console.warn(`[library] could not inspect plates for ${row.storedPath}: ${(error as Error).message}`)

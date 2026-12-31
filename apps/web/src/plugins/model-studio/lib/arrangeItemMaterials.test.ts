@@ -48,6 +48,15 @@ test('colours painted on a printed part count, from this session and from the op
   assert.deepEqual(typesOf(instance, sources({ state: replaced, sourcePaintByMesh })), ['PLA', 'PVA'])
 })
 
+test('a filament changed to a support material is no longer the type the file had', () => {
+  const instance = model(1, [{ filamentId: 1 }])
+  const typeOf = (label: string) => typesOf(instance, sources({
+    projectMaterials: [{ id: 1, label }], sourceFilaments: [{ id: 1, filamentType: 'ABS' }]
+  }))
+  assert.deepEqual(typeOf('PLA-S'), ['PLA-S'])
+  assert.deepEqual(typeOf('Bambu ABS'), ['ABS'], 'a product name still reads the file')
+})
+
 test('support filaments count where supports are on, the object\'s own settings first', () => {
   const instance = model(1, [{ filamentId: 1 }])
   const settings = (

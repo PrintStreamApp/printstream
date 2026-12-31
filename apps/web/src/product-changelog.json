@@ -1,6 +1,54 @@
 {
   "releases": [
     {
+      "version": "1.5.3",
+      "releasedOn": "2026-12-31",
+      "changes": [
+        "Opening a library file that has been replaced now always uses the new version. Its process preset no longer comes up blank or wrong.",
+        "If a file is replaced while you're getting it ready to slice, the dialog starts over with the new version and tells you why.",
+        "Slicing an older version from a file's history now uses that version's own process and material settings.",
+        "PrintStream now warns you when a plate mixes materials that need very different temperatures, such as PLA and ABS. You can still print it."
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "Wenn du eine Datei aus der Bibliothek öffnest, die ersetzt wurde, wird jetzt immer die neue Version verwendet. Das Prozessprofil ist nicht mehr leer oder falsch.",
+          "Wird eine Datei ersetzt, während du sie zum Slicen vorbereitest, beginnt der Dialog mit der neuen Version von vorn und nennt dir den Grund.",
+          "Wenn du eine ältere Version aus dem Versionsverlauf einer Datei slicest, werden jetzt die Prozess- und Materialeinstellungen dieser Version verwendet.",
+          "PrintStream warnt dich jetzt, wenn auf einer Platte Materialien kombiniert sind, die sehr unterschiedliche Temperaturen brauchen, zum Beispiel PLA und ABS. Du kannst trotzdem drucken."
+        ],
+        "es-ES": [
+          "Al abrir un archivo de la biblioteca que se ha reemplazado, ahora siempre se usa la versión nueva. Su preajuste de proceso ya no aparece vacío ni equivocado.",
+          "Si se reemplaza un archivo mientras lo preparas para laminarlo, el cuadro de diálogo empieza de nuevo con la versión nueva y te explica el motivo.",
+          "Al laminar una versión anterior desde el historial de un archivo, ahora se usan los ajustes de proceso y de material de esa versión.",
+          "PrintStream ahora te avisa cuando una placa combina materiales que necesitan temperaturas muy distintas, como PLA y ABS. Puedes imprimirla de todos modos."
+        ],
+        "fr-FR": [
+          "Lorsque vous ouvrez un fichier de la bibliothèque qui a été remplacé, la nouvelle version est désormais toujours utilisée. Son préréglage de traitement n’est plus vide ni incorrect.",
+          "Si un fichier est remplacé pendant que vous le préparez pour le tranchage, la boîte de dialogue recommence avec la nouvelle version et vous explique pourquoi.",
+          "Le tranchage d’une ancienne version depuis l’historique d’un fichier utilise désormais les paramètres de traitement et de matériau de cette version.",
+          "PrintStream vous avertit désormais lorsqu’une plaque combine des matériaux qui nécessitent des températures très différentes, comme le PLA et l’ABS. Vous pouvez tout de même l’imprimer."
+        ],
+        "ja-JP": [
+          "ライブラリ内の置き換えられたファイルを開くと、常に新しいバージョンが使われるようになりました。プロセスプリセットが空欄になったり、誤ったものが選ばれたりすることはなくなりました。",
+          "スライスの準備中にファイルが置き換えられた場合、ダイアログは新しいバージョンで最初からやり直しになり、その理由が表示されます。",
+          "ファイルのバージョン履歴から以前のバージョンをスライスすると、そのバージョン自体のプロセス設定と材料設定が使われるようになりました。",
+          "PLA と ABS のように、適した温度が大きく異なる材料が1枚のプレートに混在している場合に、警告が表示されるようになりました。そのまま造形することもできます。"
+        ],
+        "pt-BR": [
+          "Ao abrir um arquivo da biblioteca que foi substituído, agora a nova versão é sempre usada. A predefinição de processo não aparece mais vazia nem errada.",
+          "Se um arquivo for substituído enquanto você o prepara para fatiar, a caixa de diálogo recomeça com a nova versão e explica o motivo.",
+          "Ao fatiar uma versão anterior pelo histórico de um arquivo, agora são usadas as configurações de processo e de material dessa versão.",
+          "O PrintStream agora avisa quando uma placa combina materiais que precisam de temperaturas muito diferentes, como PLA e ABS. Você ainda pode imprimir."
+        ],
+        "zh-CN": [
+          "打开已被替换的文件库文件时，现在始终使用新版本。其工艺预设不再显示为空或显示错误的预设。",
+          "如果在您准备切片时文件被替换，对话框会以新版本重新开始，并告诉您原因。",
+          "从文件的版本历史中切片旧版本时，现在会使用该版本自身的工艺和材料设置。",
+          "当同一个盘混用所需温度差异很大的材料（例如 PLA 和 ABS）时，PrintStream 现在会发出警告。您仍然可以打印。"
+        ]
+      }
+    },
+    {
       "version": "1.5.2",
       "releasedOn": "2026-12-29",
       "changes": [

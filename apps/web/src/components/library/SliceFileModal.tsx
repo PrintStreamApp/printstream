@@ -48,8 +48,7 @@ import type {
   SceneEditPlatePauses,
   SlicingCapabilities,
   SlicingManualProfileTarget,
-  SlicingTarget,
-  ThreeMfIndex
+  SlicingTarget
 } from '@printstream/shared'
 import { bakedObjectProcessOverrides, changedObjectProcessOverrides } from './objectProcessOverrideSubmission'
 import { PER_OBJECT_PROCESS_KEYS,
@@ -65,6 +64,7 @@ import { PER_OBJECT_PROCESS_KEYS,
 } from '@printstream/shared'
 import { useNavigate, useParams } from 'react-router-dom'
 import { apiFetch } from '../../lib/apiClient'
+import { useLibraryPlatesQuery, useOpenedLibraryFileQuery, useOpenFileReplacements } from '../../lib/libraryFileReads'
 import { deriveProjectCarryOverrides } from '../../lib/processCarryOverrides'
 import { withLoadedProcessFilamentReferences, permuteFilamentIndexOverrides, permutePerObjectFilamentIndexOverrides, remapFilamentIndexOverrides, remapPerObjectFilamentIndexOverrides } from '../../lib/filamentIndexOverrides'
 import { resolveSliceDisabledReason } from '../../lib/slicingPresetSelection'
@@ -92,6 +92,7 @@ import { useMobileViewport } from '../useMobileViewport'
 import { LibraryDestinationDialog } from '../LibraryDestinationDialog'
 import { BackAwareModal as Modal } from '../BackAwareModal'
 import { ScrollableDialogBody, ScrollableModalDialog } from '../ScrollableDialog'
+import { FileReplacedAlert } from './FileReplacedAlert'
 import { RepairProjectSettingsAlert } from './RepairProjectSettingsAlert'
 import { ProjectVersionWarningAlert } from './ProjectVersionWarningAlert'
 import { PluginSlot } from '../../plugin/PluginSlot'
@@ -120,9 +121,8 @@ import { useProcessProfileSelection } from './useProcessProfileSelection'
 import { SliceSettingsPanel, type SliceSettingsController, type SliceConfigSnapshot } from './SliceSettingsPanel'
 import { sceneEditForPreparedSlice } from './preparedSlicePayload'
 import { SlicingPresetsDialog } from './SlicingPresetsDialog'
-import { resolveWorkspaceFilamentConfig } from './workspaceFilamentResolver'
+import { useWorkspacePresetResolvers } from './useWorkspacePresetResolvers'
 import { useMaterialNozzles } from './useMaterialNozzles'
-import { resolveWorkspaceProcessConfig } from '../workspaceProcessResolver'
 import type { FilamentOption } from './PlateGcodeSections'
 import { useTr } from '../../localization/i18n'
 import {
@@ -137,34 +137,8 @@ const FilamentSettingsDialog = lazy(() => import('./FilamentSettingsDialog'))
 /** Stable empty-overrides reference so the per-object dialog's resolve effect doesn't re-fire. */
 const EMPTY_OBJECT_OVERRIDES: Record<string, string | string[]> = {}
 
-export function SliceFileModal({
-  file,
-  versionId = null,
-  isNewProject = false,
-  initialImportFileId,
-  folders = [],
-  currentFolderId = null,
-  bridgeId = null,
-  bridgeName = null,
-  showRoot = false,
-  printers,
-  capabilities,
-  capabilitiesLoading,
-  capabilitiesError,
-  submitting,
-  submitAction,
-  submitError,
-  flow = 'library',
-  preferredPrinterId,
-  defaultPlateNumber,
-  initialSlicerTargetId,
-  flowCopy,
-  onBack,
-  onClose,
-  onSavedAs,
-  onSliceInputChanged,
-  onSubmit
-}: {
+/** What {@link SliceFileModal} and the form it restarts both take. */
+interface SliceFileModalProps {
   file: LibraryFile
   /** Slice an archived version of `file` instead of its current content. */
   versionId?: string | null
@@ -212,10 +186,69 @@ export function SliceFileModal({
     action: SliceFileSubmitAction,
     options?: SliceSubmitOptions
   ) => void | Promise<void>
-}) {
+}
+
+/**
+ * The slice/prepare dialog, started over when its file is replaced underneath it.
+ *
+ * Everything chosen in the form is seeded once from the file it opened, so a new version cannot be
+ * swapped in below those choices: the process field went blank, and the rest silently described the
+ * version that was gone. A replacement therefore remounts the form, which says why.
+ */
+export function SliceFileModal(props: SliceFileModalProps) {
+  const { file, versionId = null, flow = 'library' } = props
+  // The full editor holds the project it opened, and an archived version never changes.
+  const canBeReplaced = versionId === null && !opensFullEditor(flow, file)
+  const replacements = useOpenFileReplacements({ fileId: file.id }, { enabled: canBeReplaced })
+  return <SliceFileForm key={replacements} {...props} restarted={replacements > 0} />
+}
+
+/** Whether slicing this file opens the full 3D editor instead of the slim dialog. */
+function opensFullEditor(flow: 'library' | 'print', file: LibraryFile): boolean {
+  return flow === 'library' && file.kind === '3mf'
+}
+
+/**
+ * One run of the dialog, on one version of the file.
+ *
+ * @param props.restarted this run replaced one whose file changed while it was open
+ */
+function SliceFileForm({
+  file: openedFile,
+  restarted,
+  versionId = null,
+  isNewProject = false,
+  initialImportFileId,
+  folders = [],
+  currentFolderId = null,
+  bridgeId = null,
+  bridgeName = null,
+  showRoot = false,
+  printers,
+  capabilities,
+  capabilitiesLoading,
+  capabilitiesError,
+  submitting,
+  submitAction,
+  submitError,
+  flow = 'library',
+  preferredPrinterId,
+  defaultPlateNumber,
+  initialSlicerTargetId,
+  flowCopy,
+  onBack,
+  onClose,
+  onSavedAs,
+  onSliceInputChanged,
+  onSubmit
+}: SliceFileModalProps & { restarted: boolean }) {
   const { tr } = useTr()
   const navigate = useNavigate()
   const { workspaceSlug } = useParams<{ workspaceSlug: string }>()
+  // The caller's row describes the version it opened, so after a restart its repair flags and saved-by
+  // version are about content that is gone.
+  const currentFileQuery = useOpenedLibraryFileQuery(openedFile.id, { enabled: restarted })
+  const file = currentFileQuery.data?.file ?? openedFile
   const resourceBasePath = buildLibraryResourceBasePath(file.id, versionId)
   const requiresSinglePlate = flow === 'print'
   const saveActionVisible = flow === 'library'
@@ -290,7 +323,7 @@ export function SliceFileModal({
   const liveProfiles = slicingPresetsQuery.data?.profiles ?? EMPTY_SLICING_PRESETS
   // The editor owns the whole surface in the library flow, so it, not the slim dialog, is what
   // the snapshot protects. `flow`/`file.kind` are fixed for a mounted dialog (it is keyed per file).
-  const editorOwnsSurface = flow === 'library' && file.kind === '3mf'
+  const editorOwnsSurface = opensFullEditor(flow, file)
   const { profiles, refresh: refreshSlicingPresets, revision: profilesSnapshotToken } = useSlicingPresetsSnapshot(liveProfiles, {
     hold: editorOwnsSurface,
     ready: liveProfiles.length > 0,
@@ -325,15 +358,13 @@ export function SliceFileModal({
       void profilesRefetch()
     }
   }, [slicerHealthy, profilesIsError, profilesEmpty, profilesRefetch])
-  const platesQuery = useQuery({
-    queryKey: ['library-plates', file.id, versionId ?? 'current', 'slice-defaults'],
-    queryFn: ({ signal }) => apiFetch<ThreeMfIndex>(`${resourceBasePath}/plates`, { signal }),
-    // The 3MF index doesn't depend on slicer profiles, so fetch it in PARALLEL with the (slow)
-    // profile catalogue instead of after it: the plate/object list and per-object UI become
-    // available sooner. Applying baked slice defaults still waits for both (see the
-    // `appliedBakedDefaultsRef` effect, which gates on `waitingForSlicingPresets`).
-    staleTime: 60_000
-  })
+  // The 3MF index doesn't depend on slicer profiles, so fetch it in PARALLEL with the (slow)
+  // profile catalogue instead of after it: the plate/object list and per-object UI become
+  // available sooner. Applying baked slice defaults still waits for both (see the
+  // `appliedBakedDefaultsRef` effect, which gates on `waitingForSlicingPresets`).
+  // Read again on every open: choices are seeded from this once, so an index cached from a replaced
+  // version selected presets the file no longer has.
+  const platesQuery = useLibraryPlatesQuery({ fileId: file.id, versionId })
   // Same snapshot rule as the catalogue above. The index is invalidated by `invalidateLibraryQueries`,
   // which the editor's OWN save calls, and re-reading the file after our own save is precisely what
   // the in-memory-after-open rule forbids (session state is authoritative until the next open).
@@ -351,6 +382,15 @@ export function SliceFileModal({
     hold: editorOwnsSurface,
     ready: liveBakedIndex != null,
     token: indexSnapshotToken
+  })
+  // The version this dialog is showing, as the index itself reports it. `file.uploadedAt` is only what
+  // the caller's row said, and that row can be older than the content. Null until the read settles.
+  const fileRevision = bakedIndex?.sourceFileUploadedAt
+    ?? (platesQuery.isSuccess || platesQuery.isError ? file.uploadedAt : null)
+  const { resolveFileProcessConfig, resolveFileFilamentConfig } = useWorkspacePresetResolvers({
+    fileId: file.id,
+    versionId,
+    fileRevision
   })
   const slicePlateOptions = useMemo(() => bakedIndex?.plates ?? [], [bakedIndex])
   const canOpenThreeDimensionalPreview = file.kind === '3mf' && slicePlateOptions.length > 0
@@ -376,7 +416,8 @@ export function SliceFileModal({
   const unchangedProjectFilamentPresetIds = useUnchangedProjectFilamentPresetIds({
     slicerTargetId: selectedSlicerTargetId,
     sourceFileId: file.id,
-    presets: redundantProjectPresetCandidates
+    presets: redundantProjectPresetCandidates,
+    resolveConfig: resolveFileFilamentConfig
   })
   const filamentProfiles = useMemo(
     () => mergeProjectSlicingPresets(
@@ -454,10 +495,10 @@ export function SliceFileModal({
   const processProfilesRef = useRef(processProfiles)
   processProfilesRef.current = processProfiles
   const resolveProcessConfig = useMemo<ProcessConfigResolver>(() => processReader
-    ? projectProcessResolver({ readSettings: processReader.read, profiles: () => processProfilesRef.current, resolveInstalled: resolveWorkspaceProcessConfig })
+    ? projectProcessResolver({ readSettings: processReader.read, profiles: () => processProfilesRef.current, resolveInstalled: resolveFileProcessConfig })
     // Refreshing the catalogue explicitly releases the pinned installed baselines.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    : memoizeProcessPresetResolver(resolveWorkspaceProcessConfig), [processReader, profilesSnapshotToken])
+    : memoizeProcessPresetResolver(resolveFileProcessConfig), [processReader, profilesSnapshotToken, resolveFileProcessConfig])
   // A completed manager upload may refresh baselines while a different process draft is open.
   // Hold that draft's resolver until it closes, but release it for real source/engine changes.
   const processSettingsResolver = useHeldSnapshot(resolveProcessConfig, {
@@ -471,7 +512,7 @@ export function SliceFileModal({
     [processProfiles]
   )
   const projectProcessResolveQuery = useQuery({
-    queryKey: ['slice-project-process-carry', projectProcessProfileId, file.id, versionId, file.currentVersionNumber, processReader?.key, selectedSlicerTargetId, profilesSnapshotToken],
+    queryKey: ['slice-project-process-carry', projectProcessProfileId, file.id, versionId, fileRevision, processReader?.key, selectedSlicerTargetId, profilesSnapshotToken],
     queryFn: () => resolveProcessConfig({ processProfileId: projectProcessProfileId as string, targetId: selectedSlicerTargetId || null, sourceFileId: file.id }),
     enabled: Boolean(projectProcessProfileId && file.id && liveProfiles.length > 0 && (flow !== 'library' || processReader)),
     staleTime: Infinity
@@ -571,7 +612,7 @@ export function SliceFileModal({
   // their own filament regardless of the active plate). Filtering to the active plate's used set
   // there hides materials and, worse, drops an object's filament from the colour set so it
   // renders black. So only narrow to the plate in the print/slim flow.
-  const isFullProjectEditor = flow === 'library' && file.kind === '3mf'
+  const isFullProjectEditor = editorOwnsSurface
   const visibleFilamentsFilter = useCallback(
     (filament: { usedOnSelectedPlate: boolean }) => filament.usedOnSelectedPlate,
     []
@@ -690,7 +731,7 @@ export function SliceFileModal({
     nozzleDiameter,
     nozzleSizesById: materialNozzleSizes?.byId ?? null,
     status: targetMode === 'realPrinter' ? selectedPrinterStatus : null,
-    resolveConfig: resolveWorkspaceFilamentConfig,
+    resolveConfig: resolveFileFilamentConfig,
     slicerTargetId: selectedSlicerTargetId,
     sourceFileId: file.id
   })
@@ -907,8 +948,9 @@ export function SliceFileModal({
   // project's machine record when it is handed an empty map, so it must never be handed one that is
   // empty merely because this lookup has not answered.
   const machineSettingOverridesKnown = useProjectMachineOverrides({
-    sourceFileId: file.id,
-    fileVersion: file.uploadedAt,
+    // Held back until the version is known: these seed once, so another version's would stay.
+    sourceFileId: fileRevision ? file.id : null,
+    fileVersion: fileRevision ?? '',
     machineProfileId: printerProfileId,
     slicerTargetId: selectedSlicerTargetId,
     hasCurrentEdits: hasHeldMachineSettingOverrides,
@@ -955,6 +997,7 @@ export function SliceFileModal({
     && !waitingForSlicingPresets
     && !slicingPresetsQuery.isLoading
     && !platesQuery.isLoading
+    && !currentFileQuery.isLoading
     && (!platesQuery.data || materialDefaultsApplied)
 
   // A SET-but-incompatible profile id must block submission: the reconciliation effects re-pick
@@ -1207,7 +1250,7 @@ export function SliceFileModal({
     // The editor resolves each slot's preset at SAVE time from this, so the saved project carries the
     // material's physics and not just its name. Omitting it is not a smaller feature, it silently
     // reverts the save to dropping those values (see `workspaceFilamentResolver.ts`).
-    resolveFilamentConfig: resolveWorkspaceFilamentConfig
+    resolveFilamentConfig: resolveFileFilamentConfig
   }
 
   // The editor owns geometry; the slice is otherwise valid when printer/process/
@@ -1358,7 +1401,7 @@ export function SliceFileModal({
   // Simple mode is gone for the library flow: slicing opens the full 3D editor
   // directly. The print-prep flow (a file targeted at one printer) keeps the slim
   // dialog. The editor handles its own plate loading/errors.
-  const editorOnly = flow === 'library' && file.kind === '3mf'
+  const editorOnly = editorOwnsSurface
 
   return (
     <>
@@ -1378,6 +1421,7 @@ export function SliceFileModal({
                   {dialogDescription}
                 </Typography>
               )}
+            {restarted && <FileReplacedAlert />}
             {/* Above the slice settings because it describes the project itself, not a setting. */}
             {needsSettingsRepair && <RepairProjectSettingsAlert reasons={file.settingsRepairReasons} unrepairableReasons={file.unrepairableSettingsRepairReasons} />}
             {sliceController.projectVersionWarning && <ProjectVersionWarningAlert {...sliceController.projectVersionWarning} />}
@@ -1457,6 +1501,7 @@ export function SliceFileModal({
             processProfileId={selectedProcessProfile.id}
             processProfileName={editingSliceObject.name}
             sourceFileId={file.id}
+            resolveConfig={resolveFileProcessConfig}
             initialOverrides={objectProcessOverrides[String(editingSliceObject.id)] ?? EMPTY_OBJECT_OVERRIDES}
             visibilityContext={{ ...processVisibilityContext, isGlobalConfig: false }}
             allowedKeys={PER_OBJECT_PROCESS_KEYS}
@@ -1533,6 +1578,7 @@ export function SliceFileModal({
               printerProfileId={printerProfileId}
               printerSettingOverrides={machineSettingOverrides}
               sourceFileId={file.id}
+              resolveConfig={resolveFileFilamentConfig}
               projectFilamentId={filamentSettingsFilamentId}
               initialOverrides={filamentSettingOverridesById[filamentSettingsFilamentId] ?? {}}
               onPresetSaved={refreshSlicingPresets}

@@ -12,8 +12,14 @@
  *
  * Pure reads over already-loaded values; a setting that is not loaded yet counts as not set.
  */
-import { firstProfileString, isNonRenderableThreeMfPartSubtype, type ProcessConfig } from '@printstream/shared'
-import { isClassifiedFilamentType, type PlateItemMaterial } from './arrangeAllPlates'
+import {
+  firstProfileString,
+  isClassifiedFilamentType,
+  isNonRenderableThreeMfPartSubtype,
+  isSupportDisplayFilamentType,
+  type ProcessConfig
+} from '@printstream/shared'
+import type { PlateItemMaterial } from './arrangeAllPlates'
 import { addedPartHostId, effectiveAddedParts, partSlotKey, type EditorInstance, type EditorState } from './editorModel'
 import { liveColorPaintMaterialIds, liveSourceColorPaintMaterialIds, sceneObjectMaterialIds } from './materialReplacement'
 
@@ -56,7 +62,7 @@ export function settingIn(layers: ReadonlyArray<Settings | ProcessConfig | undef
 function namedFilament(
   overrides: ReadonlyArray<Settings | undefined>,
   key: string,
-  sources: ArrangeMaterialSources
+  sources: SupportFilamentSources
 ): number | null {
   const chosen = settingIn(overrides, key)
   if (chosen !== undefined) return sources.projectMaterials[Number(chosen) - 1]?.id ?? null
@@ -79,6 +85,25 @@ function printedPartSettings(instance: EditorInstance, state: EditorState): Arra
   return settings.length > 0 ? settings : [undefined]
 }
 
+/** What {@link supportFilamentIds} reads: a part of {@link ArrangeMaterialSources}. */
+export type SupportFilamentSources = {
+  state: Pick<EditorState, 'baseFilamentIds'>
+  projectMaterials: ReadonlyArray<{ id: number }>
+  processSettings: ArrangeMaterialSources['processSettings']
+}
+
+/**
+ * The filaments chosen for a model's supports, and none while its supports are off. Supports that
+ * print with whatever is loaded have no filament of their own, so they add nothing.
+ */
+export function supportFilamentIds(instance: EditorInstance, sources: SupportFilamentSources): number[] {
+  const { processSettings } = sources
+  const objectLayers = [processSettings?.value[String(addedPartHostId(instance))], processSettings?.globalOverrides]
+  const hasSupports = settingIn([...objectLayers, processSettings?.readProjectConfig?.()], 'enable_support') === '1'
+  if (!hasSupports) return []
+  return SUPPORT_FILAMENT_KEYS.flatMap((key) => namedFilament(objectLayers, key, sources) ?? [])
+}
+
 /** The ids of every filament this model prints with. */
 function printedFilamentIds(instance: EditorInstance, sources: ArrangeMaterialSources): Set<number> {
   const { state, projectMaterials, sourcePaintByMesh, processSettings } = sources
@@ -95,10 +120,7 @@ function printedFilamentIds(instance: EditorInstance, sources: ArrangeMaterialSo
   for (const partSettings of printedPartSettings(instance, state)) {
     for (const key of FEATURE_FILAMENT_KEYS) add(namedFilament([partSettings, ...objectLayers], key, sources))
   }
-  const hasSupports = settingIn([...objectLayers, processSettings?.readProjectConfig?.()], 'enable_support') === '1'
-  if (hasSupports) {
-    for (const key of SUPPORT_FILAMENT_KEYS) add(namedFilament(objectLayers, key, sources))
-  }
+  for (const id of supportFilamentIds(instance, sources)) add(id)
   return ids
 }
 
@@ -107,7 +129,9 @@ export function arrangeItemMaterials(instance: EditorInstance, sources: ArrangeM
   return [...printedFilamentIds(instance, sources)].flatMap((id) => {
     const label = sources.projectMaterials.find((material) => material.id === id)?.label
     const sourceType = sources.sourceFilaments.find((filament) => filament.id === id)?.filamentType
-    const type = label && isClassifiedFilamentType(label) ? label : sourceType ?? label
+    // "PLA-S" is a live type too: the file's own type is the one from before the material changed.
+    const isLiveType = label && (isClassifiedFilamentType(label) || isSupportDisplayFilamentType(label))
+    const type = isLiveType ? label : sourceType ?? label
     return type ? [{ id, type }] : []
   })
 }

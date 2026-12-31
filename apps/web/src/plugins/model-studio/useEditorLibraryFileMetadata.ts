@@ -6,12 +6,12 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type {
-  LibraryFile,
   LibraryFolder,
   ThreeMfIndex,
   ThreeMfSettingsRepairReason
 } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
+import { useOpenedLibraryFileQuery } from '../../lib/libraryFileReads'
 import { splitLibraryFileNameForRename } from '../../lib/libraryDisplay'
 import type { EditorState } from './lib/editorModel'
 
@@ -42,12 +42,9 @@ export function useEditorLibraryFileMetadata(options: LibraryFileMetadataOptions
     unrepairableRepairReasons,
     state
   } = options
-  const baseFileQuery = useQuery({
-    queryKey: ['library-file', baseFileId],
-    enabled: baseFileId !== null,
-    queryFn: ({ signal }) => apiFetch<{ file: LibraryFile }>(`/api/library/${baseFileId}`, { signal }),
-    staleTime: 60_000
-  })
+  // Its version counter seeds the "somebody else saved" check and its flags the repair notice, so a
+  // row cached from an earlier version must not open the session.
+  const baseFileQuery = useOpenedLibraryFileQuery(baseFileId)
   const saveAsBridgeId = bridgeId
   const saveAsInitialFolderId = bridgeId ? folderId : null
   const saveAsSuggestedName = baseFileQuery.data

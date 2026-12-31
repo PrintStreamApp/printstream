@@ -3,7 +3,6 @@ import { test } from 'node:test'
 import { arrangePlateItems, footprintCellKey, FOOTPRINT_CELL_MM } from './arrange'
 import {
   arrangeAllPlates,
-  isClassifiedFilamentType,
   materialsMayShare,
   packBesideTower,
   type PlateArrangeItem,
@@ -120,9 +119,10 @@ test('high- and low-temperature filaments never share a plate, and a plate takes
   assert.equal(materialsMayShare([pla], [{ id: 3, type: 'PETG' }]), true)
   assert.equal(materialsMayShare([pla], [{ id: 4, type: 'PP' }]), true, 'a type in neither list goes with both')
   assert.equal(materialsMayShare([[...pla, ...abs]], abs), true, 'a model mixing both classes goes with either, as in Studio')
+  assert.equal(materialsMayShare([[{ id: 5, type: 'PLA-BASIC' }]], abs), false, 'a grade counts as its material')
+  assert.equal(materialsMayShare([[{ id: 5, type: 'PLA-S' }]], abs), false, 'and so does a support material')
   assert.equal(materialsMayShare([[{ id: 5, type: 'TPU' }]], [{ id: 6, type: 'TPU' }]), false)
   assert.equal(materialsMayShare([[{ id: 5, type: 'TPU' }]], [{ id: 5, type: 'TPU' }]), true)
-  assert.deepEqual(['ABS', 'PLA', 'HIPS', 'Bambu ABS'].map(isClassifiedFilamentType), [true, true, true, false])
 
   const items = [item('pla', 1, square(0, 0, 30), pla), item('abs', 1, square(40, 40, 20), abs)]
   const result = arrangeAllPlates({ plates: [{ id: 1, staying: 0, permanent: true }], items, newPlateIds: [9] }, plainRules())

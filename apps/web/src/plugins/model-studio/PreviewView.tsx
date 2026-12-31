@@ -15,12 +15,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Box, Button, Checkbox, DialogActions, FormControl, FormLabel, IconButton, ModalClose, Option, Select, Sheet, Slider, Stack, Tooltip, Typography } from '@mui/joy'
 import { choosePlateStripOrientation, EDITOR_GRID_GAP_PX, PLATE_STRIP_VERTICAL_THICKNESS } from './lib/editorChromeLayout'
 import { useQuery } from '@tanstack/react-query'
-import { isMeshLibraryFileKind } from '@printstream/shared'
-import type { LibraryFile, LibraryThreeMfScene, ThreeMfIndex } from '@printstream/shared'
+import { isMeshLibraryFileKind, randomUUID } from '@printstream/shared'
+import type { LibraryFile, LibraryThreeMfScene } from '@printstream/shared'
 import * as THREE from 'three'
 import { createWebglRenderer } from './lib/webglRenderer'
 import { OrbitControls } from 'three-stdlib'
 import { apiFetch } from '../../lib/apiClient'
+import { useLibraryPlatesQuery, useOpenedLibraryFileQuery } from '../../lib/libraryFileReads'
 import { buildApiUrl } from '../../lib/apiUrl'
 import { useLocalStorageState } from '../../hooks/useLocalStorageState'
 import { addPreviewLights } from './lib/previewLights'
@@ -360,34 +361,30 @@ export function PreviewView(props: Record<string, unknown>) {
     observer.observe(previewBodyNode)
     return () => observer.disconnect()
   }, [previewBodyNode])
-  const fileQuery = useQuery({
-    queryKey: ['library-preview-file', fileId ?? 'missing'],
-    queryFn: ({ signal }) => apiFetch<{ file: LibraryFile }>(`/api/library/${fileId}`, { signal }),
-    enabled: open && !fileOverride && !inMemoryGcode
-  })
+  const fileQuery = useOpenedLibraryFileQuery(fileId, { enabled: open && !fileOverride && !inMemoryGcode })
   const file = fileOverride ?? fileQuery.data?.file ?? null
+  // Stands in for the version when the server did not name one: unique to this opening.
+  const [sceneSession] = useState(randomUUID)
   const previewMode = useMemo(() => inMemoryGcode ? 'plate-gcode' : resolvePreviewMode(file), [file, inMemoryGcode])
   // A caller can replace the preview source without unmounting the overlay. Mark that boundary
   // before paint so chrome derived from the previous file cannot flash while the new queries settle.
   useLayoutEffect(() => {
     setViewerState({ loading: true, error: null })
   }, [fileId, versionId, inMemoryGcode])
-  const platesQuery = useQuery({
-    queryKey: ['library-preview-plates', fileId ?? 'missing', versionId ?? 'current'],
-    queryFn: ({ signal }) => apiFetch<ThreeMfIndex>(`${resourceBase}/plates`, { signal }),
-    enabled: Boolean(open && fileId && !inMemoryGcode && !isMeshPreviewMode(previewMode)),
-    staleTime: 60_000,
-    refetchOnMount: 'always'
-  })
+  const platesEnabled = Boolean(open && fileId && !inMemoryGcode && !isMeshPreviewMode(previewMode))
+  const platesQuery = useLibraryPlatesQuery({ fileId, versionId }, { enabled: platesEnabled })
+  // Scenes are kept per version, so switching plates reuses the ones already loaded while another
+  // version's can never be. Unknown (plates unreadable, older server) means nothing may be reused.
+  const sceneRevision = platesQuery.data?.sourceFileUploadedAt ?? null
   const sceneQuery = useQuery({
-    queryKey: ['library-preview-scene', fileId ?? 'missing', versionId ?? 'current', selectedPlate],
+    queryKey: ['library-preview-scene', fileId ?? 'missing', versionId ?? 'current', sceneRevision ?? sceneSession, selectedPlate],
     queryFn: ({ signal }) => apiFetch<LibraryThreeMfScene>(`${resourceBase}/scene?plate=${selectedPlate}`, { signal }),
     // Fetched for the plated 3MF scene AND the G-code preview: the G-code path renders
     // toolpaths, but reads the scene's `bed` to draw the printer's true plate (size +
     // nozzle-only exclude zones) instead of a generic square grid.
-    enabled: Boolean(open && fileId && !inMemoryGcode && (previewMode === '3mf' || previewMode === 'plate-gcode')),
-    staleTime: 60_000,
-    refetchOnMount: 'always'
+    // Waits for the plates, which say which version is being read.
+    enabled: platesEnabled && !platesQuery.isPending && (previewMode === '3mf' || previewMode === 'plate-gcode'),
+    staleTime: 60_000
   })
   const inMemoryIndex = useMemo(
     () => inMemoryGcode ? toThreeMfIndexDto(inMemoryGcode.project.index) : null,

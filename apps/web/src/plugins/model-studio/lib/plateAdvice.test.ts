@@ -4,7 +4,7 @@ import { findPlateAdvice, hasUnpurgedChange, type PlateAdviceInput } from './pla
 
 const advise = (types: string[], printable = [true], printerModel = 'H2D', extra: Partial<PlateAdviceInput> = {}) =>
   findPlateAdvice({
-    printable, materialTypes: new Set(types), printerModel, materialCount: types.length,
+    printable, materialTypes: new Set(types), supportTypes: new Set(), printerModel, materialCount: types.length,
     isTowerOff: false, printsByObject: false, hasUnpurgedChange: false, hasUnsuitedNozzle: false,
     isClumpingDetectionOff: false, usesMix: false, nozzleCount: 1, ...extra
   })
@@ -22,6 +22,14 @@ test('materials that bond badly are pointed out, except where they are fine toge
   assert.deepEqual(advise(['PVA', 'PETG']), ['pva-with-petg'])
 })
 
+test('hot and cool materials on one plate are pointed out first, whatever the printer', () => {
+  assert.deepEqual(advise(['PLA', 'ABS']), ['mixed-temperatures'])
+  assert.deepEqual(advise(['PLA', 'PETG', 'ABS'], [true], 'A1'), ['mixed-temperatures', 'pla-with-petg'])
+  assert.deepEqual(advise(['ABS', 'PLA-S']), ['mixed-temperatures'], 'support material counts here')
+  assert.deepEqual(advise(['ABS'], [true], 'H2D', { supportTypes: new Set(['PLA-S']) }), ['mixed-temperatures'])
+  assert.deepEqual(advise(['PETG'], [true], 'H2D', { supportTypes: new Set(['PLA']) }), [], 'supports only count for the temperature')
+})
+
 test('brittle materials are pointed out', () => {
   assert.deepEqual(advise(['PPS-CF']), ['brittle-material'])
   assert.deepEqual(advise(['PA-CF']), [])
@@ -29,10 +37,10 @@ test('brittle materials are pointed out', () => {
 
 test('several materials without a tower are pointed out, unless objects print one at a time', () => {
   const off = (types: string[], printable: boolean[], printsByObject = false) => advise(types, printable, 'H2D', { materialCount: types.length, isTowerOff: true, printsByObject })
-  assert.deepEqual(off(['PLA', 'ABS'], [true]), ['no-tower'])
+  assert.deepEqual(off(['PLA', 'PLA-CF'], [true]), ['no-tower'])
   assert.deepEqual(off(['PLA'], [true]), [], 'one material never purges')
-  assert.deepEqual(off(['PLA', 'ABS'], [true, true], true), [])
-  assert.deepEqual(off(['PLA', 'ABS'], [true], true), ['no-tower'], 'a single object changes material all the way up')
+  assert.deepEqual(off(['PLA', 'PLA-CF'], [true, true], true), [])
+  assert.deepEqual(off(['PLA', 'PLA-CF'], [true], true), ['no-tower'], 'a single object changes material all the way up')
 })
 
 test('clumping detection is recommended for hot materials, on printers that have it', () => {

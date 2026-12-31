@@ -479,6 +479,8 @@ export const resolveFilamentConfigRequestSchema = z.object({
    * `Metadata/project_settings.config` (at that filament's slot) rather than an installed preset.
    */
   sourceFileId: z.string().trim().min(1).nullable().optional(),
+  /** Which VERSION of that file, by its `uploadedAt`; omit for the current one. */
+  sourceFileUploadedAt: z.string().trim().min(1).nullable().optional(),
   /**
    * 1-based filament slot index within the source 3MF for a `project:` filament: selects which
    * per-filament column of the embedded arrays to read. Ignored for installed/custom presets.

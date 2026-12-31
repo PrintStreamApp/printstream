@@ -367,7 +367,7 @@ slicingRouter.post('/profiles/resolve-process', requireRequestPermission(LIBRARY
   if (!parsed.success) throw invalidRequest(parsed.error)
   const workspaceId = requireRequestWorkspaceId(request)
   if (isProjectSlicingPresetId(parsed.data.processProfileId)) {
-    const project = await resolveProjectProcessConfig(parsed.data.sourceFileId ?? null)
+    const project = await resolveProjectProcessConfig(parsed.data.sourceFileId ?? null, parsed.data.sourceFileUploadedAt ?? null)
     // Baseline = the resolved parent profile (reset target + diff source). When it resolves, the
     // value-diff against it yields only the project's own overrides. When it doesn't (parent not
     // installed here), fall back to the effective config + the 3MF's changed-from-system keys.
@@ -439,7 +439,7 @@ slicingRouter.post('/profiles/resolve-filament', requireRequestPermission(LIBRAR
     // baseline is the resolved parent preset (value-diff source + reset target). Only when that
     // parent is not installed here does the slot's `different_settings_to_system` record stand in
     // as the changed-keys signal.
-    const project = await resolveProjectFilamentConfig(parsed.data.sourceFileId ?? null, parsed.data.projectFilamentId ?? null)
+    const project = await resolveProjectFilamentConfig(parsed.data.sourceFileId ?? null, parsed.data.projectFilamentId ?? null, parsed.data.sourceFileUploadedAt ?? null)
     const baseline = await resolveBaselineFilamentConfig(workspaceId, parsed.data.targetId ?? null, project.presetName)
     // The preset the slot names may itself derive from another; that second hop separates "this
     // project changed it" from "the preset it uses changed it".
@@ -496,7 +496,7 @@ slicingRouter.post('/profiles/resolve-filament', requireRequestPermission(LIBRAR
   // comparing the preset against itself reported that drift as nothing at all. The project branch
   // above only runs for `project:` ids, so without this the drift is invisible for every other id.
   const slotConfig = parsed.data.sourceFileId && parsed.data.projectFilamentId != null
-    ? await resolveProjectFilamentConfig(parsed.data.sourceFileId, parsed.data.projectFilamentId).catch(() => null)
+    ? await resolveProjectFilamentConfig(parsed.data.sourceFileId, parsed.data.projectFilamentId, parsed.data.sourceFileUploadedAt ?? null).catch(() => null)
     : null
   // ...but only while the slot still holds the same MATERIAL. Pointing a slot at a different
   // material must carry nothing over: PETG's 245C has no business following the slot to PLA Basic,
@@ -853,17 +853,41 @@ async function resolveProjectFilamentPresetFiles(
 }
 
 /**
+ * The stored bytes of one VERSION of a library file, for the routes that read a project's own
+ * settings.
+ *
+ * A history version carries the head file's id and its own `uploadedAt`, so answering from the
+ * head's bytes would describe one version while the user is looking at another.
+ *
+ * @param uploadedAt the version wanted; null means the current one
+ * @returns null when the file, or that version of it, does not exist. Never another version.
+ */
+async function findSourceFileVersion(
+  sourceFileId: string,
+  uploadedAt: string | null
+): Promise<{ id: string; name: string; ownerBridgeId: string | null; storedPath: string } | null> {
+  const current = await prisma.libraryFile.findUnique({
+    where: { id: sourceFileId },
+    select: { id: true, name: true, ownerBridgeId: true, storedPath: true, uploadedAt: true }
+  })
+  if (!current) return null
+  if (!uploadedAt || current.uploadedAt.toISOString() === uploadedAt) return current
+  const version = await prisma.libraryFileVersion.findFirst({
+    where: { libraryFileId: sourceFileId, uploadedAt: new Date(uploadedAt) },
+    select: { name: true, ownerBridgeId: true, storedPath: true }
+  })
+  return version ? { id: current.id, ...version } : null
+}
+
+/**
  * Resolves the editor base config for a project-embedded process profile by reading the source 3MF's
  * flattened `project_settings.config`. The parse itself is the shared, browser-safe
  * `extractProjectProcessConfig` (the public editor runs it over its in-tab archive); this only adds
  * the server-side file read.
  */
-async function resolveProjectProcessConfig(sourceFileId: string | null): Promise<ProjectProcessConfig> {
+async function resolveProjectProcessConfig(sourceFileId: string | null, uploadedAt: string | null): Promise<ProjectProcessConfig> {
   if (!sourceFileId) throw badRequest(text('error.slicing.source-file-required-resolve-project'))
-  const sourceFile = await prisma.libraryFile.findUnique({
-    where: { id: sourceFileId },
-    select: { id: true, name: true, ownerBridgeId: true, storedPath: true }
-  })
+  const sourceFile = await findSourceFileVersion(sourceFileId, uploadedAt)
   if (!sourceFile) throw notFound(text('error.slicing.source-file-not-found'))
   const localPath = await resolveLibraryFileToLocalPath(sourceFile)
   let buffer: Buffer
@@ -904,26 +928,11 @@ async function resolveProjectMachineOverrides(
   presetName: string,
   uploadedAt: string | null
 ): Promise<Record<string, string | string[]> | null> {
-  const sourceFile = await prisma.libraryFile.findUnique({
-    where: { id: sourceFileId },
-    select: { id: true, name: true, ownerBridgeId: true, storedPath: true, uploadedAt: true }
-  })
+  const sourceFile = await findSourceFileVersion(sourceFileId, uploadedAt)
   // Unknown, not "none": a caller that cannot find the row has learned nothing about the file, and
   // answering `{}` would license the next save to clear the record.
   if (!sourceFile) return null
-  // A HISTORY version carries the head file's id and its own `uploadedAt`, so answering from the
-  // head's bytes would show one version's overrides while the user is looking at another.
-  let readFrom = sourceFile
-  if (uploadedAt && sourceFile.uploadedAt.toISOString() !== uploadedAt) {
-    const version = await prisma.libraryFileVersion.findFirst({
-      where: { libraryFileId: sourceFileId, uploadedAt: new Date(uploadedAt) },
-      select: { name: true, ownerBridgeId: true, storedPath: true }
-    })
-    // Unknown version: say so rather than answer from the wrong bytes, and rather than say "none".
-    if (!version) return null
-    readFrom = { ...sourceFile, ...version }
-  }
-  const localPath = await resolveLibraryFileToLocalPath(readFrom)
+  const localPath = await resolveLibraryFileToLocalPath(sourceFile)
   const buffer = await readEntry(localPath, PROJECT_SETTINGS_ENTRY_PATH)
   const raw = JSON.parse(buffer.toString('utf8')) as Record<string, unknown>
   return readMachineSettingOverrides(raw, presetConfig, { presetName })
@@ -958,13 +967,10 @@ async function resolveBaselineProcessConfig(workspaceId: string, targetId: strin
  * parse is the shared, browser-safe `extractProjectFilamentConfig` (the public editor runs it over
  * its in-tab archive); this only adds the server-side file read.
  */
-async function resolveProjectFilamentConfig(sourceFileId: string | null, projectFilamentId: number | null): Promise<ProjectFilamentConfig> {
+async function resolveProjectFilamentConfig(sourceFileId: string | null, projectFilamentId: number | null, uploadedAt: string | null): Promise<ProjectFilamentConfig> {
   if (!sourceFileId) throw badRequest(text('error.slicing.source-file-required-resolve-project-2'))
   if (!projectFilamentId || projectFilamentId < 1) throw badRequest(text('error.slicing.filament-slot-required-resolve-project'))
-  const sourceFile = await prisma.libraryFile.findUnique({
-    where: { id: sourceFileId },
-    select: { id: true, name: true, ownerBridgeId: true, storedPath: true }
-  })
+  const sourceFile = await findSourceFileVersion(sourceFileId, uploadedAt)
   if (!sourceFile) throw notFound(text('error.slicing.source-file-not-found'))
   const localPath = await resolveLibraryFileToLocalPath(sourceFile)
   let raw: unknown

@@ -16,8 +16,9 @@
  */
 import { useCallback, useState, type ComponentProps } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { LibraryFile, Printer, SlicingCapabilities, SlicingJobResponse } from '@printstream/shared'
+import type { Printer, SlicingCapabilities, SlicingJobResponse } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
+import { useOpenedLibraryFileQuery } from '../../lib/libraryFileReads'
 import { refreshSlicingJobs, seedSlicingJob } from '../../lib/slicingJobsCache'
 import { buildCreateSlicingJobBody } from '../../lib/libraryViewHelpers'
 import { SliceFileModal } from './SliceFileModal'
@@ -49,10 +50,7 @@ export function SliceThenPrintFlow({
   const queryClient = useQueryClient()
   const [jobId, setJobId] = useState<string | null>(null)
 
-  const fileQuery = useQuery({
-    queryKey: ['library-file', fileId],
-    queryFn: ({ signal }) => apiFetch<{ file: LibraryFile }>(`/api/library/${fileId}`, { signal })
-  })
+  const fileQuery = useOpenedLibraryFileQuery(fileId)
   const slicingCapabilitiesQuery = useQuery<SlicingCapabilities>({
     queryKey: ['slicing-capabilities'],
     queryFn: ({ signal }) => apiFetch<SlicingCapabilities>('/api/slicing/capabilities', { signal })

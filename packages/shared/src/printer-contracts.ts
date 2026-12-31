@@ -2514,7 +2514,14 @@ export const threeMfIndexSchema = z.object({
    * The nozzle flow each printer extruder (0 right or only, 1 left) is set to in the project. Absent
    * when it states none, or when its printer has a nozzle rack.
    */
-  projectNozzleFlows: z.array(z.object({ extruderId: z.number().int().min(0).max(1), flow: printerNozzleFlowSchema })).optional()
+  projectNozzleFlows: z.array(z.object({ extruderId: z.number().int().min(0).max(1), flow: printerNozzleFlowSchema })).optional(),
+  /**
+   * `uploadedAt` of the library file VERSION this index was read from. The file's id does not say:
+   * replacing a file keeps it. Lookups derived from the file key on this, so they cannot mix two
+   * versions. Absent for a file outside the library, for a stored snapshot (its content never changes),
+   * and from an older server.
+   */
+  sourceFileUploadedAt: z.string().optional()
 })
 export type ThreeMfIndex = z.infer<typeof threeMfIndexSchema>
 

@@ -25,9 +25,10 @@ import PrintRoundedIcon from '@mui/icons-material/PrintRounded'
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded'
 import VisibilityRoundedIcon from '@mui/icons-material/VisibilityRounded'
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { LibraryFile, LibraryFolder, Printer, SlicingJobResponse, StartOrderPrintInput } from '@printstream/shared'
 import { apiFetch } from '../../lib/apiClient'
+import { useOpenedLibraryFileQuery } from '../../lib/libraryFileReads'
 import { refreshSlicingJobs, seedSlicingJob } from '../../lib/slicingJobsCache'
 import { invalidateLibraryListQueries } from '../../lib/libraryQueryInvalidation'
 import { BackAwareModal as Modal } from '../BackAwareModal'
@@ -157,9 +158,7 @@ export function SliceThenPrintModal({
     () => (job?.target.mode === 'realPrinter' ? buildDefaultAmsMappingFromSlicingTarget(job.target) : null),
     [job?.target]
   )
-  const outputFileQuery = useQuery({
-    queryKey: ['library-file', job?.outputFileId ?? 'missing'],
-    queryFn: ({ signal }) => apiFetch<{ file: LibraryFile }>(`/api/library/${job?.outputFileId}`, { signal }),
+  const outputFileQuery = useOpenedLibraryFileQuery(job?.outputFileId, {
     enabled: Boolean(job?.status === 'ready' && job.outputFileId)
   })
 
@@ -479,9 +478,7 @@ export function SliceResultModal({
       toast.error(error instanceof Error ? error.message : tr('library.slice.save-failed'))
     }
   })
-  const outputFileQuery = useQuery({
-    queryKey: ['library-file', job?.outputFileId ?? 'missing'],
-    queryFn: ({ signal }) => apiFetch<{ file: LibraryFile }>(`/api/library/${job?.outputFileId}`, { signal }),
+  const outputFileQuery = useOpenedLibraryFileQuery(job?.outputFileId, {
     enabled: Boolean(printPlateIndex != null && job?.status === 'ready' && job.outputFileId)
   })
 

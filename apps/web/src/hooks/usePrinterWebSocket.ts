@@ -38,6 +38,8 @@ export function usePrinterWebSocket(enabled = true, scopeKey = 'default'): void 
         // Events are not replayed, so a tab that slept through a settings change (its currency,
         // say) catches up here rather than saving prices under the old one.
         void queryClient.invalidateQueries({ queryKey: ['general-settings'] })
+        // Likewise a file replaced meanwhile: an open slice dialog has to learn it is on an old version.
+        void queryClient.invalidateQueries({ queryKey: ['library-plates'] })
         return
       }
 

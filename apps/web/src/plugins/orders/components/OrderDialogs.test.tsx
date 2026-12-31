@@ -25,14 +25,18 @@ const FILE: LibraryFile = {
   lastPrintedAt: null
 }
 
-const PLATES = { plates: [{ index: 7, name: 'Tier Legs', filaments: [], objects: [] }], projectFilaments: [] }
+const PLATES = {
+  plates: [{ index: 7, name: 'Tier Legs', filaments: [], objects: [] }],
+  projectFilaments: [],
+  sourceFileUploadedAt: FILE.uploadedAt
+}
 
 /**
  * Pick {@link FILE} for a new template, save, and return the items sent to the server.
  * `platesUnreadable` refuses the plate read, as an offline bridge does, after `PLATES` was
- * loaded long enough ago to be read again.
+ * loaded long enough ago to be read again. `cachedPlates` is what was loaded then.
  */
-async function createTemplateFromPickedFile({ platesUnreadable }: { platesUnreadable: boolean }) {
+async function createTemplateFromPickedFile({ platesUnreadable, cachedPlates = PLATES }: { platesUnreadable: boolean; cachedPlates?: typeof PLATES }) {
   const dom = installJsdomGlobals({ url: 'http://localhost/orders' })
   const { render, cleanup, fireEvent, waitFor } = await import('@testing-library/react')
   const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
@@ -63,7 +67,7 @@ async function createTemplateFromPickedFile({ platesUnreadable }: { platesUnread
 
   // `gcTime: Infinity` so no cache timer outlives the test.
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
-  if (platesUnreadable) client.setQueryData(['library-plates', FILE.id], PLATES, { updatedAt: 1 })
+  if (platesUnreadable) client.setQueryData(['library-plates', FILE.id, 'current'], cachedPlates, { updatedAt: 1 })
 
   try {
     const view = render(
@@ -82,7 +86,12 @@ async function createTemplateFromPickedFile({ platesUnreadable }: { platesUnread
     fireEvent.click(await view.findByText(/^Tier Legs/))
 
     // The one listed plate is the one required, not a hidden plate 1.
-    await waitFor(() => assert.equal((view.getByRole('spinbutton') as HTMLInputElement).value, '1'))
+    if (cachedPlates === PLATES) {
+      await waitFor(() => assert.equal((view.getByRole('spinbutton') as HTMLInputElement).value, '1'))
+    } else {
+      // Nothing trustworthy to list, so the editor falls back to typed plate numbers.
+      await waitFor(() => assert.ok(view.getAllByRole('spinbutton').length > 1))
+    }
     assert.equal(view.queryByText(/missing from the available library/), null)
 
     fireEvent.click(view.getByRole('button', { name: 'Create template' }))
@@ -102,4 +111,10 @@ test('a template made from a file holding only plate 7 requires plate 7', async 
 
 test('when the plates cannot be read again, the plates already listed still decide', async () => {
   assert.deepEqual(await createTemplateFromPickedFile({ platesUnreadable: true }), [{ libraryFileId: 'file-7', plate: 7, quantity: 1 }])
+})
+
+test('plates cached from a replaced version never decide for the new one', async () => {
+  const replaced = { ...PLATES, sourceFileUploadedAt: '2026-12-01T15:00:00.000Z' }
+  const [item] = await createTemplateFromPickedFile({ platesUnreadable: true, cachedPlates: replaced })
+  assert.notEqual(item?.plate, 7)
 })

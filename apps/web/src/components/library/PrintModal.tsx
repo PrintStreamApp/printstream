@@ -41,7 +41,6 @@ import type {
   Printer,
   PrinterStatus,
   StartOrderPrintInput,
-  ThreeMfIndex,
   ThreeMfProjectFilament
 } from '@printstream/shared'
 import {
@@ -69,6 +68,7 @@ import { filamentBlacklistConsentSignature, findPrinterFilamentBlacklist, hasBla
 import { findPrinterLowFilamentSlots, printerSlotLabeller } from '../../lib/lowFilament'
 import { useSlotFilamentIdentityLookup } from '../../lib/slotFilamentIdentity'
 import { apiFetch } from '../../lib/apiClient'
+import { useLibraryPlatesQuery } from '../../lib/libraryFileReads'
 import { useHasPermission } from '../../lib/authQuery'
 import { readCurrentWorkspaceScopeKey, workspaceQueryKeys } from '../../lib/workspaceScope'
 import {
@@ -246,13 +246,7 @@ export function PrintModal({
   const resourceBasePath = buildLibraryResourceBasePath(file.id, versionId)
   const queryClient = useQueryClient()
   usePlateClearingSync()
-  const platesQuery = useQuery({
-    queryKey: ['library-plates', file.id, versionId ?? 'current'],
-    queryFn: ({ signal }) => apiFetch<ThreeMfIndex>(`${resourceBasePath}/plates`, { signal }),
-    retry: 2,
-    staleTime: 60_000,
-    refetchOnMount: 'always'
-  })
+  const platesQuery = useLibraryPlatesQuery({ fileId: file.id, versionId }, { retry: 2 })
   const plates = useMemo(() => platesQuery.data?.plates ?? [], [platesQuery.data])
   const projectFilaments = useMemo(
     () => projectFilamentOverrides ?? platesQuery.data?.projectFilaments ?? [],

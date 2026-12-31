@@ -1,10 +1,16 @@
 process.env.NODE_ENV = 'test'
 
 import assert from 'node:assert/strict'
+import { createWriteStream } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { afterEach, test } from 'node:test'
 import express from 'express'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { pipeline } from 'node:stream/promises'
+import yazl from 'yazl'
 import {
   JOBS_VIEW_PERMISSION,
   LIBRARY_VIEW_PERMISSION,
@@ -13,7 +19,7 @@ import {
 import type { RequestAuthContext } from '../lib/auth-context.js'
 import { HttpError } from '../lib/http-error.js'
 import { savePrintJobThumbnail } from '../lib/print-job-thumbnails.js'
-import { rootPrisma } from '../lib/prisma.js'
+import { prisma, rootPrisma } from '../lib/prisma.js'
 import { type RequestWorkspaceSummary } from '../lib/workspace-context.js'
 import { slicingJobs } from '../lib/slicing-jobs.js'
 import { slicingRouter } from './slicing.js'
@@ -93,6 +99,65 @@ test('slicing job thumbnail route serves persisted thumbnails for authorized wor
     assert.equal(response.headers.get('content-type'), 'image/png')
     assert.equal(Buffer.from(await response.arrayBuffer()).toString(), 'png')
   })
+})
+
+/** Write a 3MF holding only the project settings the resolve routes read. */
+async function writeProject(dir: string, name: string, settings: Record<string, unknown>): Promise<string> {
+  const filePath = path.join(dir, name)
+  const zip = new yazl.ZipFile()
+  zip.addBuffer(Buffer.from(JSON.stringify(settings)), 'Metadata/project_settings.config')
+  zip.end()
+  await pipeline(zip.outputStream, createWriteStream(filePath))
+  return filePath
+}
+
+test('a project preset is resolved from the version asked for, never from another one', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'printstream-preset-version-'))
+  const originalFileFindUnique = prisma.libraryFile.findUnique
+  const originalVersionFindFirst = prisma.libraryFileVersion.findFirst
+  try {
+    const current = await writeProject(dir, 'current.3mf', { wall_loops: '6', filament_type: ['PLA'], nozzle_temperature: ['220'] })
+    const archived = await writeProject(dir, 'archived.3mf', { wall_loops: '2', filament_type: ['PLA'], nozzle_temperature: ['190'] })
+    const archivedAt = '2026-12-01T00:00:00.000Z'
+    prisma.libraryFile.findUnique = (async () => ({
+      id: 'file-1', name: 'Case.3mf', ownerBridgeId: null, storedPath: current, uploadedAt: new Date('2026-12-30T00:00:00.000Z')
+    })) as unknown as typeof prisma.libraryFile.findUnique
+    prisma.libraryFileVersion.findFirst = (async (args: { where: { uploadedAt: Date } }) => (
+      args.where.uploadedAt.toISOString() === archivedAt ? { name: 'Case.3mf', ownerBridgeId: null, storedPath: archived } : null
+    )) as unknown as typeof prisma.libraryFileVersion.findFirst
+
+    await withSlicingApp({
+      auth: {
+        authEnabled: true,
+        actor: { type: 'user', userId: 'user-1' },
+        permissions: [LIBRARY_VIEW_PERMISSION],
+        runtimePolicy: { demoMode: false }
+      },
+      workspace: TEST_WORKSPACE
+    }, async (baseUrl) => {
+      const resolve = async (route: string, body: Record<string, unknown>) => await fetch(`${baseUrl}/api/slicing/profiles/${route}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sourceFileId: 'file-1', ...body })
+      })
+      const configOf = async (response: Response) => ((await response.json()) as { config: Record<string, unknown> }).config
+      const process = { processProfileId: 'project:process:Mine' }
+      const filament = { filamentProfileId: 'project:filament:Mine', projectFilamentId: 1 }
+
+      assert.equal((await configOf(await resolve('resolve-process', process))).wall_loops, '6')
+      assert.equal((await configOf(await resolve('resolve-process', { ...process, sourceFileUploadedAt: archivedAt }))).wall_loops, '2')
+      assert.deepEqual([(await configOf(await resolve('resolve-filament', filament))).nozzle_temperature].flat(), ['220'])
+      assert.deepEqual([(await configOf(await resolve('resolve-filament', { ...filament, sourceFileUploadedAt: archivedAt }))).nozzle_temperature].flat(), ['190'])
+
+      // A version that is gone is an error, not a reason to answer from the current one.
+      const missing = await resolve('resolve-process', { ...process, sourceFileUploadedAt: '2026-11-01T00:00:00.000Z' })
+      assert.equal(missing.status, 404)
+    })
+  } finally {
+    prisma.libraryFile.findUnique = originalFileFindUnique
+    prisma.libraryFileVersion.findFirst = originalVersionFindFirst
+    await rm(dir, { recursive: true, force: true })
+  }
 })
 
 async function withSlicingApp(

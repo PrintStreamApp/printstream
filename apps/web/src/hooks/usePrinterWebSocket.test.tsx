@@ -77,9 +77,9 @@ test('websocket reconnect refreshes jobs and dispatch queries after the initial 
     assert.deepEqual(invalidatedKeys, [])
 
     openListeners[0]?.()
-    // A reopen also refetches settings: a change made while the socket was down sent an event this
-    // tab never received.
-    assert.deepEqual(invalidatedKeys, ['tags', 'jobs', 'job-history', 'print-dispatch', 'general-settings'])
+    // A reopen also refetches settings and open files' plates: a change made while the socket was down
+    // sent an event this tab never received.
+    assert.deepEqual(invalidatedKeys, ['tags', 'jobs', 'job-history', 'print-dispatch', 'general-settings', 'library-plates'])
     invalidatedKeys.length = 0
     jsonListeners[0]?.({ type: 'resource.changed', resource: 'jobs' })
     assert.deepEqual(invalidatedKeys, ['jobs', 'job-history', 'printer-stats', 'workspace-stats'])

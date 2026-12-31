@@ -11,9 +11,8 @@
  * letting the other (model-studio) overlay components in that slot render.
  */
 import { createContext, useContext } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import type { LibraryFile, QueueOrderLink } from '@printstream/shared'
-import { apiFetch } from '../../lib/apiClient'
+import type { QueueOrderLink } from '@printstream/shared'
+import { useOpenedLibraryFileQuery } from '../../lib/libraryFileReads'
 import { QueueItemDialog } from './QueueItemDialog'
 import { SliceToQueueFlow } from './SliceToQueueFlow'
 import { clearAddToQueueRequest, useAddToQueueRequest } from './libraryAddStore'
@@ -60,10 +59,7 @@ function SliceRequestHost({
   orderLink?: QueueOrderLink
   defaultPlate?: number
 }) {
-  const fileQuery = useQuery<{ file: LibraryFile }>({
-    queryKey: ['library-file', id],
-    queryFn: ({ signal }) => apiFetch<{ file: LibraryFile }>(`/api/library/${id}`, { signal })
-  })
+  const fileQuery = useOpenedLibraryFileQuery(id)
   if (!fileQuery.data) return null
   return <SliceToQueueFlow file={fileQuery.data.file} onClose={onClose} orderLink={orderLink} defaultPlate={defaultPlate} />
 }

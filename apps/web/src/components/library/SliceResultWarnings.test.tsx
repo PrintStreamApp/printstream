@@ -50,6 +50,18 @@ test('shows engine warnings in our words or the engine’s, without plate headin
   assert.equal(view.queryByText('Plate 1'), null)
 })
 
+test('warns about plates that mix hot and cool materials, and says the print can go ahead', () => {
+  const materials = [{ id: 1, type: 'PLA' }, { id: 2, type: 'ABS' }]
+  const one = renderWarnings({ plates: [{ index: 1, materials }] })
+  assert.ok(one.getByText('These materials may not print safely together'))
+  assert.ok(one.getByText('Plate 1 uses PLA and ABS, which need very different temperatures. Printing them together can clog the nozzle or damage the printer.'))
+  assert.ok(one.getByText(/^You can still print it\./))
+  cleanup()
+
+  const several = renderWarnings({ plates: [{ index: 1, materials }, { index: 2, materials: [materials[0]!] }, { index: 3, materials }] })
+  assert.ok(several.getByText(/^Plates 1 and 3 use PLA and ABS,/))
+})
+
 test('groups engine warnings per plate when the result has several, and counts what was left out', () => {
   const view = renderWarnings({
     plates: [{ index: 1 }, { index: 2 }],

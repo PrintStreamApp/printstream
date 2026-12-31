@@ -5,10 +5,15 @@
  * Advice only: the plate still slices. Anything the engine would refuse belongs with the checks that
  * stop a slice.
  */
-import { printerDetectsClumping, printerModelHasDirectRack, printerModelSchema } from '@printstream/shared'
-import { isHighTemperatureFilamentType } from './arrangeAllPlates'
+import {
+  clashingTemperatureTypes,
+  isHighTemperatureFilamentType,
+  printerDetectsClumping,
+  printerModelHasDirectRack,
+  printerModelSchema
+} from '@printstream/shared'
 
-export type PlateAdvice = 'nothing-prints' | 'pla-with-petg' | 'pva-with-petg' | 'brittle-material' | 'no-tower' | 'unpurged-change'
+export type PlateAdvice = 'nothing-prints' | 'mixed-temperatures' | 'pla-with-petg' | 'pva-with-petg' | 'brittle-material' | 'no-tower' | 'unpurged-change'
   | 'unsuited-nozzle' | 'clumping-risk' | 'mix-on-one-nozzle'
 
 export interface PlateAdviceInput {
@@ -16,7 +21,9 @@ export interface PlateAdviceInput {
   printable: readonly boolean[]
   /** Types of the materials this plate uses ("PLA", "PETG", "PLA-S" for support material). */
   materialTypes: ReadonlySet<string>
-  /** How many physical materials those are. */
+  /** Types of the materials chosen for supports, where supports are on. */
+  supportTypes: ReadonlySet<string>
+  /** How many physical materials `materialTypes` are. */
   materialCount: number
   printerModel: string
   isTowerOff: boolean
@@ -50,6 +57,9 @@ export function findPlateAdvice(input: PlateAdviceInput): PlateAdvice[] {
   if (printable.length === 0) return advice
   if (printable.every((prints) => !prints)) return ['nothing-prints']
 
+  // First, because it is the one that can damage the printer and the panel shows only a few rows.
+  // Supports count here, as they did for BambuStudio: they go through the same nozzle and chamber.
+  if (clashingTemperatureTypes([...materialTypes, ...input.supportTypes]).length > 0) advice.push('mixed-temperatures')
   // Support material has a type of its own, so PLA supports under PETG do not count as a mixture.
   // BambuStudio leaves the X2D out because its two nozzles keep the materials apart.
   if (materialTypes.has('PLA') && materialTypes.has('PETG') && printerModel !== 'X2D') advice.push('pla-with-petg')

@@ -19,6 +19,7 @@
  * - A model that fits nowhere stays where it is. Studio parks it beside the plates, and the editor
  *   has no place off a plate.
  */
+import { isHighTemperatureFilamentType, isLowTemperatureFilamentType } from '@printstream/shared'
 import {
   createPlatePacker,
   decodeFootprintCellKey,
@@ -112,30 +113,6 @@ export interface PlateArrangement {
   unplaced: string[]
 }
 
-// `filament_info.json` 1.0.0.4 in BambuStudio's resources. A type in neither list mixes with both.
-const HIGH_TEMPERATURE_TYPES = new Set([
-  'ABS', 'ASA', 'ASA-CF', 'PC', 'PA', 'PA-CF', 'PA-GF', 'PA6-CF', 'PET-CF', 'PPS', 'PPS-CF',
-  'PPA-CF', 'PPA-GF', 'ABS-GF', 'ASA-AERO'
-])
-const LOW_TEMPERATURE_TYPES = new Set([
-  'PLA', 'TPU', 'TPU-AMS', 'PLA-CF', 'PLA-AERO', 'PVA', 'BVOH', 'PCTG', 'PETG', 'PETG-CF'
-])
-/** The types the same file lists as going with both. No rule needs them; they are only recognised. */
-const EITHER_TEMPERATURE_TYPES = new Set(['HIPS', 'PE', 'PP', 'EVA', 'PE-CF', 'PP-CF', 'PP-GF', 'PHA'])
-
-/**
- * Whether a name is a filament type BambuStudio classifies, rather than a product name. Lets a
- * caller holding two names for a filament tell which one is the type.
- */
-export function isClassifiedFilamentType(name: string): boolean {
-  return HIGH_TEMPERATURE_TYPES.has(name) || LOW_TEMPERATURE_TYPES.has(name) || EITHER_TEMPERATURE_TYPES.has(name)
-}
-
-/** Whether a filament type needs a hot chamber and bed, such as ABS or PC. */
-export function isHighTemperatureFilamentType(type: string): boolean {
-  return HIGH_TEMPERATURE_TYPES.has(type)
-}
-
 type TemperatureClass = 'high' | 'low' | 'either'
 
 /**
@@ -143,8 +120,8 @@ type TemperatureClass = 'high' | 'low' | 'either'
  * that itself mixes both classes counts as going with either.
  */
 function temperatureClass(materials: readonly PlateItemMaterial[]): TemperatureClass {
-  const needsHigh = materials.some((material) => HIGH_TEMPERATURE_TYPES.has(material.type))
-  const needsLow = materials.some((material) => LOW_TEMPERATURE_TYPES.has(material.type))
+  const needsHigh = materials.some((material) => isHighTemperatureFilamentType(material.type))
+  const needsLow = materials.some((material) => isLowTemperatureFilamentType(material.type))
   if (needsHigh === needsLow) return 'either'
   return needsHigh ? 'high' : 'low'
 }

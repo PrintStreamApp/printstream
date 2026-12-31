@@ -6,23 +6,29 @@ import { installJsdomGlobals } from '../../test-utils/jsdom'
 import { seedEmptyEditorState, type EditorState } from './lib/editorModel'
 
 const dom = installJsdomGlobals()
-const { cleanup, renderHook } = await import('@testing-library/react')
+const { cleanup, renderHook, waitFor } = await import('@testing-library/react')
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
 const { useEditorLibraryFileMetadata } = await import('./useEditorLibraryFileMetadata')
 
 afterEach(cleanup)
 after(() => dom.window.close())
 
-test('repair reasons follow the opened version and disappear when repaired in this session', () => {
+test('repair reasons follow the opened version and disappear when repaired in this session', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
+  // The row of a version that has since been replaced. The session must open on the current one: its
+  // counter decides whether a later save is accused of overwriting somebody else's.
   client.setQueryData(['library-file', 'file-1'], {
+    file: { name: 'Replaced.3mf', needsSettingsRepair: false, currentVersionNumber: 1 }
+  })
+  globalThis.fetch = async () => new Response(JSON.stringify({
     file: {
       name: 'Model.3mf',
       needsSettingsRepair: true,
       settingsRepairReasons: ['flushMatrix'],
-      unrepairableSettingsRepairReasons: []
+      unrepairableSettingsRepairReasons: [],
+      currentVersionNumber: 2
     }
-  })
+  }), { headers: { 'content-type': 'application/json' } })
   const sourceIndex = threeMfIndexSchema.parse({
     plates: [],
     projectFilaments: [],
@@ -49,6 +55,8 @@ test('repair reasons follow the opened version and disappear when repaired in th
     ),
     { initialProps: { baseVersionId: null as string | null, state: seedEmptyEditorState() }, wrapper }
   )
+  assert.equal(view.result.current.baseFileQuery.data, undefined, 'the replaced row must not open the session')
+  await waitFor(() => assert.equal(view.result.current.baseFileQuery.data?.file.currentVersionNumber, 2))
   assert.deepEqual(view.result.current.settingsRepairReasons, ['flushMatrix'])
   assert.equal(view.result.current.projectName, 'Model.3mf')
   assert.equal(view.result.current.saveAsSuggestedName, 'Model')

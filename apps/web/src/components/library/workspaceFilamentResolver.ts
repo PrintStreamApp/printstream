@@ -31,12 +31,12 @@ import type { FilamentConfigResolver } from './FilamentSettingsDialog'
  * knows nothing about cancellation. Mirrors `components/workspaceProcessResolver.ts`.
  */
 export function resolveWorkspaceFilamentConfig(
-  { filamentProfileId, targetId, sourceFileId, projectFilamentId }: Parameters<FilamentConfigResolver>[0],
+  { filamentProfileId, targetId, sourceFileId, sourceFileUploadedAt, projectFilamentId }: Parameters<FilamentConfigResolver>[0],
   options?: { signal?: AbortSignal }
 ): Promise<ResolveFilamentConfigResponse> {
   return apiFetch<ResolveFilamentConfigResponse>('/api/slicing/profiles/resolve-filament', {
     method: 'POST',
-    body: { filamentProfileId, targetId, sourceFileId, projectFilamentId },
+    body: { filamentProfileId, targetId, sourceFileId, projectFilamentId, ...(sourceFileUploadedAt ? { sourceFileUploadedAt } : {}) },
     ...(options?.signal ? { signal: options.signal } : {})
   })
 }

@@ -30,12 +30,12 @@ import type { ProcessConfigResolver } from './ProcessSettingsDialog'
  * calling `(resolveConfig ?? resolveWorkspaceProcessConfig)(…)`, so a drift is a compile error.
  */
 export function resolveWorkspaceProcessConfig(
-  { processProfileId, targetId, sourceFileId }: Parameters<ProcessConfigResolver>[0],
+  { processProfileId, targetId, sourceFileId, sourceFileUploadedAt }: Parameters<ProcessConfigResolver>[0],
   options?: { signal?: AbortSignal }
 ): Promise<ResolveProcessConfigResponse> {
   return apiFetch<ResolveProcessConfigResponse>('/api/slicing/profiles/resolve-process', {
     method: 'POST',
-    body: { processProfileId, targetId, sourceFileId },
+    body: { processProfileId, targetId, sourceFileId, ...(sourceFileUploadedAt ? { sourceFileUploadedAt } : {}) },
     ...(options?.signal ? { signal: options.signal } : {})
   })
 }

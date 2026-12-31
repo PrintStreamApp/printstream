@@ -50,9 +50,9 @@ export async function invalidateLibraryQueries(queryClient: QueryInvalidator): P
   await queryClient.invalidateQueries({ queryKey: ['process-baked-changes'] })
   await queryClient.invalidateQueries({ queryKey: ['filament-baked-changes'] })
   // Same class, and the one with teeth: the project preset's resolved config (the baked deltas the
-  // slice dialog carries onto a new preset when the machine changes) is keyed by file id and held
-  // at `staleTime: Infinity`, so a save that rewrote project_settings left it wrong for the rest of
-  // the page session, and those deltas reach a SLICE, unlike a badge count.
+  // slice dialog carries onto a new preset when the machine changes) is held at `staleTime: Infinity`,
+  // and those deltas reach a SLICE, unlike a badge count. Its key names the version the dialog read,
+  // so another version cannot be served from it, but an editor that saves keeps the version it opened.
   await queryClient.invalidateQueries({ queryKey: ['slice-project-process-carry'] })
   // Single-file metadata DTOs (name, version counter, repair flags). Refreshing them never
   // redraws a scene, and NOT refreshing them is how the editor's repair banner stayed up after a

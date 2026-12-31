@@ -3,18 +3,19 @@
  *
  * Owns finding out what is in effect: a setting may come from the plate, from this session, or from
  * the process preset, in that order. The preset is only resolved when the plate uses several
- * materials or a hot one, which are the only times one of its settings can change the answer.
+ * materials or a hot one, or when the project holds materials that clash and one may be a support
+ * material. Those are the only times one of its settings can change the answer.
  */
 import { useMemo } from 'react'
-import { expandMixedFilamentIds, type ProcessConfigValue, type ProjectFlushContext, type SceneEditFlushVolumes } from '@printstream/shared'
-import { useTr } from '../../localization/i18n'
+import { clashingTemperatureTypes, expandMixedFilamentIds, isHighTemperatureFilamentType, type ProcessConfigValue, type ProjectFlushContext, type SceneEditFlushVolumes } from '@printstream/shared'
+import { formatList, useTr } from '../../localization/i18n'
 import type { ProcessConfigResolver } from '../../components/ProcessSettingsDialog'
 import type { SliceSettingsController } from '../../components/library/SliceSettingsPanel'
 import type { EditorViewportIssue } from './EditorPlacementWarnings'
 import type { EditorPlate, EditorState } from './lib/editorModel'
+import { supportFilamentIds } from './lib/arrangeItemMaterials'
 import { editorMaterialUsage } from './lib/materialReplacement'
 import { materialNozzleFlow } from '../../lib/slicingPresetMatching'
-import { isHighTemperatureFilamentType } from './lib/arrangeAllPlates'
 import { isUnsuitedToNozzle } from './lib/nozzleMaterialFit'
 import { findPlateAdvice, hasUnpurgedChange, risksClumping, type PlateAdvice } from './lib/plateAdvice'
 import { useResolvedProcessConfig } from './lib/useResolvedProcessConfig'
@@ -53,6 +54,18 @@ function uniqueList(names: readonly string[]): string {
   return [...new Set(names)].join(', ')
 }
 
+/** A project material's type: its chosen preset's, or the name the project gives it until then. */
+function materialType(sliceConfig: SliceSettingsController, id: number): string {
+  return sliceConfig.materialOptions.find((option) => option.id === sliceConfig.filamentMaterialOptionIds[id])?.materialType
+    ?? sliceConfig.projectFilaments.find((filament) => filament.projectFilamentId === id)?.label
+    ?? ''
+}
+
+/** The project's materials as `expandMixedFilamentIds` reads them. */
+function materialSlots(sliceConfig: SliceSettingsController) {
+  return sliceConfig.projectFilaments.map((filament) => ({ id: filament.projectFilamentId, mixedFilament: filament.mixedFilament }))
+}
+
 export function useEditorPlateAdvice(options: PlateAdviceOptions): EditorViewportIssue[] {
   const { state, plate, sliceConfig, resolveProcessConfig, flushVolumes, bakedFeatureIds, usedFilamentIds } = options
   const { tr } = useTr()
@@ -67,7 +80,7 @@ export function useEditorPlateAdvice(options: PlateAdviceOptions): EditorViewpor
       bakedFeatureIds,
       processOverrides: sliceConfig.perObjectSettings
     })
-    const slots = sliceConfig.projectFilaments.map((filament) => ({ id: filament.projectFilamentId, mixedFilament: filament.mixedFilament }))
+    const slots = materialSlots(sliceConfig)
     return {
       materialIds: [...expandMixedFilamentIds(slots, objectIds)],
       usesMix: slots.some((slot) => slot.mixedFilament && objectIds.has(slot.id))
@@ -82,20 +95,40 @@ export function useEditorPlateAdvice(options: PlateAdviceOptions): EditorViewpor
     const name = selected?.presetLabel ?? selected?.label ?? ''
     const flow = materialNozzleFlow(sliceConfig.toolheads, sliceConfig.filamentToolheadIds[id], size, undefined)
     return {
-      type: selected?.materialType ?? sliceConfig.projectFilaments.find((filament) => filament.projectFilamentId === id)?.label ?? '',
+      type: materialType(sliceConfig, id),
       name,
       isUnsuited: isUnsuitedToNozzle(name, size, flow)
     }
   }), [materialIds, sliceConfig])
   const mayRiskClumping = materials.some((material) => risksClumping(sliceConfig?.selectedPrinterModel ?? '', material.type))
+  // A plate with one material can still clash with its supports, which the preset may name.
+  const mayClashWithSupports = useMemo(() => sliceConfig != null && clashingTemperatureTypes(
+    sliceConfig.projectFilaments.map((filament) => materialType(sliceConfig, filament.projectFilamentId))
+  ).length > 0, [sliceConfig])
 
   const { config } = useResolvedProcessConfig({
-    enabled: perObject != null && (materialIds.length > 1 || mayRiskClumping),
+    enabled: perObject != null && (materialIds.length > 1 || mayRiskClumping || mayClashWithSupports),
     slicerTargetId: perObject?.slicerTargetId ?? '',
     processProfileId: perObject?.processProfileId ?? '',
     sourceFileId: perObject?.sourceFileId ?? null,
     ...(resolveProcessConfig ? { resolveConfig: resolveProcessConfig } : {})
   })
+
+  const supportTypes = useMemo(() => {
+    if (!state || !plate || !sliceConfig || !perObject || !mayClashWithSupports) return []
+    const slots = materialSlots(sliceConfig)
+    const sources = {
+      state,
+      projectMaterials: slots,
+      processSettings: {
+        value: perObject.value,
+        globalOverrides: perObject.globalOverrides,
+        readProjectConfig: () => config ?? undefined
+      }
+    }
+    const ids = new Set(plate.instances.flatMap((instance) => supportFilamentIds(instance, sources)))
+    return [...expandMixedFilamentIds(slots, ids)].map((id) => materialType(sliceConfig, id))
+  }, [state, plate, sliceConfig, perObject, config, mayClashWithSupports])
 
   const advice = useMemo(() => {
     if (!plate || !sliceConfig) return ''
@@ -105,6 +138,7 @@ export function useEditorPlateAdvice(options: PlateAdviceOptions): EditorViewpor
     return findPlateAdvice({
       printable: plate.instances.map((instance) => instance.printable),
       materialTypes: new Set(materials.map((material) => material.type)),
+      supportTypes: new Set(supportTypes),
       materialCount: materialIds.length,
       printerModel: sliceConfig.selectedPrinterModel,
       // Unknown until the preset is read, and then nothing is said.
@@ -120,13 +154,15 @@ export function useEditorPlateAdvice(options: PlateAdviceOptions): EditorViewpor
       usesMix,
       nozzleCount: sliceConfig.toolheads.length
     }).join(',')
-  }, [config, flushVolumes, materialIds, materials, perObject, plate, sliceConfig, usesMix])
+  }, [config, flushVolumes, materialIds, materials, perObject, plate, sliceConfig, supportTypes, usesMix])
   const unsuitedNames = uniqueList(materials.filter((material) => material.isUnsuited).map((material) => material.name))
+  const clashingTypes = formatList(clashingTemperatureTypes([...materials.map((material) => material.type), ...supportTypes]))
   const hotTypes = uniqueList(materials.map((material) => material.type).filter(isHighTemperatureFilamentType))
 
   return useMemo(() => {
     const texts: Record<PlateAdvice, string> = {
       'nothing-prints': tr('editor.plate-advice.nothing-prints'),
+      'mixed-temperatures': tr('editor.plate-advice.mixed-temperatures', { materials: clashingTypes }),
       'pla-with-petg': tr('editor.plate-advice.pla-with-petg'),
       'pva-with-petg': tr('editor.plate-advice.pva-with-petg'),
       'brittle-material': tr('editor.plate-advice.brittle-material'),
@@ -139,5 +175,5 @@ export function useEditorPlateAdvice(options: PlateAdviceOptions): EditorViewpor
     return (advice ? advice.split(',') as PlateAdvice[] : []).map((kind) => ({
       key: `plate-advice:${kind}`, name: '', issues: [texts[kind]], isPlateAdvice: true
     }))
-  }, [advice, hotTypes, unsuitedNames, tr])
+  }, [advice, clashingTypes, hotTypes, unsuitedNames, tr])
 }

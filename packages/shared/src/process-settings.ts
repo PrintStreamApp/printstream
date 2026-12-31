@@ -165,7 +165,9 @@ export const resolveProcessConfigRequestSchema = z.object({
    * project-embedded (`project:`) profile, whose base config lives in the
    * project's `Metadata/project_settings.config` rather than an installed preset.
    */
-  sourceFileId: z.string().trim().min(1).nullable().optional()
+  sourceFileId: z.string().trim().min(1).nullable().optional(),
+  /** Which VERSION of that file, by its `uploadedAt`; omit for the current one. */
+  sourceFileUploadedAt: z.string().trim().min(1).nullable().optional()
 })
 export type ResolveProcessConfigRequest = z.infer<typeof resolveProcessConfigRequestSchema>
 

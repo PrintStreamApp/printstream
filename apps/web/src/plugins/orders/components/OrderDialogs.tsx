@@ -59,8 +59,9 @@ import type {
   ThreeMfIndex
 } from '@printstream/shared'
 import { isDirectPrintableFileName } from '@printstream/shared'
-import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '../../../lib/apiClient'
+import { libraryPlatesQueryOptions, useFreshOnOpenQuery, useLibraryPlatesQuery } from '../../../lib/libraryFileReads'
 import { formatLibraryFileName } from '../../../lib/libraryDisplay'
 import { BackAwareModal as Modal } from '../../../components/BackAwareModal'
 import { DialogSection } from '../../../components/DialogSection'
@@ -127,15 +128,6 @@ import {
 import { libraryGroupKey, librarySortKey, libraryViewModeKey } from '../../../lib/storageKeys'
 import { filamentColorSwatchesForDisplay } from '../../../lib/filamentColor'
 
-/** The plates of a library file's current version, shared by the picker and the item editor. */
-function libraryPlatesQueryOptions(libraryFileId: string) {
-  return queryOptions({
-    queryKey: ['library-plates', libraryFileId],
-    queryFn: ({ signal }) => apiFetch<ThreeMfIndex>(`/api/library/${libraryFileId}/plates`, { signal }),
-    staleTime: 60_000
-  })
-}
-
 export function TemplateDialog({
   files,
   template,
@@ -197,11 +189,14 @@ export function TemplateDialog({
     setPickedFiles((current) => [...current.filter((entry) => entry.id !== file.id), file])
     updateItemById(itemId, (item) => pickTemplateDraftItemFile(item, file))
 
-    // The query cache already reports a failed read. Plates loaded earlier are what the editor goes
-    // on listing, so they decide here too; with none, it falls back to typed plate numbers.
-    const platesOptions = libraryPlatesQueryOptions(file.id)
-    const index = await queryClient.fetchQuery(platesOptions)
-      .catch(() => queryClient.getQueryData(platesOptions.queryKey))
+    // The query cache already reports a failed read. Plates loaded earlier from this same version are
+    // what the editor goes on listing, so they decide here too; with none, it falls back to typed
+    // plate numbers.
+    const platesOptions = libraryPlatesQueryOptions({ fileId: file.id })
+    const index = await queryClient.fetchQuery(platesOptions).catch(() => {
+      const cached = queryClient.getQueryData(platesOptions.queryKey)
+      return cached?.sourceFileUploadedAt === file.uploadedAt ? cached : undefined
+    })
     const plateIndexes = index?.plates.map((plate) => plate.index) ?? []
     updateItemById(itemId, (item) => startTemplateDraftItemPlates(item, file.id, plateIndexes))
   }
@@ -446,18 +441,18 @@ export function TemplateDraftItemEditor({
 }) {
   const { tr } = useTr()
   const [pickerOpen, setPickerOpen] = useState(false)
-  const platesQuery = useQuery({
-    ...libraryPlatesQueryOptions(item.libraryFileId),
-    enabled: Boolean(item.libraryFileId)
-  })
+  const selectedFile = item.libraryFileId
+    ? files.find((file) => file.id === item.libraryFileId) ?? null
+    : null
+  const platesQuery = useLibraryPlatesQuery(
+    { fileId: item.libraryFileId || null },
+    { reuseVersion: selectedFile?.uploadedAt }
+  )
 
   const plates = useMemo(
     () => platesQuery.data?.plates ?? [],
     [platesQuery.data]
   )
-  const selectedFile = item.libraryFileId
-    ? files.find((file) => file.id === item.libraryFileId) ?? null
-    : null
   const selectedFileLabel = item.libraryFileName
     ? formatLibraryFileName(item.libraryFileName)
     : tr('orders.item-editor.no-file')
@@ -925,8 +920,9 @@ export function OrderDialog({
     )).sort(),
     [selectedTemplatePrints]
   )
-  const templateFileIndexesQuery = useQuery<Record<string, ThreeMfIndex>>({
-    queryKey: ['orders', 'template-filaments', selectedTemplate?.id ?? null, selectedTemplatePrintFileIds],
+  const templateFileIndexesQuery = useFreshOnOpenQuery<Record<string, ThreeMfIndex>>({
+    // Under the plates prefix, so a library change reaches it like every other read of these files.
+    queryKey: ['library-plates', 'template-filaments', selectedTemplate?.id ?? null, selectedTemplatePrintFileIds],
     queryFn: async ({ signal }) => Object.fromEntries(
       await Promise.all(
         selectedTemplatePrintFileIds.map(async (fileId) => [
@@ -935,8 +931,7 @@ export function OrderDialog({
         ] as const)
       )
     ),
-    enabled: selectedTemplatePrintFileIds.length > 0,
-    staleTime: 60_000
+    enabled: selectedTemplatePrintFileIds.length > 0
   })
   const selectedTemplatePrintFilaments = useMemo<SelectedTemplatePrintWithFilaments[]>(
     () => selectedTemplatePrints.map((templatePrint) => {

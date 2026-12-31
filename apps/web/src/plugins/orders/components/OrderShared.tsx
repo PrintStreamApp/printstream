@@ -34,9 +34,8 @@ import FolderOpenRoundedIcon from '@mui/icons-material/FolderOpenRounded'
 import MoreVertIcon from '@mui/icons-material/MoreVert'
 import PlaylistAddRoundedIcon from '@mui/icons-material/PlaylistAddRounded'
 import TaskAltRoundedIcon from '@mui/icons-material/TaskAltRounded'
-import type { Order, OrderTemplate, ThreeMfIndex } from '@printstream/shared'
-import { useQuery } from '@tanstack/react-query'
-import { apiFetch } from '../../../lib/apiClient'
+import type { Order, OrderTemplate } from '@printstream/shared'
+import { LIBRARY_PLATE_LABEL_STALE_MS, useLibraryPlatesQuery } from '../../../lib/libraryFileReads'
 import { buildApiUrl } from '../../../lib/apiUrl'
 import { formatLibraryFileName } from '../../../lib/libraryDisplay'
 import { EmptyState } from '../../../components/EmptyState'
@@ -432,12 +431,10 @@ export function OrderPrintPlateName({
 // eslint-disable-next-line react-refresh/only-export-components
 export function useLibraryPlateLabel(libraryFileId: string | null, plate: number, fileAvailable: boolean): string {
   const { tr } = useTr()
-  const platesQuery = useQuery<ThreeMfIndex>({
-    queryKey: ['library-plates', libraryFileId],
-    queryFn: ({ signal }) => apiFetch<ThreeMfIndex>(`/api/library/${libraryFileId}/plates`, { signal }),
-    enabled: Boolean(libraryFileId && fileAvailable),
-    staleTime: 60_000
-  })
+  const platesQuery = useLibraryPlatesQuery(
+    { fileId: libraryFileId },
+    { enabled: fileAvailable, staleTime: LIBRARY_PLATE_LABEL_STALE_MS }
+  )
 
   const resolvedPlate = platesQuery.data?.plates.find((entry) => entry.index === plate)
   return resolvedPlate?.name?.trim() || tr('library.plate.number', { number: plate })
