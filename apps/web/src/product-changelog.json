@@ -1,6 +1,33 @@
 {
   "releases": [
     {
+      "version": "1.5.5",
+      "releasedOn": "2027-01-02",
+      "changes": [
+        "Security update: a single connection can no longer make the server stop responding. Please update self-hosted servers and bridges soon."
+      ],
+      "localizedChanges": {
+        "de-DE": [
+          "Sicherheitsupdate: Eine einzelne Verbindung kann den Server nicht mehr blockieren. Bitte aktualisiere selbst gehostete Server und Bridges bald."
+        ],
+        "es-ES": [
+          "Actualización de seguridad: una sola conexión ya no puede hacer que el servidor deje de responder. Actualiza pronto los servidores autoalojados y los Bridges."
+        ],
+        "fr-FR": [
+          "Mise à jour de sécurité : une seule connexion ne peut plus empêcher le serveur de répondre. Veuillez mettre rapidement à jour les serveurs auto-hébergés et les Bridges."
+        ],
+        "ja-JP": [
+          "セキュリティアップデート：1つの接続だけでサーバーが応答不能になることがなくなりました。セルフホストのサーバーと Bridge は、早めにアップデートしてください。"
+        ],
+        "pt-BR": [
+          "Atualização de segurança: uma única conexão não pode mais fazer com que o servidor pare de responder. Atualize logo os servidores auto-hospedados e os Bridges."
+        ],
+        "zh-CN": [
+          "安全更新：单个连接不会再导致服务器停止响应。请尽快更新自托管服务器和 Bridge。"
+        ]
+      }
+    },
+    {
       "version": "1.5.4",
       "releasedOn": "2026-12-31",
       "changes": [

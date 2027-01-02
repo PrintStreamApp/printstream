@@ -1,6 +1,6 @@
 {
   "name": "@printstream/bridge-runtime",
-  "version": "1.5.4",
+  "version": "1.5.5",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",
@@ -20,7 +20,7 @@
     "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@printstream/shared": "1.5.4",
+    "@printstream/shared": "1.5.5",
     "basic-ftp": "^6.2.6",
     "mqtt": "^5.18.0"
   },

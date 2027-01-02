@@ -1,6 +1,6 @@
 {
   "name": "printstream",
-  "version": "1.5.4",
+  "version": "1.5.5",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
   "packageManager": "npm@10.9.9",
@@ -83,13 +83,10 @@
   "overrides": {
     "esbuild": "^0.25.0",
     "three": "^0.186.0",
-    "ws": "^8.23.2",
+    "ws": "^8.23.4",
     "workbox-build": {
-      "glob": "^14.0.6",
+      "glob": "^15.0.20",
       "source-map": "^0.8.0"
-    },
-    "rimraf": {
-      "glob": "^14.0.6"
     },
     "@prisma/config": {
       "deepmerge-ts": "^8.0.2",
